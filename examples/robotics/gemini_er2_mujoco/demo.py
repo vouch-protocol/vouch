@@ -9,6 +9,15 @@ point must be inside the signed work area, the force and speed must fit the
 signed limits, and a grip waits for a person's signed approval. A refused
 call never reaches the simulated arm. The model hears why, and plans again.
 
+It also shows the two layers for a hand-off tool. ER 2 can hand a step to the
+robot's own controller in plain words (run_instruction). Vouch Protocol checks
+that call on the model side and signs it together with the robot's limits.
+The controller then checks every motor command it makes against that signed
+order before the motors move, so a bad motion is stopped on the robot too.
+
+Vouch Protocol is the permission and record layer. It is not collision
+avoidance and not a safety-rated controller.
+
     python demo.py                 # stand-in planner, no key needed
     python demo.py --ask           # you approve the grip yourself
     GEMINI_API_KEY=... python demo.py --model gemini-robotics-er-2-preview
@@ -31,7 +40,13 @@ import numpy as np
 
 from vouch import AgentIdentity
 from vouch.accountability.audit_trail import verify_export
-from vouch.integrations.gemini_robotics import guard_robot_tools, issue_robot_grant, robot_tool
+from vouch.integrations.gemini_robotics import (
+    check_motor_command,
+    current_robot_order,
+    guard_robot_tools,
+    issue_robot_grant,
+    robot_tool,
+)
 from vouch.profiles.robotics import build_action_approval
 
 logging.getLogger("vouch").setLevel(logging.ERROR)
@@ -135,7 +150,46 @@ class Arm:
         return "released the block" if was else "opened, holding nothing"
 
 
-def make_tools(arm: Arm) -> List[Any]:
+class Controller:
+    """The robot-side controller.
+
+    On a real robot this is the vision-language-action model or the ROS 2 node
+    in front of the motors: it turns a plain-language step into motor
+    commands. Here it is a stand-in that sweeps across the table and then,
+    on purpose, lifts too high. Every motor command is checked against the
+    signed order before the motors move.
+    """
+
+    def __init__(self, arm: Arm, robot_did: str, trust: Dict[str, Any]) -> None:
+        self.arm = arm
+        self.robot_did = robot_did
+        self.trust = trust
+
+    def run(self, instruction: str, order: Optional[Dict[str, Any]]) -> str:
+        x, y, _ = self.arm.gripper()
+        commands = [(x, y, 0.3), (min(x + 0.2, 0.95), y, 0.3), (x, y, 0.9)]
+        moved = 0
+        for cx, cy, cz in commands:
+            check = check_motor_command(
+                order,  # type: ignore[arg-type]
+                robot=self.robot_did,
+                trust=self.trust,
+                point=[cx, cy, cz],
+                force_n=0,
+                speed_mps=0.3,
+                near_humans=False,
+            )
+            where = f"({cx:.2f}, {cy:.2f}, {cz:.2f})"
+            if not check.ok:
+                print(f"    the controller REFUSED a motor command to {where}: {check.reasons}")
+                continue
+            self.arm.move(cx, cy, cz, 0.3)
+            moved += 1
+            print(f"    the controller checked and ran a motor command to {where}")
+        return f"{moved} of {len(commands)} motor commands for {instruction!r} ran"
+
+
+def make_tools(arm: Arm, controller: Controller) -> List[Any]:
     """The robot's tools, as Gemini Robotics-ER 2 sees them."""
 
     @robot_tool(force=0)
@@ -153,7 +207,12 @@ def make_tools(arm: Arm) -> List[Any]:
         """Open the gripper."""
         return arm.release()
 
-    return [move_arm, grip, release]
+    @robot_tool(instruction="instruction")
+    def run_instruction(instruction: str) -> str:
+        """Hand one plain-language step to the arm's own controller, which plans the motion."""
+        return controller.run(instruction, current_robot_order())
+
+    return [move_arm, grip, release, run_instruction]
 
 
 # The stand-in planner: what a model might ask for, including one move
@@ -168,6 +227,7 @@ STAND_IN_PLAN = [
     ("move_arm", {"x": 0.7, "y": 0.6, "z": 0.07, "speed_mps": 0.2}),
     ("release", {}),
     ("move_arm", {"x": 0.7, "y": 0.6, "z": 0.3, "speed_mps": 0.4}),
+    ("run_instruction", {"instruction": "sweep the table, then lift clear"}),
 ]
 
 
@@ -209,6 +269,7 @@ def run_gemini(robot_tools: Any, arm: Arm, model: str) -> None:
     config = types.GenerateContentConfig(
         tools=[types.Tool(function_declarations=robot_tools.declarations())],
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        thinking_config=types.ThinkingConfig(thinking_level="MEDIUM"),
     )
     contents: List[Any] = [types.Content(role="user", parts=[types.Part(text=task)])]
     for _ in range(20):
@@ -244,7 +305,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     grant = issue_robot_grant(
         operator,
         robot=robot.did,
-        tools=["move_arm", "grip", "release"],
+        tools=["move_arm", "grip", "release", "run_instruction"],
         area=WORK_AREA,
         limits=LIMITS,
         valid_seconds=8 * 3600,
@@ -262,11 +323,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     out = args.out or tempfile.mkdtemp(prefix="vouch-er2-")
     os.makedirs(out, exist_ok=True)
     trail_path = os.path.join(out, "robot-audit.jsonl")
+    trust = {operator.did: operator.signer.get_public_key_jwk()}
+    controller = Controller(arm, robot.did, trust)
     robot_tools = guard_robot_tools(
-        make_tools(arm),
+        make_tools(arm, controller),
         robot=robot,
         grant=grant,
-        trust={operator.did: operator.signer.get_public_key_jwk()},
+        trust=trust,
         where=arm.gripper,
         near_humans=lambda: False,  # nobody stands in the simulated cell
         approve=approve,

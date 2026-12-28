@@ -146,7 +146,7 @@ adk = []
 vertex = ["google-cloud-aiplatform>=1.0.0"]
 # Gemini Robotics-ER 2 tool calls (vouch.integrations.gemini_robotics), over
 # Google's Gen AI SDK.
-gemini-robotics = ["google-genai>=1.20.0"]
+gemini-robotics = ["google-genai>=1.51.0"]
 openai = ["openai>=1.0.0"]
 goose = ["pyyaml>=6.0", "mcp>=1.24.0,!=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,!=2.4.0,<3"]
 mlflow = []

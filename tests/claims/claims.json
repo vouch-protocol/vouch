@@ -13160,6 +13160,56 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-er2-a-late-approval-never-moves-the-robot",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "In a Live session, call `robot_tools.supersede()` when you send new text or speech: a call still waiting is dropped, and a late approval never moves the robot.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_new_speech_while_a_grip_waits_means_it_never_runs",
+        "tests/test_gemini_robotics_live.py::test_a_reconnect_drops_the_waiting_call_but_not_the_next_one",
+        "tests/test_gemini_robotics_live.py::test_a_cancel_message_drops_only_the_calls_it_names",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::new speech while a grip waits means it never runs, even when the approval comes",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a reconnect drops the waiting call at once but not the next one"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-er2-standing-checks-refuse-every-call",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "The check also refuses every call while a trusted emergency stop names the robot, when its grant was revoked, when its heartbeat is stale, and when the grant's call rate is used up.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_an_emergency_stop_for_this_robot_refuses_every_call",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_grant_is_refused_and_a_clear_one_runs",
+        "tests/test_gemini_robotics_live.py::test_a_fresh_heartbeat_lets_calls_run_and_a_stale_or_missing_one_does_not",
+        "tests/test_gemini_robotics_live.py::test_the_signed_call_rate_is_counted",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::an emergency stop from a trusted authority refuses; one from a stranger is ignored"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-er2-image-points-are-never-checked-as-places",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "Tools that take image points turn them into meters through your `resolve=` function first, and the pixels are never checked.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_image_points_with_no_resolver_are_refused",
+        "tests/test_gemini_robotics_live.py::test_a_resolver_that_gives_no_real_place_is_refused",
+        "tests/test_gemini_robotics_live.py::test_the_place_is_checked_and_never_the_pixels",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::image points need a resolver, and only its answer is checked"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
     }
   ]
 }

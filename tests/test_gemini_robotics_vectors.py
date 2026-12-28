@@ -51,4 +51,14 @@ def test_the_vector_covers_every_refusal_code():
         "over_limits",
         "no_approval",
         "approval_not_valid",
+        "stopped",
+        "stale_heartbeat",
+        "revoked",
+        "status_unknown",
+        "no_resolver",
+        "bad_resolution",
+        "rate_limited",
+        "superseded",
     }
+    decisions = {s["expect"]["decision"] for c in VECTOR["cases"] for s in c["steps"]}
+    assert decisions == {"allowed", "approved", "refused", "already_done"}

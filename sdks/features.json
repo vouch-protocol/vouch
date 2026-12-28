@@ -227,7 +227,11 @@
         "vouch.integrations.adk.RiskPolicy", "vouch.integrations.adk.RiskPolicy.evaluate",
         "vouch.integrations.adk.RiskPolicy.record_high_risk_call", "signAiSdkTools",
         "SigningRefused", "VouchTools", "VouchTools.SignToolsOptions.*", "SigningRefused.Help",
-        "SignedTool", "SignedTool.run", "SignToolsOptions", "VouchTools.SignToolsOptions"
+        "SignedTool", "SignedTool.run", "SignToolsOptions", "VouchTools.SignToolsOptions",
+        "vouch.integrations.gemini_robotics.guard_robot_tools", "guardRobotTools", "RobotTools",
+        "RobotTools.call", "RobotTools.respond", "RobotTools.supersede",
+        "RobotTools.readPeerMessage", "RobotTools.signedRecord", "issueRobotGrant",
+        "robotRefusalWords", "robotPeerMessage", "currentRobotOrder", "checkMotorCommand"
       ]
     },
     {
@@ -1185,7 +1189,8 @@
         "Accountability.ConsistencyProof", "Accountability.EntryDigest",
         "Accountability.InclusionProof", "Accountability.LogRoot", "Accountability.RenderTable",
         "Accountability.SignTreeHead", "Accountability.VerifyExport",
-        "Accountability.VerifyOversight", "Accountability.VerifyTreeHead"
+        "Accountability.VerifyOversight", "Accountability.VerifyTreeHead",
+        "vouch.accountability.bigquery.*"
       ]
     },
     {

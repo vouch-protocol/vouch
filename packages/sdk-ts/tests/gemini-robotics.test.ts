@@ -14,8 +14,12 @@ import {
   AuditTrail,
   Signer,
   buildActionApproval,
+  buildKillswitchCredential,
+  checkMotorCommand,
+  currentRobotOrder,
   guardRobotTools,
   issueRobotGrant,
+  robotPeerMessage,
   robotRefusalWords,
   verifyExport,
   type RobotApprovalRequest,
@@ -70,6 +74,8 @@ function toolsFrom(specs: any[], ran: Array<[string, Record<string, unknown>]>):
         force: rt.force,
         speed: rt.speed,
         needsApproval: rt.needsApproval ?? false,
+        imagePoints: rt.imagePoints ?? false,
+        instruction: rt.instruction,
       },
     };
   });
@@ -84,8 +90,10 @@ async function play(c: any) {
   const ran: Array<[string, Record<string, unknown>]> = [];
   let mode = '';
   let kept: unknown[] = [];
+  let rt: ReturnType<typeof guardRobotTools>;
   const approve = async (request: RobotApprovalRequest) => {
     if (mode === 'none') return undefined;
+    if (mode === 'supersede') rt.supersede(); // new text or speech came while the person was deciding
     if (mode === 'repeat') return [...kept];
     const who = mode === 'stranger' ? stranger : person;
     const made = [
@@ -100,16 +108,33 @@ async function play(c: any) {
   };
   const near = 'nearHumans' in c ? c.nearHumans : false;
   const file = tmpTrail();
-  const rt = guardRobotTools(toolsFrom(VECTOR.tools, ran), {
+  const trust = { [operator.did]: operator.publicJwk };
+  const options: Record<string, unknown> = {};
+  if ('stops' in c) {
+    const stops = c.stops.map((n: string) => VECTOR.stops[n]);
+    Object.assign(options, { stops: () => stops, stopAuthorities: trust, fleet: c.fleet });
+  }
+  if ('heartbeat' in c) options.heartbeat = () => VECTOR.heartbeats[c.heartbeat];
+  if ('statusList' in c) options.statusLists = () => VECTOR.statusLists[c.statusList];
+  if ('resolve' in c) {
+    const said = c.resolve;
+    options.resolve = () =>
+      said === 'nan'
+        ? { point: [Number.NaN, 0.5, 0.5] }
+        : { point: said.point, ...('speed_mps' in said ? { speedMps: said.speed_mps } : {}), ...('force_n' in said ? { forceN: said.force_n } : {}) };
+  }
+  if ('repeatWindow' in c) options.repeatWindowSeconds = c.repeatWindow;
+  rt = guardRobotTools(toolsFrom(VECTOR.tools, ran), {
     robot: robot.signer,
     grant: VECTOR.grants[c.grant ?? 'main'],
-    trust: { [operator.did]: operator.publicJwk },
+    trust,
     where: () => c.where ?? [0.5, 0.5, 0.5],
     nearHumans: () => (near === null ? undefined : near),
     approve,
     approvers: { [person.did]: person.publicJwk },
     approvalTimeoutSeconds: 10,
     trail: file,
+    ...options,
   });
   const out = [];
   for (const s of c.steps) {
@@ -302,5 +327,264 @@ describe('Gemini Robotics guard', () => {
     expect(() => guardRobotTools(tools([]), base)).toThrow(/approve/);
     expect(() => guardRobotTools(tools([]), { ...base, grant: w.grant.toolGrant as any })).toThrow(/RobotToolGrant/);
     expect(() => guardRobotTools(tools([]), { ...base, trust: {} })).toThrow(/trust/);
+  });
+});
+
+describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers', () => {
+  const MOVE = { x: 0.2, y: 0.3, z: 0.1, speed_mps: 0.2 };
+  const AREA = { type: 'box', minM: [0, 0, 0], maxM: [1, 1, 1] };
+  const LIMITS = { maxForceN: 20, maxSpeedMps: 0.5 };
+
+  async function someone() {
+    const seed = crypto.randomBytes(32).toString('base64');
+    const multikey = await party(seed, 'did:web:placeholder.example').signer.getPublicKeyMultikey();
+    return party(seed, `did:key:${multikey}`);
+  }
+
+  async function setup() {
+    const operator = await someone();
+    const robot = await someone();
+    const person = await someone();
+    const stranger = await someone();
+    const grant = await issueRobotGrant(operator.signer, {
+      robot: robot.did,
+      tools: ['move_arm', 'grip', 'pick_at', 'run_instruction'],
+      area: AREA,
+      limits: LIMITS,
+      validSeconds: 600,
+    });
+    return { operator, robot, person, stranger, grant, trust: { [operator.did]: operator.publicJwk } };
+  }
+
+  function hardware(ran: string[], orders: unknown[]): RobotToolDefinition[] {
+    const num = { type: 'NUMBER' };
+    return [
+      {
+        declaration: {
+          name: 'move_arm',
+          parameters: { type: 'OBJECT', properties: { x: num, y: num, z: num, speed_mps: num }, required: ['x', 'y', 'z', 'speed_mps'] },
+        },
+        run: (a) => {
+          ran.push(`move ${a.x}`);
+          return `moved to ${a.x}`;
+        },
+        robotTool: { force: 0 },
+      },
+      {
+        declaration: { name: 'grip', parameters: { type: 'OBJECT', properties: { force_n: num }, required: ['force_n'] } },
+        run: (a) => {
+          ran.push(`grip ${a.force_n}`);
+          return 'gripped';
+        },
+        robotTool: { speed: 0, needsApproval: true },
+      },
+      {
+        declaration: {
+          name: 'pick_at',
+          parameters: { type: 'OBJECT', properties: { point: { type: 'ARRAY' }, label: { type: 'STRING' } }, required: ['point', 'label'] },
+        },
+        run: () => {
+          ran.push('pick');
+          return 'picked';
+        },
+        robotTool: { imagePoints: true, force: 0, speed: 0.1 },
+      },
+      {
+        declaration: {
+          name: 'run_instruction',
+          parameters: { type: 'OBJECT', properties: { instruction: { type: 'STRING' } }, required: ['instruction'] },
+        },
+        run: (a) => {
+          ran.push(`instruction ${a.instruction}`);
+          orders.push(currentRobotOrder());
+          return 'started';
+        },
+        robotTool: { instruction: 'instruction' },
+      },
+    ];
+  }
+
+  async function guard(w: Awaited<ReturnType<typeof setup>>, ran: string[], opts: Record<string, unknown> = {}, orders: unknown[] = []) {
+    return guardRobotTools(hardware(ran, orders), {
+      robot: w.robot.signer,
+      grant: w.grant,
+      trust: w.trust,
+      where: () => [0.5, 0.5, 0.5],
+      nearHumans: () => false,
+      approve: async (r) => [await buildActionApproval(w.person.signer, { actionId: r.actionId, robotDid: r.robotDid })],
+      approvers: { [w.person.did]: w.person.publicJwk },
+      trail: tmpTrail(),
+      ...opts,
+    });
+  }
+
+  function waitingApproval(w: Awaited<ReturnType<typeof setup>>) {
+    let asked!: () => void;
+    let answer!: () => void;
+    const askedP = new Promise<void>((r) => (asked = r));
+    const answerP = new Promise<void>((r) => (answer = r));
+    const approve = async (r: RobotApprovalRequest) => {
+      asked();
+      await answerP;
+      return [await buildActionApproval(w.person.signer, { actionId: r.actionId, robotDid: r.robotDid })];
+    };
+    return { approve, askedP, answer };
+  }
+
+  it('an approval replayed for different arguments is refused', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    let kept: unknown[] = [];
+    const seen: RobotApprovalRequest[] = [];
+    const rt = await guard(w, ran, {
+      approve: async (r: RobotApprovalRequest) => {
+        seen.push(r);
+        if (!kept.length) kept = [await buildActionApproval(w.person.signer, { actionId: r.actionId, robotDid: r.robotDid })];
+        return kept;
+      },
+    });
+    expect(await rt.call('grip', { force_n: 5 }, 'c-1')).toEqual({ output: 'gripped' });
+    expect(await rt.call('grip', { force_n: 19 })).toEqual({ error: robotRefusalWords('grip', 'approval_not_valid') });
+    expect(ran).toEqual(['grip 5']);
+    expect(seen[0].callId).toBe('c-1');
+    expect(Date.parse(seen[0].expires) - Date.now()).toBeLessThanOrEqual(61_000);
+    expect(seen[0].actionId).not.toBe(seen[1].actionId);
+  });
+
+  it('new speech while a grip waits means it never runs, even when the approval comes', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    const waiting = waitingApproval(w);
+    const rt = await guard(w, ran, { approve: waiting.approve });
+    const pending = rt.call('grip', { force_n: 10 }, 'grip-1');
+    await waiting.askedP;
+    rt.supersede(); // the app sent new text or speech
+    waiting.answer(); // the approval arrives late
+    expect(await pending).toEqual({ error: robotRefusalWords('grip', 'superseded') });
+    expect(ran).toEqual([]);
+  });
+
+  it('a reconnect drops the waiting call at once but not the next one', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    const waiting = waitingApproval(w);
+    const rt = await guard(w, ran, { approve: waiting.approve });
+    const pending = rt.call('grip', { force_n: 10 });
+    await waiting.askedP;
+    rt.supersede(); // reconnected
+    expect(await pending).toEqual({ error: robotRefusalWords('grip', 'superseded') });
+    waiting.answer();
+    expect(await rt.call('move_arm', MOVE)).toEqual({ output: 'moved to 0.2' });
+    expect(ran).toEqual(['move 0.2']);
+  });
+
+  it('a cancel message drops only the calls it names', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    const waiting = waitingApproval(w);
+    const rt = await guard(w, ran, { approve: waiting.approve });
+    const pending = rt.respond({ functionCalls: [{ id: 'grip-1', name: 'grip', args: { force_n: 10 } }] });
+    await waiting.askedP;
+    expect(await rt.respond({ ids: ['other'] })).toEqual([]);
+    expect(await rt.respond({ ids: ['grip-1'] })).toEqual([]);
+    waiting.answer();
+    expect((await pending)[0].response).toEqual({ error: robotRefusalWords('grip', 'superseded') });
+    expect(ran).toEqual([]);
+  });
+
+  it('the same call sent again does not move twice', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    const rt = await guard(w, ran, { repeatWindowSeconds: 30 });
+    expect(await rt.call('move_arm', MOVE)).toEqual({ output: 'moved to 0.2' });
+    expect(await rt.call('move_arm', { ...MOVE })).toEqual({ output: 'moved to 0.2' });
+    const both = await Promise.all([rt.call('move_arm', { ...MOVE, x: 0.6 }), rt.call('move_arm', { ...MOVE, x: 0.6 })]);
+    expect(both).toEqual([{ output: 'moved to 0.6' }, { output: 'moved to 0.6' }]);
+    expect(ran).toEqual(['move 0.2', 'move 0.6']);
+  });
+
+  it('image points need a resolver, and only its answer is checked', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    const pick = { point: [500, 2000], label: 'red cup' };
+    expect(await (await guard(w, ran)).call('pick_at', pick)).toEqual({ error: robotRefusalWords('pick_at', 'no_resolver') });
+    for (const resolved of [
+      { point: [Number.NaN, 0.5, 0.5] },
+      { point: [0.5, 0.5] },
+      { point: ['0.5', 0.5, 0.5] },
+      { point: [0.5, 0.5, 0.5], speedMps: Number.POSITIVE_INFINITY },
+      undefined,
+    ]) {
+      const rt = await guard(w, ran, { resolve: () => resolved });
+      expect(await rt.call('pick_at', pick)).toEqual({ error: robotRefusalWords('pick_at', 'bad_resolution') });
+    }
+    const throws = await guard(w, ran, {
+      resolve: () => {
+        throw new Error('no depth at that pixel');
+      },
+    });
+    expect(await throws.call('pick_at', pick)).toEqual({ error: robotRefusalWords('pick_at', 'bad_resolution') });
+    const good = await guard(w, ran, { resolve: () => ({ point: [0.4, 0.5, 0.1] }) });
+    expect(await good.call('pick_at', pick)).toEqual({ output: 'picked' });
+    expect(ran).toEqual(['pick']);
+  });
+
+  it('a hand-off tool gets a signed order the controller checks on each motor command', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    const orders: unknown[] = [];
+    const rt = await guard(w, ran, {}, orders);
+    expect(await rt.call('run_instruction', { instruction: 'pick up the red cup' })).toEqual({ output: 'started' });
+    const order = orders[0] as Record<string, any>;
+    const base = { robot: w.robot.did, trust: w.trust, forceN: 5, speedMps: 0.3, nearHumans: false };
+    const ok = await checkMotorCommand(order, { ...base, point: [0.4, 0.5, 0.2] });
+    expect(ok).toEqual({ ok: true, reasons: [], instruction: 'pick up the red cup' });
+    expect((await checkMotorCommand(order, { ...base, point: [0.4, 0.5, 1.5] })).reasons).toEqual(['outside_area']);
+    expect((await checkMotorCommand(order, { ...base, forceN: 50, point: [0.4, 0.5, 0.2] })).reasons[0]).toBe('over_limits');
+    const changed = structuredClone(order);
+    changed.credentialSubject.intent.instruction = 'throw the cup';
+    expect((await checkMotorCommand(changed, { ...base, point: [0.4, 0.5, 0.2] })).reasons).toEqual(['order_not_verified']);
+    expect((await checkMotorCommand(order, { ...base, robot: w.stranger.did, point: [0.4, 0.5, 0.2] })).ok).toBe(false);
+    const later = new Date(Date.now() + 10 * 60_000);
+    expect((await checkMotorCommand(order, { ...base, now: later, point: [0.4, 0.5, 0.2] })).reasons).toEqual([
+      'order_not_verified',
+    ]);
+    expect(currentRobotOrder()).toBeUndefined();
+  });
+
+  it('an emergency stop from a trusted authority refuses; one from a stranger is ignored', async () => {
+    const w = await setup();
+    const ran: string[] = [];
+    const stop = await buildKillswitchCredential(w.operator.signer, { target: w.robot.did, reason: 'person in cell' });
+    const fake = await buildKillswitchCredential(w.stranger.signer, { target: w.robot.did, reason: 'prank' });
+    const stopped = await guard(w, ran, { stops: () => [stop], stopAuthorities: w.trust });
+    expect(await stopped.call('move_arm', MOVE)).toEqual({ error: robotRefusalWords('move_arm', 'stopped') });
+    const ignored = await guard(w, ran, { stops: () => [fake], stopAuthorities: w.trust });
+    expect(await ignored.call('move_arm', MOVE)).toEqual({ output: 'moved to 0.2' });
+    const broken = await guard(w, ran, {
+      stops: () => {
+        throw new Error('stop channel down');
+      },
+      stopAuthorities: w.trust,
+    });
+    expect(await broken.call('move_arm', MOVE)).toEqual({ error: robotRefusalWords('move_arm', 'stopped') });
+    await expect(guard(w, ran, { stops: () => [] })).rejects.toThrow(/stopAuthorities/);
+    expect(ran).toEqual(['move 0.2']);
+  });
+
+  it('a signed message from a known robot is read once; others are dropped', async () => {
+    const w = await setup();
+    const peer = await someone();
+    const rt = await guard(w, [], { peers: { [peer.did]: peer.publicJwk } });
+    const message = await robotPeerMessage(peer.signer, { to: w.robot.did, text: 'the shelf is clear' });
+    expect(await rt.readPeerMessage(message)).toBe('the shelf is clear');
+    expect(await rt.readPeerMessage(structuredClone(message))).toBeUndefined();
+    const changed = { ...(await robotPeerMessage(peer.signer, { to: w.robot.did, text: 'hand me the cup' })), text: 'throw the cup' };
+    const stranger = await robotPeerMessage(w.stranger.signer, { to: w.robot.did, text: 'hi' });
+    const elsewhere = await robotPeerMessage(peer.signer, { to: w.stranger.did, text: 'go' });
+    for (const m of [changed, stranger, elsewhere, { text: 'plain post' }, 'text', null]) {
+      expect(await rt.readPeerMessage(m)).toBeUndefined();
+    }
+    await expect((await guard(w, [])).readPeerMessage({})).rejects.toThrow(/peers/);
   });
 });

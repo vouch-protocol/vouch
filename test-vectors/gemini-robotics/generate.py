@@ -36,7 +36,15 @@ from vouch.integrations.gemini_robotics import (
     issue_robot_grant,
     robot_tool,
 )
-from vouch.profiles.robotics import build_action_approval, build_geoscoped_grant
+from vouch.profiles.robotics import (
+    MotionCollector,
+    attach_credential_status,
+    build_action_approval,
+    build_geoscoped_grant,
+    build_robot_heartbeat,
+)
+from vouch.profiles.robotics.blackbox import build_killswitch_credential
+from vouch.status.list import StatusList
 
 logging.getLogger("vouch").setLevel(logging.ERROR)
 
@@ -45,7 +53,10 @@ VECTOR = HERE / "vector.json"
 TWENTY_YEARS = 20 * 365 * 24 * 3600
 AREA = {"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}
 LIMITS = {"maxForceN": 20, "maxSpeedMps": 0.5}
-KINDS = {"number": float, "integer": int, "boolean": bool, "string": str}
+KINDS = {"number": float, "integer": int, "boolean": bool, "string": str, "array": list}
+LIST_URL = "https://operator.example/status/robots/1"
+FLEET = "fleet:cell-1"
+GRANTED = ["move_arm", "grip", "open_gripper", "pick_at", "run_instruction", "drive"]
 
 TOOLS = [
     {
@@ -69,7 +80,23 @@ TOOLS = [
         "parameters": {"x": "number", "y": "number", "z": "number"},
         "robotTool": {"position": ["x", "y", "z"], "force": 0, "speed": 0},
     },
+    {
+        "name": "pick_at",
+        "parameters": {"point": "array", "label": "string"},
+        "robotTool": {"imagePoints": True, "force": 0, "speed": 0.1},
+    },
+    {
+        "name": "run_instruction",
+        "parameters": {"instruction": "string"},
+        "robotTool": {"instruction": "instruction"},
+    },
+    {
+        "name": "drive",
+        "parameters": {"vx": "number", "vy": "number"},
+        "robotTool": {"force": 0, "speed": ["vx", "vy"]},
+    },
 ]
+PICK = {"point": [500, 2000], "label": "red cup"}
 
 MOVE = {"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}
 
@@ -130,11 +157,25 @@ def make_grants(parties: Dict[str, Party]) -> Dict[str, Any]:
     main = issue_robot_grant(
         op.signer,
         robot=robot.did,
-        tools=["move_arm", "grip", "open_gripper"],
+        tools=GRANTED,
         area=AREA,
         limits=LIMITS,
         valid_seconds=TWENTY_YEARS,
         grant_id="urn:vouch:test:cell-1",
+    )
+    rate_two = issue_robot_grant(
+        op.signer,
+        robot=robot.did,
+        tools=GRANTED,
+        area=AREA,
+        limits=LIMITS,
+        rate={"limit": 2, "window": "PT1H"},
+        valid_seconds=TWENTY_YEARS,
+        grant_id="urn:vouch:test:cell-rate",
+    )
+    revocable = copy.deepcopy(main)
+    attach_credential_status(
+        revocable["toolGrant"], op.signer, status_list_credential=LIST_URL, status_list_index=7
     )
     ended = copy.deepcopy(main)
     ended["areaGrant"] = build_geoscoped_grant(
@@ -185,6 +226,54 @@ def make_grants(parties: Dict[str, Party]) -> Dict[str, Any]:
         "areaWidened": widened,
         "toolAdded": added,
         "byStranger": by_stranger,
+        "rateTwoAnHour": rate_two,
+        "revocable": revocable,
+    }
+
+
+def make_status_lists(parties: Dict[str, Party]) -> Dict[str, Any]:
+    """Signed status lists at LIST_URL: bit 7 clear, set, and one signed by a stranger."""
+
+    def signed(who: Party, revoked: bool) -> Dict[str, Any]:
+        lst = StatusList(status_list_id=LIST_URL)
+        if revoked:
+            lst.set_status(7, True)
+        return who.signer.sign_status_list(lst, valid_seconds=TWENTY_YEARS)
+
+    op, stranger = parties["operator"], parties["stranger"]
+    return {
+        "clear": signed(op, False),
+        "revoked": signed(op, True),
+        "byStranger": signed(stranger, False),
+    }
+
+
+def make_stops(parties: Dict[str, Party]) -> Dict[str, Any]:
+    """Emergency stops: for the robot, for its fleet, for another robot, from a stranger."""
+    op, robot, stranger = parties["operator"], parties["robot"], parties["stranger"]
+    return {
+        "forRobot": build_killswitch_credential(op.signer, target=robot.did, reason="test"),
+        "forFleet": build_killswitch_credential(op.signer, target=FLEET, reason="test"),
+        "forAnotherRobot": build_killswitch_credential(
+            op.signer, target=stranger.did, reason="test"
+        ),
+        "byStranger": build_killswitch_credential(stranger.signer, target=robot.did, reason="test"),
+    }
+
+
+def make_heartbeats(parties: Dict[str, Party]) -> Dict[str, Any]:
+    """A heartbeat from long ago (a fresh one cannot be saved in a file)."""
+    collector = MotionCollector(scope=LIMITS)
+    collector.record(force_n=1.0, speed_mps=0.1, near_humans=False)
+    return {
+        "stale": build_robot_heartbeat(
+            parties["robot"].signer,
+            session_id="urn:uuid:session-1",
+            interval_index=0,
+            motion_digest=collector.digest(),
+            interval_seconds=10,
+            issued_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
     }
 
 
@@ -336,6 +425,126 @@ CASES: List[Dict[str, Any]] = [
         "grant": "byStranger",
         "steps": [step("move_arm", MOVE)],
     },
+    {
+        "name": "an emergency stop for the robot refuses every call",
+        "stops": ["forRobot"],
+        "steps": [step("move_arm", MOVE), step("run_instruction", {"instruction": "go"})],
+    },
+    {
+        "name": "an emergency stop for the robot's fleet refuses the call",
+        "stops": ["forFleet"],
+        "fleet": [FLEET],
+        "steps": [step("move_arm", MOVE)],
+    },
+    {
+        "name": "stops for another robot or from a stranger are ignored",
+        "stops": ["forAnotherRobot", "byStranger", "forFleet"],
+        "steps": [step("move_arm", MOVE)],
+    },
+    {
+        "name": "a missing or stale heartbeat is refused",
+        "heartbeat": "none",
+        "steps": [step("move_arm", MOVE)],
+    },
+    {
+        "name": "a heartbeat from long ago is refused",
+        "heartbeat": "stale",
+        "steps": [step("open_gripper", {})],
+    },
+    {
+        "name": "a grant whose status bit is clear runs",
+        "grant": "revocable",
+        "statusList": "clear",
+        "steps": [step("move_arm", MOVE)],
+    },
+    {
+        "name": "a revoked grant is refused",
+        "grant": "revocable",
+        "statusList": "revoked",
+        "steps": [step("move_arm", MOVE)],
+    },
+    {
+        "name": "a grant whose status cannot be checked is refused",
+        "grant": "revocable",
+        "steps": [step("move_arm", MOVE)],
+    },
+    {
+        "name": "a status list signed by someone else is refused",
+        "grant": "revocable",
+        "statusList": "byStranger",
+        "steps": [step("move_arm", MOVE)],
+    },
+    {
+        "name": "the signed call rate is counted, refused calls do not count",
+        "grant": "rateTwoAnHour",
+        "steps": [
+            step("move_arm", MOVE),
+            step("move_arm", {**MOVE, "x": 7}),
+            step("navigate", {"x": 0.5, "y": 0.5, "z": 0.5}),
+            step("move_arm", MOVE),
+            step("move_arm", MOVE),
+        ],
+    },
+    {"name": "image points with no resolver are refused", "steps": [step("pick_at", PICK)]},
+    {
+        "name": "image points are checked where the resolver puts them",
+        "resolve": {"point": [0.4, 0.5, 0.1]},
+        "steps": [step("pick_at", PICK)],
+    },
+    {
+        "name": "a resolver place outside the area is refused",
+        "resolve": {"point": [0.4, 0.5, 1.2]},
+        "steps": [step("pick_at", PICK)],
+    },
+    {
+        "name": "a resolver speed past the limit is refused",
+        "resolve": {"point": [0.4, 0.5, 0.1], "speed_mps": 0.9},
+        "steps": [step("pick_at", PICK)],
+    },
+    {
+        "name": "a resolver that gives no real place is refused",
+        "resolve": "nan",
+        "steps": [step("pick_at", PICK)],
+    },
+    {
+        "name": "a resolver that gives two numbers is refused",
+        "resolve": {"point": [0.4, 0.5]},
+        "steps": [step("pick_at", PICK)],
+    },
+    {
+        "name": "a hand-off instruction runs with no position",
+        "where": [3, 3, 3],
+        "steps": [step("run_instruction", {"instruction": "pick up the red cup"})],
+    },
+    {
+        "name": "a drive is checked on the size of its velocity",
+        "steps": [
+            step("drive", {"vx": 0.3, "vy": 0.4}),
+            step("drive", {"vx": 0.4, "vy": 0.4}),
+            step("drive", {"vx": -0.6, "vy": 0}),
+        ],
+    },
+    {
+        "name": "the same call sent again is answered without moving again",
+        "repeatWindow": 60,
+        "steps": [
+            step("move_arm", MOVE),
+            step("move_arm", MOVE),
+            step("move_arm", {**MOVE, "x": 0.6}),
+            step("move_arm", MOVE),
+        ],
+    },
+    {
+        "name": "without a repeat window the same call runs again",
+        "steps": [step("move_arm", MOVE), step("move_arm", MOVE)],
+    },
+    {
+        "name": "an approval that comes after new speech does not move the robot",
+        "steps": [
+            step("grip", {"force_n": 10}, approval="supersede"),
+            step("grip", {"force_n": 10}, approval="approve"),
+        ],
+    },
 ]
 
 
@@ -367,6 +576,8 @@ def make_tool(spec: Dict[str, Any], ran: List[Any]) -> Any:
         force=rt.get("force"),
         speed=rt.get("speed"),
         needs_approval=rt.get("needsApproval", False),
+        image_points=rt.get("imagePoints", False),
+        instruction=rt.get("instruction"),
     )
 
 
@@ -383,6 +594,8 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
         m = mode["now"]
         if m == "none":
             return None
+        if m == "supersede":
+            rt.supersede()  # new text or speech came while the person was deciding
         if m == "repeat":
             return list(kept)
         who = stranger if m == "stranger" else person
@@ -400,16 +613,34 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
         return made
 
     near = case.get("nearHumans", False)
+    trust = {parties["operator"].did: parties["operator"].public_jwk}
+    options: Dict[str, Any] = {}
+    if "stops" in case:
+        stops = [vector["stops"][n] for n in case["stops"]]
+        options.update(stops=lambda: stops, stop_authorities=trust, fleet=case.get("fleet"))
+    if "heartbeat" in case:
+        beat = vector["heartbeats"].get(case["heartbeat"])
+        options["heartbeat"] = lambda: beat
+    if "statusList" in case:
+        status_list = vector["statusLists"][case["statusList"]]
+        options["status_lists"] = lambda url: status_list
+    if "resolve" in case:
+        said = case["resolve"]
+        resolved = {"point": [float("nan"), 0.5, 0.5]} if said == "nan" else said
+        options["resolve"] = lambda tool, args: copy.deepcopy(resolved)
+    if "repeatWindow" in case:
+        options["repeat_window"] = case["repeatWindow"]
     rt = guard_robot_tools(
         tools,
         robot=parties["robot"].signer,
         grant=vector["grants"][case.get("grant", "main")],
-        trust={parties["operator"].did: parties["operator"].public_jwk},
+        trust=trust,
         where=lambda: list(case.get("where", [0.5, 0.5, 0.5])),
         near_humans=lambda: near,
         approve=approve,
         approvers={person.did: person.public_jwk},
         approval_timeout=10,
+        **options,
     )
     out = []
     for s in case["steps"]:
@@ -435,17 +666,28 @@ def build() -> Dict[str, Any]:
             "What the Gemini Robotics guard answers for each function call. Parties are "
             "Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers "
             "'<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); "
-            "'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its arguments' default values. A step's approval says what the "
-            "approve function returns: approve (the person approves this call), none (no answer), "
-            "reject (the person says no), stranger (someone not listed approves), otherCall (an "
-            "approval for another action id), otherRobot (for another robot), repeat (the approval "
-            "of the step before)."
+            "'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its "
+            "arguments' default values. A step's approval says what the approve function "
+            "returns: approve (the person approves this call), none (no answer), reject (the "
+            "person says no), stranger (someone not listed approves), otherCall (an approval "
+            "for another action id), otherRobot (for another robot), repeat (the approval of "
+            "the step before), supersede (new text or speech comes while the person decides: "
+            "supersede() is called, then the person approves). A case's 'stops' names the "
+            "emergency stops seen (the operator is the only stop authority) and 'fleet' the "
+            "fleet names the robot answers to; 'heartbeat' names the latest heartbeat (none: "
+            "there is none); 'statusList' names the list the status fetch returns (left out: "
+            "no fetch is given); 'resolve' is what the image-point resolver returns ('nan': a "
+            "point whose first number is NaN; left out: no resolver); 'repeatWindow' is the "
+            "repeat window in seconds."
         ),
-        "version": "1.0",
+        "version": "2.0",
         "parties": {k: p.saved() for k, p in parties.items()},
         "grantType": ROBOT_GRANT_TYPE,
         "tools": TOOLS,
         "grants": make_grants(parties),
+        "statusLists": make_status_lists(parties),
+        "stops": make_stops(parties),
+        "heartbeats": make_heartbeats(parties),
         "cases": [],
     }
     for case in CASES:

@@ -6,18 +6,24 @@ function calling. This module sits between that function call and the robot's
 hardware. Before a tool runs, it checks the call against the robot's signed
 grant, in the Vouch Protocol core:
 
-1. the tool is one the grant names, and the grant is signed by someone the
-   robot trusts and has not ended;
-2. the point the call moves to (or the robot's own position) is inside the
+1. no trusted emergency stop is out for this robot, and its heartbeat is fresh
+   (when you give one);
+2. the tool is one the grant names, the grant is signed by someone the robot
+   trusts, has not ended and has not been revoked;
+3. the point the call moves to (in meters, never image pixels) is inside the
    signed work area, and the force, speed, zone and time of day fit the
    physical limits the work area carries;
-3. a tool marked ``needs_approval`` waits for a person's signed approval of
+4. the grant's call rate is not used up;
+5. a tool marked ``needs_approval`` waits for a person's signed approval of
    this exact call, and is refused when none comes in time.
 
 A refused call never reaches the hardware. The refusal goes back to the model
 as the function response, in plain words, so ER 2 can plan another step. Every
-decision (allowed, approved, refused) goes into a hash-chained audit trail
-that the robot signs at the end.
+decision goes into a hash-chained audit trail that the robot signs at the end.
+
+Vouch Protocol is the permission and record layer. It is not collision
+avoidance and it is not a safety-rated controller: keep the robot's own
+emergency stop, speed and force limits and safety controller in place.
 
 ::
 
@@ -32,7 +38,8 @@ that the robot signs at the end.
 
     # Plain calls: hand the wrapped functions to google-genai as tools.
     config = types.GenerateContentConfig(tools=robot_tools.tools)
-    # Live API: answer each tool call message.
+    # Live API: answer each tool call message, and call supersede() whenever
+    # you send new text or speech, or reconnect.
     await session.send_tool_response(function_responses=robot_tools.respond(message.tool_call))
 
 The google-genai package is needed only for :meth:`RobotTools.declarations`
@@ -43,6 +50,7 @@ and :meth:`RobotTools.respond`; install it with
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import functools
 import hashlib
 import inspect
@@ -51,34 +59,45 @@ import math
 import re
 import secrets
 import threading
+import time
 import typing
+from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from vouch.accountability.audit_trail import AuditTrail, signed_export
 from vouch.crypto.jcs import canonicalize
 
 __all__ = [
     "ROBOT_GRANT_TYPE",
+    "ROBOT_PEER_MESSAGE_TYPE",
+    "MotorCheck",
     "RobotApprovalRequest",
     "RobotDecision",
     "robot_refusal_words",
     "RobotTool",
     "RobotTools",
+    "check_motor_command",
+    "current_robot_order",
     "guard_robot_tools",
     "issue_robot_grant",
+    "robot_peer_message",
     "robot_tool",
 ]
 
 #: The ``type`` of the small JSON object that carries a robot's two signed grants.
 ROBOT_GRANT_TYPE = "RobotToolGrant"
+#: The ``type`` of a signed message from one robot to another.
+ROBOT_PEER_MESSAGE_TYPE = "RobotPeerMessage"
 
 #: Where a decision goes in the audit trail (the entry's ``decision``).
 ALLOWED = "allowed"
 APPROVED = "approved"
 REFUSED = "refused"
 FAILED = "failed"
+ALREADY_DONE = "already_done"
+ACCEPTED = "accepted"
 
 #: The words every refusal ends with, the same in every Vouch Protocol SDK.
 _NOT_MOVED = "The robot did not move, so plan another step."
@@ -88,6 +107,11 @@ _POSITION_NAMES = ("x", "y", "z")
 _FORCE_NAME = "force_n"
 _SPEED_NAME = "speed_mps"
 _ZONE_NAME = "zone"
+
+#: How long a signed order for a hand-off tool holds, in seconds.
+ORDER_SECONDS = 300
+#: How old a robot-to-robot message may be when it arrives, in seconds.
+PEER_MESSAGE_SECONDS = 120
 
 _INSTALL = 'pip install "vouch-protocol[gemini-robotics]"'
 
@@ -107,6 +131,10 @@ def _genai_types() -> Any:
 # Describing a tool
 # ---------------------------------------------------------------------------
 
+#: A force or speed: an argument name, a fixed number, or argument names whose
+#: values are the parts of a vector (its size is checked).
+Amount = Union[str, float, Tuple[str, ...]]
+
 
 @dataclass(frozen=True)
 class RobotTool:
@@ -116,32 +144,58 @@ class RobotTool:
         position: the three argument names that hold the point the tool moves
             to, in meters, in the same frame as the work area. None means the
             tool acts where the robot is, and ``where=`` gives that point.
-        force: the argument that holds the force in newtons, or a fixed number
-            for a tool that always uses that force (0 for one that pushes on
-            nothing).
-        speed: the argument that holds the speed in m/s, or a fixed number.
+        force: the argument that holds the force in newtons, a fixed number for
+            a tool that always uses that force (0 for one that pushes on
+            nothing), or a tuple of argument names that are the parts of a
+            force vector.
+        speed: the same for speed in m/s. A drive tool that takes velocities
+            gives ``speed=("vx", "vy")`` and the size of that vector is checked.
         zone: the argument that holds the zone name, when the limits list zones.
         needs_approval: wait for a person's signed approval of each call.
+        image_points: the arguments are ER 2 image points ([y, x] on a 0 to
+            1000 grid), so the ``resolve=`` function turns them into meters
+            before any check. The pixels themselves are never checked.
+        instruction: the argument that holds a plain-language instruction for
+            the robot's own controller (a vision-language-action model). The
+            call is signed together with the robot's physical limits, so the
+            controller checks each motor command itself
+            (:func:`check_motor_command`).
     """
 
     position: Optional[Tuple[str, str, str]] = None
-    force: Optional[Union[str, float]] = None
-    speed: Optional[Union[str, float]] = None
+    force: Optional[Amount] = None
+    speed: Optional[Amount] = None
     zone: Optional[str] = None
     needs_approval: bool = False
+    image_points: bool = False
+    instruction: Optional[str] = None
 
 
 _SPEC_ATTR = "__vouch_robot_tool__"
+
+
+def _amount(value: Any, what: str) -> Any:
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (list, tuple)):
+        if not value or not all(isinstance(v, str) and v for v in value):
+            raise ValueError(f"{what} must name the arguments that are its parts")
+        return tuple(value)
+    if not _finite(value):
+        raise ValueError(f"a fixed {what} must be a finite number")
+    return value
 
 
 def robot_tool(
     func: Optional[Callable[..., Any]] = None,
     *,
     position: Optional[Sequence[str]] = None,
-    force: Optional[Union[str, float]] = None,
-    speed: Optional[Union[str, float]] = None,
+    force: Optional[Any] = None,
+    speed: Optional[Any] = None,
     zone: Optional[str] = None,
     needs_approval: bool = False,
+    image_points: bool = False,
+    instruction: Optional[str] = None,
 ) -> Any:
     """Say how a tool's arguments map to the physical checks (see :class:`RobotTool`).
 
@@ -159,15 +213,19 @@ def robot_tool(
             pos = tuple(position)
             if len(pos) != 3 or not all(isinstance(p, str) and p for p in pos):
                 raise ValueError("position must name three arguments, for example ('x', 'y', 'z')")
+        if instruction is not None and (not isinstance(instruction, str) or not instruction):
+            raise ValueError("instruction must name the argument that holds the instruction")
         setattr(
             f,
             _SPEC_ATTR,
             RobotTool(
                 position=pos,  # type: ignore[arg-type]
-                force=force,
-                speed=speed,
+                force=_amount(force, "force"),
+                speed=_amount(speed, "speed"),
                 zone=zone,
                 needs_approval=bool(needs_approval),
+                image_points=bool(image_points),
+                instruction=instruction,
             ),
         )
         return f
@@ -181,9 +239,10 @@ def _spec_of(func: Callable[..., Any], params: Mapping[str, inspect.Parameter]) 
     said = getattr(func, _SPEC_ATTR, None)
     if not isinstance(said, RobotTool):
         said = RobotTool()
+    reads_point = not said.image_points and not said.instruction
     named = RobotTool(
         position=said.position
-        or (_POSITION_NAMES if all(n in params for n in _POSITION_NAMES) else None),
+        or (_POSITION_NAMES if reads_point and all(n in params for n in _POSITION_NAMES) else None),
         force=said.force
         if said.force is not None
         else (_FORCE_NAME if _FORCE_NAME in params else None),
@@ -192,15 +251,21 @@ def _spec_of(func: Callable[..., Any], params: Mapping[str, inspect.Parameter]) 
         else (_SPEED_NAME if _SPEED_NAME in params else None),
         zone=said.zone or (_ZONE_NAME if _ZONE_NAME in params else None),
         needs_approval=said.needs_approval,
+        image_points=said.image_points,
+        instruction=said.instruction,
     )
+    names: List[str] = list(named.position or ())
     for value in (named.force, named.speed):
-        if isinstance(value, str) and value not in params:
-            raise ValueError(f"{func.__name__} has no argument {value!r}")
-        if value is not None and not isinstance(value, str) and not _finite(value):
-            raise ValueError("a fixed force or speed must be a finite number")
-    for name in list(named.position or ()) + ([named.zone] if named.zone else []):
+        if isinstance(value, str):
+            names.append(value)
+        elif isinstance(value, tuple):
+            names.extend(value)
+    names += [n for n in (named.zone, named.instruction) if n]
+    for name in names:
         if name not in params:
             raise ValueError(f"{func.__name__} has no argument {name!r}")
+    if named.image_points and named.instruction:
+        raise ValueError(f"{func.__name__} cannot both take image points and an instruction")
     return named
 
 
@@ -217,6 +282,7 @@ def issue_robot_grant(
     area: Dict[str, Any],
     valid_seconds: int,
     limits: Optional[Dict[str, Any]] = None,
+    rate: Optional[Dict[str, Any]] = None,
     resource: Optional[str] = None,
     grant_id: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -226,15 +292,19 @@ def issue_robot_grant(
     features and both for the robot's DID ``robot``:
 
     - ``toolGrant``: a delegation grant naming the tools the robot may call
-      (its actions), on the resource ``resource`` (default ``robot/<DID>``);
+      (its actions), on the resource ``resource`` (default ``robot/<DID>``),
+      and, when given, the call ``rate`` (for example
+      ``{"limit": 30, "window": "PT1M"}``: at most 30 calls a minute);
     - ``areaGrant``: a geoscoped grant with the work area (a box, sphere or
       altitude band in meters) and, when given, the physical ``limits``
       (``maxForceN``, ``maxSpeedMps``, ``maxSpeedNearHumansMps``,
       ``allowedZones``, ``shiftWindows``).
 
-    Both end after ``valid_seconds``.
+    Both end after ``valid_seconds``. To revoke them early, add a status entry
+    to each with ``vouch.profiles.robotics.attach_credential_status``.
     """
-    from vouch.autosign import delegate
+    from vouch._operator_grant import signer_grant
+    from vouch.autosign import resolve_signer
     from vouch.profiles.robotics.geoscope import build_geoscoped_grant
 
     names = list(tools)
@@ -242,17 +312,22 @@ def issue_robot_grant(
         raise ValueError("tools must name at least one tool")
     if isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0:
         raise ValueError("valid_seconds must be a positive whole number of seconds")
-    signer = getattr(operator, "signer", operator)
-    tool_grant = delegate(
-        action=names if len(names) > 1 else names[0],  # type: ignore[arg-type]
-        target=robot,
-        resource=resource or f"robot/{robot}",
-        to=robot,
-        signer=signer,
-        valid_seconds=valid_seconds,
-    )
-    if tool_grant is None:
+    if rate is not None:
+        _rate_of(rate)
+    signer = resolve_signer(getattr(operator, "signer", operator))
+    if signer is None:
         raise ValueError("the operator has no signing key")
+    intent: Dict[str, Any] = {
+        "action": names if len(names) > 1 else names[0],
+        "target": robot,
+        "resource": resource or f"robot/{robot}",
+        "delegatee": robot,
+    }
+    if rate is not None:
+        intent["rate"] = dict(rate)
+    tool_grant = signer_grant(signer, None).grant(
+        signer, intent, valid_seconds=valid_seconds, reputation_score=None
+    )
     area_grant = build_geoscoped_grant(
         signer,
         holder_did=robot,
@@ -264,10 +339,30 @@ def issue_robot_grant(
     return {"type": ROBOT_GRANT_TYPE, "toolGrant": tool_grant, "areaGrant": area_grant}
 
 
+def _rate_of(rate: Any) -> Tuple[float, int]:
+    """(limit, window seconds) of a signed ``rate``, or ValueError."""
+    from vouch.delegation.attenuation import parse_duration_seconds
+
+    if not isinstance(rate, dict):
+        raise ValueError('rate must look like {"limit": 30, "window": "PT1M"}')
+    limit = rate.get("limit")
+    if not _finite(limit) or limit < 0:
+        raise ValueError("rate limit must be a number of calls, zero or more")
+    seconds = parse_duration_seconds(rate.get("window"))
+    if seconds <= 0:
+        raise ValueError("rate window must be a positive duration, such as PT1M")
+    return float(limit), seconds
+
+
 def _uuid4() -> str:
     import uuid
 
     return str(uuid.uuid4())
+
+
+def _sha256_jcs(value: Any) -> str:
+    """SHA-256 (hex) of the JCS form of ``value``, the same in every SDK."""
+    return hashlib.sha256(canonicalize(value)).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -279,9 +374,10 @@ def _uuid4() -> str:
 class RobotDecision:
     """What the guard decided for one call.
 
-    ``decision`` is ``allowed``, ``approved`` or ``refused``. ``words`` is the
-    plain sentence the model gets back for a refusal. ``reasons`` are the
-    fixed reason codes (and the core's own reasons for a physical limit).
+    ``decision`` is ``allowed``, ``approved``, ``already_done`` or ``refused``.
+    ``words`` is the plain sentence the model gets back for a refusal.
+    ``reasons`` are the fixed reason codes (and the core's own reasons for a
+    physical limit).
     """
 
     tool: str
@@ -293,7 +389,7 @@ class RobotDecision:
 
     @property
     def allowed(self) -> bool:
-        return self.decision in (ALLOWED, APPROVED)
+        return self.decision in (ALLOWED, APPROVED, ALREADY_DONE)
 
 
 @dataclass(frozen=True)
@@ -302,14 +398,18 @@ class RobotApprovalRequest:
 
     The approver signs a physical-action approval for ``action_id`` and
     ``robot_did`` (``vouch.profiles.robotics.build_action_approval``) and the
-    ``approve`` function returns it. ``action_id`` names this one call: a new
-    one is made for every call, so an approval never covers another call.
+    ``approve`` function returns it. ``action_id`` is a digest of the robot,
+    the tool, the arguments, the grant, the call id, a fresh one-time value
+    and ``expires``: an approval holds for this one call and no other, and
+    only until ``expires``.
     """
 
     tool: str
     arguments: Dict[str, Any]
     action_id: str
     robot_did: str
+    call_id: str = ""
+    expires: str = ""
 
 
 def _refusal(tool: str, why: str) -> str:
@@ -318,18 +418,28 @@ def _refusal(tool: str, why: str) -> str:
 
 _WHY = {
     "unknown_tool": "it is not one of this robot's tools",
+    "stopped": "an emergency stop is in force for this robot",
+    "stale_heartbeat": "the robot's heartbeat is missing or too old",
     "tool_not_granted": "the robot's signed grant does not cover this tool",
     "grant_not_verified": (
         "the robot's signed grant does not hold now (it may have ended, "
         "or it is not signed by someone the robot trusts)"
     ),
+    "revoked": "the robot's signed grant has been revoked",
+    "status_unknown": "the robot's grant could not be checked for revocation",
     "area_not_verified": (
         "the robot's signed work area does not hold now (it may have ended, "
         "or it is not signed by someone the robot trusts)"
     ),
+    "no_resolver": (
+        "its arguments are image points and there is no way to turn them into a place in the room"
+    ),
+    "bad_resolution": "its image points could not be turned into a place in the room",
     "outside_area": "the point is outside the robot's allowed work area",
+    "rate_limited": "the robot's grant allows no more calls right now",
     "no_approval": "no person approved it in time",
     "approval_not_valid": "the approval does not hold for this exact call",
+    "superseded": "a newer instruction replaced it",
     "not_recorded": "its record could not be written",
 }
 
@@ -353,16 +463,41 @@ _INT_TEXT = re.compile(r"^[+-]?\d+$")
 _MAX_EXACT = 2**53 - 1
 
 
-def _arguments_digest(args: Dict[str, Any]) -> str:
-    """The SHA-256 (hex) of the call's arguments as sorted JSON. The signed
-    call names its arguments by this digest, so any number the model sends
-    can be signed."""
-    text = json.dumps(args, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
 def _finite(value: Any) -> bool:
     return (type(value) is int) or (type(value) is float and math.isfinite(value))
+
+
+def _number(value: Any) -> Optional[float]:
+    """A finite number from a resolver (numpy numbers too) as a float, else None."""
+    if isinstance(value, (bool, str, bytes)):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _plain_json(name: str, value: Any) -> Any:
+    """``value`` as plain JSON, every number finite and exact in every language."""
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if type(value) is int:
+        return float(value) if abs(value) > _MAX_EXACT else value
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError(f"argument {name} is not a finite number")
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_plain_json(name, v) for v in value]
+    if isinstance(value, Mapping):
+        out = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise ValueError(f"argument {name} is not plain JSON")
+            out[k] = _plain_json(name, v)
+        return out
+    raise ValueError(f"argument {name} is not plain JSON")
 
 
 def _kind(annotation: Any) -> Optional[str]:
@@ -409,9 +544,141 @@ def coerce_argument(name: str, kind: Optional[str], value: Any) -> Any:
         if not isinstance(value, str):
             raise ValueError(f"argument {name} is not text")
         return value
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError(f"argument {name} is not a finite number")
-    return value
+    return _plain_json(name, value)
+
+
+# ---------------------------------------------------------------------------
+# Orders for a robot's own controller
+# ---------------------------------------------------------------------------
+
+_ORDER: "contextvars.ContextVar[Optional[Dict[str, Any]]]" = contextvars.ContextVar(
+    "vouch_robot_order", default=None
+)
+
+
+def current_robot_order() -> Optional[Dict[str, Any]]:
+    """The signed order for the hand-off tool call running now, else None.
+
+    Inside a tool marked ``robot_tool(instruction=...)``, hand this to the
+    robot's own controller together with the instruction. The controller
+    checks each motor command against it with :func:`check_motor_command`.
+    """
+    return _ORDER.get()
+
+
+@dataclass
+class MotorCheck:
+    """What :func:`check_motor_command` found. ``ok`` is True only when every
+    check passed; ``reasons`` holds the refusal codes otherwise."""
+
+    ok: bool
+    reasons: List[str] = field(default_factory=list)
+    instruction: str = ""
+
+
+def check_motor_command(
+    order: Dict[str, Any],
+    *,
+    robot: str,
+    trust: Mapping[str, Any],
+    point: Sequence[float],
+    force_n: Optional[float] = None,
+    speed_mps: Optional[float] = None,
+    near_humans: Optional[bool] = None,
+    zone: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> MotorCheck:
+    """Check one motor command on the robot's side, against a signed order.
+
+    Run this in the robot's controller (for example the ROS 2 node in front of
+    the motors) for every command the controller is about to send, when the
+    plan came from a hand-off tool. It checks, in the Vouch Protocol core:
+
+    - the order is signed by ``robot`` under a tool grant from someone in
+      ``trust``, and still holds at ``now``;
+    - the work area the order carries is signed by someone in ``trust`` for
+      ``robot`` and holds at ``now``;
+    - ``point`` (meters, in the work area's frame) is inside the work area;
+    - the force, speed, people-near flag, zone and time of day fit the
+      physical limits. A value the limits need but the command leaves out is
+      refused, and ``near_humans`` left as None counts as a person near.
+
+    Returns a :class:`MotorCheck`; send the command only when ``ok`` is True.
+    """
+    import vouch
+    from vouch.profiles.robotics.capability import PhysicalAction, check_physical_action
+    from vouch.profiles.robotics.geoscope import geoscope_permits, verify_geoscoped_grant
+
+    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if not isinstance(order, dict) or order.get("issuer") != robot:
+        return MotorCheck(False, ["order_not_verified"])
+    try:
+        outcome = vouch.verify(
+            order,
+            trusted_root=dict(trust),
+            allow_did_resolution=False,
+            replay_store=False,
+            check_status=False,
+            now=moment,
+        )
+    except Exception:  # noqa: BLE001 - an order that cannot be read does not hold
+        return MotorCheck(False, ["order_not_verified"])
+    intent = (order.get("credentialSubject") or {}).get("intent") or {}
+    instruction = intent.get("instruction") if isinstance(intent, dict) else None
+    area_grant = intent.get("areaGrant") if isinstance(intent, dict) else None
+    if not outcome.valid or not isinstance(instruction, str) or not isinstance(area_grant, dict):
+        return MotorCheck(False, ["order_not_verified"])
+    ok, subject = verify_geoscoped_grant(area_grant, dict(trust), now=moment)
+    if not ok or not isinstance(subject, dict) or subject.get("id") != robot:
+        return MotorCheck(False, ["area_not_verified"], instruction)
+    try:
+        here = [_number(v) for v in point]
+    except TypeError:
+        here = []
+    if len(here) != 3 or None in here or not geoscope_permits(subject, here):
+        return MotorCheck(False, ["outside_area"], instruction)
+    scope = subject.get("physicalScope")
+    if scope is not None:
+        result = check_physical_action(
+            scope,
+            PhysicalAction(
+                force_n=force_n,
+                speed_mps=speed_mps,
+                near_humans=near_humans,
+                zone=zone,
+                time_hm=moment.astimezone().strftime("%H:%M"),
+            ),
+        )
+        if not result.ok:
+            return MotorCheck(False, ["over_limits"] + list(result.reasons), instruction)
+    return MotorCheck(True, [], instruction)
+
+
+# ---------------------------------------------------------------------------
+# Messages from one robot to another
+# ---------------------------------------------------------------------------
+
+
+def _peer_task_id(text: str, nonce: str) -> str:
+    return "urn:vouch:robot-message:" + _sha256_jcs({"text": text, "nonce": nonce})
+
+
+def robot_peer_message(sender: Any, *, to: str, text: str) -> Dict[str, Any]:
+    """A signed message from robot ``sender`` to the robot whose DID is ``to``.
+
+    It carries a custody release signed by the sender that names a digest of
+    the text and a one-time value, so the receiver can tell who sent it, that
+    the text was not changed and that it is not an old message sent again.
+    The receiver reads it with :meth:`RobotTools.read_peer_message`.
+    """
+    from vouch.profiles.robotics.custody import build_release
+
+    if not isinstance(text, str) or not text or not isinstance(to, str) or not to:
+        raise ValueError("a peer message needs text and the receiving robot's DID")
+    signer = getattr(sender, "signer", sender)
+    nonce = secrets.token_hex(16)
+    release = build_release(signer, task_id=_peer_task_id(text, nonce), to_actor=to)
+    return {"type": ROBOT_PEER_MESSAGE_TYPE, "text": text, "nonce": nonce, "release": release}
 
 
 # ---------------------------------------------------------------------------
@@ -428,6 +695,32 @@ class _Tool:
     kinds: Dict[str, Optional[str]]
 
 
+@dataclass
+class _Run:
+    """The last call that ran, for the "already done" check."""
+
+    key: str
+    done: threading.Event
+    result: Any = None
+    ok: bool = False
+    finished: float = 0.0
+
+
+@dataclass
+class _Checked:
+    """What the checks found for a call that may run."""
+
+    args: Dict[str, Any]
+    order: Optional[Dict[str, Any]] = None
+    world: Optional[Dict[str, Any]] = None
+
+
+class _Refused(Exception):
+    def __init__(self, decision: RobotDecision) -> None:
+        super().__init__(decision.words)
+        self.decision = decision
+
+
 class RobotTools:
     """The guarded tools. Build it with :func:`guard_robot_tools`."""
 
@@ -441,10 +734,18 @@ class RobotTools:
         where: Optional[Callable[[], Sequence[float]]] = None,
         near_humans: Optional[Callable[[], Optional[bool]]] = None,
         zone: Optional[Callable[[], Optional[str]]] = None,
+        resolve: Optional[Callable[[str, Dict[str, Any]], Mapping[str, Any]]] = None,
         approve: Optional[Callable[[RobotApprovalRequest], Any]] = None,
         approvers: Optional[Mapping[str, Any]] = None,
         threshold: int = 1,
         approval_timeout: float = 60.0,
+        stops: Optional[Callable[[], Sequence[Dict[str, Any]]]] = None,
+        stop_authorities: Optional[Mapping[str, Any]] = None,
+        fleet: Optional[Sequence[str]] = None,
+        status_lists: Optional[Callable[[str], Dict[str, Any]]] = None,
+        heartbeat: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
+        peers: Optional[Mapping[str, Any]] = None,
+        repeat_window: float = 0.0,
         trail: Optional[Union[AuditTrail, str]] = None,
         clock: Optional[Callable[[], datetime]] = None,
     ) -> None:
@@ -462,10 +763,12 @@ class RobotTools:
         if not isinstance(trust, Mapping) or not trust:
             raise ValueError("trust must map each DID you trust to issue grants to its key")
         self._grant = grant
+        self._grant_digest = _sha256_jcs(grant["toolGrant"])
         self._trust = dict(trust)
         self._where = where
         self._near_humans = near_humans
         self._zone = zone
+        self._resolve = resolve
         self._approve = approve
         self._approvers = dict(approvers or {})
         if isinstance(threshold, bool) or not isinstance(threshold, int) or threshold < 1:
@@ -474,10 +777,30 @@ class RobotTools:
         if not _finite(approval_timeout) or approval_timeout <= 0:
             raise ValueError("approval_timeout must be a positive number of seconds")
         self._timeout = float(approval_timeout)
+        if (stops is None) != (not stop_authorities):
+            raise ValueError(
+                "give stops= (returns the emergency stops seen so far) together with "
+                "stop_authorities= (the DIDs and keys allowed to stop this robot)"
+            )
+        self._stops = stops
+        self._stop_authorities = dict(stop_authorities or {})
+        self._stop_targets = {did} | set(fleet or ())
+        self._status_lists = status_lists
+        self._heartbeat = heartbeat
+        self._peers = dict(peers or {})
+        if not _finite(repeat_window) or repeat_window < 0:
+            raise ValueError("repeat_window must be a number of seconds, zero or more")
+        self._repeat_window = float(repeat_window)
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self.trail = trail if isinstance(trail, AuditTrail) else AuditTrail(trail)
-        self._used_actions: set = set()
         self._lock = threading.Lock()
+        self._used_actions: set = set()
+        self._generation = 0
+        self._cancelled: Deque[str] = deque(maxlen=1024)
+        self._waiting: set = set()
+        self._calls: Deque[float] = deque()
+        self._last_run: Optional[_Run] = None
+        self._seen_peers: Dict[str, float] = {}
         self._tools: Dict[str, _Tool] = {}
         self.tools: List[Callable[..., Any]] = []
         for func in tools:
@@ -491,7 +814,12 @@ class RobotTools:
             if threshold > len(self._approvers):
                 raise ValueError("threshold is more than the number of approvers")
         for t in self._tools.values():
-            if t.spec.position is None and where is None:
+            if (
+                t.spec.position is None
+                and not t.spec.image_points
+                and not t.spec.instruction
+                and where is None
+            ):
                 raise ValueError(
                     f"{t.name} names no point to move to, so give where= "
                     "(a function that returns the robot's position [x, y, z] in meters)"
@@ -538,6 +866,36 @@ class RobotTools:
             for t in self._tools.values()
         ]
 
+    # -- new instructions ----------------------------------------------------
+
+    def supersede(self, call_ids: Optional[Sequence[str]] = None) -> None:
+        """Mark calls that have not reached the robot yet as replaced.
+
+        In a Live session, new text or speech replaces any tool call still
+        waiting, and Gemini Robotics-ER 2 sends no cancel message for it; a
+        reconnect drops it too. Call ``supersede()`` whenever your app sends
+        new text or speech, and after a reconnect. A call that is still
+        waiting (for example for a person's approval) is then refused, and an
+        approval that arrives later does not move the robot. Camera frames
+        alone do not replace a call, so do not call it for those.
+
+        With ``call_ids``, only those calls are replaced (the ids of a
+        ``tool_call_cancellation`` message; :meth:`respond` handles that
+        message for you). A call already running on the hardware is not
+        stopped by this: use the robot's own stop for that.
+        """
+        with self._lock:
+            if call_ids is None:
+                self._generation += 1
+            else:
+                self._cancelled.extend(c for c in call_ids if isinstance(c, str))
+            waiting = list(self._waiting)
+        for wake in waiting:
+            wake.set()
+
+    def _replaced(self, generation: int, cid: str) -> bool:
+        return generation != self._generation or cid in self._cancelled
+
     # -- one call ------------------------------------------------------------
 
     def call(
@@ -546,36 +904,61 @@ class RobotTools:
         """Check one function call and run it when it is allowed.
 
         Returns the function response: ``{"output": result}`` when the tool
-        ran, ``{"error": words}`` when it was refused (the hardware was not
-        called) or failed.
+        ran (or had already run, see ``repeat_window``), ``{"error": words}``
+        when it was refused (the hardware was not called) or failed.
         """
-        decision, result, ran = self._decide_and_run(name, arguments, call_id)
+        with self._lock:
+            generation = self._generation
+        return self._call(name, arguments, call_id, generation)
+
+    def _call(
+        self, name: Any, arguments: Any, call_id: Optional[str], generation: int
+    ) -> Dict[str, Any]:
+        decision, result, ran = self._decide_and_run(name, arguments, call_id, generation)
         if decision.allowed and ran:
             return {"output": result}
         return {"error": decision.words}
 
     def _decide_and_run(
-        self, name: Any, arguments: Any, call_id: Optional[str]
+        self, name: Any, arguments: Any, call_id: Optional[str], generation: int
     ) -> Tuple[RobotDecision, Any, bool]:
         tool = self._tools.get(name) if isinstance(name, str) else None
         cid = call_id if isinstance(call_id, str) and call_id else secrets.token_hex(8)
-        decision, args = self._decide(tool, name, arguments, cid)
+        shown = name if isinstance(name, str) and name else "a tool"
+        checked: Optional[_Checked] = None
         try:
-            self._record(decision, arguments if args is None else args)
+            if tool is None:
+                raise _Refused(self._refuse(shown, cid, "unknown_tool"))
+            checked = self._check(tool, arguments, cid)
+            earlier = self._already_done(tool, checked.args)
+            if earlier is not None:
+                return self._repeat(tool, cid, checked, earlier)
+            approvers: List[str] = []
+            if tool.spec.needs_approval:
+                approvers = self._ask_approval(tool, checked.args, cid, generation)
+            run, earlier = self._gate(tool, cid, checked, generation)
+            if earlier is not None:
+                return self._repeat(tool, cid, checked, earlier)
+        except _Refused as refused:
+            self._try_record(refused.decision, arguments if checked is None else checked.args)
+            return refused.decision, None, False
+        decision = RobotDecision(
+            tool.name, APPROVED if approvers else ALLOWED, approvers=approvers, call_id=cid
+        )
+        try:
+            self._record(decision, checked.args, checked)
         except Exception:  # noqa: BLE001 - a decision that is not recorded does not run
-            if decision.allowed:
-                decision = RobotDecision(
-                    decision.tool,
-                    REFUSED,
-                    ["not_recorded"],
-                    robot_refusal_words(decision.tool, "not_recorded"),
-                    call_id=cid,
-                )
-            return decision, None, False
-        if not decision.allowed or tool is None:
-            return decision, None, False
+            run.done.set()
+            refused_decision = self._refuse(tool.name, cid, "not_recorded")
+            return refused_decision, None, False
+        return self._run(tool, cid, checked, decision, run)
+
+    def _run(
+        self, tool: _Tool, cid: str, checked: _Checked, decision: RobotDecision, run: _Run
+    ) -> Tuple[RobotDecision, Any, bool]:
+        token = _ORDER.set(checked.order)
         try:
-            result = tool.func(**args)
+            result = tool.func(**checked.args)
         except Exception as exc:  # noqa: BLE001 - the model hears it failed
             decision.words = f"{tool.name} failed: {type(exc).__name__}: {exc}"
             try:
@@ -588,7 +971,13 @@ class RobotTools:
                 )
             except Exception:  # noqa: BLE001 - the failure is still told to the model
                 pass
+            run.finished = self._now().timestamp()
+            run.done.set()
             return decision, None, False
+        finally:
+            _ORDER.reset(token)
+        run.result, run.ok, run.finished = result, True, self._now().timestamp()
+        run.done.set()
         return decision, result, True
 
     def _refuse(
@@ -598,31 +987,34 @@ class RobotTools:
             tool, REFUSED, reasons or [code], robot_refusal_words(tool, code, detail), call_id=cid
         )
 
-    def _decide(
-        self, tool: Optional[_Tool], name: Any, arguments: Any, cid: str
-    ) -> Tuple[RobotDecision, Optional[Dict[str, Any]]]:
-        shown = name if isinstance(name, str) and name else "a tool"
-        if tool is None:
-            return self._refuse(shown, cid, "unknown_tool"), None
+    def _no(self, tool: _Tool, cid: str, code: str, detail: str = "") -> _Refused:
+        return _Refused(self._refuse(tool.name, cid, code, detail))
+
+    def _check(self, tool: _Tool, arguments: Any, cid: str) -> _Checked:
         try:
             args = self._read_arguments(tool, arguments)
         except ValueError as exc:
-            return self._refuse(tool.name, cid, "bad_arguments", str(exc)), None
+            raise self._no(tool, cid, "bad_arguments", str(exc)) from None
+        checked = _Checked(args)
 
-        # 1. The tool must be in the signed grant, and the grant must hold now.
-        code = self._check_tool_grant(tool.name, args)
+        # 1. No emergency stop for this robot, and its heartbeat is fresh.
+        if self._stopped():
+            raise self._no(tool, cid, "stopped")
+        if self._heartbeat is not None and not self._heartbeat_live():
+            raise self._no(tool, cid, "stale_heartbeat")
+
+        # 2. The tool is in the signed grant, which holds now and is not revoked.
+        code, credential = self._check_tool_grant(tool, args, cid)
         if code:
-            return self._refuse(tool.name, cid, code), args
+            raise self._no(tool, cid, code)
+        code = self._check_revocation()
+        if code:
+            raise self._no(tool, cid, code)
+        checked.order = credential if tool.spec.instruction else None
 
-        # 2. The point and the physical limits, from the signed work area.
-        refused = self._check_area(tool, args, cid)
-        if refused is not None:
-            return refused, args
-
-        # 3. A person's approval, for tools that need one.
-        if tool.spec.needs_approval:
-            return self._ask_approval(tool, args, cid), args
-        return RobotDecision(tool.name, ALLOWED, call_id=cid), args
+        # 3. The point and the physical limits, from the signed work area.
+        self._check_area(tool, checked, cid)
+        return checked
 
     def _read_arguments(self, tool: _Tool, arguments: Any) -> Dict[str, Any]:
         if arguments is None:
@@ -642,7 +1034,7 @@ class RobotTools:
             if param.default is inspect.Parameter.empty:
                 raise ValueError(f"argument {pname} is missing")
             # The default is what the tool will use, so it is what is checked.
-            out[pname] = param.default
+            out[pname] = _plain_json(pname, param.default)
         return out
 
     def _now(self) -> datetime:
@@ -651,8 +1043,99 @@ class RobotTools:
             now = now.replace(tzinfo=timezone.utc)
         return now
 
-    def _check_tool_grant(self, tool: str, args: Dict[str, Any]) -> Optional[str]:
-        """Sign this call under the tool grant and verify it in the core."""
+    # -- the three standing checks -------------------------------------------
+
+    def _stopped(self) -> bool:
+        """True when a trusted emergency stop names this robot (or its fleet),
+        or when the stops cannot be read."""
+        from vouch.profiles.robotics.blackbox import EMERGENCY_STOP, verify_killswitch_credential
+
+        if self._stops is None:
+            return False
+        try:
+            seen = list(self._stops())
+        except Exception:  # noqa: BLE001 - stops that cannot be read count as a stop
+            return True
+        now = self._now()
+        for credential in seen:
+            try:
+                ok, subject = verify_killswitch_credential(
+                    credential,
+                    self._stop_authorities,
+                    trusted_authorities=set(self._stop_authorities),
+                    now=now,
+                )
+            except Exception:  # noqa: BLE001 - a stop nobody trusted signed is ignored
+                continue
+            if (
+                ok
+                and isinstance(subject, dict)
+                and subject.get("command") == EMERGENCY_STOP
+                and subject.get("id") in self._stop_targets
+            ):
+                return True
+        return False
+
+    def _heartbeat_live(self) -> bool:
+        from vouch.profiles.robotics.liveness import is_live, verify_robot_heartbeat
+
+        try:
+            beat = self._heartbeat() if self._heartbeat is not None else None
+            if not isinstance(beat, dict):
+                return False
+            now = self._now()
+            ok, _ = verify_robot_heartbeat(
+                beat,
+                {self.robot_did: self._signer.get_public_key_jwk()},
+                now=now,
+                robot_did=self.robot_did,
+            )
+            return bool(ok) and is_live(beat, now=now)
+        except Exception:  # noqa: BLE001 - a heartbeat that cannot be read is not fresh
+            return False
+
+    def _check_revocation(self) -> Optional[str]:
+        """None when neither grant is revoked; a refusal code otherwise."""
+        from vouch.profiles.robotics.revocation import check_robot_credential_status
+
+        from vouch.verifier import _coerce_ed25519_public_key
+
+        def key_of(did: str, _vm: Any = None) -> Any:
+            key = self._trust.get(did)
+            return None if key is None else _coerce_ed25519_public_key(key)
+
+        for name in ("toolGrant", "areaGrant"):
+            credential = self._grant[name]
+            entries = credential.get("credentialStatus")
+            if entries is None:
+                continue
+            if self._status_lists is None:
+                return "status_unknown"
+            entries = entries if isinstance(entries, list) else [entries]
+            urls = {e.get("statusListCredential") for e in entries if isinstance(e, dict)}
+            if not urls or not all(isinstance(u, str) and u for u in urls):
+                return "status_unknown"
+            for url in sorted(urls):
+                try:
+                    revoked = check_robot_credential_status(
+                        credential,
+                        self._status_lists(url),
+                        key_resolver=key_of,
+                        now=self._now(),
+                    )
+                except Exception:  # noqa: BLE001 - a list that cannot be read fails closed
+                    return "status_unknown"
+                if revoked:
+                    return "revoked"
+        return None
+
+    # -- the grant, the area, the rate ---------------------------------------
+
+    def _check_tool_grant(
+        self, tool: _Tool, args: Dict[str, Any], cid: str
+    ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        """Sign this call under the tool grant and verify it in the core. For a
+        hand-off tool, the signed call is the order the controller checks."""
         import vouch
         from vouch.autosign import sign_intent
 
@@ -660,22 +1143,27 @@ class RobotTools:
         intent = (grant.get("credentialSubject") or {}).get("intent") or {}
         resource = intent.get("resource") if isinstance(intent, dict) else None
         if not isinstance(resource, str):
-            return "grant_not_verified"
+            return "grant_not_verified", None
+        extra: Dict[str, Any] = {"argumentsSha256": _sha256_jcs(args), "callId": cid}
+        if tool.spec.instruction:
+            extra["instruction"] = args.get(tool.spec.instruction)
+            extra["areaGrant"] = self._grant["areaGrant"]
         try:
             credential = sign_intent(
-                tool,
+                tool.name,
                 target=self.robot_did,
                 resource=resource,
                 signer=self._signer,
                 parent_credential=grant,
                 publish=False,
-                extra={"argumentsSha256": _arguments_digest(args)},
+                extra=extra,
+                valid_seconds=ORDER_SECONDS,
             )
         except ValueError as exc:
             text = str(exc)
-            return "tool_not_granted" if "'action'" in text else "grant_not_verified"
+            return ("tool_not_granted" if "'action'" in text else "grant_not_verified"), None
         if credential is None:
-            return "grant_not_verified"
+            return "grant_not_verified", None
         outcome = vouch.verify(
             credential,
             trusted_root=self._trust,
@@ -685,83 +1173,209 @@ class RobotTools:
             now=self._now(),
         )
         if not outcome.valid:
-            return "grant_not_verified"
-        return None
+            return "grant_not_verified", None
+        return None, credential
 
-    def _point(self, tool: _Tool, args: Dict[str, Any]) -> Optional[List[float]]:
-        if tool.spec.position is not None:
-            return [args.get(n) for n in tool.spec.position]  # type: ignore[misc]
-        if self._where is None:
-            return None
-        try:
-            here = list(self._where())
-        except Exception:  # noqa: BLE001 - no position, no move
-            return None
-        return here
-
-    def _physical(self, tool: _Tool, args: Dict[str, Any], key: str) -> Any:
-        value = getattr(tool.spec, key)
+    def _amount(self, value: Any, args: Dict[str, Any]) -> Any:
         if isinstance(value, str):
             return args.get(value)
+        if isinstance(value, tuple):
+            parts = [args.get(n) for n in value]
+            if not all(_finite(p) for p in parts):
+                return float("nan")
+            return math.sqrt(sum(float(p) ** 2 for p in parts))
         return value
 
-    def _check_area(self, tool: _Tool, args: Dict[str, Any], cid: str) -> Optional[RobotDecision]:
+    def _resolved(self, tool: _Tool, checked: _Checked, cid: str) -> Dict[str, Any]:
+        """The world values for a tool whose arguments are image points."""
+        if self._resolve is None:
+            raise self._no(tool, cid, "no_resolver")
+        try:
+            got = self._resolve(tool.name, dict(checked.args))
+            world = dict(got) if isinstance(got, Mapping) else None
+        except Exception:  # noqa: BLE001 - a resolver that fails resolves nothing
+            world = None
+        point = world.get("point") if world else None
+        out: Dict[str, Any] = {}
+        if isinstance(point, (list, tuple)) and len(point) == 3:
+            out["point"] = [_number(v) for v in point]
+        if "point" not in out or None in out["point"]:
+            raise self._no(tool, cid, "bad_resolution")
+        for key in ("force_n", "speed_mps"):
+            if world is not None and key in world:
+                out[key] = _number(world[key])
+                if out[key] is None:
+                    raise self._no(tool, cid, "bad_resolution")
+        checked.world = out
+        return out
+
+    def _check_area(self, tool: _Tool, checked: _Checked, cid: str) -> None:
         from vouch.profiles.robotics.capability import PhysicalAction, check_physical_action
         from vouch.profiles.robotics.geoscope import geoscope_permits, verify_geoscoped_grant
 
         ok, subject = verify_geoscoped_grant(self._grant["areaGrant"], self._trust, now=self._now())
         if not ok or not isinstance(subject, dict) or subject.get("id") != self.robot_did:
-            return self._refuse(tool.name, cid, "area_not_verified")
-        point = self._point(tool, args)
+            raise self._no(tool, cid, "area_not_verified")
+        if tool.spec.instruction:
+            # The robot's own controller checks each motor command against the
+            # signed order (check_motor_command); there is no point here.
+            return
+        args = checked.args
+        world: Dict[str, Any] = {}
+        if tool.spec.image_points:
+            world = self._resolved(tool, checked, cid)
+            point: Optional[List[Any]] = world["point"]
+        elif tool.spec.position is not None:
+            point = [args.get(n) for n in tool.spec.position]
+        else:
+            try:
+                point = [_number(v) for v in self._where()] if self._where is not None else None
+            except Exception:  # noqa: BLE001 - no position, no move
+                point = None
         if (
             point is None
             or len(point) != 3
             or not all(_finite(v) for v in point)
             or not geoscope_permits(subject, point)
         ):
-            return self._refuse(tool.name, cid, "outside_area")
+            raise self._no(tool, cid, "outside_area")
         scope = subject.get("physicalScope")
         if scope is None:
-            return None
+            return
         near = self._near_humans() if self._near_humans is not None else None
         zone = args.get(tool.spec.zone) if tool.spec.zone else None
         if zone is None and self._zone is not None:
             zone = self._zone()
-        action = PhysicalAction(
-            force_n=self._physical(tool, args, "force"),
-            speed_mps=self._physical(tool, args, "speed"),
-            near_humans=near if isinstance(near, bool) else None,
-            zone=zone,
-            time_hm=self._now().astimezone().strftime("%H:%M"),
+        force = world["force_n"] if "force_n" in world else self._amount(tool.spec.force, args)
+        speed = world["speed_mps"] if "speed_mps" in world else self._amount(tool.spec.speed, args)
+        result = check_physical_action(
+            scope,
+            PhysicalAction(
+                force_n=force,
+                speed_mps=speed,
+                near_humans=near if isinstance(near, bool) else None,
+                zone=zone,
+                time_hm=self._now().astimezone().strftime("%H:%M"),
+            ),
         )
-        result = check_physical_action(scope, action)
         if not result.ok:
             reasons = list(result.reasons)
-            return self._refuse(
-                tool.name, cid, "over_limits", "; ".join(reasons), ["over_limits"] + reasons
+            raise _Refused(
+                self._refuse(
+                    tool.name, cid, "over_limits", "; ".join(reasons), ["over_limits"] + reasons
+                )
             )
-        return None
 
-    def _action_id(self, tool: str, args: Dict[str, Any], cid: str) -> str:
-        nonce = secrets.token_hex(16)
+    def _rate(self) -> Optional[Tuple[float, int]]:
+        intent = (self._grant["toolGrant"].get("credentialSubject") or {}).get("intent") or {}
+        rate = intent.get("rate") if isinstance(intent, dict) else None
+        if rate is None:
+            return None
+        try:
+            return _rate_of(rate)
+        except ValueError:
+            return (0.0, 1)  # a rate that cannot be read allows nothing
+
+    # -- "already done" ------------------------------------------------------
+
+    def _repeat_key(self, tool: _Tool, args: Dict[str, Any]) -> str:
+        return _sha256_jcs({"tool": tool.name, "arguments": args})
+
+    def _same_as_last(self, key: str) -> Optional[_Run]:
+        """The last call that ran, when it is this same call, still running or
+        done well within the window. Call with the lock held."""
+        last = self._last_run
+        if self._repeat_window <= 0 or last is None or last.key != key:
+            return None
+        if last.done.is_set() and (
+            not last.ok or self._now().timestamp() - last.finished > self._repeat_window
+        ):
+            return None
+        return last
+
+    def _already_done(self, tool: _Tool, args: Dict[str, Any]) -> Optional[_Run]:
+        """The run to answer from, when this call already ran (or is running).
+        Waits for a run in progress to end."""
+        key = self._repeat_key(tool, args)
+        with self._lock:
+            last = self._same_as_last(key)
+        if last is None:
+            return None
+        last.done.wait()
+        return last if last.ok else None
+
+    def _repeat(
+        self, tool: _Tool, cid: str, checked: _Checked, earlier: _Run
+    ) -> Tuple[RobotDecision, Any, bool]:
+        """Answer a call that already ran with what the first run returned."""
+        earlier.done.wait()
+        if not earlier.ok:
+            decision = self._refuse(tool.name, cid, "superseded")
+            self._try_record(decision, checked.args)
+            return decision, None, False
+        decision = RobotDecision(tool.name, ALREADY_DONE, call_id=cid)
+        self._try_record(decision, checked.args)
+        return decision, earlier.result, True
+
+    # -- the last check before the robot moves -------------------------------
+
+    def _gate(
+        self, tool: _Tool, cid: str, checked: _Checked, generation: int
+    ) -> Tuple[_Run, Optional[_Run]]:
+        """The last check, made at once with marking the call as running: it
+        was not replaced, it did not run a moment ago, and the rate allows it."""
+        rate = self._rate()
+        now = self._now().timestamp()
+        key = self._repeat_key(tool, checked.args)
+        with self._lock:
+            if self._replaced(generation, cid):
+                raise self._no(tool, cid, "superseded")
+            earlier = self._same_as_last(key)
+            if earlier is not None:
+                return earlier, earlier
+            if rate is not None:
+                limit, window = rate
+                while self._calls and now - self._calls[0] >= window:
+                    self._calls.popleft()
+                if len(self._calls) + 1 > limit:
+                    raise self._no(tool, cid, "rate_limited")
+                self._calls.append(now)
+            run = _Run(key, threading.Event())
+            self._last_run = run
+        return run, None
+
+    # -- a person's approval -------------------------------------------------
+
+    def _action_id(self, tool: str, args: Dict[str, Any], cid: str, expires: str) -> str:
         body = {
             "robot": self.robot_did,
             "tool": tool,
-            "arguments": args,
+            "argumentsSha256": _sha256_jcs(args),
+            "grantSha256": self._grant_digest,
             "callId": cid,
-            "nonce": nonce,
+            "nonce": secrets.token_hex(16),
+            "expires": expires,
         }
-        digest = hashlib.sha256(canonicalize(body)).hexdigest()
-        return f"urn:vouch:robot-call:{digest}"
+        return f"urn:vouch:robot-call:{_sha256_jcs(body)}"
 
-    def _ask_approval(self, tool: _Tool, args: Dict[str, Any], cid: str) -> RobotDecision:
+    def _ask_approval(
+        self, tool: _Tool, args: Dict[str, Any], cid: str, generation: int
+    ) -> List[str]:
         from vouch.profiles.robotics.physical_quorum import verify_action_authorization
 
+        deadline = time.monotonic() + self._timeout
+        expires_at = self._now() + timedelta(seconds=self._timeout)
+        expires = expires_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         request = RobotApprovalRequest(
-            tool.name, dict(args), self._action_id(tool.name, args, cid), self.robot_did
+            tool.name,
+            dict(args),
+            self._action_id(tool.name, args, cid, expires),
+            self.robot_did,
+            cid,
+            expires,
         )
         answer: List[Any] = []
-        done = threading.Event()
+        wake = threading.Event()
 
         def ask() -> None:
             try:
@@ -769,19 +1383,33 @@ class RobotTools:
             except Exception:  # noqa: BLE001 - no answer is a refusal
                 answer.append(None)
             finally:
-                done.set()
+                wake.set()
 
-        threading.Thread(target=ask, name="vouch-approval", daemon=True).start()
-        if not done.wait(self._timeout) or not answer or answer[0] is None:
-            return self._refuse(tool.name, cid, "no_approval")
+        with self._lock:
+            self._waiting.add(wake)
+        try:
+            threading.Thread(target=ask, name="vouch-approval", daemon=True).start()
+            while not answer:
+                left = deadline - time.monotonic()
+                if left <= 0 or self._replaced(generation, cid):
+                    break
+                wake.wait(left)
+                wake.clear()
+        finally:
+            with self._lock:
+                self._waiting.discard(wake)
+        if self._replaced(generation, cid):
+            raise self._no(tool, cid, "superseded")
+        if not answer or answer[0] is None or time.monotonic() > deadline:
+            raise self._no(tool, cid, "no_approval")
         approvals = answer[0]
         if isinstance(approvals, dict):
             approvals = [approvals]
         if not isinstance(approvals, list) or not approvals:
-            return self._refuse(tool.name, cid, "no_approval")
+            raise self._no(tool, cid, "no_approval")
         with self._lock:
             if request.action_id in self._used_actions:
-                return self._refuse(tool.name, cid, "approval_not_valid")
+                raise self._no(tool, cid, "approval_not_valid")
             try:
                 ok, who = verify_action_authorization(
                     approvals,
@@ -795,9 +1423,93 @@ class RobotTools:
             except Exception:  # noqa: BLE001 - an approval that cannot be read does not count
                 ok, who = False, []
             if not ok:
-                return self._refuse(tool.name, cid, "approval_not_valid")
+                raise self._no(tool, cid, "approval_not_valid")
             self._used_actions.add(request.action_id)
-        return RobotDecision(tool.name, APPROVED, approvers=list(who), call_id=cid)
+        return list(who)
+
+    # -- messages from other robots ------------------------------------------
+
+    def read_peer_message(self, message: Any) -> Optional[str]:
+        """The text of a signed message from another robot, or None.
+
+        The message (from :func:`robot_peer_message`) is accepted only when
+        it comes from a robot in ``peers=``, is addressed to this robot, was
+        signed in the last two minutes, was not seen before and its text was
+        not changed. The robot then signs its own acceptance (a custody
+        hand-off, checked in the core with ``verify_handoff``). Every message,
+        accepted or not, goes into the audit trail. Pass the text on to the
+        Live session only when this returns it.
+        """
+        from vouch.profiles.robotics.custody import build_handoff, verify_handoff
+
+        if not self._peers:
+            raise ValueError("give peers= (the DIDs and keys of robots that may message this one)")
+        sender = None
+        text = message.get("text") if isinstance(message, dict) else None
+        try:
+            if not isinstance(message, dict) or message.get("type") != ROBOT_PEER_MESSAGE_TYPE:
+                raise ValueError("not a peer message")
+            nonce, release = message.get("nonce"), message.get("release")
+            if not isinstance(text, str) or not isinstance(nonce, str) or not nonce:
+                raise ValueError("no text")
+            if not isinstance(release, dict):
+                raise ValueError("no release")
+            sender = release.get("issuer")
+            if sender not in self._peers:
+                raise ValueError("not a known robot")
+            task_id = _peer_task_id(text, nonce)
+            now = self._now()
+            signed_at = datetime.fromisoformat(
+                str(release.get("validFrom", "")).replace("Z", "+00:00")
+            )
+            age = (now - signed_at).total_seconds()
+            if age > PEER_MESSAGE_SECONDS or age < -5:
+                raise ValueError("too old")
+            handoff = build_handoff(
+                self._signer,
+                task_id=task_id,
+                from_actor=sender,
+                to_actor=self.robot_did,
+                release=release,
+                valid_seconds=PEER_MESSAGE_SECONDS,
+            )
+            ok, _ = verify_handoff(
+                handoff,
+                {self.robot_did: self._signer.get_public_key_jwk()},
+                task_id=task_id,
+                releaser_public_key={sender: self._peers[sender]},
+                require_release=True,
+                from_actor=sender,
+                to_actor=self.robot_did,
+                now=now,
+            )
+            if not ok:
+                raise ValueError("not verified")
+            moment = self._now().timestamp()
+            with self._lock:
+                for seen, at in list(self._seen_peers.items()):
+                    if moment - at > 2 * PEER_MESSAGE_SECONDS:
+                        del self._seen_peers[seen]
+                if task_id in self._seen_peers:
+                    raise ValueError("seen before")
+                self._seen_peers[task_id] = moment
+        except Exception:  # noqa: BLE001 - a message that does not check out is dropped
+            self._try_peer_record(sender, REFUSED, text)
+            return None
+        self._try_peer_record(sender, ACCEPTED, text)
+        return text
+
+    def _try_peer_record(self, sender: Any, decision: str, text: Any) -> None:
+        try:
+            self.trail.append(
+                "peer_message",
+                actor=self.robot_did,
+                resource=sender if isinstance(sender, str) else None,
+                decision=decision,
+                metadata={"textSha256": _sha256_jcs(text if isinstance(text, str) else "")},
+            )
+        except Exception:  # noqa: BLE001 - a dropped message stays dropped
+            pass
 
     # -- the record ----------------------------------------------------------
 
@@ -806,7 +1518,13 @@ class RobotTools:
         res = intent.get("resource") if isinstance(intent, dict) else None
         return res if isinstance(res, str) else None
 
-    def _record(self, decision: RobotDecision, arguments: Any) -> None:
+    def _try_record(self, decision: RobotDecision, arguments: Any) -> None:
+        try:
+            self._record(decision, arguments, None)
+        except Exception:  # noqa: BLE001 - a refusal stands even when not written
+            pass
+
+    def _record(self, decision: RobotDecision, arguments: Any, checked: Optional[_Checked]) -> None:
         try:
             shown_args = json.loads(json.dumps(arguments, default=str, allow_nan=False))
         except (TypeError, ValueError):
@@ -820,6 +1538,10 @@ class RobotTools:
             meta["why"] = decision.words
         if decision.approvers:
             meta["approvers"] = decision.approvers
+        if checked is not None and checked.world is not None:
+            meta["world"] = json.dumps(checked.world, sort_keys=True, separators=(",", ":"))
+        if checked is not None and checked.order is not None:
+            meta["orderId"] = checked.order.get("id")
         self.trail.append(
             decision.tool,
             actor=self.robot_did,
@@ -841,16 +1563,23 @@ class RobotTools:
         list of ``FunctionResponse`` to send back with
         ``session.send_tool_response(function_responses=...)``. A
         ``FunctionCall`` (from a plain ``generate_content`` answer) works too.
+        A ``tool_call_cancellation`` message (it has ``ids``) marks those
+        calls replaced and returns an empty list.
         """
         types = _genai_types()
         calls = getattr(tool_call, "function_calls", None)
+        if calls is None and isinstance(getattr(tool_call, "ids", None), list):
+            self.supersede(tool_call.ids)
+            return []
         if calls is None:
             calls = [tool_call]
+        with self._lock:
+            generation = self._generation
         out = []
         for fc in calls or []:
             name = getattr(fc, "name", None)
             cid = getattr(fc, "id", None)
-            response = self.call(name, getattr(fc, "args", None), call_id=cid)
+            response = self._call(name, getattr(fc, "args", None), cid, generation)
             out.append(types.FunctionResponse(id=cid, name=name, response=response))
         return out
 
@@ -877,14 +1606,28 @@ def guard_robot_tools(
         robot: the robot's Signer (its DID is the grant's holder).
         grant: the robot's grant from :func:`issue_robot_grant`.
         trust: ``{did: key}`` of the operators whose grants the robot accepts.
-        **options: ``where`` (the robot's position), ``near_humans``, ``zone``,
-            ``approve`` and ``approvers`` with ``threshold`` and
-            ``approval_timeout`` (seconds, default 60), ``trail`` (an
-            AuditTrail or a file path) and ``clock``. See :class:`RobotTools`.
+        **options:
+
+            - ``where``, ``near_humans``, ``zone``: where the robot is, whether
+              a person is near, which zone it is in;
+            - ``resolve``: turns a tool's image points into meters
+              (``resolve(tool_name, args)`` returns ``{"point": [x, y, z]}``,
+              plus ``force_n`` or ``speed_mps`` when it knows them);
+            - ``approve``, ``approvers``, ``threshold``, ``approval_timeout``
+              (seconds, default 60): a person's approval;
+            - ``stops`` with ``stop_authorities`` and ``fleet``: emergency stops;
+            - ``status_lists``: fetches a status list by its URL, for grants
+              that can be revoked;
+            - ``heartbeat``: returns the robot's latest signed heartbeat;
+            - ``peers``: robots that may send this one messages;
+            - ``repeat_window``: seconds in which the same call, sent again,
+              is answered from the first run instead of moving twice;
+            - ``trail`` (an AuditTrail or a file path) and ``clock``.
 
     Returns:
         A :class:`RobotTools`: ``.tools`` are the wrapped functions,
         ``.call(name, args)`` checks and runs one call, ``.respond(tool_call)``
-        answers a Live API tool call, and ``.signed_record()`` signs the trail.
+        answers a Live API tool call, ``.supersede()`` replaces waiting calls,
+        and ``.signed_record()`` signs the trail.
     """
     return RobotTools(tools, robot=robot, grant=grant, trust=trust, **options)

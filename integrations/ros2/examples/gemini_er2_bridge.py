@@ -29,7 +29,25 @@ one per line: ``{"id": "c1", "name": "navigate", "args": {"x": 1, "y": 2}}``.
 Each answer goes out as a JSON line on stdout, ready to hand back to ER 2 as
 the function response. A grip publishes its approval request on
 ``vouch/approval_request`` and waits for a signed approval on
-``vouch/approval``.
+``vouch/approval``. A line ``{"supersede": true}`` (send it when the app gives
+ER 2 new text or speech, or reconnects) drops any call still waiting, so a
+late approval never moves the robot.
+
+``run_instruction(instruction)`` hands a plain-language step to the robot's
+own controller (a vision-language-action model node). That takes two layers:
+
+  * the model side: the call is checked like any other, then signed together
+    with the robot's work area and limits. The bridge publishes the
+    instruction and that signed order on ``vouch/instruction``;
+  * the robot side: the controller asks to move by publishing each motor
+    command on ``vouch/motor_command_request``. The bridge checks it against
+    the signed order with ``check_motor_command`` and passes it on to
+    ``vouch/motor_command`` only when it fits. A command that does not fit is
+    dropped and logged.
+
+Vouch Protocol is the permission and record layer. It is not collision
+avoidance and not a safety-rated controller: keep the robot's own emergency
+stop and safety controller in place.
 
     python3 gemini_er2_bridge.py --config bridge.json < calls.jsonl
 
@@ -51,7 +69,12 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from std_msgs.msg import String
 from vouch import Signer
-from vouch.integrations.gemini_robotics import guard_robot_tools, robot_tool
+from vouch.integrations.gemini_robotics import (
+    check_motor_command,
+    current_robot_order,
+    guard_robot_tools,
+    robot_tool,
+)
 
 GOAL_SECONDS = 60.0
 APPROVAL_SECONDS = 120.0
@@ -69,13 +92,19 @@ def _wait(future, seconds):
 class Er2Bridge(Node):
     """Turns checked ER 2 function calls into ROS 2 action goals."""
 
-    def __init__(self):
+    def __init__(self, robot_did, trust):
         super().__init__('vouch_er2_bridge')
+        self.robot_did = robot_did
+        self.trust = trust
         self.nav = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.gripper = ActionClient(self, GripperCommand, 'gripper_cmd')
         self.requests = self.create_publisher(String, 'vouch/approval_request', 10)
+        self.instructions = self.create_publisher(String, 'vouch/instruction', 10)
+        self.motors = self.create_publisher(String, 'vouch/motor_command', 10)
         self.create_subscription(String, 'vouch/approval', self._on_approval, 10)
+        self.create_subscription(String, 'vouch/motor_command_request', self._on_motor_command, 10)
         self.position = [0.0, 0.0, 0.0]
+        self.order = None
         self._approvals = {}
         self._arrived = threading.Condition()
 
@@ -111,7 +140,37 @@ class Er2Bridge(Node):
             result = self._send(self.gripper, goal).result
             return 'holding' if result.stalled or result.reached_goal else 'closed on nothing'
 
-        return [navigate, grip]
+        @robot_tool(instruction='instruction')
+        def run_instruction(instruction: str) -> str:
+            """Hand one plain-language step to the robot's own controller."""
+            self.order = current_robot_order()
+            message = {'instruction': instruction, 'order': self.order}
+            self.instructions.publish(String(data=json.dumps(message)))
+            return 'the controller started the step'
+
+        return [navigate, grip, run_instruction]
+
+    def _on_motor_command(self, msg):
+        """Check one motor command from the controller against the signed order."""
+        try:
+            command = json.loads(msg.data)
+            check = check_motor_command(
+                self.order,
+                robot=self.robot_did,
+                trust=self.trust,
+                point=command['point'],
+                force_n=command.get('force_n'),
+                speed_mps=command.get('speed_mps'),
+                near_humans=command.get('near_humans'),
+                zone=command.get('zone'),
+            )
+        except (ValueError, KeyError, TypeError):
+            self.get_logger().warning('dropped a motor command that could not be read')
+            return
+        if not check.ok:
+            self.get_logger().warning(f'dropped a motor command: {check.reasons}')
+            return
+        self.motors.publish(String(data=msg.data))
 
     def _on_approval(self, msg):
         try:
@@ -130,6 +189,8 @@ class Er2Bridge(Node):
             'robotDid': request.robot_did,
             'tool': request.tool,
             'arguments': request.arguments,
+            'callId': request.call_id,
+            'expires': request.expires,
         }
         self.requests.publish(String(data=json.dumps(asked)))
         with self._arrived:
@@ -151,7 +212,7 @@ def main():
     robot = Signer(private_key=json.dumps(key), did=config['robotDid'])
 
     rclpy.init()
-    bridge = Er2Bridge()
+    bridge = Er2Bridge(config['robotDid'], config['trust'])
     executor = MultiThreadedExecutor()
     executor.add_node(bridge)
     threading.Thread(target=executor.spin, daemon=True).start()
@@ -171,6 +232,9 @@ def main():
             if not line.strip():
                 continue
             call = json.loads(line)
+            if call.get('supersede'):
+                robot_tools.supersede()
+                continue
             response = robot_tools.call(call.get('name'), call.get('args'), call_id=call.get('id'))
             answer = {'id': call.get('id'), 'name': call.get('name'), 'response': response}
             print(json.dumps(answer), flush=True)

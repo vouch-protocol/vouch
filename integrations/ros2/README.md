@@ -467,6 +467,20 @@ a `nav2_msgs/action/NavigateToPose` or `control_msgs/action/GripperCommand`
 goal. A refused call sends no goal, and its plain-words refusal goes back to
 the model. See [the integration guide](../../docs/integrations/gemini-robotics.md).
 
+When ER 2 hands a step to the robot's own controller in plain words
+(`run_instruction`), the check happens on both sides. The bridge checks the
+call and publishes the instruction with a signed order on `vouch/instruction`.
+The controller then asks to move by publishing each motor command on
+`vouch/motor_command_request`. The bridge checks it against the order with
+`check_motor_command` (inside the work area, within the force and speed
+limits) and passes it on to `vouch/motor_command` only when it fits. Send
+`{"supersede": true}` on stdin when the app gives ER 2 new text or speech, or
+reconnects: a call still waiting for approval is then dropped.
+
+Vouch Protocol is the permission and record layer. It is not collision
+avoidance and not a safety-rated controller, so keep the robot's own
+emergency stop and safety controller in place.
+
 ## Checking a black box afterwards
 
 `blackbox.log_path` is JSONL, one entry per line. The chain can be checked

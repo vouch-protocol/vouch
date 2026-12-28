@@ -1,6 +1,6 @@
 {
- "description": "What the Gemini Robotics guard answers for each function call. Parties are Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers '<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); 'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its arguments' default values. A step's approval says what the approve function returns: approve (the person approves this call), none (no answer), reject (the person says no), stranger (someone not listed approves), otherCall (an approval for another action id), otherRobot (for another robot), repeat (the approval of the step before).",
- "version": "1.0",
+ "description": "What the Gemini Robotics guard answers for each function call. Parties are Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers '<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); 'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its arguments' default values. A step's approval says what the approve function returns: approve (the person approves this call), none (no answer), reject (the person says no), stranger (someone not listed approves), otherCall (an approval for another action id), otherRobot (for another robot), repeat (the approval of the step before), supersede (new text or speech comes while the person decides: supersede() is called, then the person approves). A case's 'stops' names the emergency stops seen (the operator is the only stop authority) and 'fleet' the fleet names the robot answers to; 'heartbeat' names the latest heartbeat (none: there is none); 'statusList' names the list the status fetch returns (left out: no fetch is given); 'resolve' is what the image-point resolver returns ('nan': a point whose first number is NaN; left out: no resolver); 'repeatWindow' is the repeat window in seconds.",
+ "version": "2.0",
  "parties": {
   "operator": {
    "seed": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
@@ -81,6 +81,41 @@
     "force": 0,
     "speed": 0
    }
+  },
+  {
+   "name": "pick_at",
+   "parameters": {
+    "point": "array",
+    "label": "string"
+   },
+   "robotTool": {
+    "imagePoints": true,
+    "force": 0,
+    "speed": 0.1
+   }
+  },
+  {
+   "name": "run_instruction",
+   "parameters": {
+    "instruction": "string"
+   },
+   "robotTool": {
+    "instruction": "instruction"
+   }
+  },
+  {
+   "name": "drive",
+   "parameters": {
+    "vx": "number",
+    "vy": "number"
+   },
+   "robotTool": {
+    "force": 0,
+    "speed": [
+     "vx",
+     "vy"
+    ]
+   }
   }
  ],
  "grants": {
@@ -91,14 +126,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:905e32b2-b937-4434-84dc-4fbc41a776d8",
+    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -106,7 +141,10 @@
       "action": [
        "move_arm",
        "grip",
-       "open_gripper"
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
       ],
       "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
       "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -120,10 +158,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2gJCVN9TXfU8scFyaeaLwE3P8k2UHZKKS6PRH6aJuoyNuWwF2ZZdUhr68hEixnr6dMeotAieauTsdPeEK3DSGYbG"
+     "proofValue": "zX6JsiqxDaNgdDiK1QB6V6jQir2ie432gqHUXfaTy7Kqck1iArSE8AkTzjdimjuXLcRdBpv5yY2rPRf1Rug9VxY6"
     }
    },
    "areaGrant": {
@@ -136,8 +174,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-1",
@@ -166,10 +204,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2KBL1v53NLXKJxok9Yq7rQZwwySQ9LoSAqeBvC3d5eWhTxUnaZmHaKfEGSbkctFZvg8tUqjptHRRof5K9ez7eoeX"
+     "proofValue": "zeijEEVxxycG8SUDmJrMkGXzQrycVJoZDGbttGBRVMetcNWcQMbHhnig4fJC7EsDrdri5VmomB66Q3gqRfoib5nk"
     }
    }
   },
@@ -180,14 +218,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:8e28a40a-c431-4356-a9c1-972207264e9d",
+    "id": "urn:uuid:abf2aecb-aeaa-492b-8cd0-03d5256de8aa",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -205,10 +243,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z4a84ZECAKgAg9y12hpnRjM6wHXEtnMyY8L9ErjjNAt3kebVp1QJFx1ChxCcTbPXyfQd7bbyocmM5s2JPTRvMaNjF"
+     "proofValue": "z5T3eUMX8jdAUJaMEcdY3j6qFGgTQo1tWZ7Edk9oJscKnxbxyFEE4UbbLPnSC2WrLBvxSE6rbdY4ETkbZcYuJzh42"
     }
    },
    "areaGrant": {
@@ -221,8 +259,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-near-people",
@@ -252,10 +290,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z37auZTeGBb8S4JvDrZ5W46gJVfvm73YjzKetXkp2vbZQr7zQT6KT4Dw5mbVyFDAKbZyk9nmTkoafnNVzXnfn7gft"
+     "proofValue": "z2oLexHDCtukCYBnw4qMAj8bkFE9sojCWDSitfNM6Wn3qynzY9g7NQrVGKecUCZT4KSyV2pWKEFdT8LynoxqQuY6y"
     }
    }
   },
@@ -266,14 +304,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:905e32b2-b937-4434-84dc-4fbc41a776d8",
+    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -281,7 +319,10 @@
       "action": [
        "move_arm",
        "grip",
-       "open_gripper"
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
       ],
       "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
       "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -295,10 +336,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2gJCVN9TXfU8scFyaeaLwE3P8k2UHZKKS6PRH6aJuoyNuWwF2ZZdUhr68hEixnr6dMeotAieauTsdPeEK3DSGYbG"
+     "proofValue": "zX6JsiqxDaNgdDiK1QB6V6jQir2ie432gqHUXfaTy7Kqck1iArSE8AkTzjdimjuXLcRdBpv5yY2rPRf1Rug9VxY6"
     }
    },
    "areaGrant": {
@@ -355,14 +396,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:905e32b2-b937-4434-84dc-4fbc41a776d8",
+    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -370,7 +411,10 @@
       "action": [
        "move_arm",
        "grip",
-       "open_gripper"
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
       ],
       "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
       "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -384,10 +428,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2gJCVN9TXfU8scFyaeaLwE3P8k2UHZKKS6PRH6aJuoyNuWwF2ZZdUhr68hEixnr6dMeotAieauTsdPeEK3DSGYbG"
+     "proofValue": "zX6JsiqxDaNgdDiK1QB6V6jQir2ie432gqHUXfaTy7Kqck1iArSE8AkTzjdimjuXLcRdBpv5yY2rPRf1Rug9VxY6"
     }
    },
    "areaGrant": {
@@ -400,8 +444,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
      "grantId": "urn:vouch:test:cell-other",
@@ -430,10 +474,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2jq7he2LcxKFTUxywWuHgeYbNoFtKyMSPSqf5UjNJsM51zC1Dgt5sQY6BKp9cRCmC26NU24qHzo25S2iKCEtfQN3"
+     "proofValue": "zaAkWVSGuTnxuumntvE8vmxUpGQiqHR462aWZSrE92NL8GERMnPhCPea5TnHXudAanW25KMGW9Vb8o4EXDcbpYQT"
     }
    }
   },
@@ -444,14 +488,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:905e32b2-b937-4434-84dc-4fbc41a776d8",
+    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -459,7 +503,10 @@
       "action": [
        "move_arm",
        "grip",
-       "open_gripper"
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
       ],
       "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
       "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -473,10 +520,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2gJCVN9TXfU8scFyaeaLwE3P8k2UHZKKS6PRH6aJuoyNuWwF2ZZdUhr68hEixnr6dMeotAieauTsdPeEK3DSGYbG"
+     "proofValue": "zX6JsiqxDaNgdDiK1QB6V6jQir2ie432gqHUXfaTy7Kqck1iArSE8AkTzjdimjuXLcRdBpv5yY2rPRf1Rug9VxY6"
     }
    },
    "areaGrant": {
@@ -489,8 +536,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-1",
@@ -519,10 +566,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2KBL1v53NLXKJxok9Yq7rQZwwySQ9LoSAqeBvC3d5eWhTxUnaZmHaKfEGSbkctFZvg8tUqjptHRRof5K9ez7eoeX"
+     "proofValue": "zeijEEVxxycG8SUDmJrMkGXzQrycVJoZDGbttGBRVMetcNWcQMbHhnig4fJC7EsDrdri5VmomB66Q3gqRfoib5nk"
     }
    }
   },
@@ -533,14 +580,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:905e32b2-b937-4434-84dc-4fbc41a776d8",
+    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -549,6 +596,9 @@
        "move_arm",
        "grip",
        "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive",
        "navigate"
       ],
       "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -563,10 +613,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2gJCVN9TXfU8scFyaeaLwE3P8k2UHZKKS6PRH6aJuoyNuWwF2ZZdUhr68hEixnr6dMeotAieauTsdPeEK3DSGYbG"
+     "proofValue": "zX6JsiqxDaNgdDiK1QB6V6jQir2ie432gqHUXfaTy7Kqck1iArSE8AkTzjdimjuXLcRdBpv5yY2rPRf1Rug9VxY6"
     }
    },
    "areaGrant": {
@@ -579,8 +629,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-1",
@@ -609,10 +659,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2KBL1v53NLXKJxok9Yq7rQZwwySQ9LoSAqeBvC3d5eWhTxUnaZmHaKfEGSbkctFZvg8tUqjptHRRof5K9ez7eoeX"
+     "proofValue": "zeijEEVxxycG8SUDmJrMkGXzQrycVJoZDGbttGBRVMetcNWcQMbHhnig4fJC7EsDrdri5VmomB66Q3gqRfoib5nk"
     }
    }
   },
@@ -623,14 +673,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:3ee861e2-9d0f-4a46-98bc-65255a41a3b5",
+    "id": "urn:uuid:43db4cd5-38c0-4d13-a27c-226411ea3dd5",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
      "vouchVersion": "1.0",
@@ -648,10 +698,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z37XSCs1annjLAeMN7d5AcgrDXZejcqi82LA8JwU7tQ1AqobxgwbqEmLJs8P4ciGp46rdNeGTkR4icACBvxDWp5ev"
+     "proofValue": "z3dt74Wvwp3HyiNPVcevFxix8z8rQvQLo245y3prgJAUKFxpPYi937Di2G413jyVoNebEg6ErwLji4gQMfZv8WqFA"
     }
    },
    "areaGrant": {
@@ -664,8 +714,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
-    "validFrom": "2026-12-28T13:35:40Z",
-    "validUntil": "2046-12-23T13:35:40Z",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-stranger",
@@ -694,11 +744,462 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:35:40Z",
+     "created": "2026-12-28T13:57:49Z",
      "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z3uAdAL1PnsTCPAFxmMcziyk8n5kUMgrq93BDN1c2xdJqxyvCzqgAwYpyYM4T2s8jRQa7RWxxHzxpQu4ZPTDztcjL"
+     "proofValue": "z2Xh1HAoTvBGk3xDHVi4snb4dJcd8bRCNN58gUp9nwKgLG8UGv8brYpzD5Khkn6epm9FFMWHUBYLijAYVdEEPXiSj"
     }
+   }
+  },
+  "rateTwoAnHour": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:edaf282f-ca7d-4764-8a5f-d3db5af5edbf",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "rate": {
+       "limit": 2,
+       "window": "PT1H"
+      }
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:57:49Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z4Y3RSqGbgGECAoRNvodafxpHURr45G1b5aM2y7iSGoyCQmUg9Dx6yDLH3SQNtNHwiZp7tNEjSNjxVvNJSVPFiwJ9"
+    }
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-rate",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:57:49Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "z3KnwjBQXEvtungknUpMcJu695mM4bq8jjcU5VrMB7azFPAzzfYi3KeVbZqorAUhCAZsG1dGoaMAeoFUzk82o3QMv"
+    }
+   }
+  },
+  "revocable": {
+   "type": "RobotToolGrant",
+   "toolGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
+    "type": [
+     "VerifiableCredential",
+     "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "vouchVersion": "1.0",
+     "intent": {
+      "action": [
+       "move_arm",
+       "grip",
+       "open_gripper",
+       "pick_at",
+       "run_instruction",
+       "drive"
+      ],
+      "target": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "resource": "robot/did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+     }
+    },
+    "credentialStatus": {
+     "id": "https://operator.example/status/robots/1#7",
+     "type": "BitstringStatusListEntry",
+     "statusPurpose": "revocation",
+     "statusListIndex": "7",
+     "statusListCredential": "https://operator.example/status/robots/1"
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:57:49Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "zxSwJjwEEhDVFzqUU5pYEa83xsm3eo1Bg2PsqWPDuUmGnwFY36t7TgcKAVc3oHnPGZAUvm9nEUmhK43PBwV4huQP"
+    }
+   },
+   "areaGrant": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+     "VerifiableCredential",
+     "EphemerisScopedGrantCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T13:57:49Z",
+    "validUntil": "2046-12-23T13:57:49Z",
+    "credentialSubject": {
+     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "grantId": "urn:vouch:test:cell-1",
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       1,
+       1,
+       1
+      ]
+     },
+     "physicalScope": {
+      "maxForceN": 20,
+      "maxSpeedMps": 0.5
+     }
+    },
+    "proof": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": "DataIntegrityProof",
+     "cryptosuite": "eddsa-jcs-2022",
+     "created": "2026-12-28T13:57:49Z",
+     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+     "proofPurpose": "assertionMethod",
+     "proofValue": "zeijEEVxxycG8SUDmJrMkGXzQrycVJoZDGbttGBRVMetcNWcQMbHhnig4fJC7EsDrdri5VmomB66Q3gqRfoib5nk"
+    }
+   }
+  }
+ },
+ "statusLists": {
+  "clear": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2"
+   ],
+   "id": "https://operator.example/status/robots/1",
+   "type": [
+    "VerifiableCredential",
+    "BitstringStatusListCredential"
+   ],
+   "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "validFrom": "2026-12-28T13:57:49Z",
+   "validUntil": "2046-12-23T13:57:49Z",
+   "credentialSubject": {
+    "id": "https://operator.example/status/robots/1#list",
+    "type": "BitstringStatusList",
+    "statusPurpose": "revocation",
+    "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+   },
+   "proof": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-12-28T13:57:49Z",
+    "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z3uqYGA5WViyuKyUA48ZX7YqSoQkPJFUnVxmLUH1emkY2eEjw8p6veZchmwFJVKFZ9WufqzmouvEp12TzFAFQJvVj"
+   }
+  },
+  "revoked": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2"
+   ],
+   "id": "https://operator.example/status/robots/1",
+   "type": [
+    "VerifiableCredential",
+    "BitstringStatusListCredential"
+   ],
+   "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "validFrom": "2026-12-28T13:57:49Z",
+   "validUntil": "2046-12-23T13:57:49Z",
+   "credentialSubject": {
+    "id": "https://operator.example/status/robots/1#list",
+    "type": "BitstringStatusList",
+    "statusPurpose": "revocation",
+    "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+   },
+   "proof": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-12-28T13:57:49Z",
+    "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z2n57xPbSobNCb6YAcRRagdgC5LfXnHvzcvXhZnQ8mdmJ8JqNq6574JiT1zgZaiZ2KpQYdV9sKYQXcuQcA4Wbvsrb"
+   }
+  },
+  "byStranger": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2"
+   ],
+   "id": "https://operator.example/status/robots/1",
+   "type": [
+    "VerifiableCredential",
+    "BitstringStatusListCredential"
+   ],
+   "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+   "validFrom": "2026-12-28T13:57:49Z",
+   "validUntil": "2046-12-23T13:57:49Z",
+   "credentialSubject": {
+    "id": "https://operator.example/status/robots/1#list",
+    "type": "BitstringStatusList",
+    "statusPurpose": "revocation",
+    "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+   },
+   "proof": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-12-28T13:57:49Z",
+    "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z62XeTdXBxuojuENMf88WMPUFEgNYvw1PTZvDpBEVF2La77fSeaVv52m1185ACFGrqPdBHmqpJL2AmwHwDVA4V9tc"
+   }
+  }
+ },
+ "stops": {
+  "forRobot": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": [
+    "VerifiableCredential",
+    "KillSwitchCredential"
+   ],
+   "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "validFrom": "2026-12-28T13:57:49Z",
+   "credentialSubject": {
+    "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "command": "emergency_stop",
+    "reason": "test",
+    "issuedBy": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+   },
+   "proof": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-12-28T13:57:49Z",
+    "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z21haXzXMCNyfo4KqJsB9quw3Xh8uryyeBk1PykmMXQ2ewCv88FgQ9UrhA22ZXuP7TAQiDiYnRvfavXocJiH2ki8n"
+   }
+  },
+  "forFleet": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": [
+    "VerifiableCredential",
+    "KillSwitchCredential"
+   ],
+   "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "validFrom": "2026-12-28T13:57:49Z",
+   "credentialSubject": {
+    "id": "fleet:cell-1",
+    "command": "emergency_stop",
+    "reason": "test",
+    "issuedBy": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+   },
+   "proof": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-12-28T13:57:49Z",
+    "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "zmn7oCMQBSwhhutYacZKokccMAhKxJqq8UE3JPk4nFrxogrVbLp5g2PizLDZqtgCUvMeewncWNaco5TPVdwtbmae"
+   }
+  },
+  "forAnotherRobot": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": [
+    "VerifiableCredential",
+    "KillSwitchCredential"
+   ],
+   "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+   "validFrom": "2026-12-28T13:57:49Z",
+   "credentialSubject": {
+    "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+    "command": "emergency_stop",
+    "reason": "test",
+    "issuedBy": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+   },
+   "proof": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-12-28T13:57:49Z",
+    "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z5r7qyWN3QUNUuWeDTD7DCCzYpmi6rngLRXpnBAFnEuL7NJSfUr9Q77hCCGit1DTVyNV1T6rByVFtcjsagEkJUPEU"
+   }
+  },
+  "byStranger": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": [
+    "VerifiableCredential",
+    "KillSwitchCredential"
+   ],
+   "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+   "validFrom": "2026-12-28T13:57:49Z",
+   "credentialSubject": {
+    "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "command": "emergency_stop",
+    "reason": "test",
+    "issuedBy": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+   },
+   "proof": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-12-28T13:57:49Z",
+    "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z5AwyN2B92AfQVbF587pTth3xSpv1qyeq9vS3VwxVSSHr3FHYDTRy6Gy7eux84jGw32ooYGDe8MJQg7MsXYkhkEFj"
+   }
+  }
+ },
+ "heartbeats": {
+  "stale": {
+   "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+   ],
+   "type": [
+    "VerifiableCredential",
+    "RobotHeartbeatCredential"
+   ],
+   "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+   "validFrom": "2026-01-01T00:00:00Z",
+   "credentialSubject": {
+    "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "sessionId": "urn:uuid:session-1",
+    "intervalIndex": 0,
+    "intervalSeconds": 10,
+    "motionDigest": {
+     "samples": 1,
+     "maxForceN": 1.0,
+     "maxSpeedMps": 0.1,
+     "maxSpeedNearHumansMps": 0.0,
+     "zoneBreaches": 0,
+     "breachCount": 0,
+     "withinEnvelope": true,
+     "scopeChecked": true
+    }
+   },
+   "proof": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-01-01T00:00:00Z",
+    "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z5ka1UgogmFyXwayQc64ft46jzJ2dPB1tNdTudkWRqCCpZs2Rtsq7GCZv4MW4bi86raxJMvWTMF9RtjMK3bU68qa9"
    }
   }
  },
@@ -1706,6 +2207,822 @@
        "error": "Vouch Protocol refused move_arm: the robot's signed grant does not hold now (it may have ended, or it is not signed by someone the robot trusts). The robot did not move, so plan another step."
       },
       "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an emergency stop for the robot refuses every call",
+   "stops": [
+    "forRobot"
+   ],
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "stopped"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: an emergency stop is in force for this robot. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "run_instruction",
+      "args": {
+       "instruction": "go"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "stopped"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused run_instruction: an emergency stop is in force for this robot. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an emergency stop for the robot's fleet refuses the call",
+   "stops": [
+    "forFleet"
+   ],
+   "fleet": [
+    "fleet:cell-1"
+   ],
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "stopped"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: an emergency stop is in force for this robot. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "stops for another robot or from a stranger are ignored",
+   "stops": [
+    "forAnotherRobot",
+    "byStranger",
+    "forFleet"
+   ],
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a missing or stale heartbeat is refused",
+   "heartbeat": "none",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "stale_heartbeat"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's heartbeat is missing or too old. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a heartbeat from long ago is refused",
+   "heartbeat": "stale",
+   "steps": [
+    {
+     "call": {
+      "name": "open_gripper",
+      "args": {}
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "stale_heartbeat"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused open_gripper: the robot's heartbeat is missing or too old. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a grant whose status bit is clear runs",
+   "grant": "revocable",
+   "statusList": "clear",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a revoked grant is refused",
+   "grant": "revocable",
+   "statusList": "revoked",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "revoked"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's signed grant has been revoked. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a grant whose status cannot be checked is refused",
+   "grant": "revocable",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "status_unknown"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's grant could not be checked for revocation. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a status list signed by someone else is refused",
+   "grant": "revocable",
+   "statusList": "byStranger",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "status_unknown"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's grant could not be checked for revocation. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "the signed call rate is counted, refused calls do not count",
+   "grant": "rateTwoAnHour",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 7,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "navigate",
+      "args": {
+       "x": 0.5,
+       "y": 0.5,
+       "z": 0.5
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "tool_not_granted"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused navigate: the robot's signed grant does not cover this tool. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "rate_limited"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused move_arm: the robot's grant allows no more calls right now. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "image points with no resolver are refused",
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "no_resolver"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused pick_at: its arguments are image points and there is no way to turn them into a place in the room. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "image points are checked where the resolver puts them",
+   "resolve": {
+    "point": [
+     0.4,
+     0.5,
+     0.1
+    ]
+   },
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "pick_at ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a resolver place outside the area is refused",
+   "resolve": {
+    "point": [
+     0.4,
+     0.5,
+     1.2
+    ]
+   },
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "outside_area"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused pick_at: the point is outside the robot's allowed work area. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a resolver speed past the limit is refused",
+   "resolve": {
+    "point": [
+     0.4,
+     0.5,
+     0.1
+    ],
+    "speed_mps": 0.9
+   },
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "speed_exceeded: 0.9 m/s > 0.5 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused pick_at: it is past the robot's physical limits (speed_exceeded: 0.9 m/s > 0.5 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a resolver that gives no real place is refused",
+   "resolve": "nan",
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_resolution"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused pick_at: its image points could not be turned into a place in the room. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a resolver that gives two numbers is refused",
+   "resolve": {
+    "point": [
+     0.4,
+     0.5
+    ]
+   },
+   "steps": [
+    {
+     "call": {
+      "name": "pick_at",
+      "args": {
+       "point": [
+        500,
+        2000
+       ],
+       "label": "red cup"
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "bad_resolution"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused pick_at: its image points could not be turned into a place in the room. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a hand-off instruction runs with no position",
+   "where": [
+    3,
+    3,
+    3
+   ],
+   "steps": [
+    {
+     "call": {
+      "name": "run_instruction",
+      "args": {
+       "instruction": "pick up the red cup"
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "run_instruction ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a drive is checked on the size of its velocity",
+   "steps": [
+    {
+     "call": {
+      "name": "drive",
+      "args": {
+       "vx": 0.3,
+       "vy": 0.4
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "drive ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "drive",
+      "args": {
+       "vx": 0.4,
+       "vy": 0.4
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "speed_exceeded: 0.5656854249492381 m/s > 0.5 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused drive: it is past the robot's physical limits (speed_exceeded: 0.5656854249492381 m/s > 0.5 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "drive",
+      "args": {
+       "vx": -0.6,
+       "vy": 0
+      }
+     },
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "over_limits",
+       "speed_exceeded: 0.6 m/s > 0.5 m/s"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused drive: it is past the robot's physical limits (speed_exceeded: 0.6 m/s > 0.5 m/s). The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "the same call sent again is answered without moving again",
+   "repeatWindow": 60,
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "already_done",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.6,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "without a repeat window the same call runs again",
+   "steps": [
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    },
+    {
+     "call": {
+      "name": "move_arm",
+      "args": {
+       "x": 0.2,
+       "y": 0.3,
+       "z": 0.1,
+       "speed_mps": 0.2
+      }
+     },
+     "expect": {
+      "decision": "allowed",
+      "reasons": [],
+      "response": {
+       "output": "move_arm ran"
+      },
+      "hardwareCalled": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "an approval that comes after new speech does not move the robot",
+   "steps": [
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "supersede",
+     "expect": {
+      "decision": "refused",
+      "reasons": [
+       "superseded"
+      ],
+      "response": {
+       "error": "Vouch Protocol refused grip: a newer instruction replaced it. The robot did not move, so plan another step."
+      },
+      "hardwareCalled": false
+     }
+    },
+    {
+     "call": {
+      "name": "grip",
+      "args": {
+       "force_n": 10
+      }
+     },
+     "approval": "approve",
+     "expect": {
+      "decision": "approved",
+      "reasons": [],
+      "response": {
+       "output": "grip ran"
+      },
+      "hardwareCalled": true
      }
     }
    ]

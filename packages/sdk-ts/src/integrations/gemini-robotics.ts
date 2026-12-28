@@ -7,18 +7,25 @@
  * the robot's hardware. Before a tool runs, the call is checked against the
  * robot's signed grant, in the Vouch Protocol core:
  *
- * 1. the tool is one the grant names, and the grant is signed by someone the
- *    robot trusts and has not ended;
- * 2. the point the call moves to (or the robot's own position) is inside the
- *    signed work area, and the force, speed, zone and time of day fit the
+ * 1. no trusted emergency stop is out for this robot, and its heartbeat is
+ *    fresh (when you give one);
+ * 2. the tool is one the grant names, the grant is signed by someone the
+ *    robot trusts, has not ended and has not been revoked;
+ * 3. the point the call moves to (in meters, never image pixels) is inside
+ *    the signed work area, and the force, speed, zone and time of day fit the
  *    physical limits the work area carries;
- * 3. a tool marked `needsApproval` waits for a person's signed approval of
+ * 4. the grant's call rate is not used up;
+ * 5. a tool marked `needsApproval` waits for a person's signed approval of
  *    this exact call, and is refused when none comes in time.
  *
  * A refused call never reaches the hardware. The refusal goes back to the
  * model as the function response, in plain words (the same words as every
  * Vouch Protocol SDK), so ER 2 can plan another step. Every decision goes into
  * an audit trail file.
+ *
+ * Vouch Protocol is the permission and record layer. It is not collision
+ * avoidance and it is not a safety-rated controller: keep the robot's own
+ * emergency stop, speed and force limits and safety controller in place.
  *
  * ```ts
  * import { guardRobotTools } from '@vouch-protocol-official/sdk';
@@ -29,6 +36,7 @@
  * );
  * // Plain calls: config.tools = [{ functionDeclarations: robotTools.declarations }]
  * // Live API: session.sendToolResponse({ functionResponses: await robotTools.respond(message.toolCall) })
+ * // and robotTools.supersede() whenever the app sends new text or speech, or reconnects.
  * ```
  *
  * The module never imports `@google/genai`: function calls and responses are
@@ -36,12 +44,19 @@
  * dependency.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import * as crypto from 'crypto';
 
 import { AuditTrail } from '../accountability';
+import { core } from '../core';
+import { canonicalizeToString } from '../jcs';
+import { EMERGENCY_STOP, verifyKillswitchCredential } from '../robotics/blackbox';
 import { checkPhysicalAction } from '../robotics/capability';
+import { buildHandoff, buildRelease, verifyHandoff } from '../robotics/custody';
 import { geoscopePermits, verifyGeoscopedGrant } from '../robotics/dtn';
+import { isLive, verifyRobotHeartbeat } from '../robotics/liveness';
 import { verifyActionAuthorization } from '../robotics/physical_quorum';
+import { checkRobotCredentialStatus } from '../robotics/revocation';
 import type { Signer } from '../signer';
 import type { VouchCredential } from '../types';
 import { verify } from '../verifier';
@@ -50,6 +65,12 @@ type Obj = Record<string, unknown>;
 
 /** The `type` of the small JSON object that carries a robot's two signed grants. */
 export const ROBOT_GRANT_TYPE = 'RobotToolGrant';
+/** The `type` of a signed message from one robot to another. */
+export const ROBOT_PEER_MESSAGE_TYPE = 'RobotPeerMessage';
+/** How long a signed order for a hand-off tool holds, in seconds. */
+export const ORDER_SECONDS = 300;
+/** How old a robot-to-robot message may be when it arrives, in seconds. */
+export const PEER_MESSAGE_SECONDS = 120;
 
 const NOT_MOVED = 'The robot did not move, so plan another step.';
 const POSITION_NAMES: [string, string, string] = ['x', 'y', 'z'];
@@ -57,18 +78,30 @@ const MAX_EXACT = Number.MAX_SAFE_INTEGER;
 const NUMBER_TEXT = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 const INT_TEXT = /^[+-]?\d+$/;
 
+/** A force or speed: an argument name, a fixed number, or argument names whose values are a vector's parts. */
+export type RobotAmount = string | number | string[];
+
 /** How one tool's arguments map to the physical checks. */
 export interface RobotToolSpec {
   /** The three arguments that hold the point, in meters. Default: x, y, z when the tool has all three. */
   position?: [string, string, string];
-  /** The argument with the force in newtons, or a fixed number. Default: `force_n` when the tool has it. */
-  force?: string | number;
-  /** The argument with the speed in m/s, or a fixed number. Default: `speed_mps` when the tool has it. */
-  speed?: string | number;
+  /** The argument with the force in newtons, a fixed number, or the names of a force vector's parts. Default: `force_n`. */
+  force?: RobotAmount;
+  /** The same for speed in m/s; a drive tool gives `['vx', 'vy']` and the vector's size is checked. Default: `speed_mps`. */
+  speed?: RobotAmount;
   /** The argument with the zone name. Default: `zone` when the tool has it. */
   zone?: string;
   /** Wait for a person's signed approval of each call. */
   needsApproval?: boolean;
+  /** The arguments are ER 2 image points ([y, x], 0 to 1000): `resolve` turns them into meters before any check. */
+  imagePoints?: boolean;
+  /**
+   * The argument with a plain-language instruction for the robot's own
+   * controller. The call is signed with the robot's physical limits (see
+   * {@link currentRobotOrder}), so the controller checks each motor command
+   * itself with {@link checkMotorCommand}.
+   */
+  instruction?: string;
 }
 
 /** A Gemini function declaration, as `@google/genai` writes it. */
@@ -91,13 +124,28 @@ export interface RobotToolDefinition {
   robotTool?: RobotToolSpec;
 }
 
-/** One call waiting for a person's approval. The approver signs an approval for `actionId` and `robotDid`. */
+/**
+ * One call waiting for a person's approval. The approver signs an approval for
+ * `actionId` and `robotDid`. `actionId` is a digest of the robot, the tool,
+ * the arguments, the grant, the call id, a fresh one-time value and
+ * `expires`: an approval holds for this one call and no other, and only until
+ * `expires`.
+ */
 export interface RobotApprovalRequest {
   tool: string;
   arguments: Obj;
-  /** Names this one call: a new one for every call, so an approval never covers another call. */
   actionId: string;
   robotDid: string;
+  callId: string;
+  expires: string;
+}
+
+/** What a resolver returns for a tool whose arguments are image points. */
+export interface RobotWorldValues {
+  /** The place in meters, in the work area's frame. */
+  point: number[];
+  forceN?: number;
+  speedMps?: number;
 }
 
 export interface GuardRobotToolsOptions {
@@ -115,6 +163,8 @@ export interface GuardRobotToolsOptions {
   nearHumans?: () => boolean | undefined;
   /** The zone the robot is in, for limits that list zones. */
   zone?: () => string | undefined;
+  /** Turns a tool's image points into meters. Only its answer is checked, never the pixels. */
+  resolve?: (tool: string, args: Obj) => RobotWorldValues | undefined | Promise<RobotWorldValues | undefined>;
   /** Asks a person; returns their signed approval(s), or nothing. */
   approve?: (request: RobotApprovalRequest) => unknown | Promise<unknown>;
   /** `{did: key}` of the people who may approve. */
@@ -123,6 +173,20 @@ export interface GuardRobotToolsOptions {
   threshold?: number;
   /** How long to wait for an approval, in seconds (default 60). */
   approvalTimeoutSeconds?: number;
+  /** Returns the emergency stops seen so far. Give it with `stopAuthorities`. */
+  stops?: () => Obj[] | Promise<Obj[]>;
+  /** `{did: key}` of those allowed to stop this robot. */
+  stopAuthorities?: Record<string, unknown>;
+  /** Fleet or zone names a stop may name instead of the robot's DID. */
+  fleet?: string[];
+  /** Fetches a status list by its URL, for grants that can be revoked. */
+  statusLists?: (url: string) => Obj | Promise<Obj>;
+  /** Returns the robot's latest signed heartbeat. Given, a missing or stale one refuses every call. */
+  heartbeat?: () => Obj | undefined | Promise<Obj | undefined>;
+  /** `{did: key}` of robots that may send this one messages. */
+  peers?: Record<string, unknown>;
+  /** Seconds in which the same call, sent again, is answered from the first run instead of moving twice (default 0: off). */
+  repeatWindowSeconds?: number;
   /** The clock (default: now). */
   clock?: () => Date;
 }
@@ -133,7 +197,7 @@ export type FunctionResponseBody = { output: unknown } | { error: string };
 /** What was decided for one call. */
 export interface RobotDecision {
   tool: string;
-  decision: 'allowed' | 'approved' | 'refused';
+  decision: 'allowed' | 'approved' | 'already_done' | 'refused';
   reasons: string[];
   words: string;
   approvers: string[];
@@ -142,18 +206,36 @@ export interface RobotDecision {
 
 const WHY: Record<string, string> = {
   unknown_tool: "it is not one of this robot's tools",
+  stopped: 'an emergency stop is in force for this robot',
+  stale_heartbeat: "the robot's heartbeat is missing or too old",
   tool_not_granted: "the robot's signed grant does not cover this tool",
   grant_not_verified:
     "the robot's signed grant does not hold now (it may have ended, or it is not signed by someone the robot trusts)",
+  revoked: "the robot's signed grant has been revoked",
+  status_unknown: "the robot's grant could not be checked for revocation",
   area_not_verified:
     "the robot's signed work area does not hold now (it may have ended, or it is not signed by someone the robot trusts)",
+  no_resolver: 'its arguments are image points and there is no way to turn them into a place in the room',
+  bad_resolution: 'its image points could not be turned into a place in the room',
   outside_area: "the point is outside the robot's allowed work area",
+  rate_limited: "the robot's grant allows no more calls right now",
   no_approval: 'no person approved it in time',
   approval_not_valid: 'the approval does not hold for this exact call',
+  superseded: 'a newer instruction replaced it',
   not_recorded: 'its record could not be written',
 };
 
-/** The plain sentence for a refusal code, the same in every Vouch Protocol SDK. */
+/**
+ * The plain sentence for a refusal code, the same in every Vouch Protocol SDK.
+ *
+ * @example
+ * ```ts
+ * import { robotRefusalWords } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(robotRefusalWords('grip', 'no_approval'));
+ * // Vouch Protocol refused grip: no person approved it in time. The robot did not move, so plan another step.
+ * ```
+ */
 export function robotRefusalWords(tool: string, code: string, detail = ''): string {
   let why: string;
   if (code === 'bad_arguments') why = detail;
@@ -164,8 +246,39 @@ export function robotRefusalWords(tool: string, code: string, detail = ''): stri
 
 class ArgumentProblem extends Error {}
 
+class Refused extends Error {
+  constructor(readonly decision: RobotDecision) {
+    super(decision.words);
+  }
+}
+
 function finite(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
+}
+
+function isObj(v: unknown): v is Obj {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** SHA-256 (hex) of the JCS form of `value`, the same in every SDK. */
+function sha256Jcs(value: unknown): string {
+  return crypto.createHash('sha256').update(canonicalizeToString(value), 'utf8').digest('hex');
+}
+
+/** `value` as plain JSON with every number finite, or an ArgumentProblem. */
+function plainJson(name: string, value: unknown): unknown {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new ArgumentProblem(`argument ${name} is not a finite number`);
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((v) => plainJson(name, v));
+  if (isObj(value)) {
+    const out: Obj = {};
+    for (const [k, v] of Object.entries(value)) out[k] = plainJson(name, v);
+    return out;
+  }
+  throw new ArgumentProblem(`argument ${name} is not plain JSON`);
 }
 
 /** The value the tool gets for one argument, or an ArgumentProblem in plain words. */
@@ -194,48 +307,365 @@ function coerce(name: string, kind: string | undefined, value: unknown): unknown
     if (typeof value !== 'string') throw new ArgumentProblem(`argument ${name} is not text`);
     return value;
   }
-  if (typeof value === 'number' && !Number.isFinite(value)) {
-    throw new ArgumentProblem(`argument ${name} is not a finite number`);
+  return plainJson(name, value);
+}
+
+/** Seconds in an ISO-8601 duration, read by the core; undefined when it is not one. */
+function durationSeconds(text: unknown): number | undefined {
+  if (typeof text !== 'string') return undefined;
+  try {
+    const answer = JSON.parse(core().attenuationRules(JSON.stringify({ fn: 'parseDurationSeconds', value: text })));
+    return typeof answer?.ok === 'number' ? answer.ok : undefined;
+  } catch {
+    return undefined;
   }
-  return value;
+}
+
+/** [limit, window seconds] of a signed rate, or an Error. */
+function rateOf(rate: unknown): [number, number] {
+  if (!isObj(rate)) throw new Error('rate must look like {limit: 30, window: "PT1M"}');
+  if (!finite(rate.limit) || rate.limit < 0) throw new Error('rate limit must be a number of calls, zero or more');
+  const seconds = durationSeconds(rate.window);
+  if (seconds === undefined || seconds <= 0) throw new Error('rate window must be a positive duration, such as PT1M');
+  return [rate.limit, seconds];
+}
+
+function isoSeconds(d: Date): string {
+  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+function hhmm(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+// ---------------------------------------------------------------------------
+// Orders for a robot's own controller
+// ---------------------------------------------------------------------------
+
+const ORDERS = new AsyncLocalStorage<Obj | undefined>();
+
+/**
+ * The signed order for the hand-off tool call running now, else undefined.
+ * Inside a tool marked `robotTool: { instruction: ... }`, hand this to the
+ * robot's own controller with the instruction; the controller checks each
+ * motor command against it with {@link checkMotorCommand}.
+ *
+ * @example
+ * ```ts
+ * import * as fs from 'node:fs';
+ * import * as os from 'node:os';
+ * import * as path from 'node:path';
+ * import { AgentIdentity, checkMotorCommand, currentRobotOrder, guardRobotTools, issueRobotGrant } from '@vouch-protocol-official/sdk';
+ *
+ * const operator = await AgentIdentity.create(undefined, { persist: false });
+ * const robot = await AgentIdentity.create(undefined, { persist: false });
+ * const grant = await issueRobotGrant(operator.signer, {
+ *   robot: robot.did,
+ *   tools: ['run_instruction'],
+ *   area: { type: 'box', minM: [0, 0, 0], maxM: [1, 1, 1] },
+ *   limits: { maxForceN: 20, maxSpeedMps: 0.5 },
+ *   validSeconds: 3600,
+ * });
+ * const trust = { [operator.did]: await operator.signer.getPublicKeyMultikey() };
+ * let order: Record<string, unknown> | undefined;
+ * const robotTools = guardRobotTools(
+ *   [
+ *     {
+ *       declaration: { name: 'run_instruction', parameters: { type: 'OBJECT', properties: { instruction: { type: 'STRING' } } } },
+ *       run: () => {
+ *         order = currentRobotOrder(); // hand this to the robot's controller
+ *         return 'started';
+ *       },
+ *       robotTool: { instruction: 'instruction' },
+ *     },
+ *   ],
+ *   { robot: robot.signer, grant, trust, trail: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'er2-')), 'robot-audit.jsonl') },
+ * );
+ * await robotTools.call('run_instruction', { instruction: 'wipe the table' });
+ * // In the controller, before each motor command:
+ * const check = await checkMotorCommand(order, {
+ *   robot: robot.did,
+ *   trust,
+ *   point: [0.5, 0.5, 0.2],
+ *   forceN: 5,
+ *   speedMps: 0.3,
+ *   nearHumans: false,
+ * });
+ * console.log(check.ok); // true
+ * ```
+ */
+export function currentRobotOrder(): Obj | undefined {
+  return ORDERS.getStore();
+}
+
+/** What {@link checkMotorCommand} found: `ok` only when every check passed. */
+export interface MotorCheck {
+  ok: boolean;
+  reasons: string[];
+  instruction: string;
+}
+
+export interface CheckMotorCommandOptions {
+  /** The robot's DID: the order must be signed by it. */
+  robot: string;
+  /** `{did: key}` of the operators whose grants the robot accepts. */
+  trust: Record<string, unknown>;
+  /** Where the command moves to, in meters, in the work area's frame. */
+  point: number[];
+  forceN?: number;
+  speedMps?: number;
+  /** Left out, it counts as a person near. */
+  nearHumans?: boolean;
+  zone?: string;
+  now?: Date;
+}
+
+/**
+ * Check one motor command on the robot's side, against a signed order. Run
+ * it in the robot's controller for every command it is about to send, when
+ * the plan came from a hand-off tool. It checks, in the Vouch Protocol core,
+ * that the order is signed by the robot under a tool grant from someone it
+ * trusts and still holds; that the work area it carries is signed for this
+ * robot and holds; that the point is inside it; and that force, speed,
+ * people near, zone and time of day fit the limits (a value the limits need
+ * but the command leaves out is refused). Send the command only when `ok`.
+ *
+ * @example
+ * ```ts
+ * import * as fs from 'node:fs';
+ * import * as os from 'node:os';
+ * import * as path from 'node:path';
+ * import { AgentIdentity, checkMotorCommand, currentRobotOrder, guardRobotTools, issueRobotGrant } from '@vouch-protocol-official/sdk';
+ *
+ * const operator = await AgentIdentity.create(undefined, { persist: false });
+ * const robot = await AgentIdentity.create(undefined, { persist: false });
+ * const grant = await issueRobotGrant(operator.signer, {
+ *   robot: robot.did,
+ *   tools: ['run_instruction'],
+ *   area: { type: 'box', minM: [0, 0, 0], maxM: [1, 1, 1] },
+ *   limits: { maxForceN: 20, maxSpeedMps: 0.5 },
+ *   validSeconds: 3600,
+ * });
+ * const trust = { [operator.did]: await operator.signer.getPublicKeyMultikey() };
+ * let order: Record<string, unknown> | undefined;
+ * const robotTools = guardRobotTools(
+ *   [
+ *     {
+ *       declaration: { name: 'run_instruction', parameters: { type: 'OBJECT', properties: { instruction: { type: 'STRING' } } } },
+ *       run: () => {
+ *         order = currentRobotOrder(); // hand this to the robot's controller
+ *         return 'started';
+ *       },
+ *       robotTool: { instruction: 'instruction' },
+ *     },
+ *   ],
+ *   { robot: robot.signer, grant, trust, trail: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'er2-')), 'robot-audit.jsonl') },
+ * );
+ * await robotTools.call('run_instruction', { instruction: 'wipe the table' });
+ * // In the controller, before each motor command:
+ * const check = await checkMotorCommand(order, {
+ *   robot: robot.did,
+ *   trust,
+ *   point: [0.5, 0.5, 0.2],
+ *   forceN: 5,
+ *   speedMps: 0.3,
+ *   nearHumans: false,
+ * });
+ * console.log(check.ok); // true
+ * ```
+ */
+export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandOptions): Promise<MotorCheck> {
+  const moment = opts.now ?? new Date();
+  const no = (reasons: string[], instruction = ''): MotorCheck => ({ ok: false, reasons, instruction });
+  if (!isObj(order) || order.issuer !== opts.robot) return no(['order_not_verified']);
+  let valid = false;
+  try {
+    const result = await verify(order as unknown as VouchCredential, undefined, {
+      trustedRoot: opts.trust as never,
+      allowDidResolution: false,
+      replayStore: false,
+      checkStatus: false,
+      now: moment,
+    });
+    valid = result.isValid === true;
+  } catch {
+    valid = false;
+  }
+  const intent = isObj(order.credentialSubject) ? order.credentialSubject.intent : undefined;
+  const instruction = isObj(intent) ? intent.instruction : undefined;
+  const areaGrant = isObj(intent) ? intent.areaGrant : undefined;
+  if (!valid || typeof instruction !== 'string' || !isObj(areaGrant)) return no(['order_not_verified']);
+  const subject = verifyGeoscopedGrant(areaGrant, opts.trust as never, undefined, moment);
+  if (!isObj(subject) || subject.id !== opts.robot) return no(['area_not_verified'], instruction);
+  const point = Array.isArray(opts.point) ? opts.point : [];
+  if (point.length !== 3 || !point.every(finite) || !geoscopePermits(subject, point as [number, number, number])) {
+    return no(['outside_area'], instruction);
+  }
+  const scope = subject.physicalScope;
+  if (scope !== undefined && scope !== null) {
+    const action: Obj = {
+      forceN: opts.forceN,
+      speedMps: opts.speedMps,
+      nearHumans: opts.nearHumans,
+      zone: opts.zone,
+      timeHm: hhmm(moment),
+    };
+    for (const k of Object.keys(action)) if (action[k] === undefined) delete action[k];
+    const result = checkPhysicalAction(scope as Obj, action as never);
+    if (!result.ok) return no(['over_limits', ...result.reasons], instruction);
+  }
+  return { ok: true, reasons: [], instruction };
+}
+
+// ---------------------------------------------------------------------------
+// Messages from one robot to another
+// ---------------------------------------------------------------------------
+
+function peerTaskId(text: string, nonce: string): string {
+  return `urn:vouch:robot-message:${sha256Jcs({ text, nonce })}`;
+}
+
+/**
+ * A signed message from robot `sender` to the robot whose DID is `to`. It
+ * carries a custody release signed by the sender naming a digest of the text
+ * and a one-time value, so the receiver can tell who sent it, that the text
+ * was not changed and that it is not an old message sent again. The receiver
+ * reads it with {@link RobotTools.readPeerMessage}.
+ *
+ * @example
+ * ```ts
+ * import { AgentIdentity, robotPeerMessage } from '@vouch-protocol-official/sdk';
+ *
+ * const sender = await AgentIdentity.create(undefined, { persist: false });
+ * const receiver = await AgentIdentity.create(undefined, { persist: false });
+ * const message = await robotPeerMessage(sender.signer, { to: receiver.did, text: 'the shelf is clear' });
+ * console.log(message.type, message.text); // RobotPeerMessage the shelf is clear
+ * ```
+ */
+export async function robotPeerMessage(sender: Signer, opts: { to: string; text: string }): Promise<Obj> {
+  if (typeof opts?.text !== 'string' || !opts.text || typeof opts.to !== 'string' || !opts.to) {
+    throw new Error("a peer message needs text and the receiving robot's DID");
+  }
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const release = await buildRelease(sender, { taskId: peerTaskId(opts.text, nonce), toActor: opts.to });
+  return { type: ROBOT_PEER_MESSAGE_TYPE, text: opts.text, nonce, release };
+}
+
+// ---------------------------------------------------------------------------
+// The guard
+// ---------------------------------------------------------------------------
+
+interface ToolSpec {
+  position?: [string, string, string];
+  force?: RobotAmount;
+  speed?: RobotAmount;
+  zone?: string;
+  needsApproval: boolean;
+  imagePoints: boolean;
+  instruction?: string;
 }
 
 interface Tool {
   name: string;
   run: (args: Obj) => unknown | Promise<unknown>;
-  spec: Required<Pick<RobotToolSpec, 'needsApproval'>> & Omit<RobotToolSpec, 'needsApproval'>;
+  spec: ToolSpec;
   kinds: Record<string, string | undefined>;
   required: Set<string>;
   defaults: Record<string, unknown>;
 }
 
-function specOf(def: RobotToolDefinition, params: string[]): Tool['spec'] {
+interface Run {
+  key: string;
+  done: Promise<void>;
+  finish: () => void;
+  isDone: boolean;
+  ok: boolean;
+  result?: unknown;
+  finished: number;
+}
+
+interface Checked {
+  args: Obj;
+  order?: Obj;
+  world?: Obj;
+}
+
+function specOf(def: RobotToolDefinition, params: string[]): ToolSpec {
   const said = def.robotTool ?? {};
   const has = (n: string) => params.includes(n);
-  const spec = {
-    position: said.position ?? (POSITION_NAMES.every(has) ? POSITION_NAMES : undefined),
+  const readsPoint = !said.imagePoints && !said.instruction;
+  const spec: ToolSpec = {
+    position: said.position ?? (readsPoint && POSITION_NAMES.every(has) ? POSITION_NAMES : undefined),
     force: said.force ?? (has('force_n') ? 'force_n' : undefined),
     speed: said.speed ?? (has('speed_mps') ? 'speed_mps' : undefined),
     zone: said.zone ?? (has('zone') ? 'zone' : undefined),
     needsApproval: said.needsApproval === true,
+    imagePoints: said.imagePoints === true,
+    instruction: said.instruction,
   };
+  const names: string[] = [...(spec.position ?? [])];
   for (const v of [spec.force, spec.speed]) {
-    if (typeof v === 'string' && !has(v)) throw new Error(`${def.declaration.name} has no argument '${v}'`);
-    if (v !== undefined && typeof v !== 'string' && !finite(v)) {
-      throw new Error('a fixed force or speed must be a finite number');
-    }
+    if (typeof v === 'string') names.push(v);
+    else if (Array.isArray(v)) {
+      if (v.length === 0 || !v.every((n) => typeof n === 'string' && n)) {
+        throw new Error('a force or speed vector must name the arguments that are its parts');
+      }
+      names.push(...v);
+    } else if (v !== undefined && !finite(v)) throw new Error('a fixed force or speed must be a finite number');
   }
-  for (const n of [...(spec.position ?? []), ...(spec.zone ? [spec.zone] : [])]) {
-    if (!has(n)) throw new Error(`${def.declaration.name} has no argument '${n}'`);
+  if (spec.zone) names.push(spec.zone);
+  if (spec.instruction !== undefined) {
+    if (typeof spec.instruction !== 'string' || !spec.instruction) {
+      throw new Error('instruction must name the argument that holds the instruction');
+    }
+    names.push(spec.instruction);
+  }
+  for (const n of names) if (!has(n)) throw new Error(`${def.declaration.name} has no argument '${n}'`);
+  if (spec.imagePoints && spec.instruction) {
+    throw new Error(`${def.declaration.name} cannot both take image points and an instruction`);
   }
   return spec;
 }
 
-function isObj(v: unknown): v is Obj {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-/** The guarded tools. Build them with {@link guardRobotTools}. */
+/**
+ * The guarded tools. Build them with {@link guardRobotTools}.
+ *
+ * @example
+ * ```ts
+ * import * as fs from 'node:fs';
+ * import * as os from 'node:os';
+ * import * as path from 'node:path';
+ * import { AgentIdentity, guardRobotTools, issueRobotGrant } from '@vouch-protocol-official/sdk';
+ *
+ * const operator = await AgentIdentity.create(undefined, { persist: false });
+ * const robot = await AgentIdentity.create(undefined, { persist: false });
+ * const grant = await issueRobotGrant(operator.signer, {
+ *   robot: robot.did,
+ *   tools: ['move_arm'],
+ *   area: { type: 'box', minM: [0, 0, 0], maxM: [1, 1, 1] },
+ *   limits: { maxForceN: 20, maxSpeedMps: 0.5 },
+ *   validSeconds: 3600,
+ * });
+ * const moveArm = {
+ *   declaration: {
+ *     name: 'move_arm',
+ *     parameters: { type: 'OBJECT', properties: { x: { type: 'NUMBER' }, y: { type: 'NUMBER' }, z: { type: 'NUMBER' } } },
+ *   },
+ *   run: (args: Record<string, unknown>) => `moved to ${args.x}`,
+ *   robotTool: { force: 0, speed: 0.2 },
+ * };
+ * const robotTools = guardRobotTools([moveArm], {
+ *   robot: robot.signer,
+ *   grant,
+ *   trust: { [operator.did]: await operator.signer.getPublicKeyMultikey() },
+ *   nearHumans: () => false,
+ *   trail: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'er2-')), 'robot-audit.jsonl'),
+ * });
+ * robotTools.supersede(); // the app sent new text or speech: drop calls still waiting
+ * const [answer] = await robotTools.respond({ functionCalls: [{ id: 'c1', name: 'move_arm', args: { x: 0.4, y: 0.5, z: 0.2 } }] });
+ * console.log(answer.id, answer.response); // c1 { output: 'moved to 0.4' }
+ * ```
+ */
 export class RobotTools {
   /** The function declarations for ER 2, unchanged. */
   readonly declarations: FunctionDeclarationLike[];
@@ -248,6 +678,15 @@ export class RobotTools {
   private readonly opts: GuardRobotToolsOptions;
   private readonly threshold: number;
   private readonly timeoutMs: number;
+  private readonly repeatWindow: number;
+  private readonly grantDigest: string;
+  private readonly stopTargets: Set<string>;
+  private generation = 0;
+  private readonly cancelled: string[] = [];
+  private readonly waiting = new Set<() => void>();
+  private readonly calls: number[] = [];
+  private lastRun: Run | undefined;
+  private readonly seenPeers = new Map<string, number>();
 
   constructor(tools: RobotToolDefinition[], opts: GuardRobotToolsOptions) {
     const did = opts?.robot && typeof opts.robot.getDid === 'function' ? opts.robot.getDid() : undefined;
@@ -268,9 +707,20 @@ export class RobotTools {
     const timeout = opts.approvalTimeoutSeconds ?? 60;
     if (!finite(timeout) || timeout <= 0) throw new Error('approvalTimeoutSeconds must be a positive number of seconds');
     if (opts.trail === undefined || opts.trail === null) throw new Error('trail must name the audit trail file');
+    const hasAuthorities = isObj(opts.stopAuthorities) && Object.keys(opts.stopAuthorities).length > 0;
+    if ((opts.stops === undefined) === hasAuthorities) {
+      throw new Error(
+        'give stops (returns the emergency stops seen so far) together with stopAuthorities (the DIDs and keys allowed to stop this robot)',
+      );
+    }
+    const repeat = opts.repeatWindowSeconds ?? 0;
+    if (!finite(repeat) || repeat < 0) throw new Error('repeatWindowSeconds must be a number of seconds, zero or more');
     this.opts = opts;
     this.threshold = threshold;
     this.timeoutMs = timeout * 1000;
+    this.repeatWindow = repeat;
+    this.grantDigest = sha256Jcs(grant.toolGrant);
+    this.stopTargets = new Set([did, ...(opts.fleet ?? [])]);
     this.trail = opts.trail instanceof AuditTrail ? opts.trail : new AuditTrail(opts.trail);
     this.declarations = [];
     for (const def of tools) {
@@ -297,8 +747,8 @@ export class RobotTools {
       });
       this.declarations.push(def.declaration);
     }
-    const tools2 = [...this.tools.values()];
-    if (tools2.some((t) => t.spec.needsApproval)) {
+    const all = [...this.tools.values()];
+    if (all.some((t) => t.spec.needsApproval)) {
       if (!opts.approve || !opts.approvers || Object.keys(opts.approvers).length === 0) {
         throw new Error(
           'a tool needs approval: give approve (asks a person) and approvers (the DIDs and keys of the people who may approve)',
@@ -306,33 +756,87 @@ export class RobotTools {
       }
       if (threshold > Object.keys(opts.approvers).length) throw new Error('threshold is more than the number of approvers');
     }
-    for (const t of tools2) {
-      if (t.spec.position === undefined && !opts.where) {
+    for (const t of all) {
+      if (t.spec.position === undefined && !t.spec.imagePoints && !t.spec.instruction && !opts.where) {
         throw new Error(`${t.name} names no point to move to, so give where (the robot's position [x, y, z] in meters)`);
       }
     }
   }
 
   /**
+   * Mark calls that have not reached the robot yet as replaced. In a Live
+   * session, new text or speech replaces any tool call still waiting, and ER 2
+   * sends no cancel message for it; a reconnect drops it too. Call this
+   * whenever the app sends new text or speech, and after a reconnect (camera
+   * frames alone do not replace a call). A waiting call is then refused, and
+   * an approval that arrives later does not move the robot. With `callIds`,
+   * only those calls are replaced ({@link respond} does this for a
+   * `toolCallCancellation` message). A call already running on the hardware
+   * is not stopped by this: use the robot's own stop for that.
+   */
+  supersede(callIds?: string[]): void {
+    if (callIds === undefined) this.generation += 1;
+    else {
+      for (const id of callIds) if (typeof id === 'string') this.cancelled.push(id);
+      if (this.cancelled.length > 1024) this.cancelled.splice(0, this.cancelled.length - 1024);
+    }
+    for (const wake of [...this.waiting]) wake();
+  }
+
+  private replaced(generation: number, cid: string): boolean {
+    return generation !== this.generation || this.cancelled.includes(cid);
+  }
+
+  /**
    * Check one function call and run it when it is allowed. Resolves to
-   * `{output}` when the tool ran, `{error}` when it was refused (the
-   * hardware was not called) or failed.
+   * `{output}` when the tool ran (or had already run, see
+   * `repeatWindowSeconds`), `{error}` when it was refused (the hardware was
+   * not called) or failed.
    */
   async call(name: unknown, args?: unknown, callId?: string): Promise<FunctionResponseBody> {
+    return this.callIn(name, args, callId, this.generation);
+  }
+
+  private async callIn(name: unknown, args: unknown, callId: string | undefined, generation: number): Promise<FunctionResponseBody> {
     const cid = typeof callId === 'string' && callId ? callId : crypto.randomBytes(8).toString('hex');
     const tool = typeof name === 'string' ? this.tools.get(name) : undefined;
-    let [decision, checked] = await this.decide(tool, name, args, cid);
+    const shown = typeof name === 'string' && name ? name : 'a tool';
+    let checked: Checked | undefined;
+    let approvers: string[] = [];
+    let run: Run;
     try {
-      this.record(decision, checked ?? args);
-    } catch {
-      if (decision.decision !== 'refused') {
-        decision = this.refuse(decision.tool, cid, 'not_recorded');
-      }
-      return { error: decision.words };
+      if (!tool) throw new Refused(this.refuse(shown, cid, 'unknown_tool'));
+      checked = await this.check(tool, args, cid);
+      const earlier = await this.alreadyDone(tool, checked.args);
+      if (earlier) return this.repeat(tool, cid, checked, earlier);
+      if (tool.spec.needsApproval) approvers = await this.askApproval(tool, checked.args, cid, generation);
+      const [next, same] = this.gate(tool, cid, checked, generation);
+      if (same) return this.repeat(tool, cid, checked, same);
+      run = next;
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      this.tryRecord(e.decision, checked ? checked.args : args);
+      return { error: e.decision.words };
     }
-    if (decision.decision === 'refused' || !tool || !checked) return { error: decision.words };
+    const decision: RobotDecision = {
+      tool: tool.name,
+      decision: approvers.length ? 'approved' : 'allowed',
+      reasons: [],
+      words: '',
+      approvers,
+      callId: cid,
+    };
     try {
-      return { output: await tool.run(checked) };
+      this.record(decision, checked.args, checked);
+    } catch {
+      run.finish();
+      return { error: this.refuse(tool.name, cid, 'not_recorded').words };
+    }
+    try {
+      const result = await ORDERS.run(checked.order, () => tool.run(checked!.args));
+      run.result = result;
+      run.ok = true;
+      return { output: result };
     } catch (e) {
       const err = e instanceof Error ? e : new Error(String(e));
       const words = `${tool.name} failed: ${err.name}: ${err.message}`;
@@ -348,22 +852,31 @@ export class RobotTools {
         // The failure is still told to the model.
       }
       return { error: words };
+    } finally {
+      run.finished = this.seconds();
+      run.finish();
     }
   }
 
   /**
    * Answer one Live API tool call message (`LiveServerToolCall`, or a single
    * `FunctionCall`). Each call is checked and run in order; the answer is the
-   * `functionResponses` list to send back.
+   * `functionResponses` list to send back. A `toolCallCancellation` message
+   * (it has `ids`) marks those calls replaced and answers an empty list.
    */
   async respond(toolCall: unknown): Promise<Array<{ id?: string; name?: string; response: FunctionResponseBody }>> {
+    if (isObj(toolCall) && !Array.isArray(toolCall.functionCalls) && Array.isArray(toolCall.ids)) {
+      this.supersede(toolCall.ids as string[]);
+      return [];
+    }
     const calls = isObj(toolCall) && Array.isArray(toolCall.functionCalls) ? toolCall.functionCalls : [toolCall];
+    const generation = this.generation;
     const out = [];
     for (const fc of calls) {
       const call = isObj(fc) ? fc : {};
       const id = typeof call.id === 'string' ? call.id : undefined;
       const name = typeof call.name === 'string' ? call.name : undefined;
-      const response = await this.call(name, call.args, id);
+      const response = await this.callIn(name, call.args, id, generation);
       out.push({ ...(id !== undefined ? { id } : {}), ...(name !== undefined ? { name } : {}), response });
     }
     return out;
@@ -375,14 +888,73 @@ export class RobotTools {
     const answer = this.trail.signedExport({
       did: this.robotDid,
       verificationMethod: robot.verificationMethodId(),
-      created: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      created: isoSeconds(new Date()),
       seed: await robot.seed(),
     });
     const doc = answer.document;
     return (typeof doc === 'string' ? JSON.parse(doc) : doc) as Obj;
   }
 
-  // -- the checks ---------------------------------------------------------------
+  /**
+   * The text of a signed message from another robot, or undefined. The
+   * message (from {@link robotPeerMessage}) is accepted only when it comes
+   * from a robot in `peers`, is addressed to this robot, was signed in the
+   * last two minutes, was not seen before and its text was not changed. The
+   * robot then signs its own acceptance (a custody hand-off, checked in the
+   * core with `verifyHandoff`). Every message goes into the audit trail. Pass
+   * the text on to the Live session only when this returns it.
+   */
+  async readPeerMessage(message: unknown): Promise<string | undefined> {
+    const peers = this.opts.peers ?? {};
+    if (Object.keys(peers).length === 0) {
+      throw new Error('give peers (the DIDs and keys of robots that may message this one)');
+    }
+    const text = isObj(message) ? message.text : undefined;
+    let sender: unknown;
+    try {
+      if (!isObj(message) || message.type !== ROBOT_PEER_MESSAGE_TYPE) throw new Error('not a peer message');
+      const nonce = message.nonce;
+      const release = message.release;
+      if (typeof text !== 'string' || typeof nonce !== 'string' || !nonce) throw new Error('no text');
+      if (!isObj(release)) throw new Error('no release');
+      sender = release.issuer;
+      if (typeof sender !== 'string' || !(sender in peers)) throw new Error('not a known robot');
+      const taskId = peerTaskId(text, nonce);
+      const now = this.now();
+      const signedAt = Date.parse(String(release.validFrom ?? ''));
+      const age = (now.getTime() - signedAt) / 1000;
+      if (!Number.isFinite(age) || age > PEER_MESSAGE_SECONDS || age < -5) throw new Error('too old');
+      const handoff = await buildHandoff(this.opts.robot, {
+        taskId,
+        fromActor: sender,
+        toActor: this.robotDid,
+        release,
+        validSeconds: PEER_MESSAGE_SECONDS,
+      });
+      const ok = verifyHandoff(handoff, { [this.robotDid]: await this.opts.robot.getPublicKeyMultikey() } as never, {
+        taskId,
+        releaserKeys: { [sender]: peers[sender] } as never,
+        requireRelease: true,
+        fromActor: sender,
+        toActor: this.robotDid,
+        now,
+      }).ok;
+      if (!ok) throw new Error('not verified');
+      const moment = this.seconds();
+      for (const [seen, at] of [...this.seenPeers]) {
+        if (moment - at > 2 * PEER_MESSAGE_SECONDS) this.seenPeers.delete(seen);
+      }
+      if (this.seenPeers.has(taskId)) throw new Error('seen before');
+      this.seenPeers.set(taskId, moment);
+    } catch {
+      this.tryPeerRecord(sender, 'refused', text);
+      return undefined;
+    }
+    this.tryPeerRecord(sender, 'accepted', text);
+    return text as string;
+  }
+
+  // -- the checks -------------------------------------------------------------
 
   private refuse(tool: string, cid: string, code: string, detail = '', reasons?: string[]): RobotDecision {
     return {
@@ -395,26 +967,39 @@ export class RobotTools {
     };
   }
 
+  private no(tool: Tool, cid: string, code: string, detail = ''): Refused {
+    return new Refused(this.refuse(tool.name, cid, code, detail));
+  }
+
   private now(): Date {
     return this.opts.clock ? this.opts.clock() : new Date();
   }
 
-  private async decide(tool: Tool | undefined, name: unknown, args: unknown, cid: string): Promise<[RobotDecision, Obj | undefined]> {
-    const shown = typeof name === 'string' && name ? name : 'a tool';
-    if (!tool) return [this.refuse(shown, cid, 'unknown_tool'), undefined];
-    let checked: Obj;
+  private seconds(): number {
+    return this.now().getTime() / 1000;
+  }
+
+  private async check(tool: Tool, args: unknown, cid: string): Promise<Checked> {
+    let read: Obj;
     try {
-      checked = this.readArguments(tool, args);
+      read = this.readArguments(tool, args);
     } catch (e) {
       if (!(e instanceof ArgumentProblem)) throw e;
-      return [this.refuse(tool.name, cid, 'bad_arguments', e.message), undefined];
+      throw this.no(tool, cid, 'bad_arguments', e.message);
     }
-    const code = await this.checkToolGrant(tool.name, checked);
-    if (code) return [this.refuse(tool.name, cid, code), checked];
-    const refused = this.checkArea(tool, checked, cid);
-    if (refused) return [refused, checked];
-    if (tool.spec.needsApproval) return [await this.askApproval(tool, checked, cid), checked];
-    return [{ tool: tool.name, decision: 'allowed', reasons: [], words: '', approvers: [], callId: cid }, checked];
+    const checked: Checked = { args: read };
+    // 1. No emergency stop for this robot, and its heartbeat is fresh.
+    if (await this.stopped()) throw this.no(tool, cid, 'stopped');
+    if (this.opts.heartbeat && !(await this.heartbeatLive())) throw this.no(tool, cid, 'stale_heartbeat');
+    // 2. The tool is in the signed grant, which holds now and is not revoked.
+    const [code, credential] = await this.checkToolGrant(tool, read, cid);
+    if (code) throw this.no(tool, cid, code);
+    const status = await this.checkRevocation();
+    if (status) throw this.no(tool, cid, status);
+    if (tool.spec.instruction) checked.order = credential;
+    // 3. The point and the physical limits, from the signed work area.
+    await this.checkArea(tool, checked, cid);
+    return checked;
   }
 
   private readArguments(tool: Tool, args: unknown): Obj {
@@ -432,7 +1017,7 @@ export class RobotTools {
         continue;
       }
       // The default is what the tool will use, so it is what is checked.
-      out[p] = tool.defaults[p];
+      out[p] = plainJson(p, tool.defaults[p]);
     }
     return out;
   }
@@ -443,19 +1028,101 @@ export class RobotTools {
     return typeof res === 'string' ? res : undefined;
   }
 
-  /** Sign this call under the tool grant, then verify it in the core. */
-  private async checkToolGrant(tool: string, args: Obj): Promise<string | undefined> {
+  /** True when a trusted emergency stop names this robot (or its fleet), or when the stops cannot be read. */
+  private async stopped(): Promise<boolean> {
+    if (!this.opts.stops) return false;
+    let seen: unknown;
+    try {
+      seen = await this.opts.stops();
+    } catch {
+      return true;
+    }
+    if (!Array.isArray(seen)) return true;
+    const authorities = this.opts.stopAuthorities ?? {};
+    const now = this.now();
+    for (const credential of seen) {
+      let answer: { ok: boolean; subject?: Obj };
+      try {
+        answer = verifyKillswitchCredential(credential as Obj, authorities as never, {
+          trustedAuthorities: new Set(Object.keys(authorities)),
+          now,
+        });
+      } catch {
+        continue;
+      }
+      const subject = answer.subject;
+      if (answer.ok && isObj(subject) && subject.command === EMERGENCY_STOP && this.stopTargets.has(String(subject.id))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private async heartbeatLive(): Promise<boolean> {
+    try {
+      const beat = await this.opts.heartbeat!();
+      if (!isObj(beat)) return false;
+      const now = this.now();
+      const key = await this.opts.robot.getPublicKeyMultikey();
+      const { ok } = verifyRobotHeartbeat(beat, { [this.robotDid]: key } as never, { now });
+      return ok && isObj(beat.credentialSubject) && beat.credentialSubject.id === this.robotDid && isLive(beat, { now });
+    } catch {
+      return false;
+    }
+  }
+
+  /** undefined when neither grant is revoked; a refusal code otherwise. */
+  private async checkRevocation(): Promise<string | undefined> {
+    for (const name of ['toolGrant', 'areaGrant']) {
+      const credential = this.opts.grant[name] as Obj;
+      const raw = credential.credentialStatus;
+      if (raw === undefined || raw === null) continue;
+      if (!this.opts.statusLists) return 'status_unknown';
+      const entries = Array.isArray(raw) ? raw : [raw];
+      const urls = new Set(entries.map((e) => (isObj(e) ? e.statusListCredential : undefined)));
+      if (urls.size === 0 || ![...urls].every((u) => typeof u === 'string' && u)) return 'status_unknown';
+      for (const url of [...urls].sort() as string[]) {
+        try {
+          const list = await this.opts.statusLists(url);
+          if (checkRobotCredentialStatus(credential, list, { keys: this.opts.trust as never, now: this.now() })) {
+            return 'revoked';
+          }
+        } catch {
+          return 'status_unknown';
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Sign this call under the tool grant, then verify it in the core. For a
+   * hand-off tool, the signed call is the order the controller checks.
+   */
+  private async checkToolGrant(tool: Tool, args: Obj, cid: string): Promise<[string | undefined, Obj | undefined]> {
     const resource = this.resource();
-    if (resource === undefined) return 'grant_not_verified';
+    if (resource === undefined) return ['grant_not_verified', undefined];
+    const intent: Obj = {
+      action: tool.name,
+      target: this.robotDid,
+      resource,
+      argumentsSha256: sha256Jcs(args),
+      callId: cid,
+    };
+    if (tool.spec.instruction) {
+      intent.instruction = args[tool.spec.instruction];
+      intent.areaGrant = this.opts.grant.areaGrant;
+    }
     let credential: VouchCredential;
     try {
       credential = await this.opts.robot.sign({
-        intent: { action: tool, target: this.robotDid, resource, argumentsSha256: argumentsDigest(args) } as never,
+        intent: intent as never,
         parentCredential: this.opts.grant.toolGrant as never,
+        validSeconds: ORDER_SECONDS,
       });
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
-      return text.includes("'action'") ? 'tool_not_granted' : 'grant_not_verified';
+      return [text.includes("'action'") ? 'tool_not_granted' : 'grant_not_verified', undefined];
     }
     const result = await verify(credential, undefined, {
       trustedRoot: this.opts.trust as never,
@@ -464,78 +1131,214 @@ export class RobotTools {
       checkStatus: false,
       now: this.now(),
     });
-    return result.isValid === true ? undefined : 'grant_not_verified';
+    return result.isValid === true ? [undefined, credential as unknown as Obj] : ['grant_not_verified', undefined];
   }
 
-  private point(tool: Tool, args: Obj): unknown[] | undefined {
-    if (tool.spec.position) return tool.spec.position.map((n) => args[n]);
-    if (!this.opts.where) return undefined;
-    try {
-      return [...this.opts.where()];
-    } catch {
-      return undefined;
+  private amount(value: RobotAmount | undefined, args: Obj): unknown {
+    if (typeof value === 'string') return args[value];
+    if (Array.isArray(value)) {
+      const parts = value.map((n) => args[n]);
+      if (!parts.every(finite)) return Number.NaN;
+      let sum = 0;
+      for (const p of parts as number[]) sum += p ** 2;
+      return Math.sqrt(sum);
     }
+    return value;
   }
 
-  private physical(tool: Tool, args: Obj, key: 'force' | 'speed'): number | undefined {
-    const v = tool.spec[key];
-    const value = typeof v === 'string' ? args[v] : v;
-    return value as number | undefined;
+  /** The world values for a tool whose arguments are image points. */
+  private async resolved(tool: Tool, checked: Checked, cid: string): Promise<Obj> {
+    if (!this.opts.resolve) throw this.no(tool, cid, 'no_resolver');
+    let world: unknown;
+    try {
+      world = await this.opts.resolve(tool.name, structuredClone(checked.args));
+    } catch {
+      world = undefined;
+    }
+    const point = isObj(world) ? world.point : undefined;
+    if (!Array.isArray(point) || point.length !== 3 || !point.every(finite)) throw this.no(tool, cid, 'bad_resolution');
+    const out: Obj = { point: [...point] };
+    for (const [from, to] of [
+      ['forceN', 'force_n'],
+      ['speedMps', 'speed_mps'],
+    ] as const) {
+      if (isObj(world) && world[from] !== undefined) {
+        if (!finite(world[from])) throw this.no(tool, cid, 'bad_resolution');
+        out[to] = world[from];
+      }
+    }
+    checked.world = out;
+    return out;
   }
 
-  private checkArea(tool: Tool, args: Obj, cid: string): RobotDecision | undefined {
+  private async checkArea(tool: Tool, checked: Checked, cid: string): Promise<void> {
     const subject = verifyGeoscopedGrant(this.opts.grant.areaGrant as Obj, this.opts.trust as never, undefined, this.now());
-    if (!isObj(subject) || subject.id !== this.robotDid) return this.refuse(tool.name, cid, 'area_not_verified');
-    const point = this.point(tool, args);
+    if (!isObj(subject) || subject.id !== this.robotDid) throw this.no(tool, cid, 'area_not_verified');
+    // A hand-off tool has no point here: the robot's own controller checks
+    // each motor command against the signed order (checkMotorCommand).
+    if (tool.spec.instruction) return;
+    const args = checked.args;
+    let world: Obj = {};
+    let point: unknown[] | undefined;
+    if (tool.spec.imagePoints) {
+      world = await this.resolved(tool, checked, cid);
+      point = world.point as number[];
+    } else if (tool.spec.position) {
+      point = tool.spec.position.map((n) => args[n]);
+    } else {
+      try {
+        point = this.opts.where ? [...this.opts.where()] : undefined;
+      } catch {
+        point = undefined;
+      }
+    }
     if (!point || point.length !== 3 || !point.every(finite) || !geoscopePermits(subject, point as [number, number, number])) {
-      return this.refuse(tool.name, cid, 'outside_area');
+      throw this.no(tool, cid, 'outside_area');
     }
     const scope = subject.physicalScope;
-    if (scope === undefined || scope === null) return undefined;
+    if (scope === undefined || scope === null) return;
     const near = this.opts.nearHumans ? this.opts.nearHumans() : undefined;
     let zone = tool.spec.zone ? args[tool.spec.zone] : undefined;
     if (zone === undefined && this.opts.zone) zone = this.opts.zone();
-    const now = this.now();
-    const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const action: Obj = {
-      forceN: this.physical(tool, args, 'force'),
-      speedMps: this.physical(tool, args, 'speed'),
+      forceN: 'force_n' in world ? world.force_n : this.amount(tool.spec.force, args),
+      speedMps: 'speed_mps' in world ? world.speed_mps : this.amount(tool.spec.speed, args),
       nearHumans: typeof near === 'boolean' ? near : undefined,
       zone,
-      timeHm: hm,
+      timeHm: hhmm(this.now()),
     };
     for (const k of Object.keys(action)) if (action[k] === undefined) delete action[k];
     const result = checkPhysicalAction(scope as Obj, action as never);
     if (!result.ok) {
       const reasons = [...result.reasons];
-      return this.refuse(tool.name, cid, 'over_limits', reasons.join('; '), ['over_limits', ...reasons]);
+      throw new Refused(this.refuse(tool.name, cid, 'over_limits', reasons.join('; '), ['over_limits', ...reasons]));
     }
-    return undefined;
   }
 
-  private async askApproval(tool: Tool, args: Obj, cid: string): Promise<RobotDecision> {
+  private rate(): [number, number] | undefined {
+    const intent = ((this.opts.grant.toolGrant as Obj).credentialSubject as Obj | undefined)?.intent;
+    const rate = isObj(intent) ? intent.rate : undefined;
+    if (rate === undefined || rate === null) return undefined;
+    try {
+      return rateOf(rate);
+    } catch {
+      return [0, 1]; // a rate that cannot be read allows nothing
+    }
+  }
+
+  // -- "already done" -----------------------------------------------------------
+
+  private repeatKey(tool: Tool, args: Obj): string {
+    return sha256Jcs({ tool: tool.name, arguments: args });
+  }
+
+  /** The last call that ran, when it is this same call, still running or done well within the window. */
+  private sameAsLast(key: string): Run | undefined {
+    const last = this.lastRun;
+    if (this.repeatWindow <= 0 || !last || last.key !== key) return undefined;
+    if (last.isDone && (!last.ok || this.seconds() - last.finished > this.repeatWindow)) return undefined;
+    return last;
+  }
+
+  private async alreadyDone(tool: Tool, args: Obj): Promise<Run | undefined> {
+    const last = this.sameAsLast(this.repeatKey(tool, args));
+    if (!last) return undefined;
+    await last.done;
+    return last.ok ? last : undefined;
+  }
+
+  private async repeat(tool: Tool, cid: string, checked: Checked, earlier: Run): Promise<FunctionResponseBody> {
+    await earlier.done;
+    if (!earlier.ok) {
+      const refused = this.refuse(tool.name, cid, 'superseded');
+      this.tryRecord(refused, checked.args);
+      return { error: refused.words };
+    }
+    this.tryRecord(
+      { tool: tool.name, decision: 'already_done', reasons: [], words: '', approvers: [], callId: cid },
+      checked.args,
+    );
+    return { output: earlier.result };
+  }
+
+  // -- the last check before the robot moves ---------------------------------
+
+  /** The last check, made at once with marking the call as running. */
+  private gate(tool: Tool, cid: string, checked: Checked, generation: number): [Run, Run | undefined] {
+    if (this.replaced(generation, cid)) throw this.no(tool, cid, 'superseded');
+    const key = this.repeatKey(tool, checked.args);
+    const earlier = this.sameAsLast(key);
+    if (earlier) return [earlier, earlier];
+    const rate = this.rate();
+    const now = this.seconds();
+    if (rate) {
+      const [limit, window] = rate;
+      while (this.calls.length && now - this.calls[0] >= window) this.calls.shift();
+      if (this.calls.length + 1 > limit) throw this.no(tool, cid, 'rate_limited');
+      this.calls.push(now);
+    }
+    let finish = () => {};
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const run: Run = { key, done, finish: () => {}, isDone: false, ok: false, finished: 0 };
+    run.finish = () => {
+      run.isDone = true;
+      finish();
+    };
+    this.lastRun = run;
+    return [run, undefined];
+  }
+
+  // -- a person's approval -------------------------------------------------------
+
+  private actionId(tool: string, args: Obj, cid: string, expires: string): string {
+    const body = {
+      robot: this.robotDid,
+      tool,
+      argumentsSha256: sha256Jcs(args),
+      grantSha256: this.grantDigest,
+      callId: cid,
+      nonce: crypto.randomBytes(16).toString('hex'),
+      expires,
+    };
+    return `urn:vouch:robot-call:${sha256Jcs(body)}`;
+  }
+
+  private async askApproval(tool: Tool, args: Obj, cid: string, generation: number): Promise<string[]> {
+    const expires = isoSeconds(new Date(this.now().getTime() + this.timeoutMs));
     const request: RobotApprovalRequest = {
       tool: tool.name,
       arguments: { ...args },
-      actionId: `urn:vouch:robot-call:${crypto.randomBytes(32).toString('hex')}`,
+      actionId: this.actionId(tool.name, args, cid, expires),
       robotDid: this.robotDid,
+      callId: cid,
+      expires,
     };
+    const NONE = Symbol('none');
     let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), this.timeoutMs);
+    let wake: () => void = () => {};
+    const stop = new Promise<typeof NONE>((resolve) => {
+      timer = setTimeout(() => resolve(NONE), this.timeoutMs);
+      wake = () => {
+        if (this.replaced(generation, cid)) resolve(NONE);
+      };
     });
+    this.waiting.add(wake);
     let answer: unknown;
     try {
-      answer = await Promise.race([Promise.resolve().then(() => this.opts.approve!(request)), late]);
+      answer = await Promise.race([Promise.resolve().then(() => this.opts.approve!(request)), stop]);
     } catch {
       answer = undefined;
     } finally {
       if (timer) clearTimeout(timer);
+      this.waiting.delete(wake);
     }
-    if (answer === undefined || answer === null) return this.refuse(tool.name, cid, 'no_approval');
+    if (this.replaced(generation, cid)) throw this.no(tool, cid, 'superseded');
+    if (answer === NONE || answer === undefined || answer === null) throw this.no(tool, cid, 'no_approval');
     const approvals = isObj(answer) ? [answer] : answer;
-    if (!Array.isArray(approvals) || approvals.length === 0) return this.refuse(tool.name, cid, 'no_approval');
-    if (this.usedActions.has(request.actionId)) return this.refuse(tool.name, cid, 'approval_not_valid');
+    if (!Array.isArray(approvals) || approvals.length === 0) throw this.no(tool, cid, 'no_approval');
+    if (this.usedActions.has(request.actionId)) throw this.no(tool, cid, 'approval_not_valid');
     let ok = false;
     let who: string[] = [];
     try {
@@ -550,12 +1353,36 @@ export class RobotTools {
     } catch {
       ok = false;
     }
-    if (!ok) return this.refuse(tool.name, cid, 'approval_not_valid');
+    if (!ok) throw this.no(tool, cid, 'approval_not_valid');
     this.usedActions.add(request.actionId);
-    return { tool: tool.name, decision: 'approved', reasons: [], words: '', approvers: [...who], callId: cid };
+    return [...who];
   }
 
-  private record(decision: RobotDecision, args: unknown): void {
+  // -- the record ---------------------------------------------------------------
+
+  private tryRecord(decision: RobotDecision, args: unknown): void {
+    try {
+      this.record(decision, args, undefined);
+    } catch {
+      // A refusal stands even when it is not written.
+    }
+  }
+
+  private tryPeerRecord(sender: unknown, decision: string, text: unknown): void {
+    try {
+      this.trail.append({
+        action: 'peer_message',
+        actor: this.robotDid,
+        resource: typeof sender === 'string' ? sender : undefined,
+        decision,
+        metadata: { textSha256: sha256Jcs(typeof text === 'string' ? text : '') },
+      });
+    } catch {
+      // A dropped message stays dropped.
+    }
+  }
+
+  private record(decision: RobotDecision, args: unknown, checked: Checked | undefined): void {
     let shown: string;
     try {
       shown = JSON.stringify(sortKeys(args) ?? null);
@@ -565,6 +1392,8 @@ export class RobotTools {
     const metadata: Obj = { callId: decision.callId, arguments: shown, reasons: decision.reasons };
     if (decision.words) metadata.why = decision.words;
     if (decision.approvers.length) metadata.approvers = decision.approvers;
+    if (checked?.world) metadata.world = JSON.stringify(sortKeys(checked.world));
+    if (checked?.order) metadata.orderId = checked.order.id;
     this.trail.append({
       action: decision.tool,
       actor: this.robotDid,
@@ -573,15 +1402,6 @@ export class RobotTools {
       metadata,
     });
   }
-}
-
-/**
- * The SHA-256 (hex) of the call's arguments as sorted JSON. The signed call
- * names its arguments by this digest, so any number the model sends can be
- * signed.
- */
-function argumentsDigest(args: Obj): string {
-  return crypto.createHash('sha256').update(JSON.stringify(sortKeys(args)), 'utf8').digest('hex');
 }
 
 function sortKeys(v: unknown): unknown {
@@ -601,7 +1421,45 @@ function sortKeys(v: unknown): unknown {
  * Each tool is its Gemini function declaration, the function that moves the
  * robot, and (optionally) how its arguments map to the physical checks.
  * Returns a {@link RobotTools}: `declarations` for ER 2, `call(name, args)`,
- * `respond(toolCall)` for the Live API and `signedRecord()`.
+ * `respond(toolCall)` for the Live API, `supersede()` for new instructions,
+ * `readPeerMessage(message)` and `signedRecord()`.
+ *
+ * @example
+ * ```ts
+ * import * as fs from 'node:fs';
+ * import * as os from 'node:os';
+ * import * as path from 'node:path';
+ * import { AgentIdentity, guardRobotTools, issueRobotGrant } from '@vouch-protocol-official/sdk';
+ *
+ * const operator = await AgentIdentity.create(undefined, { persist: false });
+ * const robot = await AgentIdentity.create(undefined, { persist: false });
+ * const grant = await issueRobotGrant(operator.signer, {
+ *   robot: robot.did,
+ *   tools: ['move_arm'],
+ *   area: { type: 'box', minM: [0, 0, 0], maxM: [1, 1, 1] },
+ *   limits: { maxForceN: 20, maxSpeedMps: 0.5 },
+ *   validSeconds: 3600,
+ * });
+ * const moveArm = {
+ *   declaration: {
+ *     name: 'move_arm',
+ *     parameters: { type: 'OBJECT', properties: { x: { type: 'NUMBER' }, y: { type: 'NUMBER' }, z: { type: 'NUMBER' } } },
+ *   },
+ *   run: (args: Record<string, unknown>) => `moved to ${args.x}`,
+ *   robotTool: { force: 0, speed: 0.2 },
+ * };
+ * const robotTools = guardRobotTools([moveArm], {
+ *   robot: robot.signer,
+ *   grant,
+ *   trust: { [operator.did]: await operator.signer.getPublicKeyMultikey() },
+ *   nearHumans: () => false,
+ *   trail: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'er2-')), 'robot-audit.jsonl'),
+ * });
+ * console.log(await robotTools.call('move_arm', { x: 0.4, y: 0.5, z: 0.2 }));
+ * // { output: 'moved to 0.4' }
+ * console.log(await robotTools.call('move_arm', { x: 3, y: 0.5, z: 0.2 }));
+ * // { error: "Vouch Protocol refused move_arm: the point is outside the robot's allowed work area. ..." }
+ * ```
  */
 export function guardRobotTools(tools: RobotToolDefinition[], opts: GuardRobotToolsOptions): RobotTools {
   return new RobotTools(tools, opts);
@@ -618,6 +1476,8 @@ export interface IssueRobotGrantOptions {
   validSeconds: number;
   /** maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows. */
   limits?: Obj;
+  /** The call rate, for example `{limit: 30, window: 'PT1M'}`: at most 30 calls a minute. */
+  rate?: { limit: number; window: string };
   /** Default: `robot/<robot DID>`. */
   resource?: string;
   /** Default: a fresh UUID URN. */
@@ -626,8 +1486,27 @@ export interface IssueRobotGrantOptions {
 
 /**
  * Issue a robot's grant for Gemini Robotics tools, signed by `operator`: a
- * delegation grant naming the tools (`toolGrant`) and a geoscoped grant with
- * the work area and limits (`areaGrant`), both for the robot's DID.
+ * delegation grant naming the tools and, when given, the call rate
+ * (`toolGrant`), and a geoscoped grant with the work area and limits
+ * (`areaGrant`), both for the robot's DID. To revoke them early, add a status
+ * entry to each with `attachCredentialStatus`.
+ *
+ * @example
+ * ```ts
+ * import { AgentIdentity, issueRobotGrant } from '@vouch-protocol-official/sdk';
+ *
+ * const operator = await AgentIdentity.create(undefined, { persist: false });
+ * const robot = await AgentIdentity.create(undefined, { persist: false });
+ * const grant = await issueRobotGrant(operator.signer, {
+ *   robot: robot.did,
+ *   tools: ['move_arm', 'grip'],
+ *   area: { type: 'box', minM: [0, 0, 0], maxM: [1, 1, 0.6] },
+ *   limits: { maxForceN: 20, maxSpeedMps: 0.5 },
+ *   rate: { limit: 30, window: 'PT1M' },
+ *   validSeconds: 8 * 3600,
+ * });
+ * console.log(grant.type); // RobotToolGrant
+ * ```
  */
 export async function issueRobotGrant(operator: Signer, opts: IssueRobotGrantOptions): Promise<Obj> {
   const { buildGeoscopedGrant } = await import('../robotics/dtn');
@@ -638,15 +1517,15 @@ export async function issueRobotGrant(operator: Signer, opts: IssueRobotGrantOpt
   if (!Number.isInteger(opts.validSeconds) || opts.validSeconds <= 0) {
     throw new Error('validSeconds must be a positive whole number of seconds');
   }
-  const toolGrant = await operator.sign({
-    intent: {
-      action: names.length > 1 ? names : names[0],
-      target: opts.robot,
-      resource: opts.resource ?? `robot/${opts.robot}`,
-      delegatee: opts.robot,
-    } as never,
-    validSeconds: opts.validSeconds,
-  });
+  if (opts.rate !== undefined) rateOf(opts.rate);
+  const intent: Obj = {
+    action: names.length > 1 ? names : names[0],
+    target: opts.robot,
+    resource: opts.resource ?? `robot/${opts.robot}`,
+    delegatee: opts.robot,
+  };
+  if (opts.rate !== undefined) intent.rate = { ...opts.rate };
+  const toolGrant = await operator.sign({ intent: intent as never, validSeconds: opts.validSeconds });
   const areaGrant = await buildGeoscopedGrant(operator, {
     holderDid: opts.robot,
     grantId: opts.grantId ?? `urn:uuid:${crypto.randomUUID()}`,

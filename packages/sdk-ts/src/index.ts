@@ -1098,14 +1098,22 @@ export type { MastraSignOptions } from './integrations/mastra';
 // Gemini Robotics-ER 2 tool calls, checked before the robot moves
 // (`@google/genai` is an optional peer dependency; this module never imports it).
 export {
+  checkMotorCommand,
+  currentRobotOrder,
   guardRobotTools,
   issueRobotGrant,
+  robotPeerMessage,
   robotRefusalWords,
   RobotTools,
   ROBOT_GRANT_TYPE,
+  ROBOT_PEER_MESSAGE_TYPE,
 } from './integrations/gemini-robotics';
 export type {
+  CheckMotorCommandOptions,
+  MotorCheck,
+  RobotAmount,
   RobotApprovalRequest,
+  RobotWorldValues,
   FunctionDeclarationLike,
   FunctionResponseBody,
   GuardRobotToolsOptions,
