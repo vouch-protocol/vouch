@@ -1464,6 +1464,28 @@ The bigger change is size. A credential grows from under 1 KB to about 4 KB with
 Guards read the credential from the \`Vouch-Credential\` header and accept up to \`credential.maxBytes\` (256 KiB by default). So make sure every server and proxy on the path accepts a header that large.`,
       },
       {
+        q: 'Can I load the key file `vouch init` made straight into the signer?',
+        a: `Yes, in Python. New in the next release: give \`Signer\` the path of the file.
+
+\`\`\`python
+from pathlib import Path
+from vouch import Signer
+
+signer = Signer(private_key=Path("~/.vouch/keyfiles/did-key-z6Mk....json"))  # the path vouch init printed after "Key file:"
+\`\`\`
+
+You can leave \`did\` out, because the file names it. If the file holds a post-quantum key, \`signer.sign_post_quantum(...)\` signs with it. The \`agent.key.json\` from the MCP demo setup loads the same way.
+
+Only you may be able to read the file. If other users can read or change it, it is refused, and the message shows the \`chmod 600\` that fixes it.
+
+A wrong DID, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A damaged file is refused too.
+
+A locked identity has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it with its passphrase: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path, passphrase))\`, where \`path\` is that file's full path.
+
+Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.`,
+        helpLinks: [{ label: 'Load the key file', href: '/help/#load-key-file' }],
+      },
+      {
         q: 'How do I sign post-quantum with an identity I already have?',
         a: `In Python, \`agent.sign_post_quantum(action=..., target=..., resource=...)\` signs as \`agent.sign\` does and adds a post-quantum signature. If the identity has no post-quantum key yet, \`agent.add_post_quantum_key()\` makes one, saves it where the identity is saved and keeps the same DID.
 
@@ -1704,13 +1726,18 @@ An identity like this can sign and delegate. It cannot sign post-quantum or save
         helpLinks: [{ label: 'Open a saved identity', href: '/help/#open-saved-identity' }],
       },
       {
+        q: 'Which languages have budgets, pacing, reputation and task limits?',
+        a: `All eight, from the next release: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. They use the same names and the same refusal words. A budget is a \`BudgetVerifier\`, a score is a \`ReputationEngine\`, a training pace starts at \`paceEpoch\`, and a task's limits start at \`compileTask\`.`,
+        helpLinks: [{ label: 'Limits in every language', href: '/help/#limits-every-language' }],
+      },
+      {
         q: 'Do spending totals survive a restart?',
-        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows use \`MemoryLimitStore\` or a store of your own. This is in Python. New in the next release.`,
+        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. New in the next release.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
       {
         q: 'If my governor restarts, do cancels still hold?',
-        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`publish_to(tools, vitals)\`, from \`vouch.profiles.governor.authority\`, makes the publish function for you. This is in Python. New in the next release.`,
+        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`publish_to(tools, vitals)\`, from \`vouch.profiles.governor.authority\`, makes the publish function for you. Every language has \`IssuingEpochs\`. New in the next release.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
     ],

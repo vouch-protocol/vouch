@@ -924,6 +924,25 @@ chmod 600 path/to/key.json
 
 Making a key in a script? \`vouch init --yes\` locks the new key with \`VOUCH_KEY_PASSPHRASE\` when that is set. \`--no-passphrase\` saves it without one, and asks nothing.
 
+### Load the key file into the signer {#load-key-file}
+
+New in the next release: \`Signer(private_key=...)\` also takes a key file. That is the \`agent.key.json\` the MCP demo setup writes, or the file \`vouch init\` writes in \`~/.vouch/keyfiles\` when you set no passphrase. \`vouch init\` prints its path after \`Key file:\`. Give \`Signer\` the path, and leave \`did\` out, because the file names it. If the file holds a post-quantum key, \`signer.sign_post_quantum(...)\` signs with it.
+
+\`\`\`python
+from pathlib import Path
+from vouch import Signer
+
+signer = Signer(private_key=Path("agent.key.json"))  # the DID comes from the file
+\`\`\`
+
+Only you may be able to read the file. If other users can read or change it, it is refused, and the message shows the \`chmod 600\` that fixes it. \`Signer\` also takes the file's text, say from a secret store, but then it has no file to check.
+
+A wrong DID, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A damaged file is refused too.
+
+A locked identity has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it with its passphrase: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path, passphrase))\`, where \`path\` is that file's full path.
+
+Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.
+
 ## Key rotation
 
 How you rotate depends on where the key lives.
@@ -1444,6 +1463,8 @@ ok, passport = vouch.verify(
     mldsa44_public_key=signer.public_key_mldsa44(),
 )
 \`\`\`
+
+New in the next release: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json"))\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file), which also covers the other SDKs.
 
 TypeScript (save it as a \`.mts\` file, because it uses top-level \`await\`). \`signPostQuantum\` is new in the next release; on 5.4.1 use \`signHybrid\`:
 
@@ -2108,6 +2129,8 @@ action = sub_agent.sign(
   parent_credential=chain,
 )
 \`\`\`
+
+New in the next release: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json"))\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file), which also covers the other SDKs.
 
 ## Pass a grant on
 
@@ -3039,6 +3062,68 @@ When in doubt, the answer is no.
 That tidying works on the text only and can't see a symlink. So a server that maps a resource onto a real file path must also keep that path inside its own folder.
 
 Every language is tested against the same shared set of decisions, so a rule means the same thing everywhere.
+`,
+      },
+      {
+        id: 'limits-every-language',
+        title: 'Limits in every language',
+        summary:
+          'Budgets, training pace, reputation scores and per-task tool limits in all eight SDKs.',
+        body: `
+New in the next release. These four began in Python. Now TypeScript, Go, Rust,
+C++, .NET, Java and Swift have them too, with the same names (in each
+language's own style) and the same refusal words.
+
+| What you want | The names |
+|---|---|
+| A spending budget | \`BudgetVerifier\` (\`checkAndRecord\`, \`checkPayment\`, \`recordPayment\`, \`resetTotals\`), \`buildBudgetCredential\`, \`verifyMandateWithinBudget\` |
+| A training pace | \`paceEpoch\`, \`verifyEpoch\`, \`selectEpoch\`, \`permits\`, \`PaceKeeper\`, \`loadAuthorization\`, \`checkLoad\` |
+| A score from signed receipts | \`ReputationEngine\`, \`ReputationLedger\`, \`evaluateReputation\` |
+| Limits on each tool call of a task | \`compileTask\`, \`TaskGrantGuard\`, \`IssuingEpochs\` |
+
+\`\`\`ts
+import {
+  BudgetVerifier,
+  FileLimitStore,
+  Signer,
+  buildBudgetCredential,
+  generateDidKeyIdentity,
+} from '@vouch-protocol-official/sdk';
+
+const owner = await generateDidKeyIdentity();
+const boss = new Signer({ privateKey: owner.privateKeyJwk, did: owner.did });
+const agentDid = (await generateDidKeyIdentity()).did;
+
+const credential = await buildBudgetCredential(boss, { subjectDid: agentDid, currency: 'USD', daily: '120' });
+const budget = new BudgetVerifier(credential, {
+  publicKey: await boss.getPublicKeyMultikey(),
+  agentDid,
+  store: new FileLimitStore('/var/lib/myapp/limits.json'),
+});
+
+await budget.checkAndRecord('80', { currency: 'USD' }); // allowed
+await budget.checkAndRecord('80', { currency: 'USD' }); // over_daily
+\`\`\`
+
+What to know:
+
+- **Refusal words are codes**, such as \`over_daily\` or \`counterparty_required\`.
+  The figures behind a limit are in \`numbers\`.
+- **Totals that survive a restart.** Give the verifier a \`FileLimitStore\` with
+  the file's full path, in a folder only you can change (a file straight in
+  /tmp is refused). Programs on one computer, in any of these seven
+  languages, can share it. Python keeps its own database file, so give Python
+  and the others different files. For several computers, write a store over
+  your own database: two methods, \`read\` and \`swap\`.
+- **Not on Windows.** The file store does not open there, because on Windows it
+  cannot check who else may change the file. Use a \`MemoryLimitStore\` there,
+  or keep the file on Linux or macOS.
+- **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
+- **A refusal from a pace keeper never means "use your default rate".** Keep
+  the last pace.
+- **The other pacing checks** (ordering, device census, disclosure, dissent,
+  prediction records, safety lines, custody and oversight) and the domain grade
+  are used from Python.
 `,
       },
       {
@@ -5777,6 +5862,8 @@ store.save(status_list)
 # Sign the list as the issuer and republish it at its stable URL.
 published = signer.sign_status_list(status_list)
 \`\`\`
+
+New in the next release: if your key is in a key file, load it with \`Signer(private_key=Path("agent.key.json"))\` (\`from pathlib import Path\`). The file names the DID. See [Load the key file into the signer](/help/#load-key-file), which also covers the other SDKs.
 
 \`sign_status_list\` takes a few options:
 

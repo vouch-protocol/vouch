@@ -550,14 +550,14 @@ mod tests {
                         .collect();
                     continue;
                 }
-                if !line.starts_with(|c: char| c.is_whitespace()) && !line.starts_with("pub fn ") {
-                    if !line.trim().is_empty()
-                        && !line.starts_with('}')
-                        && !line.starts_with("//")
-                        && !line.starts_with('#')
-                    {
-                        impl_type.clear();
-                    }
+                if !line.starts_with(|c: char| c.is_whitespace())
+                    && !line.starts_with("pub fn ")
+                    && !line.trim().is_empty()
+                    && !line.starts_with('}')
+                    && !line.starts_with("//")
+                    && !line.starts_with('#')
+                {
+                    impl_type.clear();
                 }
                 let trimmed = line.trim_start();
                 let Some(after) = trimmed.strip_prefix("pub fn ") else {

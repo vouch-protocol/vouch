@@ -116,7 +116,7 @@ pub fn attach_live_cosign(prepared: &Value, signature: &[u8]) -> Result<Value> {
         || text("authority").is_none()
         || !text("status").is_some_and(|s| VALID_AUTHORITY_STATUSES.contains(&s))
         || text("nonce").is_none_or(str::is_empty)
-        || !text("created").is_some_and(|c| crate::time::parse_protocol_time_ns(c).is_ok())
+        || text("created").is_none_or(|c| crate::time::parse_protocol_time_ns(c).is_err())
         || m.get("authorityEpoch").and_then(epoch_of).is_none()
     {
         return Err(bad());

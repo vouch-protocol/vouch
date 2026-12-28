@@ -229,7 +229,7 @@ fn read_line_says_malformed_or_broken() {
     );
     let (_, entry) = audit_trail::read_entry(&start, line).unwrap();
     assert_eq!(entry["action"], json!("ALLOWED"));
-    assert_eq!(entry.keys().last().unwrap(), "entry_hash");
+    assert_eq!(entry.keys().next_back().unwrap(), "entry_hash");
 }
 
 #[test]
