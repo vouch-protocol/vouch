@@ -768,7 +768,7 @@ fn pin(placed: &mut Placed, tool: &Tool, named: &[&Contact]) {
             .iter()
             .filter_map(|c| contact_value(c, argument))
             .collect();
-        values.sort_by_key(|v| crate::jcs::canonicalize(v));
+        values.sort_by_key(crate::jcs::canonicalize);
         values.dedup();
         let rule = match values.len() {
             0 => continue,

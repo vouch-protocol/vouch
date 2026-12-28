@@ -353,7 +353,12 @@ fn a_helper_cannot_change_the_card_and_one_that_drops_policy_inherits_it() {
     )
     .is_err());
     // Leaving policy out inherits the card.
-    let grant = helper_grant(&lead, &helper, &[card.clone()], json!(["crm_lookup"]));
+    let grant = helper_grant(
+        &lead,
+        &helper,
+        core::slice::from_ref(&card),
+        json!(["crm_lookup"]),
+    );
     let args = json!({"customer_id": "C1"});
     let call = call_cred(&helper, &[card, grant], "crm_lookup", &args);
     let checked = check(&call, None, &call_of("crm_lookup", &args), Some(STORE_ID)).unwrap();
@@ -372,7 +377,12 @@ fn a_hand_built_chain_with_a_job_below_the_root_is_refused_by_the_verifier() {
     );
     let job = card(&owner, &agent)["credentialSubject"]["intent"]["policy"].clone();
     // A legit helper grant, then the same grant with a card added, signed again.
-    let plain = helper_grant(&agent, &helper, &[ordinary.clone()], json!(["crm_lookup"]));
+    let plain = helper_grant(
+        &agent,
+        &helper,
+        core::slice::from_ref(&ordinary),
+        json!(["crm_lookup"]),
+    );
     let mut forged = plain.clone();
     forged["credentialSubject"]["intent"]["policy"] = job;
     let forged = resign(&forged, &agent);

@@ -295,7 +295,7 @@ fn an_approval_lets_one_exact_call_go_once_and_a_stop_ends_everything() {
     let store = opened(&root);
     let (owner, lead, card) = lead_family();
     let args = json!({"env": "prod"});
-    let cred = call_cred(&lead, &[card.clone()], "deploy", &args);
+    let cred = call_cred(&lead, core::slice::from_ref(&card), "deploy", &args);
     let asked = decide(&store, &cred, "deploy", &args);
     assert_eq!(asked["code"], "job_ask");
     assert!(asked["detail"]
@@ -336,13 +336,13 @@ fn an_approval_lets_one_exact_call_go_once_and_a_stop_ends_everything() {
     approve(&yes).unwrap();
     assert!(approve(&yes).is_err(), "approved twice");
     // The same call, signed again, goes once.
-    let again = call_cred(&lead, &[card.clone()], "deploy", &args);
+    let again = call_cred(&lead, core::slice::from_ref(&card), "deploy", &args);
     assert_eq!(decide(&store, &again, "deploy", &args)["allowed"], true);
-    let third = call_cred(&lead, &[card.clone()], "deploy", &args);
+    let third = call_cred(&lead, core::slice::from_ref(&card), "deploy", &args);
     assert_eq!(decide(&store, &third, "deploy", &args)["code"], "job_ask");
     // Another call is not covered by that yes.
     let other_args = json!({"env": "staging"});
-    let other = call_cred(&lead, &[card.clone()], "deploy", &other_args);
+    let other = call_cred(&lead, core::slice::from_ref(&card), "deploy", &other_args);
     assert_eq!(
         decide(&store, &other, "deploy", &other_args)["code"],
         "job_ask"
@@ -351,13 +351,13 @@ fn an_approval_lets_one_exact_call_go_once_and_a_stop_ends_everything() {
     stop_json(&json!({"fn": "job.storeStop", "folder": root.to_str(), "storeId": STORE_ID}))
         .unwrap();
     let args = json!({"customer_id": "C1"});
-    let lookup = call_cred(&lead, &[card.clone()], "crm_lookup", &args);
+    let lookup = call_cred(&lead, core::slice::from_ref(&card), "crm_lookup", &args);
     assert_eq!(
         decide(&store, &lookup, "crm_lookup", &args)["code"],
         "job_stopped"
     );
     let free_args = json!({});
-    let tests = call_cred(&lead, &[card.clone()], "run_tests", &free_args);
+    let tests = call_cred(&lead, core::slice::from_ref(&card), "run_tests", &free_args);
     let free = check(
         &tests,
         None,

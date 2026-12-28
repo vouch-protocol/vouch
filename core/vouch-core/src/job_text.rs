@@ -267,7 +267,7 @@ impl<'a> Reader<'a> {
             if in_flow && (c == ',' || c == ']' || c == '}') {
                 break;
             }
-            if c == ':' && in_flow && self.chars.get(self.at + 1).map_or(true, |n| *n == ' ') {
+            if c == ':' && in_flow && !matches!(self.chars.get(self.at + 1), Some(n) if *n != ' ') {
                 break;
             }
             self.at += 1;
@@ -442,7 +442,7 @@ fn read_line(text: &str, group: &str, line_no: usize) -> Result<Value> {
         _ => {
             let start = r.at;
             while let Some(c) = r.peek() {
-                if c == ':' && r.chars.get(r.at + 1).map_or(true, |n| *n == ' ') {
+                if c == ':' && !matches!(r.chars.get(r.at + 1), Some(n) if *n != ' ') {
                     break;
                 }
                 r.at += 1;
