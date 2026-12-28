@@ -4145,6 +4145,17 @@
       ]
     },
     {
+      "id": "cl-634-signer-key-file-path-owner-only",
+      "source": "CHANGELOG.md",
+      "text": "Given the path, it refuses a file that other users can read or change, and says to run `chmod 600`.",
+      "tests": [
+        "tests/test_signer_key_file.py::test_a_key_file_path_others_can_reach_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-122-go-refuses-a-negative-lifetime-and-zero-still-me",
       "source": "CHANGELOG.md",
       "text": "Go refuses a negative lifetime, and zero still means the default.",
