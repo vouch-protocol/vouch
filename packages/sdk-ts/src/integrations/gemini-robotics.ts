@@ -448,6 +448,12 @@ export interface MotorCheck {
 export interface CheckMotorCommandOptions {
   /** The robot's DID: the order must be signed by it. */
   robot: string;
+  /**
+   * The robot's public key. A did:key robot carries it in its DID; for any
+   * other robot (did:web, for example) pass it here, or the order is refused.
+   * It only checks the robot's own signature and never starts a grant.
+   */
+  robotKey?: unknown;
   /** `{did: key}` of the operators whose grants the robot accepts. */
   trust: Record<string, unknown>;
   /** Where the command moves to, in meters, in the work area's frame. */
@@ -542,7 +548,7 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
   if (!isObj(order) || order.issuer !== opts.robot) return no(['order_not_verified']);
   let valid = false;
   try {
-    const result = await verify(order as unknown as VouchCredential, undefined, {
+    const result = await verify(order as unknown as VouchCredential, opts.robotKey as never, {
       trustedRoot: opts.trust as never,
       allowDidResolution: false,
       replayStore: false,
@@ -1267,7 +1273,10 @@ export class RobotTools {
 
   /** The signed call verifies in the core, under the grant, at this moment. */
   private async signedCallHolds(credential: Obj): Promise<boolean> {
-    const result = await verify(credential as unknown as VouchCredential, undefined, {
+    // The robot signed the call itself, so its own key checks that signature
+    // (any robot DID works, did:web included). Only `trust` starts the grant chain.
+    const robotKey = await this.opts.robot.getPublicKeyMultikey();
+    const result = await verify(credential as unknown as VouchCredential, robotKey as never, {
       trustedRoot: this.opts.trust as never,
       allowDidResolution: false,
       replayStore: false,
