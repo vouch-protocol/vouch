@@ -127,11 +127,12 @@ fn a_chain_is_checked_from_the_root_you_name() {
     assert!(why(checker.verify_with(&credential, &from(boss.did()))).contains("already used"));
     let tampered = credential.replace("accounts/7", "accounts/8");
     assert!(!checker.verify_with(&tampered, &from(boss.did())).valid);
-    // A checker that does not know the ML-DSA keys cannot check the chain.
+    // A checker that does not know the ML-DSA keys cannot check the chain,
+    // and says the key is missing.
     let unaware = AgentIdentity::create().unwrap();
     assert_eq!(
         why(unaware.verify_with(&pay(1.0).unwrap(), &from(boss.did()))),
-        "delegation_signature_invalid"
+        "missing_mldsa_key"
     );
     // The payment signed with the Ed25519 key alone is refused, also on the
     // opt-out: the checker knows the helper's ML-DSA key.

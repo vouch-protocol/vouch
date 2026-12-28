@@ -49,6 +49,8 @@ fn chain_revoked(
             check_status: true,
             status_lists: None,
             max_depth,
+            mldsa_keys: None,
+            require_post_quantum: false,
         },
     )
 }

@@ -116,7 +116,7 @@ namespace vouch_core {
     // Verify a credential with the issuer's keys, grant keys kept apart from
     // trusted roots. Request JSON {"credential", "publicKey",
     // "mldsaPublicKey", "slhdsa128PublicKey", "now", "clockSkewSeconds",
-    // "trustedRoots", "requirePostQuantum", "grantKeys", "grantMldsa44Keys",
+    // "trustedRoots", "requirePostQuantum", "grantKeys", "grantMldsaKeys",
     // "grantSlhdsa128Keys", "grantLogs" or
     // "grantLogsB64", "grantSeenVersionIds", "limits", "logNow"}; JSON
     // {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
@@ -819,6 +819,8 @@ dictionary FleetOptions {
     boolean check_status;
     string? status_lists_json;
     u32? max_depth = null;
+    record<string, bytes>? mldsa_keys = null;
+    boolean require_post_quantum = true;
 };
 
 dictionary FleetResult {

@@ -400,6 +400,16 @@ fn suite_list(value: &Value, what: &str) -> Result<Vec<&'static str>> {
     Ok(out)
 }
 
+/// The refusal for an identity with no post-quantum key that was asked to
+/// sign with one. The text ends here: each language adds the name of its own
+/// call that adds a key, and the opt-out.
+pub(crate) fn no_post_quantum_key(did: &str) -> String {
+    format!(
+        "{} holds no post-quantum key, so it cannot sign with one",
+        sign_request::plain_did(did)
+    )
+}
+
 /// The suites a post-quantum signature uses: `true` for the ML-DSA key (of
 /// whatever level the identity holds),
 /// and the SLH-DSA key too when the identity holds one, or a list of suite
@@ -410,11 +420,7 @@ pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'st
     // each language adds the name of its own call that adds a key, and
     // whether to save afterwards.
     let shown = sign_request::plain_did(&keys.did);
-    let none_held = || {
-        bad(format!(
-            "{shown} holds no post-quantum key, so it cannot sign with one"
-        ))
-    };
+    let none_held = || bad(no_post_quantum_key(&keys.did));
     let suites = match value {
         Value::Bool(true) => {
             let Some(mldsa) = keys.mldsa_suite() else {

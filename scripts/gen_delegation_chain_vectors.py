@@ -1150,8 +1150,8 @@ def pq_vector() -> Dict[str, Any]:
             "set",
             {},
             True,
-            "delegation_signature_invalid",
-            "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
+            "missing_mldsa_key",
+            "post-quantum is required and no ML-DSA key is known for the grant issuer",
         ),
         (
             "composite_grant_post_quantum_required_no_ml_key",
@@ -1159,7 +1159,7 @@ def pq_vector() -> Dict[str, Any]:
             {},
             True,
             "delegation_signature_invalid",
-            "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
+            "post-quantum is required and no ML-DSA key is known for the grant issuer",
         ),
         (
             "ed_grant_post_quantum_required_no_ml_key",
@@ -1167,7 +1167,7 @@ def pq_vector() -> Dict[str, Any]:
             {},
             True,
             "delegation_signature_invalid",
-            "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
+            "post-quantum is required and no ML-DSA key is known for the grant issuer",
         ),
     ):
         if name in existing:

@@ -314,6 +314,7 @@ pub fn build_robot_identity(
     credential_status: Option<Value>,
     credential_id: &str,
     hardware_root_key_multibase: Option<&str>,
+    mldsa: Option<&crate::pq::MlDsaKeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes; drop credential_status);
     if robot_did.is_empty() {
@@ -352,6 +353,7 @@ pub fn build_robot_identity(
         created,
         credential_status,
         credential_id,
+        mldsa,
     )
 }
 
@@ -373,7 +375,9 @@ pub fn build_robot_identity(
 ///
 /// `robot_public_key` is the robot's raw 32-byte Ed25519 public key. `now_iso` is
 /// the current instant used for the temporal window; `clock_skew_seconds` is the
-/// allowed drift. Reason codes on failure match the Python reference exactly.
+/// allowed drift. `post_quantum` is the verifier's post-quantum rule for the
+/// authority chain (see [`root_of_trust::walk_identity_chain`]). Reason codes
+/// on failure match the Python reference exactly.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_robot_identity_chain(
     authority_identity: &Value,
@@ -384,6 +388,7 @@ pub fn verify_robot_identity_chain(
     root_credential: Option<&Value>,
     now_iso: &str,
     clock_skew_seconds: i64,
+    post_quantum: &root_of_trust::TrustPostQuantum,
 ) -> RobotIdentityChainResult {
     crate::nesting::deep_guard!(RobotIdentityChainResult { ok: false, reason: Some(crate::nesting::TOO_DEEP.into()), robot_did: None, issuer_did: None, root_did: None, attributes: None, hardware_rooted: false }; authority_identity, recognized_issuer_credential, robot_hardware_credential, root_credential);
     let chain = root_of_trust::verify_identity_chain(
@@ -395,6 +400,7 @@ pub fn verify_robot_identity_chain(
         ACTION_ISSUE_ROBOT_IDENTITY,
         now_iso,
         clock_skew_seconds,
+        post_quantum,
     );
     robot_identity_chain_tail(
         chain,
@@ -11357,6 +11363,7 @@ mod robot_root_identity_tests {
             Some(&v["rootOfTrust"]),
             NOW,
             30,
+            &crate::root_of_trust::TrustPostQuantum { require: false, ..Default::default() },
         );
         assert!(r.ok, "robot chain must verify: {:?}", r.reason);
         assert_eq!(
@@ -11390,6 +11397,7 @@ mod robot_root_identity_tests {
             None,
             NOW,
             30,
+            &crate::root_of_trust::TrustPostQuantum { require: false, ..Default::default() },
         );
         assert!(!r.ok);
         assert_eq!(r.reason.as_deref(), Some("recognized_issuer_not_from_root"));
@@ -11413,6 +11421,7 @@ mod robot_root_identity_tests {
             None,
             FORGED_ID,
             None,
+            None,
         )
         .unwrap();
         let r = verify_robot_identity_chain(
@@ -11424,6 +11433,7 @@ mod robot_root_identity_tests {
             Some(&v["rootOfTrust"]),
             NOW,
             30,
+            &crate::root_of_trust::TrustPostQuantum { require: false, ..Default::default() },
         );
         assert!(!r.ok);
         assert_eq!(r.reason.as_deref(), Some("hardware_key_mismatch"));
@@ -11445,6 +11455,7 @@ mod robot_root_identity_tests {
             Some(&v["rootOfTrust"]),
             NOW,
             30,
+            &crate::root_of_trust::TrustPostQuantum { require: false, ..Default::default() },
         );
         assert!(!r.ok);
         assert_eq!(r.reason.as_deref(), Some("hardware_root_invalid"));

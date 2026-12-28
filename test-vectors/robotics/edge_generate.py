@@ -1265,6 +1265,7 @@ def main():
             trusted_root=rot["trustedRoot"],
             robot_public_key={"kty": "OKP", "crv": "Ed25519", "x": key},
             root_credential=rot["rootOfTrust"],
+            require_post_quantum=False,
         )
         add(
             f"robot identity chain {label}",
@@ -1277,6 +1278,8 @@ def main():
                 "robotPublicKey": key,
                 "rootCredential": rot["rootOfTrust"],
                 "now": NOW,
+                # The chain carries the Ed25519 proof alone.
+                "requirePostQuantum": False,
             },
             {
                 "ok": res.ok,

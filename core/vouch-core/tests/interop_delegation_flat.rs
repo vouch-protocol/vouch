@@ -170,6 +170,8 @@ fn presented_chains_match_reference() {
                 check_status: true,
                 status_lists: None,
                 max_depth: None,
+                mldsa_keys: None,
+                require_post_quantum: false,
             },
         )
     };
@@ -226,6 +228,8 @@ fn presented_chains_match_reference() {
                 check_status: true,
                 status_lists: None,
                 max_depth: None,
+                mldsa_keys: None,
+                require_post_quantum: false,
             },
         );
         match expected {
@@ -267,6 +271,8 @@ fn presented_chains_match_reference() {
                         check_status: true,
                         status_lists: None,
                         max_depth: None,
+                        mldsa_keys: None,
+                        require_post_quantum: false,
                     },
                 );
                 assert!(!refused.ok, "fleet {name} without roots");

@@ -12,7 +12,12 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
 use vouch_core::keys::Ed25519KeyPair;
+use vouch_core::multikey::encode_mldsa_public;
+use vouch_core::pq::{MlDsaKeyPair, MlDsaLevel};
 use vouch_core::media_identity::COVENANT_TAKEN_OUT;
 use vouch_core::media_rules::{bytes_json, rules_json};
 
@@ -21,6 +26,43 @@ const NOW: &str = "2026-12-24T10:00:00Z";
 const LATER: &str = "2026-12-24T10:05:00Z";
 const REMOTE: &str = "the C2PA manifest is stored outside the file; only manifests embedded in \
                       the file are read, and nothing is fetched";
+
+// -- each identity's ML-DSA key ----------------------------------------------
+
+/// The ML-DSA key of each test identity (by its DID), made once: (secret,
+/// public). Every one is pinned by the host's verifier, as a verifier pins a
+/// did:key issuer's ML-DSA key.
+static MLDSA: Mutex<BTreeMap<String, (Vec<u8>, Vec<u8>)>> = Mutex::new(BTreeMap::new());
+
+fn mldsa_of(did: &str) -> (Vec<u8>, Vec<u8>) {
+    MLDSA
+        .lock()
+        .unwrap()
+        .entry(did.to_string())
+        .or_insert_with(|| {
+            let pair = MlDsaKeyPair::generate(MlDsaLevel::L44).unwrap();
+            (pair.secret_key().to_vec(), pair.public_key())
+        })
+        .clone()
+}
+
+/// The identity's ML-DSA key as `identityBind` takes it.
+fn with_mldsa(mut req: Value) -> Value {
+    let (secret, public) = mldsa_of(req["did"].as_str().unwrap());
+    req["mldsaSecretKey"] = json!(STANDARD.encode(secret));
+    req["mldsaPublicKey"] = json!(STANDARD.encode(public));
+    req
+}
+
+/// Every ML-DSA key made so far, as `c2paStep` takes pinned keys.
+fn pinned() -> Value {
+    let keys = MLDSA.lock().unwrap();
+    Value::Object(
+        keys.iter()
+            .map(|(did, (_, public))| (did.clone(), json!(encode_mldsa_public(public).unwrap())))
+            .collect(),
+    )
+}
 
 // -- DER, CBOR and JUMBF, written by hand ------------------------------------
 
@@ -297,7 +339,7 @@ fn bound(
     if let Some(c) = content {
         req["content"] = json!(c);
     }
-    let answer = rule(req).unwrap();
+    let answer = rule(with_mldsa(req)).unwrap();
     serde_json::from_str(answer["assertion"].as_str().unwrap()).unwrap()
 }
 
@@ -326,6 +368,8 @@ struct Host {
     documents: Value,
     can_fetch: bool,
     now: &'static str,
+    /// The ML-DSA keys the verifier pinned.
+    mldsa_keys: Value,
 }
 
 impl Host {
@@ -341,6 +385,7 @@ impl Host {
             documents: json!(null),
             can_fetch: false,
             now: LATER,
+            mldsa_keys: pinned(),
         }
     }
 
@@ -348,7 +393,7 @@ impl Host {
         json!({
             "fn": "c2paStep", "report": self.report, "embedded": true, "mime": self.mime,
             "media": self.media, "canFetch": self.can_fetch, "checkStatus": true, "now": self.now,
-            "answers": answers,
+            "answers": answers, "mldsaKeys": self.mldsa_keys,
         })
     }
 
@@ -644,11 +689,11 @@ fn a_certificate_is_read_strictly_in_a_store_and_in_pem() {
         )
     };
     let bind = |chain: String| {
-        rule(json!({
+        rule(with_mldsa(json!({
             "fn": "identityBind", "did": k.did_key(), "displayName": "Asha", "media": "audio",
             "certificateChainPem": chain, "title": "voice", "now": NOW,
             "seedB64": STANDARD.encode(k.seed()),
-        }))
+        })))
     };
     let from_pem = bind(pem(&good)).unwrap();
     let mut store = Store::ed(&k);
@@ -995,27 +1040,46 @@ fn a_did_web_identity_asks_for_its_document_and_a_failed_fetch_is_no() {
     let k = key(6);
     let store = Store::ed(&k);
     let did = "did:web:media.example.com";
-    let answer = rule(json!({
+    let answer = rule(with_mldsa(json!({
         "fn": "identityBind", "did": did, "displayName": "Asha", "media": "audio",
         "claimSigner": fingerprint(&store.leaf), "title": "voice", "now": NOW,
         "seedB64": STANDARD.encode(k.seed()),
-    }))
+    })))
     .unwrap();
     let assertion: Value = serde_json::from_str(answer["assertion"].as_str().unwrap()).unwrap();
     let rep = report(vec![assertion], "voice");
     let mut host = Host::new(wav(&[store.bytes()]), &rep);
+    // The did:web identity publishes its ML-DSA key in its document: nothing
+    // is pinned for it here.
+    host.mldsa_keys = json!({});
     let done = host.run();
     assert!(reason(&done).contains("does not verify"), "{done}");
     host.can_fetch = true;
     let done = host.run();
     assert!(reason(&done).contains("does not verify"), "{done}");
     let multikey = k.public_multikey();
-    let document = json!({
+    let ml_multikey = encode_mldsa_public(&mldsa_of(did).1).unwrap();
+    // Without the ML-DSA key in the document the post-quantum proof has no
+    // key to be checked with: refused.
+    let ed_only = json!({
         "@context": ["https://www.w3.org/ns/did/v1"],
         "id": did,
         "verificationMethod": [{"id": format!("{did}#key-1"), "type": "Multikey", "controller": did,
                                 "publicKeyMultibase": multikey}],
         "assertionMethod": [format!("{did}#key-1")],
+    });
+    host.documents = json!(ed_only.to_string());
+    assert_eq!(host.run()["identityVerified"], json!(false));
+    let document = json!({
+        "@context": ["https://www.w3.org/ns/did/v1"],
+        "id": did,
+        "verificationMethod": [
+            {"id": format!("{did}#key-1"), "type": "Multikey", "controller": did,
+             "publicKeyMultibase": multikey},
+            {"id": format!("{did}#key-2"), "type": "Multikey", "controller": did,
+             "publicKeyMultibase": ml_multikey},
+        ],
+        "assertionMethod": [format!("{did}#key-1"), format!("{did}#key-2")],
     });
     host.documents = json!(document.to_string());
     assert_eq!(host.run()["identityVerified"], json!(true));
@@ -1106,6 +1170,23 @@ fn identity_bind_refuses_what_python_refuses() {
         "content": "ab".repeat(32), "claimSigner": format!("sha256:{}", "0".repeat(64)), "title": "t",
         "now": NOW, "seedB64": STANDARD.encode(k.seed()),
     });
+    // Post-quantum by default: the seed alone is refused, and says how to
+    // fix it; the opt-out signs with the Ed25519 key alone.
+    let alone = rule(base.clone()).unwrap_err();
+    assert!(alone.contains("holds no post-quantum key"), "{alone}");
+    assert!(alone.contains("\"postQuantum\": false"), "{alone}");
+    let mut classical = base.clone();
+    classical["postQuantum"] = json!(false);
+    assert!(rule(classical.clone()).is_ok());
+    // The ML-DSA key with the opt-out is a mistake, and so is half a key.
+    assert!(rule(with_mldsa(classical)).is_err());
+    let mut half = with_mldsa(base.clone());
+    half.as_object_mut().unwrap().remove("mldsaPublicKey");
+    assert!(rule(half).is_err());
+    let mut wrong = with_mldsa(base.clone());
+    wrong["mldsaPublicKey"] = json!(STANDARD.encode(mldsa_of("did:key:another").1));
+    assert!(rule(wrong).is_err(), "an ML-DSA public key of another pair");
+    let base = with_mldsa(base);
     assert!(rule(base.clone()).is_ok());
     let with = |name: &str, value: Value| {
         let mut r = base.clone();
@@ -1127,10 +1208,16 @@ fn identity_bind_refuses_what_python_refuses() {
     assert!(with("did", json!("nope")).is_err());
     assert!(with("unknown", json!(1)).is_err());
 
-    // A key held elsewhere: the signature is checked before the assertion is given.
+    // A key held elsewhere: the signature is checked before the assertion is
+    // given. It signs the Ed25519 proof alone, so it needs the opt-out.
     let mut held = base.clone();
-    held.as_object_mut().unwrap().remove("seedB64");
+    for name in ["seedB64", "mldsaSecretKey", "mldsaPublicKey"] {
+        held.as_object_mut().unwrap().remove(name);
+    }
     held["publicKeyB64"] = json!(STANDARD.encode(k.public_key()));
+    let elsewhere = rule(held.clone()).unwrap_err();
+    assert!(elsewhere.contains("post_quantum: false"), "{elsewhere}");
+    held["postQuantum"] = json!(false);
     let prepared = rule(held.clone()).unwrap();
     let input = STANDARD
         .decode(prepared["signingInput"].as_str().unwrap())
@@ -1219,4 +1306,109 @@ fn self_check_lets_only_a_missing_trust_anchor_pass() {
     let remote =
         rule(json!({"fn": "selfCheck", "report": rep.to_string(), "embedded": false})).unwrap();
     assert_eq!(remote["ok"], json!(false));
+}
+
+// -- post-quantum by default ---------------------------------------------------
+
+/// The verdict on `assertion` in an audio file signed by `k`, with these pins
+/// and this post-quantum rule.
+fn verdict(k: &Ed25519KeyPair, assertion: Value, pins: Value, require: Option<bool>) -> Value {
+    let store = Store::ed(k);
+    let mut host = Host::new(wav(&[store.bytes()]), &report(vec![assertion], "voice"));
+    host.mldsa_keys = pins;
+    let mut answers = json!({});
+    for _ in 0..10 {
+        let mut request = host.request(&answers);
+        if let Some(require) = require {
+            request["requirePostQuantum"] = json!(require);
+        }
+        let answer = rule(request).unwrap();
+        if answer["next"] == "done" {
+            return answer;
+        }
+        let need = &answer["need"];
+        if need.get("store").is_some() {
+            let got = store_of(&host.data, host.mime);
+            for fact in ["storeB64", "storeReason", "mayHoldManifest", "audioType"] {
+                answers[fact] = got[fact].clone();
+            }
+        } else if need.get("readAgain").is_some() {
+            answers["secondReport"] = json!(host.second);
+        } else if let Some(s) = need.get("signature") {
+            answers["signatures"] = json!({s["id"].as_str().unwrap(): true});
+        } else {
+            panic!("asked for {need}");
+        }
+    }
+    panic!("too many rounds");
+}
+
+#[test]
+fn the_identity_credential_needs_its_post_quantum_proof_by_default() {
+    let k = key(11);
+    let leaf = Store::ed(&k).leaf;
+    let did = k.did_key();
+    let good = bound(&k, &leaf, "audio", "voice", None);
+    let proofs = &good["data"]["vouch_credential"]["proof"];
+    assert_eq!(proofs[0]["cryptosuite"], json!("eddsa-jcs-2022"));
+    assert_eq!(proofs[1]["cryptosuite"], json!("mldsa44-jcs-2024"));
+    let own = json!({ did.clone(): encode_mldsa_public(&mldsa_of(&did).1).unwrap() });
+    assert_eq!(verdict(&k, good.clone(), own.clone(), None)["identityVerified"], json!(true));
+
+    // No ML-DSA key pinned for a did:key: refused, under the default and the
+    // opt-out alike (a proof nobody can check proves nothing).
+    for require in [None, Some(false)] {
+        let done = verdict(&k, good.clone(), json!({}), require);
+        assert_eq!(done["identityVerified"], json!(false), "{done}");
+    }
+    // Another identity's ML-DSA key pinned: refused.
+    let other = json!({ did.clone(): encode_mldsa_public(&mldsa_of("did:key:other").1).unwrap() });
+    assert_eq!(verdict(&k, good.clone(), other, None)["identityVerified"], json!(false));
+
+    // The ML-DSA proof stripped off: refused while the key is pinned, even
+    // with the opt-out.
+    let mut stripped = good.clone();
+    let ed = proofs[0].clone();
+    stripped["data"]["vouch_credential"]["proof"] = ed.clone();
+    for require in [None, Some(false)] {
+        let done = verdict(&k, stripped.clone(), own.clone(), require);
+        assert_eq!(done["identityVerified"], json!(false), "{done}");
+    }
+    // The Ed25519 proof stripped off (the ML-DSA proof alone): refused.
+    let mut alone = good.clone();
+    alone["data"]["vouch_credential"]["proof"] = json!([proofs[1].clone()]);
+    assert_eq!(verdict(&k, alone, own.clone(), Some(false))["identityVerified"], json!(false));
+
+    // An Ed25519-only identity: refused by default, taken with the opt-out
+    // when its ML-DSA key is not known.
+    let classical = rule(json!({
+        "fn": "identityBind", "did": did, "displayName": "Asha", "media": "audio",
+        "claimSigner": fingerprint(&leaf), "title": "voice", "now": NOW,
+        "seedB64": STANDARD.encode(k.seed()), "postQuantum": false,
+    }))
+    .unwrap();
+    let classical: Value = serde_json::from_str(classical["assertion"].as_str().unwrap()).unwrap();
+    let refused = verdict(&k, classical.clone(), json!({}), None);
+    assert_eq!(refused["identityVerified"], json!(false));
+    assert!(
+        refused["identityReason"].as_str().unwrap_or_default().contains("post-quantum"),
+        "{refused}"
+    );
+    let taken = verdict(&k, classical.clone(), json!({}), Some(false));
+    assert_eq!(taken["identityVerified"], json!(true), "{taken}");
+    assert_eq!(verdict(&k, classical, own, Some(false))["identityVerified"], json!(false));
+}
+
+#[test]
+fn the_post_quantum_settings_of_c2pa_step_are_read_strictly() {
+    let (_, store, rep) = audio_case();
+    let host = Host::new(wav(&[store.bytes()]), &rep);
+    let mut request = host.request(&json!({}));
+    request["requirePostQuantum"] = json!("yes");
+    assert!(rule(request.clone()).is_err());
+    request["requirePostQuantum"] = json!(true);
+    request["mldsaKeys"] = json!({"did:key:z6Mk": "zNotAnMlDsaKey"});
+    assert!(rule(request.clone()).is_err());
+    request["mldsaKeys"] = json!(["not", "a", "map"]);
+    assert!(rule(request).is_err());
 }

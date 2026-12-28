@@ -344,6 +344,53 @@ impl Rules {
         self
     }
 
+    /// Pin an issuer's keys: its Ed25519 Multikey (`z...`), and its ML-DSA
+    /// Multikey (`u...`) for its post-quantum proof. A did:key names only its
+    /// Ed25519 key, so pin its ML-DSA key here: without it, its post-quantum
+    /// credentials and grants are refused. Once pinned, its ML-DSA proof is
+    /// always required. Written to the policy's `trust.keys`.
+    ///
+    /// ```
+    /// use vouch_core::sdk::{AgentIdentity, Rules};
+    /// use vouch_core::multikey::{encode_ed25519_public, encode_mldsa_public};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let boss = AgentIdentity::create()?;
+    /// let ed25519 = encode_ed25519_public(&boss.public_key())?;
+    /// let mldsa = encode_mldsa_public(&boss.mldsa_public_key().unwrap())?;
+    /// let rules = Rules::new("crm")
+    ///     .trusted_root(boss.did())
+    ///     .trust_key(boss.did(), &ed25519, Some(&mldsa))
+    ///     .allow("read_customer", "customers/**")?;
+    /// assert!(rules.to_json().contains(&mldsa));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn trust_key(mut self, did: &str, ed25519: &str, mldsa: Option<&str>) -> Self {
+        let keys = self
+            .document
+            .as_object_mut()
+            .map(|d| d.entry("trust").or_insert(json!({})))
+            .and_then(Value::as_object_mut)
+            .map(|t| t.entry("keys").or_insert(json!({})))
+            .and_then(Value::as_object_mut);
+        match keys {
+            Some(keys) if !keys.contains_key(did) => {
+                let mut pin = json!({ "ed25519": ed25519 });
+                if let Some(mldsa) = mldsa {
+                    pin["mldsa"] = json!(mldsa);
+                }
+                keys.insert(did.into(), pin);
+            }
+            _ => {
+                self.problem = Some(PolicyError::new(format!(
+                    "the keys of {did} are pinned twice: pin them once"
+                )))
+            }
+        }
+        self
+    }
+
     /// The rules as `vouch-policy.json` holds them.
     pub fn to_json(&self) -> String {
         self.document.to_string()

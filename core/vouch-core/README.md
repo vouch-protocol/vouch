@@ -524,6 +524,7 @@ documents and did:webvh logs.
 use serde_json::{json, Map};
 use vouch_core::data_integrity::{self, BuildProofOptions};
 use vouch_core::keys::Ed25519KeyPair;
+use vouch_core::pq::{MlDsaKeyPair, MlDsaLevel};
 use vouch_core::sdk::{build_status_list_credential, build_status_list_entry, StatusList};
 use vouch_core::{root_of_trust, status_list};
 
@@ -552,19 +553,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &credential, &lists, Some(&issuer.public_key()), None, now, 30)?;
     assert_eq!(check.reason, "revoked");
 
-    // Follow an agent's identity back to the organization behind it.
+    // Follow an agent's identity back to the organization behind it. Each
+    // link carries both proofs, Ed25519 and ML-DSA. A did:key names only its
+    // Ed25519 key, so the verifier pins each issuer's ML-DSA key.
     let (root, bank, agent) = (
         Ed25519KeyPair::generate()?,
         Ed25519KeyPair::generate()?,
         Ed25519KeyPair::generate()?,
     );
+    let (root_ml, bank_ml) = (
+        MlDsaKeyPair::generate(MlDsaLevel::L44)?,
+        MlDsaKeyPair::generate(MlDsaLevel::L44)?,
+    );
     let recognized = root_of_trust::build_recognized_issuer(
-        &root.seed(), &bank.did_key(), None, 3600, now, now, None, "urn:uuid:1")?;
+        &root.seed(), &bank.did_key(), None, 3600, now, now, None, "urn:uuid:1", Some(&root_ml))?;
     let identity = root_of_trust::build_agent_identity_credential(
         &bank.seed(), &agent.did_key(), &json!({"owner": "Acme"}),
-        3600, now, now, None, "urn:uuid:2")?;
+        3600, now, now, None, "urn:uuid:2", Some(&bank_ml))?;
+    let pins = root_of_trust::TrustPostQuantum {
+        mldsa_keys: [(root.did_key(), root_ml.public_key()), (bank.did_key(), bank_ml.public_key())]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
     let result = root_of_trust::verify_identity_chain(
-        &identity, &recognized, &root.did_key(), None, None, "issueAgentIdentity", now, 30);
+        &identity, &recognized, &root.did_key(), None, None, "issueAgentIdentity", now, 30, &pins);
     assert!(result.ok, "{:?}", result.reason);
     Ok(())
 }
@@ -580,26 +593,30 @@ use vouch_core::fleet::{verify_delegated_chain, FleetOptions};
 use vouch_core::sdk::{AgentIdentity, DelegateOptions, SignOptions};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The offline fleet check takes Ed25519 keys, so this fleet and its
-    // device sign with the Ed25519 key alone.
+    // The fleet and its device sign with both proofs, Ed25519 and ML-DSA.
     let fleet = AgentIdentity::create()?;
     let device = AgentIdentity::create()?;
-    let classical = DelegateOptions { post_quantum: false, ..Default::default() };
-    let grant = fleet.delegate_with(device.did(), "read", "depot", "shelves", classical)?;
+    let grant = fleet.delegate_with(device.did(), "read", "depot", "shelves", DelegateOptions::default())?;
     let action = device.sign_with(
         "read", "depot", "shelves/3",
-        SignOptions { parent_credential: Some(&grant), post_quantum: false, ..Default::default() },
+        SignOptions { parent_credential: Some(&grant), ..Default::default() },
     )?;
 
     // Offline: the chain of the grant and the action, under the fleet's key.
+    // A did:key names only its Ed25519 key, so the ML-DSA keys are pinned.
     let chain: Vec<Value> = vec![serde_json::from_str(&grant)?, serde_json::from_str(&action)?];
     let roots = BTreeMap::from([(fleet.did().to_string(), fleet.public_key().to_vec())]);
+    let mldsa: BTreeMap<String, Vec<u8>> = [&fleet, &device]
+        .iter()
+        .filter_map(|who| Some((who.did().to_string(), who.mldsa_public_key()?)))
+        .collect();
     let now = chain[1]["validFrom"].as_str().unwrap_or_default();
     let revoked: Vec<String> = Vec::new(); // the device DIDs you cancelled
     let result = verify_delegated_chain(&chain, &FleetOptions {
         trusted_roots: &roots, revoked: &revoked, now_iso: now, clock_skew_seconds: 30,
         require_action: Some("read"), require_target: None, require_resource: None,
         check_status: false, status_lists: None, max_depth: None,
+        mldsa_keys: Some(&mldsa), require_post_quantum: true,
     });
     assert!(result.ok, "{:?}", result.reason);
 

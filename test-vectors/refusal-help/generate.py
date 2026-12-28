@@ -280,10 +280,18 @@ def build():
             allow_did_resolution=False,
             replay_store=False,
             revoked=revoked,
+            # The chains are signed with the Ed25519 proof alone: each code
+            # is the one of the fault itself, under the opt-out.
+            require_post_quantum=False,
         )
         assert not result.ok, name
         assert result.code == code, (name, result.reason, result.code)
-        case = {"name": name, "trustedRoots": roots, "credentials": credentials}
+        case = {
+            "name": name,
+            "trustedRoots": roots,
+            "requirePostQuantum": False,
+            "credentials": credentials,
+        }
         if revoked is not None:
             case["revoked"] = revoked
         case.update({"reason": result.reason, "code": result.code})
@@ -294,7 +302,9 @@ def build():
         "about": (
             "Shared cases for the code of a refused fleet chain (credentials presented one by "
             "one, the root grant first). Every language must refuse each case and give this "
-            "code. null means no code. revoked, when present, lists the revoked identifiers. The "
+            "code. null means no code. revoked, when present, lists the revoked identifiers. "
+            "requirePostQuantum is false on every case: the chains carry the Ed25519 proof "
+            "alone, so a verifier checks them with the post-quantum opt-out. The "
             "reason is the Python text; another language may word it differently. A chain "
             "with two faults can get another reason and code from the Rust core, which "
             "verifies every credential before it walks the links: coreReason and coreCode, "

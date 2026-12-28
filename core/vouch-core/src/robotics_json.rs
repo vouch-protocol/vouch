@@ -5558,8 +5558,11 @@ pub fn preserves_or_narrows(params_json: &str, _host_now: &str) -> Result<String
 // root_identity -------------------------------------------------------------
 
 /// `{robotDid, hardwareKeyMultibase, attributes, validSeconds, validFrom?,
-/// created?, credentialStatus?, credentialId, hardwareRootKeyMultibase?}`.
-/// `validFrom` and `created` default to the host clock.
+/// created?, credentialStatus?, credentialId, hardwareRootKeyMultibase?,
+/// mldsaSecretKey?, mldsaPublicKey?}`. `validFrom` and `created` default to
+/// the host clock. With the issuer's ML-DSA key (standard base64, as in an
+/// identity's keys) the credential carries the ML-DSA proof beside the
+/// Ed25519 one, as every SDK signs it by default.
 pub fn build_robot_identity(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
@@ -5572,6 +5575,8 @@ pub fn build_robot_identity(seed: &[u8], params_json: &str, host_now: &str) -> R
             "credentialStatus",
             "hardwareKeyMultibase",
             "hardwareRootKeyMultibase",
+            "mldsaPublicKey",
+            "mldsaSecretKey",
             "robotDid",
             "validFrom",
             "validSeconds",
@@ -5579,6 +5584,7 @@ pub fn build_robot_identity(seed: &[u8], params_json: &str, host_now: &str) -> R
         ],
     )?;
     let created = created_or(&p, host_now)?;
+    let mldsa = mldsa_pair(&p)?;
     Ok(r::build_robot_identity(
         seed,
         &rs(&p, "robotDid")?,
@@ -5590,14 +5596,44 @@ pub fn build_robot_identity(seed: &[u8], params_json: &str, host_now: &str) -> R
         present(&p, "credentialStatus").cloned(),
         &rs(&p, "credentialId")?,
         gos(&p, "hardwareRootKeyMultibase")?.as_deref(),
+        mldsa.as_ref(),
     )?
     .to_string())
 }
 
+/// The ML-DSA key pair given as `mldsaSecretKey` and `mldsaPublicKey`
+/// (standard base64, as in an identity's keys), both or neither.
+fn mldsa_pair(p: &Value) -> Result<Option<crate::pq::MlDsaKeyPair>> {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    let read = |k: &str| -> Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
+        match gos(p, k)? {
+            None => Ok(None),
+            Some(text) => STANDARD
+                .decode(text)
+                .map(|b| Some(zeroize::Zeroizing::new(b)))
+                .map_err(|_| CoreError::Json(format!("{k} must be standard base64"))),
+        }
+    };
+    match (read("mldsaSecretKey")?, read("mldsaPublicKey")?) {
+        (None, None) => Ok(None),
+        (Some(secret), Some(public)) => crate::pq::MlDsaKeyPair::from_bytes(&secret, &public)
+            .map(Some)
+            .map_err(|_| {
+                CoreError::Json("mldsaSecretKey and mldsaPublicKey are not one ML-DSA key".into())
+            }),
+        _ => Err(CoreError::Json(
+            "give mldsaSecretKey and mldsaPublicKey together".into(),
+        )),
+    }
+}
+
 /// `{authorityIdentity, recognizedIssuerCredential, robotHardwareCredential,
 /// trustedRoot, robotPublicKey (base64url raw), rootCredential?, now?,
-/// clockSkewSeconds? (30)}` -> `{ok, reason, robotDid, issuerDid, rootDid,
-/// attributes, hardwareRooted}`.
+/// clockSkewSeconds? (30), requirePostQuantum? (true), mldsaKeys? ({DID: ML-DSA
+/// Multikey, "u" base64url})}` -> `{ok, reason, robotDid, issuerDid, rootDid,
+/// attributes, hardwareRooted}`. The authority chain's credentials need their
+/// ML-DSA proof by default (see [`crate::root_of_trust::walk_identity_chain`]).
 pub fn verify_robot_identity_chain(params_json: &str, host_now: &str) -> Result<String> {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
@@ -5608,7 +5644,9 @@ pub fn verify_robot_identity_chain(params_json: &str, host_now: &str) -> Result<
         &[
             "authorityIdentity",
             "clockSkewSeconds",
+            "mldsaKeys",
             "recognizedIssuerCredential",
+            "requirePostQuantum",
             "robotHardwareCredential",
             "robotPublicKey",
             "rootCredential",
@@ -5616,6 +5654,7 @@ pub fn verify_robot_identity_chain(params_json: &str, host_now: &str) -> Result<
             "now",
         ],
     )?;
+    let post_quantum = crate::root_of_trust::post_quantum_of(&p)?;
     let pk = URL_SAFE_NO_PAD
         .decode(rs(&p, "robotPublicKey")?)
         .map_err(|e| CoreError::Json(format!("bad base64url: {e}")))?;
@@ -5628,6 +5667,7 @@ pub fn verify_robot_identity_chain(params_json: &str, host_now: &str) -> Result<
         present(&p, "rootCredential"),
         &now_or(&p, host_now)?,
         oi(&p, "clockSkewSeconds")?.unwrap_or(30),
+        &post_quantum,
     );
     Ok(json!({
         "ok": res.ok,

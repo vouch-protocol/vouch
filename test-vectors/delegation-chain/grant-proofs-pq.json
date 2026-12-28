@@ -847,7 +847,7 @@
     },
     {
       "name": "set_grant_post_quantum_required_no_ml_key",
-      "note": "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
+      "note": "post-quantum is required and no ML-DSA key is known for the grant issuer",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
@@ -953,11 +953,11 @@
           "proofValue": "zWzSg6sDgKjdJbEYjAPof23oazvYwE8YEWRxEd6kqKvRmjwMUG45X6nTXrK439g5VR2UJd7W6qMARWDN5s6rvQ4b"
         }
       },
-      "expected": "delegation_signature_invalid"
+      "expected": "missing_mldsa_key"
     },
     {
       "name": "composite_grant_post_quantum_required_no_ml_key",
-      "note": "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
+      "note": "post-quantum is required and no ML-DSA key is known for the grant issuer",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
@@ -1049,7 +1049,7 @@
     },
     {
       "name": "ed_grant_post_quantum_required_no_ml_key",
-      "note": "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
+      "note": "post-quantum is required and no ML-DSA key is known for the grant issuer",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"

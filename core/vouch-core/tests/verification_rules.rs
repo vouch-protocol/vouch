@@ -623,6 +623,8 @@ fn a_chain_that_revisits_a_principal_is_refused() {
             check_status: false,
             status_lists: None,
             max_depth: None,
+            mldsa_keys: None,
+            require_post_quantum: false,
         },
     );
     assert!(!result.ok);
@@ -1380,6 +1382,8 @@ fn two_names_for_one_key_in_a_chain_are_a_loop() {
             check_status: false,
             status_lists: None,
             max_depth: None,
+            mldsa_keys: None,
+            require_post_quantum: false,
         },
     );
     assert_eq!(
@@ -1416,6 +1420,8 @@ fn a_fleet_chain_keeps_the_verifier_budget() {
                 check_status: false,
                 status_lists: None,
                 max_depth,
+                mldsa_keys: None,
+                require_post_quantum: false,
             },
         )
     };
@@ -1670,6 +1676,8 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
             check_status: false,
             status_lists: None,
             max_depth: None,
+            mldsa_keys: None,
+            require_post_quantum: false,
         },
     );
     assert!(!result.ok);

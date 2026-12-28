@@ -160,6 +160,10 @@ WHY = {
         "5.0 requires the post-quantum proof by default, and this status list "
         "carries the Ed25519 proof alone"
     ),
+    "missing_mldsa_key": (
+        "5.0 requires the post-quantum proof by default, and no ML-DSA key is known for "
+        "a grant in this chain, so it says the key is missing"
+    ),
 }
 
 

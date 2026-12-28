@@ -730,6 +730,30 @@ pub fn verify_with_keys(
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, opts);
+    verify_with_keys_required(
+        credential,
+        ed25519_key,
+        mldsa_key,
+        false,
+        now_iso,
+        clock_skew_seconds,
+        opts,
+    )
+}
+
+/// [`verify_with_keys`], where `require_post_quantum` also refuses this
+/// credential when it carries no post-quantum proof (a single classical
+/// proof). A key given still requires its own proof either way.
+pub fn verify_with_keys_required(
+    credential: &Value,
+    ed25519_key: &[u8],
+    mldsa_key: Option<&[u8]>,
+    require_post_quantum: bool,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &crate::delegation::ChainOptions,
+) -> Result<(VerifyResult, Option<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, opts);
     check_clock_skew(clock_skew_seconds)?;
     if let Some(ml) = mldsa_key {
         if crate::pq::MlDsaLevel::of_public_len(ml.len()).is_none() {
@@ -754,7 +778,7 @@ pub fn verify_with_keys(
         mldsa_key,
         opts.slhdsa128_key,
         crate::hybrid::Required {
-            post_quantum: false,
+            post_quantum: require_post_quantum,
             mldsa: mldsa_key.is_some(),
             mldsa_levels: 0,
             slhdsa128: opts.slhdsa128_key.is_some(),

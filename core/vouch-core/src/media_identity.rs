@@ -102,6 +102,28 @@ fn flag(members: &Map<String, Value>, name: &str) -> Result<bool> {
         .ok_or_else(|| bad(format!("\"{name}\" must be true or false")))
 }
 
+/// `mldsaKeys`: `{DID: ML-DSA Multikey ("u", base64url)}`, or nothing.
+fn mldsa_keys_member(
+    members: &Map<String, Value>,
+) -> Result<alloc::collections::BTreeMap<String, Vec<u8>>> {
+    let mut keys = alloc::collections::BTreeMap::new();
+    match members.get("mldsaKeys") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(given)) => {
+            for (did, key) in given {
+                let raw = decision::mldsa_key_from_json(key).ok_or_else(|| {
+                    bad(format!(
+                        "\"mldsaKeys\" must map {did} to an ML-DSA Multikey (\"u\", base64url)"
+                    ))
+                })?;
+                keys.insert(did.clone(), raw);
+            }
+        }
+        Some(_) => return Err(bad("\"mldsaKeys\" must be a JSON object")),
+    }
+    Ok(keys)
+}
+
 fn optional_flag(members: &Map<String, Value>, name: &str, otherwise: bool) -> Result<bool> {
     match members.get(name) {
         None => Ok(otherwise),
@@ -481,10 +503,23 @@ const BIND_MEMBERS: &[&str] = &[
     "validSeconds",
     "now",
     "seedB64",
+    "mldsaSecretKey",
+    "mldsaPublicKey",
+    "postQuantum",
     "publicKeyB64",
     "unsigned",
     "signatureB64",
 ];
+
+/// The refusal for an identity that binds with its Ed25519 key alone while
+/// post-quantum is on.
+const BIND_NEEDS_MLDSA: &str = "the identity holds no post-quantum key here, so it cannot sign \
+     with one: give \"mldsaSecretKey\" and \"mldsaPublicKey\", or sign with \
+     \"postQuantum\": false";
+
+/// The refusal for a key held elsewhere while post-quantum is on.
+const BIND_HELD_ELSEWHERE: &str = "a key held elsewhere signs with the Ed25519 key alone, so \
+     it cannot add a post-quantum proof: sign with \"postQuantum\": false (post_quantum: false)";
 
 /// The fingerprint of the certificate that signs the C2PA claim: given, or
 /// taken from the first certificate of a PEM chain.
@@ -581,7 +616,11 @@ fn intent_for(resource: &str) -> Value {
 ///
 /// With `seedB64`, the DID's Ed25519 seed, the answer is `{"assertion",
 /// "resource"}`: the `vouch.identity` assertion as JSON text, for
-/// `manifest`. For a key held elsewhere, give `publicKeyB64` instead. The
+/// `manifest`. The credential carries two proofs by default, Ed25519 and
+/// ML-DSA: give the identity's ML-DSA key as `mldsaSecretKey` and
+/// `mldsaPublicKey`. `"postQuantum": false` signs with the Ed25519 key
+/// alone. For a key held elsewhere, give `publicKeyB64` instead, with
+/// `"postQuantum": false`: that key signs the Ed25519 proof alone. The
 /// answer is then `{"unsigned", "signingInput", "issuedAt", "resource"}`.
 /// Sign the 64 bytes of `signingInput`, and call again with the same members,
 /// `issuedAt` from that answer, `unsigned` as it came and `signatureB64`. The
@@ -606,6 +645,8 @@ pub(crate) fn identity_bind_json(request: &Value) -> Result<Value> {
         ..Default::default()
     };
     let has = |name: &str| members.contains_key(name);
+    let post_quantum = optional_flag(members, "postQuantum", true)?;
+    let mldsa_given = has("mldsaSecretKey") || has("mldsaPublicKey");
     let credential = match (has("seedB64"), has("publicKeyB64")) {
         (true, false) => {
             if has("unsigned") || has("signatureB64") {
@@ -614,9 +655,28 @@ pub(crate) fn identity_bind_json(request: &Value) -> Result<Value> {
                 ));
             }
             let seed = seed_member(members, "seedB64")?;
-            issuance::issue_credential(&issue, &seed[..])?
+            match (post_quantum, mldsa_given) {
+                (false, false) => issuance::issue_credential(&issue, &seed[..])?,
+                (false, true) => {
+                    return Err(bad(
+                        "the ML-DSA key goes with \"postQuantum\" left out or true",
+                    ))
+                }
+                (true, false) => return Err(bad(BIND_NEEDS_MLDSA)),
+                (true, true) => {
+                    let secret = bytes_member(members, "mldsaSecretKey")?;
+                    let public = bytes_member(members, "mldsaPublicKey")?;
+                    let pair = crate::pq::MlDsaKeyPair::from_bytes(&secret, &public).map_err(
+                        |_| bad("\"mldsaSecretKey\" and \"mldsaPublicKey\" are not one ML-DSA key"),
+                    )?;
+                    issuance::issue_credential_set(&issue, &seed[..], Some(&pair), None)?
+                }
+            }
         }
         (false, true) => {
+            if post_quantum || mldsa_given {
+                return Err(bad(BIND_HELD_ELSEWHERE));
+            }
             let key = bytes_member(members, "publicKeyB64")?;
             match (has("unsigned"), has("signatureB64")) {
                 (false, false) => {
@@ -688,6 +748,9 @@ fn finish_signed(
     input.public_key = Some(KeyEntry::Ed25519(key.to_vec()));
     input.expected_resource = Some(resource.into());
     input.check_status = false;
+    // A key held elsewhere signs the Ed25519 proof alone: the caller opted
+    // out of post-quantum for it.
+    input.require_post_quantum = false;
     let decision = decision::decide(&input)?;
     if !decision.valid {
         return Err(bad(format!(
@@ -1042,6 +1105,10 @@ struct Request<'a> {
     can_fetch: bool,
     check_status: bool,
     now: &'a str,
+    /// Refuse an identity credential without a post-quantum proof.
+    require_post_quantum: bool,
+    /// ML-DSA keys the host pinned, by DID.
+    mldsa_keys: alloc::collections::BTreeMap<String, Vec<u8>>,
 }
 
 /// The answer when everything is known.
@@ -1124,6 +1191,10 @@ impl Outcome {
 /// - `mime`, `media` ("image" or "audio"), `now`.
 /// - `canFetch`: the host may fetch DID documents. `checkStatus`: check the
 ///   credential's status list.
+/// - `requirePostQuantum` (default true): refuse an identity credential that
+///   carries no post-quantum proof. `mldsaKeys`: `{DID: ML-DSA Multikey}`,
+///   the ML-DSA keys you pinned (a did:key names only its Ed25519 key). A
+///   known ML-DSA key always requires its proof.
 /// - `answers`: what the host has answered so far, `{}` at first. A failed
 ///   answer is null. Give every answer again in every round, and nothing that
 ///   was not asked for.
@@ -1159,6 +1230,8 @@ pub(crate) fn c2pa_step_json(request: &Value) -> Result<Value> {
             "media",
             "canFetch",
             "checkStatus",
+            "requirePostQuantum",
+            "mldsaKeys",
             "now",
             "answers",
         ],
@@ -1179,6 +1252,8 @@ pub(crate) fn c2pa_step_json(request: &Value) -> Result<Value> {
         can_fetch: flag(members, "canFetch")?,
         check_status: flag(members, "checkStatus")?,
         now: now_member(members)?.0,
+        require_post_quantum: optional_flag(members, "requirePostQuantum", true)?,
+        mldsa_keys: mldsa_keys_member(members)?,
     };
     let read_error = optional_text(members, "readError")?;
     let no_manifest = optional_flag(members, "noManifest", false)?;
@@ -1714,6 +1789,8 @@ fn verify_credential(
     let mut input = DecisionInput::new(credential.clone(), req.now);
     input.expected_resource = Some(expected);
     input.check_status = req.check_status;
+    input.require_post_quantum = req.require_post_quantum;
+    input.mldsa_keys = req.mldsa_keys.clone();
 
     let Ok(plan) = decision::fetch_plan(&input, FetchPhase::Documents) else {
         return Ok(Some(NOT_CHECKED.into()));
@@ -1796,6 +1873,8 @@ mod tests {
             can_fetch: false,
             check_status: false,
             now: "2026-12-24T10:00:00Z",
+            require_post_quantum: true,
+            mldsa_keys: Default::default(),
         };
         let covenant = json!({"label": "vouch.covenant", "data": {"policies": {}}});
         let mut out = Outcome {

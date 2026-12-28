@@ -979,9 +979,10 @@ mod credentials_with_a_log {
         };
         let out = request(dual("#key-pq"));
         assert_eq!(out["valid"], true, "{out}");
-        // The ML-DSA-44 member must name the state's ML-DSA-44 key.
+        // The ML-DSA-44 member must name the state's ML-DSA-44 key: the
+        // Ed25519 key named instead is no ML-DSA key, so none is known.
         let out = request(dual("#key-1"));
-        assert_eq!(out["chainReason"], "delegation_signature_invalid");
+        assert_eq!(out["chainReason"], "missing_mldsa_key");
     }
 
     #[test]

@@ -99,7 +99,7 @@ describe('what the published 4.3.0 packages issued', () => {
   test('three producers, sixteen cases each, and the 4.4 answer of each case 5.0 answers otherwise', () => {
     // Where 5.0 answers otherwise than 4.4, the next case asks again with
     // requirePostQuantum false and gets the answer 4.4 gave.
-    expect(COMPAT.cases.length).toBe(81);
+    expect(COMPAT.cases.length).toBe(87);
   });
   for (const c of COMPAT.cases) {
     test(c.name, () => {

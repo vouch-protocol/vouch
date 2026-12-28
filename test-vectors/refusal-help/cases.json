@@ -1304,6 +1304,16 @@
       "code": null
     },
     {
+      "reason": "post_quantum_required",
+      "help": "A link in the identity chain has only the standard signature, and this check requires the post-quantum one too. Ask its issuer to sign it again with both keys, or check with require_post_quantum=False to accept standard-only links.",
+      "code": null
+    },
+    {
+      "reason": "mldsa_key_missing",
+      "help": "A link in the identity chain has a post-quantum signature, and no post-quantum key was given for its issuer. Pin that issuer's ML-DSA key from a source you trust, since an identity's name carries only its standard key.",
+      "code": null
+    },
+    {
       "reason": "no_validity_window",
       "help": "A link in the identity chain does not say when it starts and ends. Ask its issuer for a fresh copy.",
       "code": null
@@ -4406,6 +4416,21 @@
     }
   ],
   "messages": [
+    {
+      "message": "before holds no post-quantum key after",
+      "help": "This identity has no post-quantum key, so it cannot add the post-quantum signature that every credential carries by default. Add one with vouch init --add-post-quantum-key (add_post_quantum_key() in code), or sign with post_quantum=False to use the standard key alone.",
+      "why": "group no-post-quantum-key contains"
+    },
+    {
+      "message": "before is held elsewhere, so this identity signs with the Ed25519 key alone after",
+      "help": "This identity's key is kept in a key service, which signs with the standard key alone. Sign with post_quantum=False, and have the verifier accept it with require_post_quantum=False.",
+      "why": "group key-held-elsewhere contains"
+    },
+    {
+      "message": "before a key held elsewhere signs with the Ed25519 key alone after",
+      "help": "This identity's key is kept in a key service, which signs with the standard key alone. Sign with post_quantum=False, and have the verifier accept it with require_post_quantum=False.",
+      "why": "group key-held-elsewhere contains"
+    },
     {
       "message": "usage: something",
       "help": "The command was given an option or argument it does not know, or is missing one. Run it again with --help to see what it takes.",

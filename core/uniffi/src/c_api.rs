@@ -554,6 +554,34 @@ pub extern "C" fn vouch_verify_with_keys(
     })
 }
 
+/// The fleet options "mldsaKeys" ({DID: "u" ML-DSA Multikey}) and
+/// "requirePostQuantum" (default true).
+fn fleet_post_quantum(
+    opts: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(Option<BTreeMap<String, Vec<u8>>>, bool), String> {
+    let keys = match opts.get("mldsaKeys") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::Object(m)) => {
+            let mut keys = BTreeMap::new();
+            for (did, key) in m {
+                let raw = vouch_core::decision::mldsa_key_from_json(key).ok_or_else(|| {
+                    format!("options.mldsaKeys[{did}] must be an ML-DSA Multikey (\"u\", base64url)")
+                })?;
+                keys.insert(did.clone(), raw);
+            }
+            Some(keys)
+        }
+        Some(_) => return Err("options.mldsaKeys must be a JSON object".to_string()),
+    };
+    let require = match opts.get("requirePostQuantum") {
+        None => true,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| "options.requirePostQuantum must be true or false".to_string())?,
+    };
+    Ok((keys, require))
+}
+
 /// Verify a fleet chain the way the reference vouch.fleet.verify_delegated_chain
 /// does: credentials presented one by one, root grant first, leaf action last.
 /// credentials_json is a JSON array of strings, each one credential's JSON
@@ -565,7 +593,11 @@ pub extern "C" fn vouch_verify_with_keys(
 /// "revoked": [revoked device DIDs and credential ids], "requireAction",
 /// "requireTarget", "requireResource": exact leaf intent fields,
 /// "checkStatus": true (default), "statusLists": {statusListCredential URL:
-/// the list fetched from it}, "maxDepth": the most grants above the leaf};
+/// the list fetched from it}, "maxDepth": the most grants above the leaf,
+/// "mldsaKeys": {DID: the issuer's ML-DSA public key as a base64url ("u")
+/// Multikey} for issuers whose ML-DSA key you pinned (a did:key names only its
+/// Ed25519 key), "requirePostQuantum": true (default; false accepts
+/// Ed25519-only chains)};
 /// an option that is present must be well formed. Returns JSON {"ok",
 /// "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
 /// reason is verifier_budget_exceeded, and "code" on a refusal that has one
@@ -644,6 +676,7 @@ pub extern "C" fn vouch_verify_delegated_chain(
                     .ok_or_else(|| "options.maxDepth must be a whole number from 0".to_string())?,
             ),
         };
+        let (mldsa_keys, require_post_quantum) = fleet_post_quantum(opts)?;
         let r = core::fleet_verify(
             &creds,
             &roots,
@@ -654,6 +687,8 @@ pub extern "C" fn vouch_verify_delegated_chain(
             check_status,
             lists,
             max_depth,
+            mldsa_keys.as_ref(),
+            require_post_quantum,
         )
         .map_err(|e| e.to_string())?;
         Ok(r.to_json().to_string())
@@ -5013,7 +5048,8 @@ mod tests {
         assert!(cases.len() >= 17);
         for case in cases {
             let name = case["name"].as_str().unwrap();
-            let mut opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z"});
+            let mut opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",
+                "requirePostQuantum": case["requirePostQuantum"]});
             if let Some(revoked) = case.get("revoked") {
                 opts["revoked"] = revoked.clone();
             }
@@ -5052,12 +5088,81 @@ mod tests {
     }
 
     #[test]
+    fn a_post_quantum_fleet_chain_through_the_c_abi_needs_its_mldsa_keys() {
+        use vouch_core::identity::rules_json as identity;
+        let now = "2026-11-10T12:00:00Z";
+        let create = || identity(&serde_json::json!({"fn": "create"})).unwrap()["keys"].clone();
+        let (root, device) = (create(), create());
+        let sign = |keys: &Value, what: Value| {
+            identity(&serde_json::json!({"fn": "sign", "keys": keys, "now": now, "sign": what}))
+                .unwrap()["credential"]
+                .clone()
+        };
+        let grant = sign(
+            &root,
+            serde_json::json!({"action": "read", "target": "crm", "resource": "customers",
+                "delegatee": device["did"]}),
+        );
+        let leaf = sign(
+            &device,
+            serde_json::json!({"action": "read", "target": "crm", "resource": "customers/7",
+                "parentCredential": grant}),
+        );
+        let creds = serde_json::to_string(&[grant.to_string(), leaf.to_string()]).unwrap();
+        let roots = serde_json::json!({root["did"].as_str().unwrap(): root["ed25519PublicKey"]})
+            .to_string();
+        let ml = |keys: &Value| {
+            use base64::Engine as _;
+            let raw = base64::engine::general_purpose::STANDARD
+                .decode(keys["mldsaPublicKey"].as_str().unwrap())
+                .unwrap();
+            vouch_core::multikey::encode_mldsa_public(&raw).unwrap()
+        };
+        let both = serde_json::json!({
+            root["did"].as_str().unwrap(): ml(&root),
+            device["did"].as_str().unwrap(): ml(&device),
+        });
+        let run = |opts: Value| -> Value {
+            let mut opts = opts;
+            opts["nowIso"] = Value::String(now.into());
+            serde_json::from_str(
+                &call3(vouch_verify_delegated_chain, &creds, &roots, &opts.to_string()).unwrap(),
+            )
+            .unwrap()
+        };
+        let good = run(serde_json::json!({"mldsaKeys": both}));
+        assert_eq!(good["ok"], Value::Bool(true), "{good}");
+        let none = run(serde_json::json!({}));
+        assert_eq!(none["ok"], Value::Bool(false));
+        assert_eq!(none["reason"], "credential 0 needs an ML-DSA key");
+        // The ML-DSA proof stripped from the leaf: refused, even with the
+        // opt-out, while the device's key is known.
+        let mut cut = leaf.clone();
+        cut["proof"] = leaf["proof"][0].clone();
+        let stripped = serde_json::to_string(&[grant.to_string(), cut.to_string()]).unwrap();
+        for require in [true, false] {
+            let opts = serde_json::json!({"nowIso": now, "mldsaKeys": both,
+                "requirePostQuantum": require});
+            let r: Value = serde_json::from_str(
+                &call3(vouch_verify_delegated_chain, &stripped, &roots, &opts.to_string())
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(r["ok"], Value::Bool(false), "require {require}");
+        }
+    }
+
+    #[test]
     fn fleet_chains_through_the_c_abi_match_the_shared_cases() {
         let v = flat();
         assert!(v["fleet"].as_array().unwrap().len() >= 12);
-        let opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z"}).to_string();
         for case in v["fleet"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
+            // The shared chains carry the Ed25519 proof alone.
+            assert_eq!(case["requirePostQuantum"], Value::Bool(false), "{name}");
+            let opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",
+                "requirePostQuantum": false})
+            .to_string();
             let texts: Vec<String> = case["credentials"]
                 .as_array()
                 .unwrap()
@@ -5127,7 +5232,7 @@ mod tests {
                     // A revoked device, and a leaf policy the leaf does not meet.
                     let device = case["credentials"][1]["issuer"].as_str().unwrap();
                     let revoked = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",
-                        "revoked": [device]})
+                        "revoked": [device], "requirePostQuantum": false})
                     .to_string();
                     let r: Value = serde_json::from_str(
                         &call3(vouch_verify_delegated_chain, &creds, &roots, &revoked).unwrap(),
@@ -5138,7 +5243,7 @@ mod tests {
                         format!("credential 1 issuer '{device}' is revoked")
                     );
                     let policy = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",
-                        "requireAction": "write"})
+                        "requireAction": "write", "requirePostQuantum": false})
                     .to_string();
                     let r: Value = serde_json::from_str(
                         &call3(vouch_verify_delegated_chain, &creds, &roots, &policy).unwrap(),
@@ -5166,6 +5271,9 @@ mod tests {
             "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"checkStatus\": \"no\"}",
             "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"requireAction\": null}",
             "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"statusLists\": []}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"requirePostQuantum\": \"no\"}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"mldsaKeys\": []}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"mldsaKeys\": {\"did:key:z6Mk\": \"zAbc\"}}",
         ] {
             assert!(
                 call3(vouch_verify_delegated_chain, creds, "{}", bad).is_err(),

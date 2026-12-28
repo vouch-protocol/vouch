@@ -989,6 +989,13 @@ pub fn verify_delegation_chain_noting(
             .require_suites
             .iter()
             .fold(required, |required, suite| required.with(*suite));
+        // Post-quantum is required and the grant's ML-DSA proof has no key
+        // to check it with: refused for that, in plain words, whatever its
+        // signatures say.
+        if required.any() && unkeyed_mldsa(&carried, &keys.mldsa) {
+            *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
+            return Some(crate::decision::MISSING_MLDSA_KEY.into());
+        }
         // With post-quantum required and a post-quantum member's key not
         // known, the grant's proof cannot meet it: verify_grant_proof refuses
         // it.
@@ -1341,14 +1348,15 @@ mod tests {
             verify_delegation_chain_with(&chain_of(&broken), NOW, 30, &pq),
             Some("delegation_signature_invalid".into())
         );
-        // Post-quantum required and no ML-DSA key known: the proof cannot meet it.
+        // Post-quantum required and no ML-DSA key known: the proof cannot
+        // meet it, and the reason says the key is missing.
         let none = ChainOptions {
             mldsa_keys: None,
             ..pq
         };
         assert_eq!(
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &none),
-            Some("delegation_signature_invalid".into())
+            Some("missing_mldsa_key".into())
         );
         // Without the requirement the ML-DSA member still needs its key: a
         // member that cannot be checked fails the grant.

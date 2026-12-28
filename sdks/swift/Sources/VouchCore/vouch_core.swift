@@ -718,10 +718,12 @@ public struct FleetOptions {
     public var checkStatus: Bool
     public var statusListsJson: String?
     public var maxDepth: UInt32?
+    public var mldsaKeys: [String: Data]?
+    public var requirePostQuantum: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(nowIso: String, clockSkewSeconds: Int64, revoked: [String], requireAction: String?, requireTarget: String?, requireResource: String?, checkStatus: Bool, statusListsJson: String?, maxDepth: UInt32? = nil) {
+    public init(nowIso: String, clockSkewSeconds: Int64, revoked: [String], requireAction: String?, requireTarget: String?, requireResource: String?, checkStatus: Bool, statusListsJson: String?, maxDepth: UInt32? = nil, mldsaKeys: [String: Data]? = nil, requirePostQuantum: Bool = true) {
         self.nowIso = nowIso
         self.clockSkewSeconds = clockSkewSeconds
         self.revoked = revoked
@@ -731,6 +733,8 @@ public struct FleetOptions {
         self.checkStatus = checkStatus
         self.statusListsJson = statusListsJson
         self.maxDepth = maxDepth
+        self.mldsaKeys = mldsaKeys
+        self.requirePostQuantum = requirePostQuantum
     }
 }
 
@@ -765,6 +769,12 @@ extension FleetOptions: Equatable, Hashable {
         if lhs.maxDepth != rhs.maxDepth {
             return false
         }
+        if lhs.mldsaKeys != rhs.mldsaKeys {
+            return false
+        }
+        if lhs.requirePostQuantum != rhs.requirePostQuantum {
+            return false
+        }
         return true
     }
 
@@ -778,6 +788,8 @@ extension FleetOptions: Equatable, Hashable {
         hasher.combine(checkStatus)
         hasher.combine(statusListsJson)
         hasher.combine(maxDepth)
+        hasher.combine(mldsaKeys)
+        hasher.combine(requirePostQuantum)
     }
 }
 
@@ -797,7 +809,9 @@ public struct FfiConverterTypeFleetOptions: FfiConverterRustBuffer {
                 requireResource: FfiConverterOptionString.read(from: &buf), 
                 checkStatus: FfiConverterBool.read(from: &buf), 
                 statusListsJson: FfiConverterOptionString.read(from: &buf), 
-                maxDepth: FfiConverterOptionUInt32.read(from: &buf)
+                maxDepth: FfiConverterOptionUInt32.read(from: &buf), 
+                mldsaKeys: FfiConverterOptionDictionaryStringData.read(from: &buf), 
+                requirePostQuantum: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -811,6 +825,8 @@ public struct FfiConverterTypeFleetOptions: FfiConverterRustBuffer {
         FfiConverterBool.write(value.checkStatus, into: &buf)
         FfiConverterOptionString.write(value.statusListsJson, into: &buf)
         FfiConverterOptionUInt32.write(value.maxDepth, into: &buf)
+        FfiConverterOptionDictionaryStringData.write(value.mldsaKeys, into: &buf)
+        FfiConverterBool.write(value.requirePostQuantum, into: &buf)
     }
 }
 
@@ -1393,6 +1409,30 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionDictionaryStringData: FfiConverterRustBuffer {
+    typealias SwiftType = [String: Data]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterDictionaryStringData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterDictionaryStringData.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }

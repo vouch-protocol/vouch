@@ -204,6 +204,8 @@ var reasonRows = []pair{
 	{"unresolved_key", "No key was found for the issuer of a link in the identity chain. Pass that issuer's key from a source you trust."},
 	{"proof_malformed", "A link's signature cannot be read. Ask its issuer for a fresh copy."},
 	{"proof_invalid", "A link's signature does not match it. Pass each link exactly as it was issued."},
+	{"post_quantum_required", "A link in the identity chain has only the standard signature, and this check requires the post-quantum one too. Ask its issuer to sign it again with both keys, or check with require_post_quantum=False to accept standard-only links."},
+	{"mldsa_key_missing", "A link in the identity chain has a post-quantum signature, and no post-quantum key was given for its issuer. Pin that issuer's ML-DSA key from a source you trust, since an identity's name carries only its standard key."},
 	{"no_validity_window", "A link in the identity chain does not say when it starts and ends. Ask its issuer for a fresh copy."},
 	{"expired", "A link in the identity chain has run out. Ask its issuer for a new one."},
 	{"not_yet_valid", "A link in the identity chain does not start yet. Wait until it starts, or check the clocks."},
@@ -680,6 +682,8 @@ var toolPrefixes = []string{"vouch-sidecar: ", "vouch-sidecar-ts: "}
 
 // groupRows are tried in order.
 var groupRows = []group{
+	{"no-post-quantum-key", "This identity has no post-quantum key, so it cannot add the post-quantum signature that every credential carries by default. Add one with vouch init --add-post-quantum-key (add_post_quantum_key() in code), or sign with post_quantum=False to use the standard key alone.", []string{}, []string{"holds no post-quantum key"}, []int{}},
+	{"key-held-elsewhere", "This identity's key is kept in a key service, which signs with the standard key alone. Sign with post_quantum=False, and have the verifier accept it with require_post_quantum=False.", []string{}, []string{"is held elsewhere, so this identity signs with the Ed25519 key alone", "a key held elsewhere signs with the Ed25519 key alone"}, []int{}},
 	{"bad-arguments", "The command was given an option or argument it does not know, or is missing one. Run it again with --help to see what it takes.", []string{"usage: ", "error: unrecognized arguments", "error: the following arguments are required", "error: argument ", "flag provided but not defined"}, []string{}, []int{2}},
 	{"no-identity", "There is no identity on this computer to sign with. Run vouch init to make one, or name a key with --key.", []string{"No identity found", "no identity is saved", "no signing key found", "no signing key for ", "Error: no Vouch identity configured"}, []string{}, []int{}},
 	{"identity-locked", "The saved identity is locked with a passphrase, and it was not unlocked. Set VOUCH_KEY_PASSPHRASE to the right passphrase, or run the command in a terminal to be asked for it.", []string{"the identity ", "wrong passphrase", "VOUCH_KEY_PASSPHRASE is not", "no passphrase was entered", "read the passphrase for "}, []string{"is locked with a passphrase"}, []int{}},

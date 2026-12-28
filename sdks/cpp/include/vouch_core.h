@@ -154,7 +154,11 @@ char *vouch_verify_with_keys(const char *credential_json,
  * "revoked": [revoked device DIDs and credential ids], "requireAction",
  * "requireTarget", "requireResource": exact leaf intent fields,
  * "checkStatus": true (default), "statusLists": {statusListCredential URL:
- * the list fetched from it}, "maxDepth": the most grants above the leaf};
+ * the list fetched from it}, "maxDepth": the most grants above the leaf,
+ * "mldsaKeys": {DID: the issuer's ML-DSA public key as a base64url ("u")
+ * Multikey} for issuers whose ML-DSA key you pinned (a did:key names only its
+ * Ed25519 key), "requirePostQuantum": true (default; false accepts
+ * Ed25519-only chains)};
  * an option that is present must be well formed. Returns JSON {"ok",
  * "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
  * reason is verifier_budget_exceeded, and "code" on a refusal that has one

@@ -5609,7 +5609,8 @@
       "proofValue": "z26izSsegw3CQ588fKzDzg57NLoCdCJREbDU2qcnWLWt1mKEbXYhUbA8y7CVC2fPbA9CYb5aNdifEHuiCmxe3HRvX"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": true,
@@ -5783,7 +5784,8 @@
       "proofValue": "z26izSsegw3CQ588fKzDzg57NLoCdCJREbDU2qcnWLWt1mKEbXYhUbA8y7CVC2fPbA9CYb5aNdifEHuiCmxe3HRvX"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": false,

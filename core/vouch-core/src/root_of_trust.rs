@@ -23,12 +23,14 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 
+use alloc::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 
 use crate::credentials::{PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1};
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::keys::{did_key_to_ed25519, ed25519_to_did_key, Ed25519KeyPair};
+use crate::pq::MlDsaKeyPair;
 use crate::time::{iso_to_epoch_seconds, parse_protocol_time_ns, seconds_to_ns};
 
 /// Credential type identifiers (the second entry in each `type` array).
@@ -107,6 +109,7 @@ pub fn build_root_of_trust(
     valid_from: &str,
     created: &str,
     credential_id: &str,
+    mldsa: Option<&MlDsaKeyPair>,
 ) -> Result<Value> {
     let root_did = did_of_seed(root_seed)?;
     let scope_val: Vec<Value> = match scope {
@@ -130,7 +133,7 @@ pub fn build_root_of_trust(
         valid_seconds,
         None,
     )?;
-    sign(&credential, root_seed, &root_did, created)
+    sign(&credential, root_seed, mldsa, &root_did, created)
 }
 
 /// Issue a recognized-issuer credential from the root.
@@ -148,6 +151,7 @@ pub fn build_recognized_issuer(
     created: &str,
     credential_status: Option<Value>,
     credential_id: &str,
+    mldsa: Option<&MlDsaKeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); drop credential_status);
     if issuer_did.is_empty() {
@@ -172,12 +176,14 @@ pub fn build_recognized_issuer(
         valid_seconds,
         credential_status,
     )?;
-    sign(&credential, root_seed, &root_did, created)
+    sign(&credential, root_seed, mldsa, &root_did, created)
 }
 
 /// Issue a credential that says who an agent is (`AgentIdentityCredential`).
 ///
-/// It carries one signature (Ed25519). Here the issuer (derived from `issuer_seed`) differs from the subject: a
+/// It carries the Ed25519 proof, and the ML-DSA proof too when `mldsa` (the
+/// issuer's ML-DSA key) is given, as every SDK does by default. Here the
+/// issuer (derived from `issuer_seed`) differs from the subject: a
 /// recognized issuer binds `subject_did` to real `attributes` (owner, model,
 /// capability class, and so on). `attributes` MUST be a non-empty JSON object.
 #[allow(clippy::too_many_arguments)]
@@ -190,6 +196,7 @@ pub fn build_agent_identity_credential(
     created: &str,
     credential_status: Option<Value>,
     credential_id: &str,
+    mldsa: Option<&MlDsaKeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes; drop credential_status);
     if subject_did.is_empty() {
@@ -222,12 +229,35 @@ pub fn build_agent_identity_credential(
         valid_seconds,
         credential_status,
     )?;
-    sign(&credential, issuer_seed, &issuer_did, created)
+    sign(&credential, issuer_seed, mldsa, &issuer_did, created)
 }
 
 // ---------------------------------------------------------------------------
 // Verification
 // ---------------------------------------------------------------------------
+
+/// The verifier's post-quantum rule for the credentials of an identity chain.
+#[derive(Debug, Clone)]
+pub struct TrustPostQuantum {
+    /// Refuse a credential of the chain (and the action credential) that
+    /// carries no post-quantum proof. On by default; `false` accepts
+    /// Ed25519-only credentials from issuers whose ML-DSA key is not known.
+    pub require: bool,
+    /// ML-DSA public keys by DID: the keys the verifier pinned. A did:key
+    /// names only its Ed25519 key, so a post-quantum proof needs its issuer's
+    /// key here. A DID listed here must carry a valid ML-DSA proof, even with
+    /// `require` off.
+    pub mldsa_keys: BTreeMap<String, Vec<u8>>,
+}
+
+impl Default for TrustPostQuantum {
+    fn default() -> Self {
+        TrustPostQuantum {
+            require: true,
+            mldsa_keys: BTreeMap::new(),
+        }
+    }
+}
 
 /// What a host is asked for while a chain is walked (see [`walk_identity_chain`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -291,6 +321,13 @@ enum Stop {
 /// 4. when `has_action`, the action credential verifies and its issuer is the
 ///    agent the identity names.
 ///
+/// Each trust credential carries the Ed25519 proof, and by default an ML-DSA
+/// proof beside it. `post_quantum` says whether a credential without the
+/// ML-DSA proof is refused ("<slot>post_quantum_required") and gives the
+/// ML-DSA keys the verifier pinned. A proof set whose issuer has no pinned
+/// ML-DSA key is refused ("<slot>mldsa_key_missing"): a post-quantum proof
+/// nobody can check proves nothing.
+///
 /// Keys, revocation and the action verdict come from the host, one question
 /// at a time, so it is asked only what the reference would ask, in the
 /// reference's order. A replay check of the action credential stays with the
@@ -305,6 +342,7 @@ pub fn walk_identity_chain(
     required_action: &Value,
     now_iso: &str,
     clock_skew_seconds: i64,
+    post_quantum: &TrustPostQuantum,
     host: &mut dyn ChainHost,
 ) -> ChainWalk {
     crate::nesting::deep_guard!(ChainWalk::Done(IdentityChainResult::fail(crate::nesting::TOO_DEEP)); identity_credential, recognized_issuer_credential, root_credential, required_action);
@@ -318,7 +356,15 @@ pub fn walk_identity_chain(
     }
     macro_rules! check {
         ($cred:expr, $ty:expr, $slot:expr, $prefix:expr) => {
-            match verify_trust_credential($cred, $ty, $slot, now_iso, clock_skew_seconds, host) {
+            match verify_trust_credential(
+                $cred,
+                $ty,
+                $slot,
+                now_iso,
+                clock_skew_seconds,
+                post_quantum,
+                host,
+            ) {
                 Ok(()) => {}
                 Err(Stop::Ask(ask)) => return ChainWalk::Ask(ask),
                 Err(Stop::Reason(r)) => return fail(&format!("{}{r}", $prefix)),
@@ -449,9 +495,12 @@ impl ChainHost for DidKeyHost {
 /// did:key issuers (see [`walk_identity_chain`] for a host that resolves
 /// other DIDs, checks revocation, and verifies the action credential with its
 /// verifier). `action_credential`, when given, must pass the full check
-/// ([`crate::credentials::verify_with_roots`]) under its did:key issuer and be
-/// issued by the agent. When it carries a delegation chain, the chain must
-/// start at `trusted_root`: the pinned root is the one starting point.
+/// ([`crate::credentials::verify_with_keys_required`]) under its did:key
+/// issuer and be issued by the agent. When it carries a delegation chain, the
+/// chain must start at `trusted_root`: the pinned root is the one starting
+/// point. `post_quantum` holds for every credential here, the action and its
+/// grants included: by default each needs its ML-DSA proof, checked with the
+/// ML-DSA key pinned for its issuer.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_identity_chain(
     identity_credential: &Value,
@@ -462,6 +511,7 @@ pub fn verify_identity_chain(
     required_action: &str,
     now_iso: &str,
     clock_skew_seconds: i64,
+    post_quantum: &TrustPostQuantum,
 ) -> IdentityChainResult {
     crate::nesting::deep_guard!(IdentityChainResult::fail(crate::nesting::TOO_DEEP); identity_credential, recognized_issuer_credential, root_credential, action_credential);
     let walked = walk_identity_chain(
@@ -473,6 +523,7 @@ pub fn verify_identity_chain(
         &Value::String(required_action.to_string()),
         now_iso,
         clock_skew_seconds,
+        post_quantum,
         &mut DidKeyHost,
     );
     let result = match walked {
@@ -491,15 +542,23 @@ pub fn verify_identity_chain(
     // issuer, the signature, the window, and a delegation chain that starts at
     // the pinned root (the other SDKs start it at the roots their caller pins).
     let roots = [trusted_root.to_string()];
+    let chain = crate::delegation::ChainOptions {
+        trusted_roots: Some(&roots),
+        mldsa_keys: Some(&post_quantum.mldsa_keys),
+        require_pq: post_quantum.require,
+        ..Default::default()
+    };
     let verified = resolve_key(&action_issuer).is_some_and(|key| {
-        crate::credentials::verify_with_roots(
+        crate::credentials::verify_with_keys_required(
             action_cred,
             &key,
+            post_quantum.mldsa_keys.get(&action_issuer).map(Vec::as_slice),
+            post_quantum.require,
             now_iso,
             clock_skew_seconds,
-            &roots,
+            &chain,
         )
-        .is_ok_and(|v| v.is_valid())
+        .is_ok_and(|(v, _)| v.is_valid())
     });
     if !verified {
         return IdentityChainResult::fail("action_proof_invalid");
@@ -551,10 +610,33 @@ fn envelope(
     Ok(Value::Object(vc))
 }
 
-/// Attach an eddsa-jcs-2022 Data Integrity proof to `credential`.
-fn sign(credential: &Value, seed: &[u8], issuer_did: &str, created: &str) -> Result<Value> {
-    let opts = BuildProofOptions::new(verification_method_of(issuer_did), created);
-    data_integrity::sign(credential, seed, &opts)
+/// Attach an eddsa-jcs-2022 Data Integrity proof to `credential`, and with an
+/// ML-DSA key the ML-DSA proof beside it (a proof set; the ML-DSA key's
+/// verificationMethod is the issuer's `#key-2`).
+fn sign(
+    credential: &Value,
+    seed: &[u8],
+    mldsa: Option<&MlDsaKeyPair>,
+    issuer_did: &str,
+    created: &str,
+) -> Result<Value> {
+    let ed_vm = verification_method_of(issuer_did);
+    let Some(mldsa) = mldsa else {
+        let opts = BuildProofOptions::new(ed_vm, created);
+        return data_integrity::sign(credential, seed, &opts);
+    };
+    let ml_vm = crate::issuance::mldsa_verification_method(&ed_vm);
+    crate::hybrid::sign_set(
+        credential,
+        seed,
+        &ed_vm,
+        Some(crate::hybrid::PqSigner {
+            key: mldsa,
+            verification_method: &ml_vm,
+        }),
+        None,
+        created,
+    )
 }
 
 /// did:key DID for a raw 32-byte Ed25519 seed.
@@ -575,6 +657,7 @@ fn verify_trust_credential(
     slot: &'static str,
     now_iso: &str,
     clock_skew_seconds: i64,
+    post_quantum: &TrustPostQuantum,
     host: &mut dyn ChainHost,
 ) -> core::result::Result<(), Stop> {
     let reason = |r: &'static str| Err(Stop::Reason(r));
@@ -601,8 +684,20 @@ fn verify_trust_credential(
         Some(i) if !i.is_empty() => i,
         _ => return reason("no_issuer"),
     };
-    let Some(proof) = obj.get("proof").and_then(|p| p.as_object()) else {
-        return reason("no_proof");
+    // One Ed25519 proof, or a proof set: the Ed25519 proof and one ML-DSA
+    // proof beside it.
+    let (proof, set) = match obj.get("proof") {
+        Some(Value::Object(p)) => (p, None),
+        Some(Value::Array(items)) => match crate::hybrid::set_members(items) {
+            Some(m) if m.slhdsa128.is_none() && m.mldsa.is_some() => {
+                match m.eddsa.as_object() {
+                    Some(p) => (p, Some(m)),
+                    None => return reason("proof_malformed"),
+                }
+            }
+            _ => return reason("proof_malformed"),
+        },
+        _ => return reason("no_proof"),
     };
     if proof.get("proofPurpose").and_then(|v| v.as_str()) != Some("assertionMethod") {
         return reason("bad_proof_purpose");
@@ -626,7 +721,21 @@ fn verify_trust_credential(
     if host.unreadable(slot) {
         return reason("proof_malformed");
     }
-    match crate::proof_json::verify_eddsa(credential, &public_key) {
+    let mldsa_key = post_quantum.mldsa_keys.get(&issuer);
+    let checked = match set {
+        // A single Ed25519 proof: refused when post-quantum is required, and
+        // always when the issuer's ML-DSA key is known (its proof was
+        // stripped).
+        None if post_quantum.require || mldsa_key.is_some() => {
+            return reason("post_quantum_required")
+        }
+        None => crate::proof_json::verify_eddsa(credential, &public_key),
+        Some(_) => match mldsa_key {
+            None => return reason("mldsa_key_missing"),
+            Some(ml) => crate::hybrid::verify_set(credential, &public_key, Some(ml), None),
+        },
+    };
+    match checked {
         Ok(true) => {}
         Ok(false) => return reason("proof_invalid"),
         Err(_) => return reason("proof_malformed"),
@@ -760,6 +869,39 @@ fn chain_json(r: &IdentityChainResult) -> Value {
     })
 }
 
+/// `requirePostQuantum` (true when absent) and `mldsaKeys` ({DID: ML-DSA
+/// Multikey, "u" base64url}) of a walk request.
+pub(crate) fn post_quantum_of(request: &Value) -> Result<TrustPostQuantum> {
+    let require = match request.get("requirePostQuantum") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => {
+            return Err(CoreError::Json(
+                "requirePostQuantum must be true or false".into(),
+            ))
+        }
+    };
+    let mut mldsa_keys = BTreeMap::new();
+    match request.get("mldsaKeys") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(keys)) => {
+            for (did, key) in keys {
+                let raw = crate::decision::mldsa_key_from_json(key).ok_or_else(|| {
+                    CoreError::Json(format!(
+                        "mldsaKeys must map {did} to an ML-DSA Multikey (\"u\", base64url)"
+                    ))
+                })?;
+                mldsa_keys.insert(did.clone(), raw);
+            }
+        }
+        Some(_) => return Err(CoreError::Json("mldsaKeys must be a JSON object".into())),
+    }
+    Ok(TrustPostQuantum {
+        require,
+        mldsa_keys,
+    })
+}
+
 /// The pinned root as the reference reads it: a root that is not given (or
 /// false, zero, empty) pins nothing; a value that is not text pins a root no
 /// issuer can be.
@@ -849,6 +991,7 @@ fn walk_json(
         revoked: request.get("revoked").and_then(Value::as_object),
         action: optional_object(request, "action"),
     };
+    let post_quantum = post_quantum_of(request)?;
     let walked = walk_identity_chain(
         identity,
         recognized,
@@ -858,6 +1001,7 @@ fn walk_json(
         required_action,
         required_text(request, "now")?,
         skew,
+        &post_quantum,
         &mut host,
     );
     Ok(match walked {
@@ -872,7 +1016,8 @@ fn walk_json(
 ///   requiredAction? (issueAgentIdentity), now, clockSkewSeconds? (30),
 ///   keys?: [{did, vm, publicKey (standard base64) or null}],
 ///   checkRevoked?, revoked?: {recognized?, identity?}, action?: {valid,
-///   issuer}}` -> `{"ask": {kind: "key" (did, vm) | "revoked" (which) |
+///   issuer}, requirePostQuantum? (true), mldsaKeys?: {DID: ML-DSA Multikey
+///   ("u", base64url)}}` -> `{"ask": {kind: "key" (did, vm) | "revoked" (which) |
 ///   "action"}}` or `{"result": {ok, reason, agentDid, issuerDid, rootDid,
 ///   attributes}}`. `requiredAction`, when given, is compared as given (a
 ///   value that is not one of the issuer's actions matches none);
@@ -886,7 +1031,8 @@ fn walk_json(
 ///   replay check of the action stays with the host, after an ok result.
 /// * `verifyRobotChain` `{authorityIdentity, recognized, hardwareCredential,
 ///   robotPublicKey (standard base64 raw Ed25519), trustedRoot, root?, now,
-///   clockSkewSeconds?, keys?, checkRevoked?, revoked?}` -> an ask, or
+///   clockSkewSeconds?, keys?, checkRevoked?, revoked?, requirePostQuantum?,
+///   mldsaKeys?}` -> an ask, or
 ///   `{"result": {ok, reason, robotDid, issuerDid, rootDid, attributes,
 ///   hardwareRooted}}`: the chain for `issueRobotIdentity`, then the robot's
 ///   own credential, its subject, its key and the hardware root.
@@ -1080,10 +1226,57 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             )?;
             Ok(json!({ "credential": credential }))
         }
+        #[cfg(feature = "std")]
+        "sign" => sign_json(request),
         other => Err(CoreError::Json(format!(
             "unknown root of trust op {other:?}"
         ))),
     }
+}
+
+/// `{"op": "sign", "credential", "keys": K, "created", "postQuantum"?}` to
+/// `{credential}`: the trust credential `build` gave, signed by the identity
+/// whose keys `K` are (the same `K` the identity rules take). Its issuer must
+/// be that identity. By default it carries two proofs, Ed25519 and ML-DSA;
+/// `"postQuantum": false` signs with the Ed25519 key alone. An identity with
+/// no ML-DSA key is refused by default, and the refusal says how to fix it.
+#[cfg(feature = "std")]
+fn sign_json(request: &Value) -> Result<Value> {
+    let keys = crate::identity::Keys::read(request.get("keys").unwrap_or(&Value::Null))?;
+    let created = required_text(request, "created")?;
+    parse_protocol_time_ns(created)?;
+    let post_quantum = match request.get("postQuantum") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => {
+            return Err(CoreError::Json(
+                "postQuantum must be true or false".into(),
+            ))
+        }
+    };
+    let credential = match request.get("credential") {
+        Some(c @ Value::Object(o)) if !o.contains_key("proof") => c,
+        Some(Value::Object(_)) => {
+            return Err(CoreError::Json("the credential is already signed".into()))
+        }
+        _ => return Err(CoreError::Json("credential must be an object".into())),
+    };
+    if issuer_of(credential).as_deref() != Some(keys.did.as_str()) {
+        return Err(CoreError::Json(
+            "the credential's issuer is not the identity that signs it".into(),
+        ));
+    }
+    let seed = zeroize::Zeroizing::new(keys.ed25519.seed());
+    let mldsa = match (post_quantum, keys.mldsa.as_ref()) {
+        (false, _) => None,
+        (true, Some(key)) => Some(key),
+        (true, None) => {
+            return Err(CoreError::Json(crate::identity::no_post_quantum_key(
+                &keys.did,
+            )))
+        }
+    };
+    Ok(json!({ "credential": sign(credential, &seed[..], mldsa, &keys.did, created)? }))
 }
 
 /// [`rules_json`] on request text, read with the nesting the reference's
@@ -1131,6 +1324,14 @@ mod tests {
     const VALID_SECONDS: i64 = 100 * 365 * 24 * 3600;
     const NOW: &str = "2026-07-01T00:00:00Z";
 
+    /// The Ed25519-only rule, for the tests about other checks.
+    fn classical() -> TrustPostQuantum {
+        TrustPostQuantum {
+            require: false,
+            ..Default::default()
+        }
+    }
+
     const ROOT_ID: &str = "urn:uuid:11111111-1111-1111-1111-111111111111";
     const RECOGNITION_ID: &str = "urn:uuid:22222222-2222-2222-2222-222222222222";
     const IDENTITY_ID: &str = "urn:uuid:33333333-3333-3333-3333-333333333333";
@@ -1159,6 +1360,7 @@ mod tests {
             VALID_FROM,
             CREATED,
             ROOT_ID,
+            None,
         )
         .unwrap();
 
@@ -1171,6 +1373,7 @@ mod tests {
             CREATED,
             None,
             RECOGNITION_ID,
+            None,
         )
         .unwrap();
 
@@ -1183,6 +1386,7 @@ mod tests {
             CREATED,
             None,
             IDENTITY_ID,
+            None,
         )
         .unwrap();
 
@@ -1203,6 +1407,7 @@ mod tests {
             ACTION_ISSUE_AGENT_IDENTITY,
             NOW,
             30,
+            &classical(),
         );
         assert!(result.ok, "chain must verify: {:?}", result.reason);
         assert_eq!(
@@ -1256,6 +1461,7 @@ mod tests {
             CREATED,
             None,
             IDENTITY_ID,
+            None,
         )
         .is_err());
         // One signed by hand is refused by the chain walk.
@@ -1272,7 +1478,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let identity = sign(&unsigned, &ISSUER_SEED, &issuer_did, CREATED).unwrap();
+        let identity = sign(&unsigned, &ISSUER_SEED, None, &issuer_did, CREATED).unwrap();
         let result = verify_identity_chain(
             &identity,
             &recognition,
@@ -1282,6 +1488,7 @@ mod tests {
             ACTION_ISSUE_AGENT_IDENTITY,
             NOW,
             30,
+            &classical(),
         );
         assert!(!result.ok);
         assert_eq!(result.reason.as_deref(), Some("identity_self_issued"));
@@ -1304,6 +1511,7 @@ mod tests {
             ACTION_ISSUE_AGENT_IDENTITY,
             NOW,
             30,
+            &classical(),
         );
         assert!(
             result.ok,
@@ -1329,6 +1537,7 @@ mod tests {
                 ACTION_ISSUE_AGENT_IDENTITY,
                 NOW,
                 skew,
+                &classical(),
             );
             assert!(!result.ok, "skew {skew} must be refused");
             assert_eq!(result.reason.as_deref(), Some("invalid_clock_skew"));
@@ -1353,6 +1562,7 @@ mod tests {
             ACTION_ISSUE_AGENT_IDENTITY,
             NOW,
             30,
+            &classical(),
         );
         assert!(!result.ok, "tampered proof must be rejected");
         assert_eq!(
@@ -1401,6 +1611,7 @@ mod tests {
                 ACTION_ISSUE_AGENT_IDENTITY,
                 now,
                 30,
+                &classical(),
             )
         };
         let good = action_by_agent(&verification_method_of(&agent));
@@ -1516,6 +1727,7 @@ mod tests {
                 ACTION_ISSUE_AGENT_IDENTITY,
                 NOW,
                 30,
+                &classical(),
             )
         };
         let from_root = delegated_action(&ROOT_SEED);
@@ -1544,6 +1756,7 @@ mod tests {
             CREATED,
             None,
             RECOGNITION_ID,
+            None,
         )
         .unwrap();
         let result = verify_identity_chain(
@@ -1555,6 +1768,7 @@ mod tests {
             ACTION_ISSUE_AGENT_IDENTITY,
             NOW,
             30,
+            &classical(),
         );
         assert!(!result.ok);
         assert_eq!(
@@ -1578,6 +1792,7 @@ mod tests {
             ACTION_ISSUE_AGENT_IDENTITY,
             NOW,
             30,
+            &classical(),
         );
         assert!(!result.ok);
         assert_eq!(result.reason.as_deref(), Some("identity_ambiguous_type"));
@@ -1599,6 +1814,8 @@ mod tests {
             "trustedRoot": did_of_seed(&ROOT_SEED).unwrap(),
             "root": root,
             "now": NOW,
+            // The chain carries the Ed25519 proof alone.
+            "requirePostQuantum": false,
         });
         for (k, v) in extra.as_object().unwrap() {
             req[k] = v.clone();
@@ -1794,6 +2011,7 @@ mod tests {
             CREATED,
             None,
             IDENTITY_ID,
+            None,
         )
         .unwrap();
         assert_eq!(shared, built, "the same credential each time");
@@ -1817,6 +2035,7 @@ mod tests {
                 ACTION_ISSUE_AGENT_IDENTITY,
                 NOW,
                 30,
+                &classical(),
             )
         };
         assert!(chain(&shared, &root_did).ok);
@@ -1841,6 +2060,7 @@ mod tests {
             CREATED,
             None,
             IDENTITY_ID,
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -1855,6 +2075,7 @@ mod tests {
                     CREATED,
                     None,
                     IDENTITY_ID,
+                    None,
                 )
                 .unwrap(),
                 &root_did
@@ -1920,6 +2141,7 @@ mod tests {
                 CREATED,
                 status,
                 IDENTITY_ID,
+                None,
             );
             assert!(made.is_err(), "case {index} is a bad input");
         }
@@ -1929,7 +2151,17 @@ mod tests {
     // every SDK shares. Each one is here and builds the credential.
     #[test]
     fn the_names_vector_lists_names_this_module_has() {
-        type Build = fn(&[u8], &str, &Value, i64, &str, &str, Option<Value>, &str) -> Result<Value>;
+        type Build = fn(
+            &[u8],
+            &str,
+            &Value,
+            i64,
+            &str,
+            &str,
+            Option<Value>,
+            &str,
+            Option<&MlDsaKeyPair>,
+        ) -> Result<Value>;
         let declared: [(&str, Build); 1] = [(
             "build_agent_identity_credential",
             build_agent_identity_credential,
@@ -1949,6 +2181,7 @@ mod tests {
                 CREATED,
                 None,
                 IDENTITY_ID,
+                None,
             )
         };
         let path =

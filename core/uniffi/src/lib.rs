@@ -589,6 +589,13 @@ pub struct FleetOptions {
     pub check_status: bool,
     pub status_lists_json: Option<String>,
     pub max_depth: Option<u32>,
+    /// ML-DSA public keys by DID, for issuers whose ML-DSA key you pinned (a
+    /// did:key names only its Ed25519 key). A credential whose issuer has a
+    /// key here must carry its ML-DSA proof.
+    pub mldsa_keys: Option<HashMap<String, Vec<u8>>>,
+    /// Refuse a credential or grant without a post-quantum proof (the
+    /// default); `false` accepts Ed25519-only chains.
+    pub require_post_quantum: bool,
 }
 
 /// The outcome of [`verify_delegated_chain`]: `leaf_json` is the leaf
@@ -617,8 +624,17 @@ pub(crate) fn fleet_verify(
     check_status: bool,
     status_lists: Option<&serde_json::Map<String, Value>>,
     max_depth: Option<usize>,
+    mldsa_keys: Option<&BTreeMap<String, Vec<u8>>>,
+    require_post_quantum: bool,
 ) -> Result<vouch_core::fleet::FleetResult, VouchError> {
     vouch_core::time::check_clock_skew(clock_skew_seconds)?;
+    for (did, key) in mldsa_keys.into_iter().flatten() {
+        if vouch_core::pq::MlDsaLevel::of_public_len(key.len()).is_none() {
+            return Err(VouchError::Core(format!(
+                "the ML-DSA key given for {did} is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key"
+            )));
+        }
+    }
     vouch_core::time::parse_protocol_time_ns(now_iso)?;
     let parsed: Vec<Value> = credentials
         .iter()
@@ -637,6 +653,8 @@ pub(crate) fn fleet_verify(
             check_status,
             status_lists,
             max_depth,
+            mldsa_keys,
+            require_post_quantum,
         },
     ))
 }
@@ -679,6 +697,11 @@ pub fn verify_delegated_chain(
         options.check_status,
         lists.as_ref(),
         options.max_depth.map(|d| d as usize),
+        options
+            .mldsa_keys
+            .map(|keys| keys.into_iter().collect::<BTreeMap<_, _>>())
+            .as_ref(),
+        options.require_post_quantum,
     )?;
     Ok(FleetResult {
         ok: r.ok,

@@ -70,7 +70,7 @@ func TestArtifactsOfRelease430(t *testing.T) {
 		} `json:"cases"`
 	}
 	loadVector(t, "compat-4.3.0/vector.json", &v)
-	if len(v.Cases) != 81 {
+	if len(v.Cases) != 87 {
 		t.Fatalf("%d cases", len(v.Cases))
 	}
 	for _, c := range v.Cases {

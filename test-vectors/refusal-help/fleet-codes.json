@@ -1,11 +1,12 @@
 {
-  "about": "Shared cases for the code of a refused fleet chain (credentials presented one by one, the root grant first). Every language must refuse each case and give this code. null means no code. revoked, when present, lists the revoked identifiers. The reason is the Python text; another language may word it differently. A chain with two faults can get another reason and code from the Rust core, which verifies every credential before it walks the links: coreReason and coreCode, when present, are its answer, for Rust, Go, C, C++, .NET, JVM and Swift. Made by test-vectors/refusal-help/generate.py.",
+  "about": "Shared cases for the code of a refused fleet chain (credentials presented one by one, the root grant first). Every language must refuse each case and give this code. null means no code. revoked, when present, lists the revoked identifiers. requirePostQuantum is false on every case: the chains carry the Ed25519 proof alone, so a verifier checks them with the post-quantum opt-out. The reason is the Python text; another language may word it differently. A chain with two faults can get another reason and code from the Rust core, which verifies every credential before it walks the links: coreReason and coreCode, when present, are its answer, for Rust, Go, C, C++, .NET, JVM and Swift. Made by test-vectors/refusal-help/generate.py.",
   "cases": [
     {
       "name": "grant_tampered",
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -87,6 +88,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -168,6 +170,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -237,6 +240,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -318,6 +322,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -399,6 +404,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -480,6 +486,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -559,6 +566,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -639,6 +647,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [],
       "reason": "empty chain",
       "code": "malformed_delegation"
@@ -648,6 +657,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -729,6 +739,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -810,6 +821,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -891,6 +903,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -972,6 +985,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -1053,6 +1067,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -1134,6 +1149,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -1252,6 +1268,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -1334,6 +1351,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -1417,6 +1435,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -1537,6 +1556,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -1657,6 +1677,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -1777,6 +1798,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -1859,6 +1881,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -1945,6 +1968,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -2026,6 +2050,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -2107,6 +2132,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -2188,6 +2214,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [
@@ -2271,6 +2298,7 @@
       "trustedRoots": {
         "did:key:z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu": "z6MkjHo21BTYbnPhQ8VcArCv1d7gvULxdhTaB551eMkiDyZu"
       },
+      "requirePostQuantum": false,
       "credentials": [
         {
           "@context": [

@@ -3405,7 +3405,8 @@ pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsE
 /// `trustedRootsJson` is {root DID: base64 Ed25519 key}; `optionsJson` is
 /// {"nowIso" (required), "clockSkewSeconds", "revoked", "requireAction",
 /// "requireTarget", "requireResource", "checkStatus", "statusLists",
-/// "maxDepth"}. Returns {"ok", "reason", "leaf", "rootDid"}, plus "limit"
+/// "maxDepth", "mldsaKeys" ({DID: "u" ML-DSA Multikey}, for issuers whose
+/// ML-DSA key you pinned), "requirePostQuantum" (default true)}. Returns {"ok", "reason", "leaf", "rootDid"}, plus "limit"
 /// ("size" or "depth") when the reason is verifier_budget_exceeded, and
 /// "code" on a refusal that has one (see `codeFor`).
 #[wasm_bindgen(js_name = verifyDelegatedChain)]
@@ -3465,6 +3466,28 @@ pub fn verify_delegated_chain(
                 .ok_or_else(|| JsError::new("options.maxDepth must be a whole number from 0"))?,
         ),
     };
+    let mldsa_keys = match opts.get("mldsaKeys") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(m)) => {
+            let mut keys = std::collections::BTreeMap::new();
+            for (did, key) in m {
+                let raw = vouch_core::decision::mldsa_key_from_json(key).ok_or_else(|| {
+                    JsError::new(&format!(
+                        "options.mldsaKeys[{did}] must be an ML-DSA Multikey (\"u\", base64url)"
+                    ))
+                })?;
+                keys.insert(did.clone(), raw);
+            }
+            Some(keys)
+        }
+        Some(_) => return Err(JsError::new("options.mldsaKeys must be a JSON object")),
+    };
+    let require_post_quantum = match opts.get("requirePostQuantum") {
+        None => true,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| JsError::new("options.requirePostQuantum must be true or false"))?,
+    };
     let parsed: Vec<Value> = creds
         .iter()
         .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
@@ -3482,6 +3505,8 @@ pub fn verify_delegated_chain(
             check_status,
             status_lists: lists,
             max_depth,
+            mldsa_keys: mldsa_keys.as_ref(),
+            require_post_quantum,
         },
     );
     Ok(r.to_json().to_string())

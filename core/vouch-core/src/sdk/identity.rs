@@ -620,7 +620,8 @@ impl AgentIdentity {
             }
             Key::Elsewhere { .. } => Err(refused(format!(
                 "the key of {} is held elsewhere, so this identity signs with the Ed25519 key \
-                 alone: a post-quantum proof set needs every key in this process",
+                 alone: a post-quantum proof set needs every key in this process. Sign with \
+                 post_quantum: false",
                 self.did
             ))),
         }
