@@ -104,11 +104,15 @@ OWN_SETUP = {
         "json.dump(_owner.delegate(action='read', target='crm', resource='customers/42', "
         "to=AgentIdentity(persist=False).did), open('grant.json', 'w'))"
     ),
-    # The key file the MCP demo setup writes.
-    'Path("agent.key.json").read_text()': (
+    # The key file the MCP demo setup writes: an Ed25519 key named by its did:key.
+    'Path("agent.key.json")': (
+        "import base64, json\n"
+        "from vouch.crypto import multikey\n"
         "from vouch.keys import generate_identity, keyfile\n"
-        "_keys = generate_identity(post_quantum=True)\n"
-        "keyfile.save('agent.key.json', keyfile.from_key_pair(_keys, did=_keys.did))"
+        "_keys = generate_identity()\n"
+        "_raw = base64.urlsafe_b64decode(json.loads(_keys.public_key_jwk)['x'] + '==')\n"
+        "_did = 'did:key:' + multikey.encode_ed25519_public(_raw)\n"
+        "keyfile.save('agent.key.json', keyfile.from_key_pair(_keys, did=_did))"
     ),
     # The page's file name stands for the one `vouch init` wrote.
     '"~/.vouch/keyfiles/did-key-z6Mk....json"': (

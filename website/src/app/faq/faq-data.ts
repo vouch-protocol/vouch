@@ -1465,21 +1465,24 @@ Guards read the credential from the \`Vouch-Credential\` header and accept up to
       },
       {
         q: 'Can I load the key file `vouch init` made straight into the signer?',
-        a: `Yes, in Python. New in the next release: give \`Signer\` the text of the file.
+        a: `Yes, in Python. New in the next release: give \`Signer\` the path of the file.
 
 \`\`\`python
 from pathlib import Path
 from vouch import Signer
 
-path = Path("~/.vouch/keyfiles/did-key-z6Mk....json")  # the path vouch init printed after "Key file:"
-signer = Signer(private_key=path.expanduser().read_text())
+signer = Signer(private_key=Path("~/.vouch/keyfiles/did-key-z6Mk....json"))  # the path vouch init printed after "Key file:"
 \`\`\`
 
 You can leave \`did\` out, because the file names it. If the file holds a post-quantum key, \`signer.sign_post_quantum(...)\` signs with it. The \`agent.key.json\` from the MCP demo setup loads the same way.
 
-A wrong DID, a damaged file, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A locked identity has no key file. Open it with \`Signer.from_keypair(vouch.keys.load_identity_file(path, passphrase))\`.
+Only you may be able to read the file. If other users can read or change it, it is refused, and the message shows the \`chmod 600\` that fixes it.
 
-This is Python only for now. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.`,
+A wrong DID, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A damaged file is refused too.
+
+A locked identity has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it with its passphrase: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path, passphrase))\`, where \`path\` is that file's full path.
+
+Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.`,
         helpLinks: [{ label: 'Load the key file', href: '/help/#load-key-file' }],
       },
       {
