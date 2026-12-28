@@ -149,7 +149,7 @@ The module carries more than the sidecar:
 
 - `signer`: sign and verify credentials on the Rust core. A verifier given no key source accepts a did:key issuer only once it is named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoot`); `WithoutPinnedDidKey()` is for a host that decides issuer trust itself. `WithRequireSuites` names the proofs a credential must carry, and `WithSLHDSA128PublicKey` / `WithSLHDSA128KeyResolver` supply SLH-DSA keys. `WithDIDDocumentFetcher` reads a `did:web` DID document and `WithDIDLogFetcher` a `did:webvh` log: the keys come from there, and a post-quantum key listed there for signing makes that proof required.
 - `signer.LoadAgentIdentity(signer.Config{UseSaved: true})` opens the identity `vouch init` saved. `signer.AgentIdentityFromBackend` signs with a key held in a key service.
-- The same thing has the same name in every Vouch Protocol SDK. In Go: `WithTrustedRoot` names who a chain may start from (one DID, or several), `VerifyDelegatedChainOptions.TrustedRoot` does it for a chain of devices, and `VerifyIdentityChainOptions.PinnedKeys` gives keys you already hold. `SignPostQuantum` signs with Ed25519 and ML-DSA-44, and with SLH-DSA too when the signer holds that key. `BuildAgentIdentityCredential` makes the credential that says who an agent is, with one Ed25519 signature. `BuildProofSetOptions` holds the keys of a proof set.
+- The same thing has the same name in every Vouch Protocol SDK. In Go: `WithTrustedRoot` names who a chain may start from (one DID, or several), `VerifyDelegatedChainOptions.TrustedRoot` does it for a chain of devices, and `VerifyIdentityChainOptions.PinnedKeys` gives keys you already hold. `SignPostQuantum` signs with Ed25519 and ML-DSA-44, and with SLH-DSA too when the signer holds that key. `BuildAgentIdentityCredential` makes the credential that says who an agent is, with an Ed25519 and an ML-DSA signature by default. `BuildProofSetOptions` holds the keys of a proof set.
 - `policy`: the policy file loader (`policy.Load`), with every section the other SDKs read, including `credential.requireSuites` and the `robotics` limits.
 - `signer.Guard` (`p.Guard()` from a loaded policy, or `signer.NewGuard`): decides one call with the same steps and refusal words as the Python and TypeScript guards. `WithGuardDIDDocumentFetcher` and `WithGuardDIDLogFetcher` let it read the DID documents of the agents and grant issuers that your policy accepts. You give each a function that fetches from a URL. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`). `WithGuardKeyResolver` gives it one key for a DID, so it checks one signature with it.
 - Stop an agent from code (new in 4.5.0): `g.Revoke(did)` stops an agent, or one grant, at this server, and `g.Unrevoke(did)` lets it in again. See below.
@@ -640,7 +640,7 @@ must(g.Unrevoke(agent.DID()))
 (new in the next release: `NewAgentIdentity`)
 
 ```go
-// import: fmt, time, signer, attenuation
+// import: fmt, time, signer, attenuation, sign (github.com/cloudflare/circl/sign)
 root := must(signer.NewAgentIdentity(""))
 device := must(signer.NewAgentIdentity(""))
 
@@ -669,12 +669,15 @@ devices.Enroll(device.DID(), grant)
 leaf := must(device.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "cam/1",
     ParentChain: []map[string]any{grant}}))
 keys := map[string][]byte{root.DID(): root.PublicKey()}
+// A did:key names only the Ed25519 key, so pin each ML-DSA key too.
+// RequirePostQuantum: signer.Bool(false) accepts Ed25519-only chains.
+mldsa := map[string]sign.PublicKey{root.DID(): root.Signer().PublicKeyMLDSA(), device.DID(): device.Signer().PublicKeyMLDSA()}
 out := signer.VerifyDelegatedChain([]map[string]any{grant, leaf}, signer.VerifyDelegatedChainOptions{
-    TrustedRoot: keys, Revoked: devices.IsRevoked})
+    TrustedRoot: keys, MLDSAKeys: mldsa, Revoked: devices.IsRevoked})
 fmt.Println(out.OK, out.Reason)
 devices.Revoke(device.DID())
 out = signer.VerifyDelegatedChain([]map[string]any{grant, leaf}, signer.VerifyDelegatedChainOptions{
-    TrustedRoot: keys, Revoked: devices.IsRevoked})
+    TrustedRoot: keys, MLDSAKeys: mldsa, Revoked: devices.IsRevoked})
 fmt.Println(out.OK, out.Reason)
 
 // Each permission in a chain must be no wider than the one before
@@ -845,7 +848,7 @@ fmt.Println(ed25519.Verify(pub, msg, sig))
 `did.jsonl` is the history file of a did:webvh identity, and `WEBVH_DID` holds its DID.
 
 ```go
-// import: crypto/ed25519, fmt, os, time, signer
+// import: crypto/ed25519, fmt, os, time, signer, sign (github.com/cloudflare/circl/sign)
 // did:key: a public key as a DID, and back
 pub, _, _ := ed25519.GenerateKey(nil)
 did := must(signer.DIDKeyFromEd25519(pub))
@@ -870,8 +873,11 @@ recognized := must(signer.BuildRecognizedIssuer(org.Signer(), signer.RecognizedI
     IssuerDID: issuer.DID(), RecognizedActions: []string{signer.ActionIssueAgentIdentity}, ValidSeconds: 3600}))
 who := must(signer.BuildAgentIdentityCredential(issuer.Signer(), signer.BuildAgentIdentityCredentialOptions{
     SubjectDID: agent.DID(), Attributes: map[string]any{"name": "billing bot"}, ValidSeconds: 3600}))
+// Each credential carries an Ed25519 and an ML-DSA proof: pin the ML-DSA keys.
+pinned := map[string]sign.PublicKey{org.DID(): org.Signer().PublicKeyMLDSA(), issuer.DID(): issuer.Signer().PublicKeyMLDSA()}
 chain := signer.VerifyIdentityChain(signer.VerifyIdentityChainOptions{
-    IdentityCredential: who, RecognizedIssuerCredential: recognized, TrustedRoot: org.DID(), RequiredAction: signer.ActionIssueAgentIdentity})
+    IdentityCredential: who, RecognizedIssuerCredential: recognized, TrustedRoot: org.DID(),
+    RequiredAction: signer.ActionIssueAgentIdentity, MLDSAKeys: pinned})
 fmt.Println(chain.Ok, chain.Reason, chain.RootDID == org.DID())
 ```
 

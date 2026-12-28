@@ -321,6 +321,7 @@ func snChainScenario(t *testing.T) snChain {
 func (s snChain) verify(pinned map[string]ed25519.PublicKey) RobotIdentityChainResult {
 	return VerifyRobotIdentityChain(s.authority, s.recognized, s.hw, VerifyRobotIdentityChainOptions{
 		TrustedRoot: s.root.DID(), RobotPublicKey: s.robot.PublicKeyEd25519(), PinnedKeys: pinned,
+		MLDSAKeys: mldsaPins(s.root, s.maker),
 	})
 }
 

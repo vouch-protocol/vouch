@@ -7,8 +7,9 @@
 //	action credential  ->  authority-issued identity credential
 //	    ->  recognized-issuer credential  ->  Vouch Protocol root
 //
-// Three credential types compose this chain, all secured with the same
-// eddsa-jcs-2022 Data Integrity proof used elsewhere in Vouch Protocol:
+// Three credential types compose this chain. By default each carries two
+// Data Integrity proofs, as elsewhere in Vouch Protocol: the Ed25519 proof
+// (eddsa-jcs-2022) and the ML-DSA proof (mldsa44-jcs-2024):
 //
 //  1. Root of Trust credential      self-issued by the root (issuer == subject)
 //  2. Recognized-issuer credential  issued by the root, naming an issuer that
@@ -32,9 +33,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 )
 
 // Credential type identifiers (the second entry in each type array).
@@ -102,6 +106,11 @@ type RootOfTrustOptions struct {
 	Created time.Time
 	// CredentialID overrides the auto-generated UUID URN.
 	CredentialID string
+	// PostQuantum says whether the credential carries the post-quantum
+	// proof too. nil, the default, means yes: the Ed25519 proof plus the
+	// ML-DSA proof, so the signer needs its ML-DSA key. Bool(false) signs
+	// with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildRootOfTrust self-issues the Vouch Protocol Root of Trust credential.
@@ -118,6 +127,7 @@ func BuildRootOfTrust(rootSigner *Signer, opts RootOfTrustOptions) (map[string]a
 	if opts.Scope != nil {
 		request["scope"] = toAnySlice(opts.Scope)
 	}
+	withPostQuantum(request, opts.PostQuantum)
 	return BuildTrustCredential(rootSigner, request, opts.ValidSeconds, rootValidSeconds, opts.ValidFrom, opts.Created, opts.CredentialID)
 }
 
@@ -138,6 +148,11 @@ type RecognizedIssuerOptions struct {
 	CredentialStatus map[string]any
 	// CredentialID overrides the auto-generated UUID URN.
 	CredentialID string
+	// PostQuantum says whether the credential carries the post-quantum
+	// proof too. nil, the default, means yes: the Ed25519 proof plus the
+	// ML-DSA proof, so the signer needs its ML-DSA key. Bool(false) signs
+	// with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildRecognizedIssuer issues a recognized-issuer credential from the root.
@@ -157,6 +172,7 @@ func BuildRecognizedIssuer(rootSigner *Signer, opts RecognizedIssuerOptions) (ma
 	if opts.CredentialStatus != nil {
 		request["credentialStatus"] = opts.CredentialStatus
 	}
+	withPostQuantum(request, opts.PostQuantum)
 	return BuildTrustCredential(rootSigner, request, opts.ValidSeconds, issuerValidSeconds, opts.ValidFrom, opts.Created, opts.CredentialID)
 }
 
@@ -178,6 +194,11 @@ type BuildAgentIdentityCredentialOptions struct {
 	CredentialStatus map[string]any
 	// CredentialID overrides the auto-generated UUID URN.
 	CredentialID string
+	// PostQuantum says whether the credential carries the post-quantum
+	// proof too. nil, the default, means yes: the Ed25519 proof plus the
+	// ML-DSA proof, so the signer needs its ML-DSA key. Bool(false) signs
+	// with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildAgentIdentityCredential issues a credential that says who an agent
@@ -188,9 +209,9 @@ type BuildAgentIdentityCredentialOptions struct {
 // (buildAgentIdentityCredential, build_agent_identity_credential).
 //
 // The credential has the type AgentIdentityCredential and lasts one year
-// unless opts.ValidSeconds says otherwise. It carries one signature
-// (Ed25519), made with issuerSigner's key. It makes no ML-DSA or SLH-DSA
-// signature, whatever keys the signer holds.
+// unless opts.ValidSeconds says otherwise. By default it carries two proofs,
+// Ed25519 and ML-DSA, made with issuerSigner's keys; with PostQuantum:
+// Bool(false), the Ed25519 proof alone. It never makes an SLH-DSA proof.
 func BuildAgentIdentityCredential(issuerSigner *Signer, opts BuildAgentIdentityCredentialOptions) (map[string]any, error) {
 	if opts.SubjectDID == "" {
 		return nil, fmt.Errorf("vouch: subject DID is required")
@@ -202,6 +223,7 @@ func BuildAgentIdentityCredential(issuerSigner *Signer, opts BuildAgentIdentityC
 	if opts.CredentialStatus != nil {
 		request["credentialStatus"] = opts.CredentialStatus
 	}
+	withPostQuantum(request, opts.PostQuantum)
 	return BuildTrustCredential(issuerSigner, request, opts.ValidSeconds, identityValidSeconds, opts.ValidFrom, opts.Created, opts.CredentialID)
 }
 
@@ -212,7 +234,19 @@ func BuildAgentIdentityCredential(issuerSigner *Signer, opts BuildAgentIdentityC
 // s's key (in process or through its sign callback). validSeconds 0 takes
 // def; validFrom and created default to now; an empty credentialID gets a
 // fresh UUID URN.
+//
+// By default the credential carries two proofs, Ed25519 and ML-DSA, so s
+// needs its ML-DSA key. A request member "postQuantum": false signs with the
+// Ed25519 key alone; it is the only way to sign with a key held elsewhere.
 func BuildTrustCredential(s *Signer, request map[string]any, validSeconds, def int, validFrom, created time.Time, credentialID string) (map[string]any, error) {
+	postQuantum := pqdefault.On()
+	if choice, given := request["postQuantum"]; given {
+		b, ok := choice.(bool)
+		if !ok {
+			return nil, errors.New("postQuantum must be true or false")
+		}
+		postQuantum = b
+	}
 	seconds, err := lifetimeOrDefault(validSeconds, def)
 	if err != nil {
 		return nil, err
@@ -226,6 +260,7 @@ func BuildTrustCredential(s *Signer, request map[string]any, validSeconds, def i
 		}
 	}
 	build := copyMap(request)
+	delete(build, "postQuantum")
 	build["op"] = "build"
 	build["issuerDid"] = s.did
 	build["validFrom"] = formatISO8601(validFrom)
@@ -244,7 +279,14 @@ func BuildTrustCredential(s *Signer, request map[string]any, validSeconds, def i
 	if err := core.IntoNumbers(out, &answer); err != nil || answer.Credential == nil {
 		return nil, errors.New("the core answered no credential")
 	}
-	return signTrustCredential(s, answer.Credential, created)
+	return signTrustCredential(s, answer.Credential, created, postQuantum)
+}
+
+// withPostQuantum puts the caller's post-quantum choice in a build request.
+func withPostQuantum(request map[string]any, choice *bool) {
+	if choice != nil {
+		request["postQuantum"] = *choice
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +342,17 @@ type VerifyIdentityChainOptions struct {
 	// everything must lead to, and a pinned DID does not become a starting
 	// point for the action credential's own chain of grants.
 	PinnedKeys map[string]ed25519.PublicKey
+	// MLDSAKeys pins the ML-DSA public keys (of any level) of the root, the
+	// recognized issuer and the agent, by DID. A did:key names only the
+	// Ed25519 key, so each post-quantum proof is checked with the key pinned
+	// here. A pinned key always requires its proof, even with
+	// RequirePostQuantum false.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum says whether every credential of the chain, and
+	// the action credential, must carry a post-quantum proof too. nil, the
+	// default, means true. Set it to Bool(false) to accept Ed25519-only
+	// credentials.
+	RequirePostQuantum *bool
 }
 
 // VerifyIdentityChain verifies an agent identity against a pinned Vouch
@@ -331,14 +384,17 @@ func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	if err := CheckClockSkew(clockSkew); err != nil {
 		return IdentityChainResult{Ok: false, Reason: "invalid_clock_skew"}
 	}
+	requirePQ := pqdefault.Resolve(opts.RequirePostQuantum)
 	request := map[string]any{
-		"op":               "verifyChain",
-		"identity":         opts.IdentityCredential,
-		"recognized":       opts.RecognizedIssuerCredential,
-		"trustedRoot":      opts.TrustedRoot,
-		"requiredAction":   opts.RequiredAction,
-		"clockSkewSeconds": clockSkew,
-		"hasAction":        opts.ActionCredential != nil,
+		"op":                 "verifyChain",
+		"identity":           opts.IdentityCredential,
+		"recognized":         opts.RecognizedIssuerCredential,
+		"trustedRoot":        opts.TrustedRoot,
+		"requiredAction":     opts.RequiredAction,
+		"clockSkewSeconds":   clockSkew,
+		"hasAction":          opts.ActionCredential != nil,
+		"requirePostQuantum": requirePQ,
+		"mldsaKeys":          MLDSAKeysText(opts.MLDSAKeys),
 	}
 	if opts.RootCredential != nil {
 		request["root"] = opts.RootCredential
@@ -348,7 +404,16 @@ func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	// to the agent is the core's.
 	var actionPassport *CredentialPassport
 	action := func() (bool, string) {
-		ok, passport, _, err := verifyCredentialCfg(opts.ActionCredential, verifyConfig{skew: clockSkew, noDidKeyPin: true, requirePQ: pqdefault.On()})
+		cfg := verifyConfig{skew: clockSkew, noDidKeyPin: true, requirePQ: requirePQ}
+		// The agent's pinned ML-DSA key, and those of the issuers of any
+		// grant its action carries.
+		cfg.mldsaResolver = func(did string) (sign.PublicKey, error) {
+			if key := opts.MLDSAKeys[did]; !isNilValue(key) {
+				return key, nil
+			}
+			return nil, nil
+		}
+		ok, passport, _, err := verifyCredentialCfg(opts.ActionCredential, cfg)
 		if err != nil || !ok || passport == nil {
 			return false, ""
 		}
@@ -601,8 +666,31 @@ func readableCopy(value any, depth int) any {
 	}
 }
 
-// signTrustCredential attaches an eddsa-jcs-2022 proof made with s's key.
-func signTrustCredential(s *Signer, cred map[string]any, created time.Time) (map[string]any, error) {
+// MLDSAKeysText writes ML-DSA public keys by DID as the core reads them:
+// each a base64url ("u") Multikey. A key that cannot be written goes over as
+// one the core refuses, so it never drops the requirement.
+func MLDSAKeysText(keys map[string]sign.PublicKey) map[string]any {
+	out := make(map[string]any, len(keys))
+	for did, key := range keys {
+		if isNilValue(key) {
+			continue
+		}
+		text := mldsaText(key)
+		if text == "" {
+			text = unusablePostQuantumKey
+		}
+		out[did] = text
+	}
+	return out
+}
+
+// signTrustCredential signs cred with s's keys. With postQuantum it is the
+// core's "sign" (an Ed25519 proof and an ML-DSA proof, as every SDK makes
+// them); without, one eddsa-jcs-2022 proof made with s's key.
+func signTrustCredential(s *Signer, cred map[string]any, created time.Time, postQuantum bool) (map[string]any, error) {
+	if postQuantum {
+		return signTrustCredentialBoth(s, cred, created)
+	}
 	proofOpts := BuildProofOptions{
 		VerificationMethod: s.VerificationMethodID(),
 		Created:            created,
@@ -618,6 +706,56 @@ func signTrustCredential(s *Signer, cred map[string]any, created time.Time) (map
 	}
 	cred["proof"] = proofToMap(proof)
 	return cred, nil
+}
+
+// signTrustCredentialBoth signs cred with s's Ed25519 and ML-DSA keys, in the
+// core (vouch_root_of_trust_rules "sign").
+func signTrustCredentialBoth(s *Signer, cred map[string]any, created time.Time) (map[string]any, error) {
+	if s.signFunc != nil {
+		return nil, fmt.Errorf("the key of %s is held elsewhere, so this signer signs with the Ed25519 key "+
+			"alone: sign with PostQuantum: signer.Bool(false)", shown.DID(s.did))
+	}
+	if isNilValue(s.mldsaPrivate) {
+		return nil, s.noMLDSA()
+	}
+	secret, err := s.mldsaPrivate.MarshalBinary()
+	if err != nil {
+		return nil, err
+	}
+	public := mldsaPublicBytes(s.mldsaPublic)
+	if public == nil {
+		return nil, s.noMLDSA()
+	}
+	seed := s.ed25519Private.Seed()
+	defer func() {
+		clear(secret)
+		clear(seed)
+	}()
+	if created.IsZero() {
+		created = time.Now()
+	}
+	out, err := core.RootOfTrustRules(map[string]any{
+		"op":         "sign",
+		"credential": cred,
+		"created":    formatISO8601(created),
+		"keys": map[string]any{
+			"did":              s.did,
+			"ed25519Seed":      b64std(seed),
+			"ed25519PublicKey": b64std(s.PublicKeyEd25519()),
+			"mldsaSecretKey":   b64std(secret),
+			"mldsaPublicKey":   b64std(public),
+		},
+	})
+	if err != nil {
+		return nil, coreError(err)
+	}
+	var answer struct {
+		Credential map[string]any `json:"credential"`
+	}
+	if err := core.IntoNumbers(out, &answer); err != nil || answer.Credential == nil {
+		return nil, errors.New("the core answered no signed credential")
+	}
+	return answer.Credential, nil
 }
 
 // resolveTrustKey finds an issuer's Ed25519 key: a pinned key first, else

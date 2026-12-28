@@ -695,6 +695,8 @@ func TestAnIdentityThatEndsDuringTheWalkIsRefused(t *testing.T) {
 		result, err := WalkRootOfTrust(map[string]any{
 			"op": "verifyChain", "identity": ident, "recognized": rec, "trustedRoot": root.DID(),
 			"requiredAction": ActionIssueAgentIdentity, "clockSkewSeconds": int64(lateSkew / time.Second), "hasAction": true,
+			// The credentials here carry the Ed25519 proof alone.
+			"requirePostQuantum": false,
 		}, nil, func() (bool, string) { c.lookUp(); return true, agent.DID() })
 		if err != nil {
 			t.Fatal(err)

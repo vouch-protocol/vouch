@@ -130,6 +130,15 @@ func (p ep) ov3(k string) *[3]float64 {
 	v := p.v3(k)
 	return &v
 }
+
+// obool is a true or false the case gives, or nil.
+func (p ep) obool(k string) *bool {
+	if v, ok := p.m[k].(bool); ok {
+		return &v
+	}
+	return nil
+}
+
 func (p ep) oi(k string) *int64 {
 	if p.m[k] == nil {
 		return nil
@@ -377,7 +386,8 @@ func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 	case "verify_robot_identity_chain":
 		raw, _ := base64.RawURLEncoding.DecodeString(p.s("robotPublicKey"))
 		r := VerifyRobotIdentityChain(p.obj("authorityIdentity"), p.obj("recognizedIssuerCredential"), p.obj("robotHardwareCredential"),
-			VerifyRobotIdentityChainOptions{TrustedRoot: p.s("trustedRoot"), RobotPublicKey: raw, RootCredential: p.obj("rootCredential")})
+			VerifyRobotIdentityChainOptions{TrustedRoot: p.s("trustedRoot"), RobotPublicKey: raw, RootCredential: p.obj("rootCredential"),
+				RequirePostQuantum: p.obool("requirePostQuantum")})
 		var reason any
 		if r.Reason != "" {
 			reason = r.Reason
@@ -449,7 +459,10 @@ func edgeBuild(fn string, s *signer.Signer, p ep) (map[string]any, error) {
 		t, _ := time.Parse(time.RFC3339, p.s("validFrom"))
 		return BuildRobotIdentityCredential(s, BuildRobotIdentityCredentialOptions{RobotDID: p.s("robotDid"), HardwareKeyMultibase: p.s("hardwareKeyMultibase"),
 			Attributes: p.obj("attributes"), ValidSeconds: int(p.i("validSeconds")), ValidFrom: t, Created: t,
-			CredentialID: p.s("credentialId"), HardwareRootKeyMultibase: p.s("hardwareRootKeyMultibase")})
+			CredentialID: p.s("credentialId"), HardwareRootKeyMultibase: p.s("hardwareRootKeyMultibase"),
+			// As the shared case: both proofs with the ML-DSA keys it gives,
+			// else the Ed25519 proof alone.
+			PostQuantum: signer.Bool(p.s("mldsaSecretKey") != "")})
 	}
 	return nil, fmt.Errorf("no Go builder for %s", fn)
 }
@@ -512,7 +525,17 @@ func TestEdgeVectorMatchesPython(t *testing.T) {
 			if c.Fn == "build_robot_identity" {
 				did, _ = want["issuer"].(string)
 			}
-			s, err := signer.New(signer.Config{DID: did, Ed25519Seed: bytes.Repeat([]byte{byte(*c.Seed)}, 32)})
+			cfg := signer.Config{DID: did, Ed25519Seed: bytes.Repeat([]byte{byte(*c.Seed)}, 32)}
+			if secret := p.s("mldsaSecretKey"); secret != "" {
+				raw, err := base64.StdEncoding.DecodeString(secret)
+				if err != nil {
+					t.Fatalf("%s: mldsaSecretKey: %v", c.Name, err)
+				}
+				if cfg.MLDSAPrivateKey, err = signer.ParseMLDSAPrivateKey(raw); err != nil {
+					t.Fatalf("%s: mldsaSecretKey: %v", c.Name, err)
+				}
+			}
+			s, err := signer.New(cfg)
 			if err != nil {
 				t.Fatalf("%s: signer: %v", c.Name, err)
 			}

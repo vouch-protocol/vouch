@@ -84,6 +84,7 @@ func TestRootOfTrustVerifyPythonChain(t *testing.T) {
 		RecognizedIssuerCredential: vec.RecognizedIssuer,
 		RootCredential:             vec.RootOfTrust,
 		TrustedRoot:                vec.TrustedRoot,
+		RequirePostQuantum:         Bool(false), // the shared vector is Ed25519 only
 	})
 	if !res.Ok {
 		t.Fatalf("Go verifier rejected the Python-signed chain: %s", res.Reason)
@@ -119,6 +120,7 @@ func TestRootOfTrustReproduceVector(t *testing.T) {
 		ValidFrom:    fixedTime,
 		Created:      fixedTime,
 		CredentialID: "urn:uuid:11111111-1111-1111-1111-111111111111",
+		PostQuantum:  Bool(false), // the shared vector is Ed25519 only
 	})
 	if err != nil {
 		t.Fatalf("BuildRootOfTrust: %v", err)
@@ -131,6 +133,7 @@ func TestRootOfTrustReproduceVector(t *testing.T) {
 		ValidFrom:         fixedTime,
 		Created:           fixedTime,
 		CredentialID:      "urn:uuid:22222222-2222-2222-2222-222222222222",
+		PostQuantum:       Bool(false), // the shared vector is Ed25519 only
 	})
 	if err != nil {
 		t.Fatalf("BuildRecognizedIssuer: %v", err)
@@ -147,6 +150,7 @@ func TestRootOfTrustReproduceVector(t *testing.T) {
 		ValidFrom:    fixedTime,
 		Created:      fixedTime,
 		CredentialID: "urn:uuid:33333333-3333-3333-3333-333333333333",
+		PostQuantum:  Bool(false), // the shared vector is Ed25519 only
 	})
 	if err != nil {
 		t.Fatalf("BuildAgentIdentityCredential: %v", err)
@@ -180,6 +184,7 @@ func TestRootOfTrustReproduceVector(t *testing.T) {
 		RecognizedIssuerCredential: recognized,
 		RootCredential:             root,
 		TrustedRoot:                rootSigner.DID(),
+		RequirePostQuantum:         Bool(false),
 	})
 	if !res.Ok {
 		t.Fatalf("rebuilt chain failed verification: %s", res.Reason)
@@ -212,6 +217,7 @@ func TestRootOfTrustRejectsTamperedIdentity(t *testing.T) {
 		RecognizedIssuerCredential: vec.RecognizedIssuer,
 		RootCredential:             vec.RootOfTrust,
 		TrustedRoot:                vec.TrustedRoot,
+		RequirePostQuantum:         Bool(false), // the shared vector is Ed25519 only
 	})
 	if res.Ok {
 		t.Fatal("expected verification to reject a tampered identity proofValue")
@@ -235,6 +241,7 @@ func TestRootOfTrustRejectsTamperedIdentity(t *testing.T) {
 		RecognizedIssuerCredential: vec.RecognizedIssuer,
 		RootCredential:             vec.RootOfTrust,
 		TrustedRoot:                vec.TrustedRoot,
+		RequirePostQuantum:         Bool(false), // the shared vector is Ed25519 only
 	})
 	if res.Ok || res.Reason != "identity_proof_invalid" {
 		t.Fatalf("edited identity: ok=%v reason=%q", res.Ok, res.Reason)
@@ -324,6 +331,7 @@ func TestIdentityChainRefusesASkewOutsideZeroTo120(t *testing.T) {
 			RecognizedIssuerCredential: vec.RecognizedIssuer,
 			RootCredential:             vec.RootOfTrust,
 			TrustedRoot:                vec.TrustedRoot,
+			RequirePostQuantum:         Bool(false), // the shared vector is Ed25519 only
 			ClockSkewSeconds:           ClockSkew(skew),
 			RequiredAction:             ActionIssueAgentIdentity,
 		})

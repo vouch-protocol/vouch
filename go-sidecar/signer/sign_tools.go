@@ -48,6 +48,11 @@ type SignToolsOptions struct {
 	ValidSeconds int
 	// OnSigned is called with each credential before the function runs.
 	OnSigned func(credential map[string]any, name string)
+	// PostQuantum says whether each call carries the post-quantum proof too.
+	// nil, the default, means yes: the Ed25519 proof plus the ML-DSA proof.
+	// An identity with no ML-DSA key then refuses and says how to add one.
+	// Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // SignTools wraps each function so that every call is signed by agent before
@@ -109,7 +114,7 @@ func (a *AgentIdentity) signTool(name string, run ToolFunc, options SignToolsOpt
 		if json.Unmarshal(answer["sign"], &sign) != nil || json.Unmarshal(answer["arguments"], &signed) != nil {
 			return nil, cannot("the core gave an answer that cannot be read")
 		}
-		credential, err := a.signRequest(sign, chain)
+		credential, err := a.signRequest(sign, chain, options.PostQuantum)
 		if err != nil {
 			return nil, cannot(fmt.Sprintf("it cannot be signed%s (%v)", under, err))
 		}

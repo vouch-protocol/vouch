@@ -14,8 +14,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 // EnrollDeviceOptions configures EnrollDevice.
@@ -142,6 +145,18 @@ type VerifyDelegatedChainOptions struct {
 	// DID document lists, verify an action that carries its chain with
 	// VerifyWith and WithDIDDocumentFetcher.
 	TrustedRoot map[string][]byte
+
+	// MLDSAKeys pins the ML-DSA public keys (of any level) of the chain's
+	// issuers, by DID. A did:key names only the Ed25519 key, so a
+	// post-quantum proof is checked with the key pinned here. A pinned key
+	// always requires its proof, even with RequirePostQuantum false.
+	MLDSAKeys map[string]sign.PublicKey
+
+	// RequirePostQuantum says whether every credential of the chain must
+	// carry a post-quantum proof too. nil, the default, means true: an
+	// Ed25519-only chain is refused. Set it to Bool(false) to accept
+	// Ed25519-only credentials.
+	RequirePostQuantum *bool
 }
 
 // VerifyDelegatedChain verifies a delegation chain from a trusted root down to
@@ -240,9 +255,11 @@ func VerifyDelegatedChain(
 		roots[did] = base64.StdEncoding.EncodeToString(key)
 	}
 	options := map[string]any{
-		"clockSkewSeconds": skew,
-		"revoked":          revoked,
-		"checkStatus":      !opts.WithoutStatusCheck,
+		"clockSkewSeconds":   skew,
+		"revoked":            revoked,
+		"checkStatus":        !opts.WithoutStatusCheck,
+		"mldsaKeys":          MLDSAKeysText(opts.MLDSAKeys),
+		"requirePostQuantum": pqdefault.Resolve(opts.RequirePostQuantum),
 	}
 	if opts.MaxDepth != nil {
 		options["maxDepth"] = *opts.MaxDepth

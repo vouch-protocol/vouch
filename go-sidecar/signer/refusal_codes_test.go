@@ -55,6 +55,8 @@ func TestFleetCodesMatchTheSharedCases(t *testing.T) {
 			Code         *string           `json:"code"`
 			CoreReason   *string           `json:"coreReason"`
 			CoreCode     *string           `json:"coreCode"`
+			// RequirePostQuantum is the case's choice, passed to the verifier.
+			RequirePostQuantum *bool `json:"requirePostQuantum"`
 		} `json:"cases"`
 	}
 	readShared(t, &v, "refusal-help", "fleet-codes.json")
@@ -64,8 +66,12 @@ func TestFleetCodesMatchTheSharedCases(t *testing.T) {
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			revoked := c.Revoked
+			if c.RequirePostQuantum == nil {
+				t.Fatal("the case does not say requirePostQuantum")
+			}
 			r := VerifyDelegatedChain(c.Credentials, VerifyDelegatedChainOptions{
 				TrustedRoot: rootKeys(t, c.TrustedRoots), WithoutReplay: true,
+				RequirePostQuantum: c.RequirePostQuantum,
 				Revoked: func(id string) bool {
 					for _, r := range revoked {
 						if r == id {
