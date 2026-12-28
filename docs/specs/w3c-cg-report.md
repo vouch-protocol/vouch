@@ -652,7 +652,7 @@ A check can take time, for example while a key or a status list is fetched. A ve
 
 ### 8.5 Refusal Codes and Help (Informative)
 
-A refusal gives a short fixed `reason`. When a chain of grants is the problem, or a credential was already used, it can also give a `code`: one fixed word, spelled the same in every implementation, so a program can match on it.
+A refusal gives a short fixed `reason`. When a chain of grants is the problem, a credential was already used, or a job card refuses the call, it can also give a `code`: one fixed word, spelled the same in every implementation, so a program can match on it.
 
 | Code | When |
 |---|---|
@@ -668,6 +668,16 @@ A refusal gives a short fixed `reason`. When a chain of grants is the problem, o
 | `malformed_delegation` | The chain, or a grant in it, has the wrong shape |
 | `delegation_chain_required` | A chain of grants was needed and none came |
 | `nonce_replay` | The credential was already accepted once |
+| `job_outside` | The call is not on the job card the owner approved |
+| `job_full` | A limited line of the job card has used up its number, for the whole family of agents |
+| `job_ask` | The job card says this action needs the owner's yes first |
+| `job_arguments_mismatch` | The call's arguments are not the ones its credential signed |
+| `job_no_card` | The call names a job, and no job card is in its chain |
+| `job_card_misplaced` | A job card sits somewhere other than the first grant of the chain |
+| `job_wrong_store` | The server counts the job in another place than the one the card names |
+| `job_store_unavailable` | The job's counter could not be read or written |
+| `job_stopped` | The owner stopped the job |
+| `job_already_used` | This signed call was counted once already |
 
 A refusal can also carry `help`: one or two plain sentences on what to do next. The help is fixed text. It MUST NOT repeat what the caller sent. A code or a help sentence never changes the decision.
 
@@ -769,6 +779,27 @@ The refusal names the credential: `credential {i}: delegation_parent_mismatch` o
 
 A grant names what it covers. The reference command line refuses to make a grant whose action or resource is `*`.
 
+**Job card.** A job card is a root grant that the owner signs for a whole job. It says what the agent, and every helper the agent makes, may do freely, may do only so many times, and may do only after the owner says yes. Its intent names the agent as `delegatee`, lists the card's actions (sorted, each once), and has the resource `job:<card id>`, where the card id is 16 random bytes in base58btc. The card itself is `intent.policy.job`:
+
+```json
+{"format": 1, "title": "Fix the login bug and email Asha when done",
+ "countedAt": {"store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"},
+ "lines": [{"id": "f1", "action": "read_file", "where": {"path": {"within": "acme-app/"}}},
+           {"id": "l1", "action": "crm_lookup", "different": "customer_id", "max": 20},
+           {"id": "l2", "action": "send_email", "max": 1, "where": {"to": {"value": "asha@acme.com"}}},
+           {"id": "a1", "action": "deploy", "ask": true}]}
+```
+
+Each line names one action and is in one of three groups. A free line (`f` and a number) is allowed and not counted. A limited line (`l` and a number) is counted: `max` alone caps the calls, `max` with `different` caps the number of different values of one argument, and `total: {argument, max}` caps the sum of one argument. An ask line (`a` and a number, `ask: true`) needs the owner's approval for each call. A line's optional `where` holds rules on arguments: `within` (a path equal to the one given or under it at a `/`), `value` (exactly this JSON value, compared as JCS bytes) or `oneOf` (one of these values). A card is read strictly: an unknown member, a line in two groups, a count past 100,000, or a path with a `.` or `..` segment, a backslash or `%2F` is refused. `countedAt.store` names the one counter that counts the card.
+
+A `job` member MAY appear only on the first grant of a chain. A signer MUST NOT sign a grant below the first that adds a `job` member or carries a different one, and a verifier MUST refuse such a chain with `job_card_misplaced`. A grant below the card MAY narrow the actions, and it inherits the card.
+
+A call under a card signs the resource `job:<card id>/sha256:<hex>`, where the hex is the SHA-256 of the JCS of the call's arguments. The argument name `credential` is reserved. So the arguments sit under the agent's signature, and a guard cannot change them. A guard takes such a resource only when it hashes the arguments the guard received. It then finds the lines the call matches: an ask line makes it ask; else every limited line it matches is counted; else a free line allows it; else it is refused, naming the part that did not match. The guard's own rules stay the ceiling: a card never allows what the guard's policy refuses.
+
+The counter counts by key: `job:<card digest>:<line id>`, where the card digest is the grant digest of Section 9.2.1. A value of a `different` line is remembered by the SHA-256 of the JCS of `[card digest, line id, value]`. Every count a call needs is taken in one locked step, so a family of helpers calling at once never passes a limit. A counter that cannot answer refuses the call, and nothing is spent on a guess. A guard that has no counter for the card refuses every call under it (`job_store_unavailable`).
+
+An approval is a `VouchJobApproval` credential that the card's issuer signs. Its subject names the caller, the card digest, the request, and the one call it approves as `call:<digest>`, where the digest is the SHA-256 of the JCS of `{action, target, resource}`. It lasts at most 900 seconds, and the counter uses it once.
+
 ### 9.3 Chain Validation
 
 To verify a delegation chain, the verifier:
@@ -809,6 +840,16 @@ Each condition in this table has one fixed, machine-readable code, so that progr
 | `malformed_delegation` | A link, or its signed grant, does not have the shape Section 9.2 requires: for example a required field other than `parentCredential` is missing, a time cannot be read, or the grant is not a Vouch Credential, names no `delegatee` or names its own issuer as the `delegatee`. Also when a `parentGrantDigest` or a `delegationChain` is malformed, or the chain goes on past a replica grant (Section 9.2.1). |
 | `delegation_chain_required` | The verifier needs a delegation chain for this credential, and the credential carries none. |
 | `nonce_replay` | The verifier has already accepted this credential (Section 12.2). |
+| `job_outside` | A call under a job card matches no line of the card, or an argument breaks a line's rule (Section 9.2.1). |
+| `job_full` | A limited line of the job card has used up its number, for the whole family of agents (Section 9.2.1). |
+| `job_ask` | The job card says the action needs the owner's approval, and none was given for this call (Section 9.2.1). |
+| `job_arguments_mismatch` | The resource a call under a job card signs is not the hash of the arguments the guard received (Section 9.2.1). |
+| `job_no_card` | The call names a job resource, and no job card is the first grant of its chain (Section 9.2.1). |
+| `job_card_misplaced` | A grant below the first in the chain adds a job card, or carries one other than the first grant's (Section 9.2.1). |
+| `job_wrong_store` | The guard counts in another counter than the one the job card names (Section 9.2.1). |
+| `job_store_unavailable` | The job's counter could not be read or written, or the guard has none (Section 9.2.1). |
+| `job_stopped` | The owner stopped the job (Section 9.2.1). |
+| `job_already_used` | This signed call was counted once already (Section 9.2.1). |
 
 A verifier that refuses a credential for a condition in this table MUST report the code, spelled exactly as above, to its relying party. The relying party is the party that acts on the verifier's decision. A code is a constant and holds no text from the credential or from the caller. A verifier MAY report more beside the code, such as the position of the link or a more specific reason (for example `delegation_expired` beside `outside_validity_window`), and the code stays the same.
 
@@ -1490,7 +1531,10 @@ Vouch Credentials are non-repudiable by design: each carries a Data Integrity pr
 | Jailbroken LLM crafts an `intent` outside its allow-listed action vocabulary. | The Sidecar's deterministic policy engine enforces a pre-declared intent allow-list ([PAD-056](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-056-allow-list-bounded-ai-assistant-signing.md)) as a structural predicate that does not consult the LLM. Even a fully-jailbroken LLM cannot cause the Sidecar to sign for an `intent.action` outside the allow-list. |
 | Attacker uses a credential issued for one resource to access a related, more-privileged resource (confused deputy). | Resource binding via the REQUIRED `intent.resource` field (Section 5.4.1). Verifiers MUST compare the request's effective resource against `intent.resource` and reject when they do not match. |
 | A delegate, or a rule added later, reaches part of a resource the owner meant to keep out of reach. | An allow entry's `except` list (Section 10.7) refuses what it covers whatever any other entry allows, in the caller's block, the `*` block and the block of every DID in the caller's delegation chain. A signer does not sign into one, nor issue a grant that reaches into one. It covers everything under the names it matches. Where an except holds, the resource must be a plain path or an https address with a host name, so another spelling of the same name is refused. |
+| An agent, or text it read, tries to do more than its job card allows, or to widen the card. | Only the owner's key signs a card, and the agent never holds it. A card may sit only on the first grant of a chain (Section 9.2.1), so an agent cannot sign itself a card or change the one it holds. The call signs the hash of its arguments, so a guard checks the arguments the agent signed. Limits are counted for the whole family in one locked step, and an ask line needs the owner's own signed approval of that exact call, used once. |
 | Compromised intermediate validator in a heartbeat federation issues unauthorized Session Vouchers. | Each Validator signs independently with its own key. Quorum policy (Section 11.6) is M-of-N: a verifier that expects several Validators refuses a voucher signed by fewer than M of them, and one key counts for one Validator. |
+
+**Job cards: limits of the counter.** The counter of a job card (Section 9.2.1) is one store on one computer. Guards on other computers cannot share it, so a card counted there is refused by them, and a family spread over several servers needs a counting service that this revision does not define. The counter counts calls that reach a guard. It does not see what the agent does that never passes through a guard, such as code the agent writes and runs itself, which runs with the rights of the account it runs as. An owner key kept where the agent can read it lets the agent sign as the owner, approvals included: the reference command line refuses an owner key that is not locked with a passphrase unless the owner says otherwise, and marks such a card. The suggester that turns a prompt into a card matches words. Its ask-first group is a floor for the suggestion, and the owner's reading of the card before signing it is the real check.
 
 ### 12.7 Foundational Cryptographic Choices
 
