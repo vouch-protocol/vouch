@@ -372,14 +372,29 @@ pub fn walk_identity_chain(
         };
     }
 
-    // 1. The recognition must be signed by the pinned root.
-    check!(
+    // 1. The recognition must be signed by the pinned root. A recognition
+    // from another issuer is refused for that, even when its post-quantum
+    // proof could not be checked for want of a key.
+    let from_root = issuer_of(recognized_issuer_credential).as_deref() == Some(trusted_root);
+    match verify_trust_credential(
         recognized_issuer_credential,
         RECOGNIZED_ISSUER_TYPE,
         "recognized",
-        "recognized_issuer_"
-    );
-    if issuer_of(recognized_issuer_credential).as_deref() != Some(trusted_root) {
+        now_iso,
+        clock_skew_seconds,
+        post_quantum,
+        host,
+    ) {
+        Ok(()) => {}
+        Err(Stop::Ask(ask)) => return ChainWalk::Ask(ask),
+        Err(Stop::Reason(r))
+            if !from_root && (r == "post_quantum_required" || r == "mldsa_key_missing") =>
+        {
+            return fail("recognized_issuer_not_from_root");
+        }
+        Err(Stop::Reason(r)) => return fail(&format!("recognized_issuer_{r}")),
+    }
+    if !from_root {
         return fail("recognized_issuer_not_from_root");
     }
     let rec_subject = match recognized_issuer_credential.get("credentialSubject") {

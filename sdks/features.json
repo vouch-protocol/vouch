@@ -787,6 +787,23 @@
       ]
     },
     {
+      "id": "policy.trust_key",
+      "what": "Pin a trusted identity's keys in the rules, its ML-DSA key too, since a did:key names only its Ed25519 key.",
+      "names": {
+        "python": "vouch.policy.Rules.trust_key",
+        "typescript": "Rules.trustKey",
+        "go": "policy.WithTrustKey",
+        "rust": "sdk::Rules::trust_key",
+        "cpp": "vouch::Rules::trust_key",
+        "dotnet": "Rules.TrustKey",
+        "java": "Rules.trustKey",
+        "swift": "Rules.trustKey(_:ed25519:mldsa:)"
+      },
+      "also": [
+        "Rules.trustKey(_:)", "MLDSAKeysText"
+      ]
+    },
+    {
       "id": "policy.rules_alone",
       "what": "Ask the rules alone, for a caller you have already verified.",
       "names": {

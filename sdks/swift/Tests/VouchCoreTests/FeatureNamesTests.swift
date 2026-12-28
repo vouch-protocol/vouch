@@ -48,6 +48,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Revoking.self
         _ = RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)
         _ = Rules.allow(_:resource:target:did:tier:id:except:)
+        _ = Rules.trustKey(_:ed25519:mldsa:)
         _ = SidecarClient.self
         _ = SpiffeBindings.self
         _ = StatusList.self

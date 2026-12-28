@@ -632,3 +632,37 @@ fn the_rules_builder_pins_an_mldsa_key() {
     assert!(refused.to_string().contains("base64url (u)"), "{refused}");
     assert!(Policy::try_from(retired).is_err());
 }
+
+#[test]
+fn a_recognition_from_another_root_says_so_before_any_missing_key() {
+    let t = Trust::new();
+    let impostor = Party::new(0x43);
+    // The impostor's recognition of the issuer, with both proofs, its
+    // ML-DSA key not pinned.
+    let forged = build_recognized_issuer(
+        &impostor.seed,
+        &t.issuer.did,
+        None,
+        LONG,
+        FROM,
+        CREATED,
+        None,
+        "urn:uuid:2",
+        Some(&impostor.ml),
+    )
+    .unwrap();
+    let (root, _, identity) = t.chain(true);
+    let all = t.pins(&["root", "issuer", "agent"]);
+    for require in [true, false] {
+        assert_eq!(
+            t.verify(
+                &(root.clone(), forged.clone(), identity.clone()),
+                None,
+                require,
+                all.clone()
+            ),
+            Err("recognized_issuer_not_from_root".into()),
+            "require {require}"
+        );
+    }
+}
