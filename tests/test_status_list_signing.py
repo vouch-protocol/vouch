@@ -251,13 +251,15 @@ def test_the_verifiers_own_list_check_asks_for_each_listed_key(monkeypatch, keys
 
     issuer = Issuer("issuer.example", post_quantum=True, slh=True)
     document = did_web.DIDDocument.from_json(issuer.document(*keys))
-    now = datetime.now(timezone.utc)
 
     def passes(suites, any_window=False):
         listed = issuer.signer.sign_status_list(
             issuer.list, post_quantum=bool(suites), **({"suites": suites} if suites else {})
         )
         source = _KeySource(allow_did_resolution=True, document_loader=lambda did, t: document)
+        # Read the clock after signing: SLH-DSA is slow enough on a busy machine
+        # that a list can be newer than a time taken before it was signed.
+        now = datetime.now(timezone.utc)
         return _status_list_passes(
             listed, source, [issuer.signer.did], now, 30, any_window=any_window
         )

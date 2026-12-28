@@ -632,6 +632,7 @@ def refuse_old_field_names(action: Dict[str, Any]) -> None:
         if camel != name and name in action:
             raise ActionGateError(f'{name} was renamed: use {camel}')
 
+
 #: The action field each scope dimension reads. An action that leaves out a
 #: field a scope limits is refused (``field_missing``), never let through.
 #: The scope check gives that reason for every field but ``near_humans``;

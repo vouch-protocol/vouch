@@ -58,6 +58,67 @@ def did_key_mismatch(did: str, public_key: Union[bytes, str]) -> Optional[str]:
     return f"{did} is the did:key of a different key; this key's did:key is {own}"
 
 
+#: The refusal for a locked identity file given as the key.
+LOCKED_KEY_FILE = (
+    "private_key is a locked identity file. Open it with its passphrase: "
+    "Signer.from_keypair(vouch.keys.load_identity_file(path, passphrase))"
+)
+
+
+def _read_key_file(text: Any) -> Optional[Tuple[str, Any]]:
+    """Read ``private_key`` when it is the text of a key file or a private
+    Multikey: ``(private JWK, key file)``, the key file None for a Multikey.
+    None for anything else, which is then read as a JWK, as before.
+
+    Raises:
+      ValueError: it is a key file that cannot be used, or a locked identity
+        file. The message never quotes the text.
+    """
+    if not isinstance(text, str):
+        return None
+    stripped = text.strip()
+    if stripped.startswith("{"):
+        try:
+            data = json.loads(stripped)
+        except ValueError:
+            if '"kty"' not in stripped and (
+                '"verificationMethod"' in stripped or '"did:' in stripped
+            ):
+                raise ValueError(
+                    "private_key looks like a key file but is not valid JSON (was it cut short?)"
+                ) from None
+            return None
+        if not isinstance(data, dict) or "kty" in data:
+            return None
+        if data.get("encrypted") is True:
+            raise ValueError(LOCKED_KEY_FILE)
+        if "verificationMethod" not in data and "private_key" not in data:
+            return None
+    elif not stripped.startswith("z"):
+        return None
+
+    from vouch.keys.source import _from_key_file_text
+
+    return _from_key_file_text(stripped, "the text", "private_key")
+
+
+def _file_key(name: str, given: Any, held: Any) -> Any:
+    """The post-quantum key to sign with: the key file's, which a different
+    ``given`` key may not replace, since both proofs must come from one
+    identity."""
+    if held is None or given is None:
+        return held if given is None else given
+    try:
+        same = tuple(given) == tuple(held)
+    except TypeError:
+        same = False
+    if not same:
+        raise ValueError(
+            f"{name} is not the key file's own key. Leave {name} out: the key file holds it"
+        )
+    return held
+
+
 class Signer:
     """
     Issues Vouch Credentials using Ed25519 keys.
@@ -84,7 +145,7 @@ class Signer:
     def __init__(
         self,
         private_key: str,
-        did: str,
+        did: Optional[str] = None,
         default_expiry_seconds: int = 300,
         mldsa44_keypair: Optional[Tuple[bytes, bytes]] = None,
         mldsa44_provider: Optional[Callable[[], Tuple[bytes, bytes]]] = None,
@@ -94,8 +155,12 @@ class Signer:
         Initialize the Signer with credentials.
 
         Args:
-          private_key: JWK JSON string containing the Ed25519 private key.
-          did: The Decentralized Identifier (DID) of the signing agent.
+          private_key: The Ed25519 private key, as a JWK JSON string, the
+            text of a key file (what `vouch init` and `vouch keys convert`
+            write) or a private Multikey (z...). A key file's post-quantum
+            keys are used too.
+          did: The Decentralized Identifier (DID) of the signing agent. It can
+            be left out for a key file, which names its own.
           default_expiry_seconds: Token validity period (default: 5 minutes).
           mldsa44_keypair: The identity's saved ML-DSA-44 key as raw
             (public, secret) bytes, used for post-quantum proofs.
@@ -107,12 +172,29 @@ class Signer:
             slhdsa128-jcs-2024 proof to its post-quantum proof sets.
 
         Raises:
-          ValueError: If private_key or did is missing or invalid, the DID is
-            a did:key of a different key, or the ML-DSA-44 key is the wrong
+          ValueError: If private_key or did is missing or invalid, a key file
+            names a different DID or is locked or damaged, the DID is a
+            did:key of a different key, or the ML-DSA-44 key is the wrong
             size.
         """
         if not private_key:
             raise ValueError("Vouch Signer requires 'private_key' (JWK JSON string)")
+        key_file = _read_key_file(private_key)
+        if key_file is not None:
+            private_key, keys = key_file
+            if keys is not None:
+                if did and did != keys.did:
+                    from vouch.verifier import shown_did
+
+                    raise ValueError(
+                        f"the key file is for {shown_did(keys.did)}, not {shown_did(did)}. "
+                        "Leave did out, or give the key file for that DID"
+                    )
+                did = keys.did
+                mldsa44_keypair = _file_key("mldsa44_keypair", mldsa44_keypair, keys.mldsa44)
+                slhdsa128_keypair = _file_key(
+                    "slhdsa128_keypair", slhdsa128_keypair, keys.slhdsa128
+                )
         if not did:
             raise ValueError("Vouch Signer requires 'did' (Decentralized Identifier)")
         _check_did(did)

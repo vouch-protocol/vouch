@@ -1,4 +1,4 @@
-# Vouch MCP demo guide
+# Vouch Protocol MCP demo guide
 
 Four scenes. Every command below has been run as written, and every claim in the
 narration is true of code in this repository.
@@ -39,7 +39,7 @@ Export what the script prints:
 ```bash
 export VOUCH_FS_ROOT="/tmp/vouch-demo"
 export VOUCH_POLICY="/tmp/vouch-demo/vouch-policy.json"
-export VOUCH_KEY="/tmp/vouch-demo/agent.jwk"
+export VOUCH_KEY="/tmp/vouch-demo/agent.key.json"
 export VOUCH_DID="did:key:z6Mk..."               # from the setup output
 ```
 
@@ -53,7 +53,7 @@ Claude Desktop config, if you are recording in the app:
       "args": ["--policy", "/tmp/vouch-demo/vouch-policy.json"],
       "env": {
         "VOUCH_DID": "did:key:z6Mk...",
-        "VOUCH_KEY": "/tmp/vouch-demo/agent.jwk"
+        "VOUCH_KEY": "/tmp/vouch-demo/agent.key.json"
       }
     },
     "files": {
@@ -271,8 +271,11 @@ Still there, still unread by the agent.
 Anyone can check the Scene 1 credential without trusting the demo, without an
 SDK, and without asking either server.
 
+Anyone can make a did:key, so the check trusts only the one you name with
+`--trust`: the DID from the setup output.
+
 ```bash
-vouch verify "$(cat /tmp/vouch-demo/cred.json)"
+vouch verify --trust "$VOUCH_DID" "$(cat /tmp/vouch-demo/cred.json)"
 ```
 
 ```text
@@ -280,6 +283,7 @@ vouch verify "$(cat /tmp/vouch-demo/cred.json)"
    Subject: did:key:z6Mk...
    Issuer:  did:key:z6Mk...
    Intent:  {"action": "read_file", "target": "files", "resource": "reports/q3.txt"}
+   Signature checked against the issuer's DID
 ```
 
 **Say:** *"A third party can confirm what was authorised, months later, offline.
@@ -291,7 +295,7 @@ The credential is the evidence."*
 
 Attenuating Authorization Tokens are an IETF draft for OAuth-world agent
 delegation. A holder can narrow a token offline, with no authorization server.
-This scene shows one of those narrowed tokens driving Vouch's rules.
+This scene shows one of those narrowed tokens driving Vouch Protocol rules.
 
 ```bash
 rm -rf /tmp/aat-demo
@@ -353,7 +357,7 @@ call."*
 | Symptom | Cause | Fix |
 |---|---|---|
 | Every call refused with `unknown did` | The policy names a different DID | Re-run `setup_demo.py` and re-export |
-| `credential did not verify` on a fresh credential | Clock skew, or the signer's DID is not `did:key` | Check `VOUCH_DID` matches the key in `agent.jwk` |
+| `credential did not verify` on a fresh credential | Clock skew, or the signer's DID is not `did:key` | Check `VOUCH_DID` matches the key in `agent.key.json` |
 | Server exits and lists problems in the policy, or says no policy was found | Missing or broken `vouch-policy.json` | That is the design: it refuses to start unprotected. `vouch policy check` lists the problems |
 | `files` server not visible in Claude | `PYTHONPATH` missing | Set it to the repo root in the config |
 | `no credential` on every call | The client is not sending the credential | Send it in the request's `_meta` under `com.vouch-protocol/credential` (`vouch.guard.CREDENTIAL_META_KEY`), or pass the optional `credential` argument |
