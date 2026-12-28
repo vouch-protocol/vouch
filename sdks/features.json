@@ -1746,11 +1746,10 @@
         "Census", "Census.contains", "Census.commitment", "Census.commitment_json",
         "Census.commitmentJson", "Census.cardinality", "Census.commitmentDigest",
         "Census.deviceDids", "Census.operator", "Census.root", "CensusAnswer",
-        "CensusAnswer.census", "CensusAnswer.reasons", "pacing.Census",
-        "pacing.Census.contains", "pacing.Census.commitment_json", "enrollCensusDevice",
-        "decommissionCensusDevice", "chainCensus", "censusDeviceDids",
-        "pacing.enroll_census_device", "pacing.decommission_census_device", "pacing.chain_census",
-        "pacing.census_device_dids"
+        "CensusAnswer.census", "CensusAnswer.reasons", "pacing.Census", "pacing.Census.contains",
+        "pacing.Census.commitment_json", "enrollCensusDevice", "decommissionCensusDevice",
+        "chainCensus", "censusDeviceDids", "pacing.enroll_census_device",
+        "pacing.decommission_census_device", "pacing.chain_census", "pacing.census_device_dids"
       ]
     },
     {
