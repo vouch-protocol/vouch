@@ -125,3 +125,5 @@ New in the next release. With the `sdk` feature, the Rust SDK has `sdk::BudgetVe
 `sdk::FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `sdk::MemoryLimitStore` there, or keep the file on Linux or macOS.
 
 Also new in the next release: a signed list of an operator's devices. Start with `sdk::enroll_census_device` and `sdk::build_census`.
+
+The other pacing checks are there too, one function for each, such as `sdk::prove_position`, `sdk::check_pipeline_step`, `sdk::decide_step_admission`, `sdk::admit_workload` and `sdk::attest_restraint`. A function that makes a signed record takes your signer and signs it.
