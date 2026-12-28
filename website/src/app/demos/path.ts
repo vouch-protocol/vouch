@@ -107,6 +107,11 @@ export const PATH: Part[] = [
         line: 'Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.',
         href: '/demos/transparency/',
       },
+      {
+        title: 'Sign for the quantum age',
+        line: 'Sign one payment three ways, change one byte, strip a proof, and watch the check say no.',
+        href: '/demos/post-quantum/',
+      },
     ],
   },
   {
