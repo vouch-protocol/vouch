@@ -408,8 +408,9 @@ def submit_claim(claim_id, amount):
 agent_tools = sign_tools([submit_claim])
 agent_tools[0]("HC-001", 250)
 
-# Verify on the receiving side, also one line.
-ok, passport = verify(current_credential())
+# Verify on the receiving side. In real use, list the DIDs you trust.
+credential = current_credential()
+ok, passport = verify(credential, trusted_roots=[credential["issuer"]])
 print(ok, passport.intent["action"])  # True submit_claim
 `,
               },
@@ -434,7 +435,7 @@ const signed = await signer.sign({
   validSeconds: 300,
 });
 
-console.log(signed.proof.proofValue); // z-base58-encoded Ed25519 signature
+console.log(signed.proof); // proofValue is the Ed25519 signature
 `,
               },
               {
@@ -463,8 +464,11 @@ func main() {
 		"validSeconds": 300,
 	})
 
-	resp, _ := http.Post("http://localhost:8877/sign",
+	resp, err := http.Post("http://localhost:8877/sign",
 		"application/json", bytes.NewReader(body))
+	if err != nil {
+		panic(err)
+	}
 	defer resp.Body.Close()
 
 	var signed map[string]any
@@ -481,7 +485,8 @@ func main() {
 // VouchCore wraps the one Rust core via UniFFI, so a credential
 // verified on iOS matches the exact bytes from every other SDK.
 let keys = try Vouch.generateEd25519()
-let signed = try Vouch.sign(credentialJson, keys: keys)
+let signed = try Vouch.sign(credentialJson, seed: keys.seed,
+  verificationMethod: keys.didKey + "#key-1", created: "2026-04-26T10:00:00Z")
 
 let result = try Vouch.verify(
   signed, publicKey: keys.publicKey, now: "2026-04-26T10:02:00Z")

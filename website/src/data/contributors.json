@@ -73,5 +73,10 @@
     "login": "ff66ccff",
     "pr": 597,
     "title": "docs(go): add credential verification example"
+  },
+  {
+    "login": "Aadithya-kl",
+    "pr": 518,
+    "title": "docs(vouch-core): add verify_credential Rust example and README"
   }
 ]
