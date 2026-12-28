@@ -2501,6 +2501,27 @@ char *vouch_transport_rules(const char *request_json, char **err_out);
 char *vouch_tool_rules(const char *request_json, char **err_out);
 
 /**
+ * The guard for a robot's tools (vouch_core::robot_tools::rules_json), one
+ * JSON request with the rule's name in "fn":
+ *
+ * - "start" (once, when a guard is made) and "check" (every standing check
+ *   on one function call: stops, heartbeat, the signed grant, revocation,
+ *   the work area and the physical limits);
+ * - a person's approval: "approvalRequest" and "approval";
+ * - the last check before the robot moves: "sameAsLast", "gate", "repeat",
+ *   "allowed" and "refusal";
+ * - the record: "record" and "signedRecord";
+ * - "motorCheck" (a motor command against a signed order), "peerMessage"
+ *   and "readPeer" (signed messages between robots).
+ *
+ * The host keeps the guard's state and reads its own sensors; every
+ * decision and refusal sentence comes from here. The library wipes its copy
+ * of the request, which holds the robot's seed. NULL (with *err_out set) on
+ * a request it cannot read. A caller treats that as a refusal.
+ */
+char *vouch_robot_tools_rules(const char *request_json, char **err_out);
+
+/**
  * The media rules that read a whole file or sound
  * (vouch_core::media_rules::bytes_json): a small JSON request, and the raw
  * bytes beside it. "fn" is "fileDigest", "pixelDigest", "manifestStore",
