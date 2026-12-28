@@ -488,6 +488,7 @@ pub use extras::{
 ///
 /// # fn read_customer(id: u32) -> String { format!("customer {id}") }
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
 /// let boss = AgentIdentity::create()?;
 /// let rules = Rules::new("crm").trusted_root(boss.did());
 /// let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
@@ -695,6 +696,7 @@ impl Guard {
     /// use vouch_core::sdk::{AgentIdentity, Guard, Rules, ToolOptions};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
     /// let agent = AgentIdentity::create()?;
     /// let rules = Rules::new("crm").trusted_root(agent.did());
     /// let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
