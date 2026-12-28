@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from vouch import _forksafe
 from vouch.net import ssrf
 
 
@@ -113,9 +114,12 @@ class DIDDocument:
         """
         from vouch.crypto._proofcore import proof_rules, unb64
 
+        from vouch import _corecall
+
         answer = proof_rules(
             "documentKey",
-            document=self.raw,
+            # The rules read no number, so one past 64 bits goes over as 0.
+            document=_corecall.wide_numbers_as_zero(self.raw),
             did=did,
             verificationMethod=verification_method,
             algorithm=algorithm,
@@ -132,14 +136,19 @@ class DIDDocument:
         if not isinstance(did, str):
             # Never the document's id: it lists no key for it.
             return {"mldsa44": False, "slhdsa128": False}
-        if not _corecall.readable(self.raw, _corecall._RULE_DEPTH):
+        try:
+            # The rules read no number, so one past 64 bits goes over as 0.
+            document = _corecall.wide_numbers_as_zero(self.raw)
+        except ValueError:
+            return {"mldsa44": True, "slhdsa128": True}
+        if not _corecall.readable(document, _corecall._RULE_DEPTH):
             # A document with a value the core cannot be shown (a lone
             # surrogate in a method id, a NaN): a cleaned copy could drop a
             # post-quantum key, so both proofs are required (closed by
             # default, as the TypeScript SDK does).
             return {"mldsa44": True, "slhdsa128": True}
         try:
-            return proof_rules("documentPublishes", document=self.raw, did=did)
+            return proof_rules("documentPublishes", document=document, did=did)
         except (TypeError, ValueError):
             # A document the core cannot read: require the post-quantum
             # proofs rather than drop them (closed by default).
@@ -469,8 +478,9 @@ def _fetch_document(did: str, timeout: float, verify_ssl: bool) -> DIDDocument:
 
 def _parse_document(body: bytes) -> Any:
     """Parse a fetched DID document: UTF-8 JSON, nested no deeper than
-    vouch.net.ssrf.MAX_JSON_DEPTH, with no member name repeated (readers differ on
-    which copy wins).
+    vouch.net.ssrf.MAX_JSON_DEPTH, with at most
+    vouch.net.ssrf.MAX_DOCUMENT_VALUES values, and no member name repeated
+    (readers differ on which copy wins).
 
     Raises:
       ValueError: the body is not such a document.
@@ -479,6 +489,8 @@ def _parse_document(body: bytes) -> Any:
 
     if _json_too_deep(body, ssrf.MAX_JSON_DEPTH):
         raise ValueError("the DID document is nested too deeply")
+    if ssrf._too_many_values(body, ssrf.MAX_DOCUMENT_VALUES):
+        raise ValueError("the DID document holds too many values")
     try:
         return json.loads(body.decode("utf-8"), object_pairs_hook=_unique_members)
     except (UnicodeDecodeError, ValueError, RecursionError):
@@ -522,6 +534,13 @@ async def resolve_did_web(
 _FETCH_WORKERS = 8
 _fetch_pool_lock = threading.Lock()
 _fetch_pool_instance: Optional[concurrent.futures.ThreadPoolExecutor] = None
+
+
+@_forksafe.on_fork
+def _after_fork() -> None:
+    global _fetch_pool_lock, _fetch_pool_instance
+    _fetch_pool_lock = threading.Lock()
+    _fetch_pool_instance = None  # its threads are the parent's
 
 
 def _fetch_pool() -> concurrent.futures.ThreadPoolExecutor:

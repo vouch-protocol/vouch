@@ -4,15 +4,19 @@
  * tools/call handler cannot be swapped out from under the check (round 4 L2).
  */
 
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer as BaseMcpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Agent, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import { guardServer } from './index.js';
+import { McpServer, guardServer } from './index.js';
 
 function text(result: unknown): string {
   const content = (result as { content?: Array<{ text?: string }> }).content ?? [];
@@ -114,12 +118,64 @@ describe('guardServer on an MCP SDK server', () => {
     expect(ran).toEqual([]);
   });
 
+  it('keeps the tools/call handler, and a fallback handler serves tools/call only behind the check', async () => {
+    const agent = await Agent.create(undefined, { persist: false });
+    const ran: string[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const low = new Server({ name: 'tools', version: '1.0.0' }, { capabilities: { tools: {} } }) as any;
+    guardServer(low, { guard: guardFor(agent.did) });
+    low.fallbackRequestHandler = async (request: { method: string }) => {
+      ran.push(request.method);
+      return { content: [{ type: 'text', text: 'fallback ran' }] };
+    };
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await low.connect(serverSide);
+    const client = new Client({ name: 'c', version: '1.0.0' });
+    await client.connect(clientSide);
+    const refused = await client.callTool({ name: 'w', arguments: { x: 'a' } });
+    expect(text(refused)).toMatch(/no credential/);
+    const credential = await agent.sign({ action: 'w', target: 'tools', resource: callResource({ x: 'a' }) });
+    expect(text(await client.callTool({ name: 'w', arguments: { x: 'a', credential } }))).toBe('fallback ran');
+    expect(ran).toEqual(['tools/call']);
+    await client.close();
+
+    const server = new BaseMcpServer({ name: 'tools', version: '1.0.0' });
+    server.registerTool('w', { inputSchema: { x: z.string() } }, async () => ({ content: [{ type: 'text' as const, text: 'ran' }] }));
+    guardServer(server, { guard: guardFor(agent.did) });
+    expect(() => server.server.removeRequestHandler('tools/call')).toThrow(TypeError);
+  });
+
   it('calling it twice is a no-op', async () => {
     const agent = await Agent.create(undefined, { persist: false });
     const server = new BaseMcpServer({ name: 'tools', version: '1.0.0' });
     server.registerTool('w', { inputSchema: { x: z.string() } }, async () => ({ content: [{ type: 'text' as const, text: 'ran' }] }));
-    guardServer(server, { guard: guardFor(agent.did) });
-    expect(guardServer(server, { guard: guardFor(agent.did) })).toBe(server);
+    const guard = guardFor(agent.did);
+    for (const again of [{ guard }, { guard }, { policy: guard.policy }, {}]) expect(guardServer(server, again)).toBe(server);
+    expect(guardServer(server.server)).toBe(server.server);
+    // Settings that would not count are never dropped without a word.
+    const others = [{ guard: guardFor(agent.did) }, { policy: guardFor('did:web:other.example').policy }, { resource: { w: 'w' } }, { amount: { w: 'x' } }];
+    for (const other of others) expect(() => guardServer(server, other)).toThrow('guarded already');
+    // The same settings again are fine, also when they are written out again.
+    const named = () => ({ policy: guard.policy, resource: { w: 'w/{x}' }, amount: { w: 'x' } });
+    const twice = guardServer(new BaseMcpServer({ name: 'tools', version: '1.0.0' }), named());
+    expect(guardServer(twice, named())).toBe(twice);
+    expect(() => guardServer(twice, { ...named(), amount: { w: 'y' } })).toThrow('guarded already');
+    const written = (maxLifetime: string) =>
+      policyFromObject({
+        version: 1, target: 'tools', trust: { issuers: [agent.did] }, credential: { maxLifetime },
+        rules: [{ did: agent.did, allow: [{ action: '*', resource: '**' }] }],
+      });
+    // Given as a file the first time, and written out the second.
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-')), 'vouch-policy.json');
+    const rules = [{ did: agent.did, allow: [{ action: '*', resource: '**' }] }];
+    const document = { version: 1, target: 'tools', trust: { issuers: [agent.did] }, rules };
+    fs.writeFileSync(file, JSON.stringify(document), { mode: 0o600 });
+    const byFile = guardServer(new BaseMcpServer({ name: 'tools', version: '1.0.0' }), { policy: file as never });
+    expect(guardServer(byFile, { policy: policyFromObject(document) })).toBe(byFile);
+    const own = new McpServer({ name: 'tools', version: '1.0.0' }, { policy: written('1h') });
+    expect(guardServer(own, { policy: written('1h') })).toBe(own);
+    expect(() => guardServer(own, { policy: written('1m') })).toThrow('guarded already');
+    expect(() => guardServer(new McpServer({ name: 'x', version: '1' }, { guard }), { resource: { w: 'w' } })).toThrow('guarded already');
     const client = await connect(server);
     const credential = await agent.sign({ action: 'w', target: 'tools', resource: callResource({ x: 'a' }) });
     expect((await client.callTool({ name: 'w', arguments: { x: 'a', credential } })).isError).toBeFalsy();

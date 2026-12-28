@@ -1,5 +1,5 @@
 """
-Security claims about session vouchers, trust, authority state, lineage and
+Security claims about live passes, trust, authority state, lineage and
 delegation attenuation, each checked with the same input in Python, the Rust
 core, TypeScript and Go (see tests/xlang).
 """
@@ -7,22 +7,22 @@ core, TypeScript and Go (see tests/xlang).
 from claims_support import assert_accepted, assert_refused, assert_same, outcomes
 
 
-def test_a_voucher_needs_m_distinct_validators(xresults):
-    assert_accepted(xresults, "voucher.single_valid")
-    assert_accepted(xresults, "voucher.quorum_met")
-    assert_refused(xresults, "voucher.quorum_not_met", "voucher_quorum_not_met:1<2")
-    # Two proofs by one validator's key count once.
-    assert_refused(xresults, "voucher.one_key_counts_once", "voucher_quorum_not_met:1<2")
-    assert_refused(xresults, "voucher.unsigned_by_named", "voucher_signature_invalid")
-    assert_refused(xresults, "voucher.expired", "voucher_expired")
+def test_a_live_pass_needs_m_distinct_vitals(xresults):
+    assert_accepted(xresults, "live_pass.single_valid")
+    assert_accepted(xresults, "live_pass.quorum_met")
+    assert_refused(xresults, "live_pass.quorum_not_met", "live_pass_quorum_not_met:1<2")
+    # Two proofs by one vitals service's key count once.
+    assert_refused(xresults, "live_pass.one_key_counts_once", "live_pass_quorum_not_met:1<2")
+    assert_refused(xresults, "live_pass.unsigned_by_named", "live_pass_signature_invalid")
+    assert_refused(xresults, "live_pass.expired", "live_pass_expired")
 
 
-def test_voucher_copies_that_differ_are_refused(xresults):
-    assert_refused(xresults, "voucher.copies_differ", "voucher_copies_differ")
+def test_live_pass_copies_that_differ_are_refused(xresults):
+    assert_refused(xresults, "live_pass.copies_differ", "live_pass_copies_differ")
 
 
 def test_options_of_the_wrong_type_are_errors_never_defaults(xresults):
-    got = outcomes(xresults, "voucher.threshold_as_text")
+    got = outcomes(xresults, "live_pass.threshold_as_text")
     for impl, o in got.items():
         assert "error" in o, (impl, o)
     for cid in (
@@ -45,9 +45,9 @@ def test_a_trust_value_that_is_not_finite_is_refused(xresults):
     assert got
 
 
-def test_a_required_voucher_that_is_missing_is_refused(xresults):
-    got = assert_same(xresults, "session.voucher_missing")
-    assert next(iter(got.values()))["refusal"]["note"] == "voucher_missing"
+def test_a_required_live_pass_that_is_missing_is_refused(xresults):
+    got = assert_same(xresults, "session.live_pass_missing")
+    assert next(iter(got.values()))["refusal"]["note"] == "live_pass_missing"
 
 
 def test_a_lone_authority_epoch_counts_as_no_epoch(xresults):

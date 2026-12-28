@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::fs;
 
 use vouch_core::error::CoreError;
-use vouch_core::issuance::issue_json;
+use vouch_core::issuance::{check_parent_grants_json, issue_json};
 
 fn vector() -> Value {
     let path = concat!(
@@ -87,4 +87,41 @@ fn issuance_matches_reference() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// What checking a parent by itself answers, case by case: the refusal, or
+/// what no key was at hand for.
+#[test]
+fn parent_checks_match_reference() {
+    let v = vector();
+    let checks = v["parentChecks"].as_array().expect("parentChecks");
+    assert!(checks.len() > 30);
+    let mut seen = (0, 0);
+    for check in checks {
+        let name = check["name"].as_str().unwrap();
+        let got = check_parent_grants_json(&check["request"]).unwrap();
+        if common::needs_std(&got.to_string()) {
+            continue;
+        }
+        assert_eq!(got, check["expect"], "{name}");
+        seen.0 += usize::from(!got["refusal"].is_null());
+        seen.1 += usize::from(!got["unchecked"].as_array().unwrap().is_empty());
+    }
+    assert!(seen.0 > 10 && seen.1 > 3, "{seen:?}");
+}
+
+#[test]
+fn a_parent_check_reads_only_its_own_members() {
+    let v = vector();
+    let request = &v["parentChecks"][0]["request"];
+    for (member, value) in [
+        ("resolvedKey", Value::Object(Default::default())),
+        ("ed25519Seed", Value::String("AAAA".into())),
+        ("documents", Value::Array(vec![])),
+        ("now", Value::Null),
+    ] {
+        let mut changed = request.clone();
+        changed[member] = value;
+        assert!(check_parent_grants_json(&changed).is_err(), "{member}");
+    }
 }

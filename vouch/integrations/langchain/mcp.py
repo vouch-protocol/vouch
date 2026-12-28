@@ -72,20 +72,23 @@ import inspect
 import logging
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple, Union
 
-from vouch.crypto import jcs
 from vouch.autosign import (
-    _TEMPLATE_FIELD,
-    NO_IDENTITY_PROBLEM,
     AmountField,
-    IntentField,
     OnSigned,
     SigningRefusedError,
     _current_credential,
-    call_amount,
-    fill_template,
-    identity_problem,
     mark_signed,
-    resolve_signer,
+    plain_on_signed,
+    to_wrap,
+    with_earlier,
+)
+from vouch._mcp_sign import (
+    CallSigning,
+    NotSent,
+    ResourceSpec,
+    call_tool as _call_tool,
+    check_resource_option as _check_resource,
+    published_intent,
 )
 from vouch.signer import ParentCredential, Signer
 
@@ -93,11 +96,14 @@ logger = logging.getLogger(__name__)
 
 #: Where the credential goes in an MCP request's ``_meta`` (the key the guard
 #: reads first).
-from vouch.guard._resource import CREDENTIAL_META_KEY  # noqa: E402
-
-#: Where a server may publish, per tool, a ``resource`` template to sign, in
-#: the tool listing's ``_meta``.
-INTENT_META_KEY = "com.vouch-protocol/intent"
+# And where a server publishes, per tool, the ``resource`` template to sign, in
+# the tool listing's ``_meta`` (a guarded server does it by itself).
+from vouch.guard._resource import (  # noqa: E402
+    CREDENTIAL_ARG,
+    CREDENTIAL_META_KEY,
+    INTENT_META_KEY,
+    args_text,
+)
 
 __all__ = [
     "SignEachCall",
@@ -117,10 +123,6 @@ _NOT_LAST = object()
 #: 0.3.2). It reads where the adapter itself would send each call, and refuses
 #: calls when it cannot.
 SUPPORTED_ADAPTERS = ">=0.3,<0.4"
-
-#: What ``resource=`` takes: one template or function for every tool, or a
-#: ``{tool_name: template_or_function}`` map.
-ResourceSpec = Union[IntentField, Mapping[str, IntentField]]
 
 _TARGET_NEEDED = (
     "pass target=, the target the server checks calls against (the policy's target, by "
@@ -264,47 +266,53 @@ class SignEachCall:
         self._action = action
         self._valid_seconds = valid_seconds
         self._amount = amount
-        self._on_signed = on_signed
-        self._published: Optional[Dict[str, Any]] = dict(published) if published else None
+        self._on_signed = plain_on_signed(on_signed)
+        # How each call is signed: the one signing path AgentIdentity.call shares.
+        self._signing = CallSigning(
+            signer=signer,
+            parent=parent,
+            action=action,
+            resource=resource,
+            use_published_resource=self._use_published,
+            amount=amount,
+            valid_seconds=valid_seconds,
+            on_signed=self._on_signed,
+            # With connections=, several servers: one tool name could mean any of them,
+            # so no listing is read.
+            published=published if connections is None else None,
+            session=session if connections is None else None,
+        )
 
     async def __call__(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
         name = request.name
-        args = dict(request.args or {})
+        # The server reads the caller's credential in an argument of that name,
+        # and checks the call without it. One the model made up is not signed.
+        args = {k: v for k, v in dict(request.args or {}).items() if k != CREDENTIAL_ARG}
         server_name = getattr(request, "server_name", None)
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
         session, connection = self._route(name, server_name, handler)
-        spec = await self._published_intent(name)
         try:
-            intent = {
-                "action": self._action or name,
-                "target": self._target_for(server_name),
-                "resource": self._resource_for(name, args, spec),
-            }
-            spend = call_amount(self._amount, args, self._parent)
-            if spend is not None:
-                intent["amount"] = spend
-        except ValueError as e:  # the template, or the amount, does not fit the call
-            return _error_result(f"{name} was not sent: {e}")
+            meta = await self._signing.meta_for(name, args, self._target_for(server_name))
+        except NotSent as e:  # the model gets the reason as the tool's error text
+            return _error_result(str(e))
+        return await _send(session, connection, request, meta)
 
-        signer = resolve_signer(self._signer)
-        if signer is None:
-            raise SigningRefusedError(
-                f"{name} was not sent: there is no identity to sign it "
-                f"({identity_problem() or NO_IDENTITY_PROBLEM})"
-            )
-        try:
-            credential = signer.sign(
-                intent, parent_credential=self._parent, valid_seconds=self._valid_seconds
-            )
-        except ValueError as e:
-            # Outside the grant: nothing widened is signed, and nothing is sent.
-            where = " under the grant" if self._parent is not None else ""
-            return _error_result(f"{name} was not sent: it cannot be signed{where} ({e})")
-        _current_credential.set(credential)
-        if self._on_signed is not None:
-            self._on_signed(credential)
-        return await _send(session, connection, request, {CREDENTIAL_META_KEY: credential})
+    def _settings(self, server_name: Optional[str]) -> Dict[str, Any]:
+        """What the calls of a tool loaded under ``server_name`` are signed with."""
+        settings = {
+            "signer": self._signer,
+            "parent": self._parent,
+            "action": self._action,
+            "target": self._target_for(server_name),
+            "resource": self._resource,
+            "valid_seconds": self._valid_seconds,
+            "on_signed": self._on_signed,
+            "amount": self._amount,
+            "use_published_resource": self._use_published or None,
+        }
+        # valid_seconds=None is a setting too: as long as the signer gives.
+        return {k: v for k, v in settings.items() if v is not None or k == "valid_seconds"}
 
     # -- where the call goes -------------------------------------------------
 
@@ -372,41 +380,27 @@ class SignEachCall:
             return self._targets[server_name]
         return server_name
 
+    # What to sign is worked out by the shared core (vouch._mcp_sign); these
+    # name its steps for this interceptor.
+
     def _resource_for(self, name: str, args: Dict[str, Any], spec: Optional[Dict[str, Any]]) -> str:
-        given = self._resource
-        if isinstance(given, Mapping):
-            given = given.get(name)
-        if given is not None:
-            return _resource_value(given, args)
-        template = (spec or {}).get("resource") if self._use_published else None
-        if isinstance(template, str):
-            if not _TEMPLATE_FIELD.search(template):
-                raise ValueError(
-                    "the server publishes a fixed resource for this tool, which names none of "
-                    "the call's arguments; pass resource= to say what the call acts on"
-                )
-            return _fill_resource(template, args)
-        return jcs.canonicalize_str(args)
+        return self._signing.resource_for(name, args, spec)
+
+    def _amount_for(self, spec: Optional[Dict[str, Any]]) -> Any:
+        return self._signing.amount_for(spec)
+
+    def _filled(self, args: Dict[str, Any], spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        return self._signing.filled(args, spec)
 
     async def _published_intent(self, name: str) -> Optional[Dict[str, Any]]:
-        if not self._use_published:
-            return None  # the server's templates are only signed on request
-        if self._connections is not None:
-            return None  # several servers: one tool name could mean any of them
-        if self._published is None:
-            self._published = {}
-            if self._session is not None:
-                try:
-                    listed = await self._session.list_tools()
-                except Exception as e:  # the defaults still apply
-                    logger.debug("Could not list MCP tools for their intents: %s", e)
-                else:
-                    for tool in listed.tools:
-                        self._published[tool.name] = (getattr(tool, "meta", None) or {}).get(
-                            INTENT_META_KEY
-                        )
-        spec = self._published.get(name)
-        return spec if isinstance(spec, dict) else None
+        """What the server publishes for ``name``, when its templates are used."""
+        return await self._signing.published_intent(name)
+
+    async def _listed_intent(self, name: str) -> Optional[Dict[str, Any]]:
+        return await self._signing.listed_intent(name)
+
+    async def _published_hint(self, name: str) -> str:
+        return await self._signing.published_hint(name)
 
 
 def _target_map(target: Any, connections: Mapping[str, Any]) -> Dict[str, str]:
@@ -426,48 +420,6 @@ def _target_map(target: Any, connections: Mapping[str, Any]) -> Dict[str, str]:
             raise ValueError(f"target= for the server {server_name!r} must be a non-empty string")
         out[server_name] = value
     return out
-
-
-def _check_resource(resource: Any) -> None:
-    """Check ``resource=``: a template, a function, or a map of them by tool name."""
-    if resource is None or isinstance(resource, str) or callable(resource):
-        return
-    if isinstance(resource, Mapping):
-        for tool_name, value in resource.items():
-            if not isinstance(tool_name, str) or not (isinstance(value, str) or callable(value)):
-                raise ValueError(
-                    "resource= as a map takes tool names to templates or functions, such as "
-                    '{"read_file": "files/{path}"}'
-                )
-        return
-    raise ValueError(
-        "resource= must be a template, a function of the call's arguments, or a "
-        "{tool_name: template_or_function} map"
-    )
-
-
-def _fill_resource(template: str, args: Dict[str, Any]) -> str:
-    """Fill a resource template, saying plainly which argument is missing."""
-    for match in _TEMPLATE_FIELD.finditer(template):
-        if match.group(1) not in args:
-            raise ValueError(
-                f"the resource template needs the argument {match.group(1)!r}, which this "
-                "call does not pass"
-            )
-    return fill_template(template, args)
-
-
-def _resource_value(given: IntentField, args: Dict[str, Any]) -> str:
-    """The resource from a template or function given in ``resource=``."""
-    if callable(given):
-        value = given(dict(args))
-        if not isinstance(value, str) or not value:
-            raise ValueError(
-                "the resource= function must return a non-empty string. To give only some "
-                'tools a resource, pass a map such as resource={"read_file": ...}'
-            )
-        return value
-    return _fill_resource(given, args)
 
 
 def _adapter_sender(handler: Any) -> Any:
@@ -524,21 +476,27 @@ async def _send(
         return await _call_tool(opened, request.name, request.args, meta)
 
 
-async def _call_tool(session: Any, name: str, args: Any, meta: Dict[str, Any]) -> Any:
-    try:
-        return await session.call_tool(name, args, meta=meta)
-    except TypeError as e:
-        if "meta" not in str(e):
-            raise
-        raise RuntimeError(
-            "this MCP SDK cannot send _meta on a tool call; upgrade it: pip install -U mcp"
-        ) from e
-
-
 def _error_result(text: str) -> Any:
     from mcp.types import CallToolResult, TextContent
 
     return CallToolResult(content=[TextContent(type="text", text=text)], isError=True)
+
+
+def _sign_each_call_of(tool: Any) -> Optional[SignEachCall]:
+    """The interceptor that signs the calls of a loaded adapter tool now, or
+    None: the last one, as only the last sends the call."""
+    try:
+        captured = inspect.getclosurevars(tool.coroutine).nonlocals
+    except (TypeError, ValueError):
+        return None
+    signing = [i for i in captured.get("tool_interceptors") or [] if isinstance(i, SignEachCall)]
+    return signing[-1] if signing else None
+
+
+def earlier_on_signed(tool: Any) -> Optional[OnSigned]:
+    """The ``on_signed`` a loaded adapter tool has already, or None."""
+    earlier = _sign_each_call_of(tool)
+    return earlier._on_signed if earlier is not None else None
 
 
 def sign_adapter_tool(
@@ -550,7 +508,7 @@ def sign_adapter_tool(
     target: Optional[str] = None,
     resource: Optional[ResourceSpec] = None,
     on_signed: Optional[OnSigned] = None,
-    valid_seconds: Optional[int] = 60,
+    valid_seconds: Optional[int] = None,
     use_published_resource: bool = False,
     amount: Optional[AmountField] = None,
 ) -> Any:
@@ -560,7 +518,12 @@ def sign_adapter_tool(
     interceptors, plus a :class:`SignEachCall` last, and its ``coroutine``
     is swapped in place. Returns the tool.
 
-    The target is ``target=``, else the server name the tool was loaded under
+    A tool that has a :class:`SignEachCall` already (it was loaded with one,
+    or signed here before) keeps each of its settings that is not given again,
+    the grant and the signer included.
+
+    ``valid_seconds`` is 60 unless given. The target is ``target=``, else the
+    server name the tool was loaded under
     (``load_mcp_tools(..., server_name=...)`` or the ``MultiServerMCPClient``
     config name), which you chose. It is never read from the server.
 
@@ -576,7 +539,7 @@ def sign_adapter_tool(
       TypeError: the tool was not made by a langchain-mcp-adapters version
         this knows; load it with ``tool_interceptors=[SignEachCall(session)]``.
     """
-    original = getattr(tool.coroutine, "__vouch_original__", None) or tool.coroutine
+    original = to_wrap(tool.coroutine, True)
     try:
         from langchain_mcp_adapters.tools import convert_mcp_tool_to_langchain_tool
 
@@ -594,42 +557,58 @@ def sign_adapter_tool(
         ) from e
 
     server_name = captured.get("server_name")
-    if target is None and isinstance(server_name, str) and server_name != _NO_SERVER_NAME:
-        target = server_name or None
+    if not isinstance(server_name, str) or server_name == _NO_SERVER_NAME:
+        server_name = None
+    given = {
+        "signer": signer,
+        "parent": parent,
+        "action": action,
+        "target": target,
+        "resource": resource,
+        "valid_seconds": valid_seconds,
+        "on_signed": on_signed,
+        "amount": amount,
+        "use_published_resource": use_published_resource or None,
+    }
+    if isinstance(resource, Mapping) and getattr(mcp_tool, "name", None) not in resource:
+        given["resource"] = None  # the map says nothing about this tool
+        _check_resource(resource)
+    earlier = _sign_each_call_of(tool)
+    settings = with_earlier(given, earlier._settings(server_name) if earlier else {})
+    target = settings.get("target") or server_name or None
     if target is None:
         raise ValueError(
             f"cannot sign the MCP tool {getattr(tool, 'name', tool)!r}: it was loaded without "
             f"a server name, so {_TARGET_NEEDED}"
         )
 
-    meta = getattr(mcp_tool, "meta", None) or {}
     interceptor = SignEachCall(
         session,
         connection=connection,
-        signer=signer,
-        parent=parent,
+        signer=settings.get("signer"),
+        parent=settings.get("parent"),
         target=target,
-        resource=resource,
-        action=action,
-        valid_seconds=valid_seconds,
-        on_signed=on_signed,
-        published={mcp_tool.name: meta.get(INTENT_META_KEY)},
-        use_published_resource=use_published_resource,
-        amount=amount,
+        resource=settings.get("resource"),
+        action=settings.get("action"),
+        valid_seconds=settings.get("valid_seconds", 60),
+        on_signed=settings.get("on_signed"),
+        published={mcp_tool.name: published_intent(mcp_tool)},
+        use_published_resource=bool(settings.get("use_published_resource")),
+        amount=settings.get("amount"),
     )
-    # An earlier SignEachCall on the tool is replaced, so these options apply.
+    # It stands in for an earlier SignEachCall on the tool, so a call is signed once.
     kept = [i for i in captured.get("tool_interceptors") or [] if not isinstance(i, SignEachCall)]
     accepted = inspect.signature(convert_mcp_tool_to_langchain_tool).parameters
     options: Dict[str, Any] = {
         "connection": connection,
         "callbacks": captured.get("callbacks"),
-        "server_name": server_name,
+        "server_name": captured.get("server_name"),
         "tool_interceptors": kept + [interceptor],
     }
     rebuilt = convert_mcp_tool_to_langchain_tool(
         session, mcp_tool, **{k: v for k, v in options.items() if k in accepted}
     )
     coroutine = rebuilt.coroutine
-    mark_signed(coroutine, original)
+    mark_signed(coroutine, original, settings=interceptor._settings(server_name))
     object.__setattr__(tool, "coroutine", coroutine)
     return tool

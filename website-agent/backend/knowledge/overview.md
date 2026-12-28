@@ -23,10 +23,10 @@ Vouch Protocol replaces "bot-prod did it" with something you can check:
 ## Layers
 
 1. **Credential layer**: Verifiable Credentials 2.0, with intent fields (what the agent wants to do) specific to the protocol. Signed with Ed25519 by default. A post-quantum profile is available for deployments that want to plan ahead.
-2. **State Verifiability layer**: SessionVoucher credentials that carry a trust score that decays over time.
+2. **State Verifiability layer**: LivePass credentials that carry a trust score that decays over time.
    - Agents renew them with the Heartbeat Protocol. It includes behavioral attestation and a canary commitment chain, which catches an agent that has silently failed.
    - Authority Freshness adds the authority's own state to the same decision. An authority publishes a signed `AuthorityState` with a counter that only goes up.
-   - For a high-consequence action, a verifier refuses a voucher minted under an older counter, even when its time-decay trust still passes.
+   - For a high-consequence action, a verifier refuses a live pass minted under an older counter, even when its time-decay trust still passes.
 3. **Delegation layer**: chains of credentials that prove an action was authorized down a line of principals (the people or agents handing on authority).
    - Each link carries the signed grant it came from.
    - No link may be broader than the one before it on action, target, resource, time, rate, or policy.
@@ -48,10 +48,10 @@ Release 4.0 is a simplification. The protocol is the same. There are fewer ways 
   - binds it to the exact call,
   - accepts it once,
   - always applies the rules.
-- **One policy file.** `vouch-policy.json` says who may call, what each caller may do, how old a credential may be and what the network settings are. Every guard, the MCP signer, the validator, the sidecar and the media server read it. `vouch policy init` writes a starter and `vouch policy check` checks one.
+- **One policy file.** `vouch-policy.json` says who may call, what each caller may do, how old a credential may be and what the network settings are. Every guard, the MCP signer, the vitals service, the sidecar and the media server read it. `vouch policy init --root yourcompany.com` writes one that works as it is, and `vouch policy check` checks one.
 - **One sidecar.** The Go `vouch-sidecar` is the signing sidecar for every language. `vouch sidecar` and `vouch-sidecar-ts` find and start it.
 - **One key variable.** `VOUCH_KEY` names the signing key: a key file, `keyring:<did>`, `kms:aws:<key>`, the key itself, or `ephemeral`.
-- **One package, small import.** `pip install vouch-protocol` is the core. Each profile, server, guard adapter and framework integration is an extra of the same name. `import vouch` gives you 42 names. The rest lives under `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`, `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`, `vouch.servers`, `vouch.tools` and `vouch.integrations`.
+- **One package, small import.** `pip install vouch-protocol` is the core. Each profile, server, guard adapter and framework integration is an extra of the same name. `import vouch` gives you 46 names. The rest lives under `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`, `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`, `vouch.servers`, `vouch.tools` and `vouch.integrations`.
 
 ## SDKs
 

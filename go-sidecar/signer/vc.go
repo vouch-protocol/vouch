@@ -22,7 +22,7 @@ const (
 	VouchContextV1      = "https://vouch-protocol.com/contexts/v1"
 	VCType              = "VerifiableCredential"
 	VouchCredentialType = "VouchCredential"
-	SessionVoucherType  = "SessionVoucher"
+	LivePassType        = "LivePass"
 	ProtocolVersion     = "1.0"
 )
 
@@ -109,6 +109,9 @@ func BuildVouchCredential(opts BuildVouchCredentialOptions) (map[string]any, err
 	}
 	if opts.CredentialStatus != nil {
 		request["credentialStatus"] = opts.CredentialStatus
+	}
+	if err := core.CheckExactJSON(request); err != nil {
+		return nil, err
 	}
 	answer, err := core.IssueCredential(request, nil)
 	if err != nil {

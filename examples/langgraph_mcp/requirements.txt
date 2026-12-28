@@ -4,6 +4,7 @@ vouch-protocol[mcp]>=3.3.0
 langgraph>=1.2
 langchain-core>=1.8
 langchain-mcp-adapters>=0.3
+# langchain-mcp-adapters 0.3 works with mcp 1.x only.
 mcp>=1.30,<2
 # To run test_demo.py
 pytest

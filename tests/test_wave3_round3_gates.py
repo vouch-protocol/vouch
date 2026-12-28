@@ -127,7 +127,7 @@ def test_a_flood_of_short_records_does_not_let_an_older_route_back():
     )
     registry.announce(old)
     registry.announce(new)
-    time.sleep(1.2)
+    time.sleep(2.1)  # a record for 1 second lasts until the second after that
     assert registry.resolve(vdid) is None  # the new record expired; its floor stays
     for _ in range(20):
         key, did = _ident()
@@ -136,7 +136,7 @@ def test_a_flood_of_short_records_does_not_let_an_older_route_back():
                 did=did, endpoint="https://a.example/", private_key=key, ttl_seconds=1
             )
         )
-    time.sleep(1.2)
+    time.sleep(2.1)
     key, did = _ident()
     try:  # the sweep runs here; a full floor store refuses the new DID
         registry.announce(

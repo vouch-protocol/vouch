@@ -25,7 +25,7 @@ of each language having its own separately reviewed copy.
   this, so it can't be bypassed the way a policy rule could.
 - **You want no single point of compromise.** No one custodian ever holds a
   complete key, and that includes the coordinator.
-- **You sign again and again**, as a live service or a validator does. This is
+- **You sign again and again**, as a live service or a vitals service does. This is
   what sets it apart from root-identity recovery (see the Cross-Device Identity
   reference). Recovery rebuilds a key once, for a deliberate restore. Threshold
   signing never rebuilds it at all.

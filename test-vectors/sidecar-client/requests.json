@@ -1,0 +1,891 @@
+{
+ "description": "The bytes the Python sidecar client sends for a request, and where to, or why it sends nothing. See README.md.",
+ "answer": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAyDQoNCnt9",
+ "cases": [
+  {
+   "name": "health, with no token",
+   "url": "http://127.0.0.1:8877",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "health, with a token",
+   "url": "http://127.0.0.1:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0K"
+   }
+  },
+  {
+   "name": "the DID",
+   "url": "http://127.0.0.1:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/did",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9kaWQgSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0K"
+   }
+  },
+  {
+   "name": "a token of spaces is no token",
+   "url": "http://127.0.0.1:8877",
+   "token": "  ",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "spaces around a token are not sent",
+   "url": "http://127.0.0.1:8877",
+   "token": " t0k3n\t",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0K"
+   }
+  },
+  {
+   "name": "a token of spaces is no token, to another host",
+   "url": "https://partner.example",
+   "token": " \n ",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "partner.example",
+    "port": 443,
+    "tls": true,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHBhcnRuZXIuZXhhbXBsZQ0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
+   }
+  },
+  {
+   "name": "the public keys",
+   "url": "http://127.0.0.1:8877",
+   "token": null,
+   "method": "GET",
+   "path": "/pubkey",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9wdWJrZXkgSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "sign an intent",
+   "url": "http://127.0.0.1:8877",
+   "token": "t0k3n",
+   "method": "POST",
+   "path": "/sign",
+   "body": {
+    "intent": {
+     "action": "read",
+     "target": "reports",
+     "resource": "reports/1"
+    }
+   },
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "UE9TVCAvc2lnbiBIVFRQLzEuMQ0KSG9zdDogMTI3LjAuMC4xOjg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkNvbnRlbnQtTGVuZ3RoOiA3MA0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9qc29uDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0KeyJpbnRlbnQiOnsiYWN0aW9uIjoicmVhZCIsInRhcmdldCI6InJlcG9ydHMiLCJyZXNvdXJjZSI6InJlcG9ydHMvMSJ9fQ=="
+   }
+  },
+  {
+   "name": "sign with every option",
+   "url": "http://127.0.0.1:8877",
+   "token": "t0k3n",
+   "method": "POST",
+   "path": "/sign",
+   "body": {
+    "intent": {
+     "action": "read",
+     "target": "reports",
+     "resource": "reports/1"
+    },
+    "validSeconds": 60,
+    "reputationScore": 80,
+    "credentialStatus": {
+     "type": "BitstringStatusListEntry",
+     "statusListIndex": "7"
+    },
+    "parentCredential": [
+     {
+      "id": "urn:uuid:1"
+     },
+     {
+      "id": "urn:uuid:2"
+     }
+    ]
+   },
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "UE9TVCAvc2lnbiBIVFRQLzEuMQ0KSG9zdDogMTI3LjAuMC4xOjg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkNvbnRlbnQtTGVuZ3RoOiAyNDcNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vanNvbg0KQXV0aG9yaXphdGlvbjogQmVhcmVyIHQwazNuDQoNCnsiaW50ZW50Ijp7ImFjdGlvbiI6InJlYWQiLCJ0YXJnZXQiOiJyZXBvcnRzIiwicmVzb3VyY2UiOiJyZXBvcnRzLzEifSwidmFsaWRTZWNvbmRzIjo2MCwicmVwdXRhdGlvblNjb3JlIjo4MCwiY3JlZGVudGlhbFN0YXR1cyI6eyJ0eXBlIjoiQml0c3RyaW5nU3RhdHVzTGlzdEVudHJ5Iiwic3RhdHVzTGlzdEluZGV4IjoiNyJ9LCJwYXJlbnRDcmVkZW50aWFsIjpbeyJpZCI6InVybjp1dWlkOjEifSx7ImlkIjoidXJuOnV1aWQ6MiJ9XX0="
+   }
+  },
+  {
+   "name": "sign post-quantum",
+   "url": "http://127.0.0.1:8877",
+   "token": "t0k3n",
+   "method": "POST",
+   "path": "/sign/hybrid",
+   "body": {
+    "intent": {
+     "action": "read",
+     "target": "reports",
+     "resource": "reports/1"
+    }
+   },
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "UE9TVCAvc2lnbi9oeWJyaWQgSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpDb250ZW50LUxlbmd0aDogNzANCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vanNvbg0KQXV0aG9yaXphdGlvbjogQmVhcmVyIHQwazNuDQoNCnsiaW50ZW50Ijp7ImFjdGlvbiI6InJlYWQiLCJ0YXJnZXQiOiJyZXBvcnRzIiwicmVzb3VyY2UiOiJyZXBvcnRzLzEifX0="
+   }
+  },
+  {
+   "name": "sign text outside ASCII",
+   "url": "http://127.0.0.1:8877",
+   "token": null,
+   "method": "POST",
+   "path": "/sign/content",
+   "body": {
+    "content": "héllo ✓ 😀   </script>"
+   },
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "UE9TVCAvc2lnbi9jb250ZW50IEhUVFAvMS4xDQpIb3N0OiAxMjcuMC4wLjE6ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQ29udGVudC1MZW5ndGg6IDYxDQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCg0KeyJjb250ZW50IjoiaFx1MDBlOWxsbyBcdTI3MTMgXHVkODNkXHVkZTAwIFx1MjAyOCA8L3NjcmlwdD4ifQ=="
+   }
+  },
+  {
+   "name": "an empty body",
+   "url": "http://127.0.0.1:8877",
+   "token": null,
+   "method": "POST",
+   "path": "/sign",
+   "body": {},
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "UE9TVCAvc2lnbiBIVFRQLzEuMQ0KSG9zdDogMTI3LjAuMC4xOjg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkNvbnRlbnQtTGVuZ3RoOiAyDQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCg0Ke30="
+   }
+  },
+  {
+   "name": "on localhost",
+   "url": "http://localhost:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "localhost",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IGxvY2FsaG9zdDo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0K"
+   }
+  },
+  {
+   "name": "on localhost in capitals",
+   "url": "http://LOCALHOST:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "localhost",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IGxvY2FsaG9zdDo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0K"
+   }
+  },
+  {
+   "name": "on IPv6 loopback",
+   "url": "http://[::1]:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "::1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFs6OjFdOjg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCkF1dGhvcml6YXRpb246IEJlYXJlciB0MGszbg0KDQo="
+   }
+  },
+  {
+   "name": "anywhere in 127/8",
+   "url": "http://127.5.6.7:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.5.6.7",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy41LjYuNzo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0K"
+   }
+  },
+  {
+   "name": "on IPv6 loopback written in full",
+   "url": "http://[0:0:0:0:0:0:0:1]:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "0:0:0:0:0:0:0:1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFswOjA6MDowOjA6MDowOjFdOjg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCkF1dGhvcml6YXRpb246IEJlYXJlciB0MGszbg0KDQo="
+   }
+  },
+  {
+   "name": "on port 80",
+   "url": "http://127.0.0.1",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 80,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMQ0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KQXV0aG9yaXphdGlvbjogQmVhcmVyIHQwazNuDQoNCg=="
+   }
+  },
+  {
+   "name": "with a slash at the end of the address",
+   "url": "http://127.0.0.1:8877/",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0K"
+   }
+  },
+  {
+   "name": "under a path",
+   "url": "http://127.0.0.1:8877/base",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9iYXNlL2hlYWx0aCBIVFRQLzEuMQ0KSG9zdDogMTI3LjAuMC4xOjg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCkF1dGhvcml6YXRpb246IEJlYXJlciB0MGszbg0KDQo="
+   }
+  },
+  {
+   "name": "over https with a token",
+   "url": "https://sidecar.example:8443",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "sidecar.example",
+    "port": 8443,
+    "tls": true,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHNpZGVjYXIuZXhhbXBsZTo4NDQzDQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0K"
+   }
+  },
+  {
+   "name": "over https on port 443",
+   "url": "https://sidecar.example",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "sidecar.example",
+    "port": 443,
+    "tls": true,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHNpZGVjYXIuZXhhbXBsZQ0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KQXV0aG9yaXphdGlvbjogQmVhcmVyIHQwazNuDQoNCg=="
+   }
+  },
+  {
+   "name": "over https to an IPv6 address",
+   "url": "https://[2606:4700:4700::1111]:8443",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "2606:4700:4700::1111",
+    "port": 8443,
+    "tls": true,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFsyNjA2OjQ3MDA6NDcwMDo6MTExMV06ODQ0Mw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KQXV0aG9yaXphdGlvbjogQmVhcmVyIHQwazNuDQoNCg=="
+   }
+  },
+  {
+   "name": "over plain http to another host with no token",
+   "url": "http://sidecar.example:8877",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "sidecar.example",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHNpZGVjYXIuZXhhbXBsZTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to another host",
+   "url": "http://sidecar.example:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "sidecar.example",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHNpZGVjYXIuZXhhbXBsZTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "a saved token goes to this machine",
+   "url": "http://127.0.0.1:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgZnJvbS10aGUtZmlsZQ0KDQo="
+   }
+  },
+  {
+   "name": "a saved token goes to this machine over https",
+   "url": "https://127.0.0.1:8443",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8443,
+    "tls": true,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4NDQzDQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgZnJvbS10aGUtZmlsZQ0KDQo="
+   }
+  },
+  {
+   "name": "a saved token is left out over https to another host",
+   "url": "https://partner.example",
+   "token": "from-the-file",
+   "method": "POST",
+   "path": "/sign",
+   "body": {
+    "intent": {
+     "action": "read",
+     "target": "reports",
+     "resource": "reports/1"
+    }
+   },
+   "tokenSaved": true,
+   "expect": {
+    "host": "partner.example",
+    "port": 443,
+    "tls": true,
+    "bytesB64": "UE9TVCAvc2lnbiBIVFRQLzEuMQ0KSG9zdDogcGFydG5lci5leGFtcGxlDQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpDb250ZW50LUxlbmd0aDogNzANCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vanNvbg0KDQp7ImludGVudCI6eyJhY3Rpb24iOiJyZWFkIiwidGFyZ2V0IjoicmVwb3J0cyIsInJlc291cmNlIjoicmVwb3J0cy8xIn19"
+   }
+  },
+  {
+   "name": "a saved token is left out over https to another port and host",
+   "url": "https://partner.example:8443",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "partner.example",
+    "port": 8443,
+    "tls": true,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHBhcnRuZXIuZXhhbXBsZTo4NDQzDQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "a token over plain http to a mapped loopback address is refused",
+   "url": "http://[::ffff:127.0.0.1]:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to ::ffff:127.0.0.1 over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a mapped loopback address",
+   "url": "http://[::ffff:127.0.0.1]:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "::ffff:127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFs6OmZmZmY6MTI3LjAuMC4xXTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "a token over plain http to a mapped loopback address in hex is refused",
+   "url": "http://[::ffff:7f00:1]:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to ::ffff:7f00:1 over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a mapped loopback address in hex",
+   "url": "http://[::ffff:7f00:1]:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "::ffff:7f00:1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFs6OmZmZmY6N2YwMDoxXTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "a token over plain http to a compatible loopback address is refused",
+   "url": "http://[::127.0.0.1]:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to ::127.0.0.1 over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a compatible loopback address",
+   "url": "http://[::127.0.0.1]:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "::127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFs6OjEyNy4wLjAuMV06ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
+   }
+  },
+  {
+   "name": "a token over plain http to a shorthand loopback address is refused",
+   "url": "http://127.1:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to 127.1 over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a shorthand loopback address",
+   "url": "http://127.1:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "mayRefuse": true,
+   "expect": {
+    "host": "127.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4xOjg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCg0K"
+   }
+  },
+  {
+   "name": "a token over plain http to a loopback address with a leading zero is refused",
+   "url": "http://127.0.0.01:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to 127.0.0.01 over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a loopback address with a leading zero",
+   "url": "http://127.0.0.01:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "mayRefuse": true,
+   "expect": {
+    "host": "127.0.0.01",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMDE6ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
+   }
+  },
+  {
+   "name": "a token over plain http to loopback with a dot at the end is refused",
+   "url": "http://127.0.0.1.:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to 127.0.0.1. over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to loopback with a dot at the end",
+   "url": "http://127.0.0.1.:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "mayRefuse": true,
+   "expect": {
+    "host": "127.0.0.1.",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMS46ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
+   }
+  },
+  {
+   "name": "a token over plain http to localhost with a dot at the end is refused",
+   "url": "http://localhost.:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to localhost. over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to localhost with a dot at the end",
+   "url": "http://localhost.:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "mayRefuse": true,
+   "expect": {
+    "host": "localhost.",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IGxvY2FsaG9zdC46ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
+   }
+  },
+  {
+   "name": "a token over plain http to another host is refused",
+   "url": "http://sidecar.example:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to sidecar.example over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a token over plain http to a private address is sent",
+   "url": "http://10.0.0.5:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "10.0.0.5",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEwLjAuMC41Ojg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCkF1dGhvcml6YXRpb246IEJlYXJlciB0MGszbg0KDQo="
+   }
+  },
+  {
+   "name": "a token over plain http to a one-word service name is sent",
+   "url": "http://vouch-sidecar:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "vouch-sidecar",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHZvdWNoLXNpZGVjYXI6ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KQXV0aG9yaXphdGlvbjogQmVhcmVyIHQwazNuDQoNCg==",
+    "privateOnly": true
+   }
+  },
+  {
+   "name": "a token over https to a one-word service name is sent to any address",
+   "url": "https://vouch-sidecar:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "vouch-sidecar",
+    "port": 8877,
+    "tls": true,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHZvdWNoLXNpZGVjYXI6ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KQXV0aG9yaXphdGlvbjogQmVhcmVyIHQwazNuDQoNCg=="
+   }
+  },
+  {
+   "name": "no token over plain http to a one-word service name may go to any address",
+   "url": "http://vouch-sidecar:8877",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "vouch-sidecar",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHZvdWNoLXNpZGVjYXI6ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a private address",
+   "url": "http://10.0.0.5:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "10.0.0.5",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEwLjAuMC41Ojg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCg0K"
+   }
+  },
+  {
+   "name": "a token over plain http to a name that starts like localhost is refused",
+   "url": "http://localhost.evil.example:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to localhost.evil.example over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a token over plain http to a name that starts like loopback is refused",
+   "url": "http://127.0.0.1.nip.io:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to 127.0.0.1.nip.io over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a user name and password in the address are refused",
+   "url": "http://user:secret@127.0.0.1:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the sidecar's address holds a user name or a password, so it is not used: leave them out, and pass the token as token or VOUCH_SIDECAR_TOKEN"
+   }
+  },
+  {
+   "name": "a user name in the address is refused",
+   "url": "http://user@127.0.0.1:8877",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the sidecar's address holds a user name or a password, so it is not used: leave them out, and pass the token as token or VOUCH_SIDECAR_TOKEN"
+   }
+  },
+  {
+   "name": "an address that is not http is refused",
+   "url": "ftp://127.0.0.1:8877",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "'ftp://127.0.0.1:8877' is not the address of a sidecar: it is http:// or https:// with a host, such as http://127.0.0.1:8877"
+   }
+  },
+  {
+   "name": "an address with no scheme is refused",
+   "url": "127.0.0.1:8877",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "'127.0.0.1:8877' is not the address of a sidecar: it is http:// or https:// with a host, such as http://127.0.0.1:8877"
+   }
+  },
+  {
+   "name": "port 0 is refused",
+   "url": "http://127.0.0.1:0",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "'http://127.0.0.1:0' is not the address of a sidecar: it is http:// or https:// with a host, such as http://127.0.0.1:8877"
+   }
+  },
+  {
+   "name": "a broken IPv6 address is refused",
+   "url": "http://[::1:8877",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "'http://[::1:8877' is not the address of a sidecar: it is http:// or https:// with a host, such as http://127.0.0.1:8877"
+   }
+  },
+  {
+   "name": "a port that is not a number is refused",
+   "url": "http://127.0.0.1:port",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "'http://127.0.0.1:port' is not the address of a sidecar: it is http:// or https:// with a host, such as http://127.0.0.1:8877"
+   }
+  },
+  {
+   "name": "a token with a line break is refused",
+   "url": "http://127.0.0.1:8877",
+   "token": "t0k3n\r\nX-Evil: 1",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the sidecar token holds a character that cannot be sent, such as a line break"
+   }
+  },
+  {
+   "name": "a token outside ASCII is refused",
+   "url": "http://127.0.0.1:8877",
+   "token": "t0kén",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the sidecar token holds a character that cannot be sent, such as a line break"
+   }
+  },
+  {
+   "name": "a token with a space is sent",
+   "url": "http://127.0.0.1:8877",
+   "token": "t0k 3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrIDNuDQoNCg=="
+   }
+  },
+  {
+   "name": "a query in the address",
+   "url": "http://127.0.0.1:8877/?x=1",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "mayRefuse": true,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC8/eD0xL2hlYWx0aCBIVFRQLzEuMQ0KSG9zdDogMTI3LjAuMC4xOjg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCg0K"
+   }
+  },
+  {
+   "name": "a fragment in the address",
+   "url": "http://127.0.0.1:8877#part",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "mayRefuse": true,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC8gSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  }
+ ]
+}

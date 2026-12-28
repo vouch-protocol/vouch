@@ -28,7 +28,7 @@ def test_each_check_passes():
         conformance.check_audit_trail,
         conformance.check_hybrid_pq,
         conformance.check_heartbeat,
-        conformance.check_validator_quorum,
+        conformance.check_vitals_quorum,
     ]
     for check in checks:
         result = check()
@@ -97,3 +97,9 @@ def test_validity_check_fails_for_a_verifier_that_ignores_valid_from(monkeypatch
 
     monkeypatch.setattr(conformance.Verifier, "verify", staticmethod(no_future))
     assert conformance.check_validity_window().status is Status.FAIL
+
+
+def test_the_guard_check_records_nothing_where_it_runs(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    assert conformance.check_sidecar_allow_deny().status is Status.PASS
+    assert list(tmp_path.iterdir()) == []

@@ -351,6 +351,14 @@ def verify_proof_set(
     a missing or second `eddsa-jcs-2022` proof, or two proofs of one
     post-quantum suite makes the answer False.
 
+    A proof set speaks for the credential's `issuer`, which is a DID: every
+    proof in it has `proofPurpose` `assertionMethod` and a
+    `verificationMethod` that names a key of the issuer (the naming rule of
+    :func:`vouch.crypto.data_integrity.proof_names_issuer`), as in the full
+    check (`vouch.verify`). Anything else makes the answer False. For a
+    document that someone other than its issuer signed, check its Ed25519
+    proof with :func:`vouch.crypto.data_integrity.verify_proof`.
+
     Each member is checked exactly: type `DataIntegrityProof`, its
     cryptosuite, and a strict proofValue (64 bytes for Ed25519, 2420 for
     ML-DSA-44, 7856 for SLH-DSA-SHA2-128s).
@@ -368,9 +376,11 @@ def verify_dual(
     mldsa44_public_key: bytes,
 ) -> bool:
     """Verify a proof set: both the Ed25519 and the ML-DSA-44 proof in the
-    `proof` array MUST validate. Returns True only if the array is a proof
-    set of those two proofs and both are valid. A set that also carries an SLH-DSA proof fails here, because this
-    call has no key to check it with; use :func:`verify_proof_set` for one.
+    `proof` array MUST validate, and both name a key of the credential's
+    issuer (see :func:`verify_proof_set`). Returns True only if the array is a
+    proof set of those two proofs and both are valid. A set that also carries
+    an SLH-DSA proof fails here, because this call has no key to check it
+    with; use :func:`verify_proof_set` for one.
 
     Raises ValueError on a malformed proof structure."""
     # The ML-DSA-44 library is needed whatever the set holds, as before.

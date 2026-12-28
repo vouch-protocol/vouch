@@ -77,6 +77,9 @@
                     <a class="variable" href="#REASON_MALFORMED_TIME">REASON_MALFORMED_TIME</a>
             </li>
             <li>
+                    <a class="variable" href="#REASON_JUSTIFICATION_INTENT_MISMATCH">REASON_JUSTIFICATION_INTENT_MISMATCH</a>
+            </li>
+            <li>
                     <a class="variable" href="#REASONED_ACTION_TYPE">REASONED_ACTION_TYPE</a>
             </li>
             <li>
@@ -160,7 +163,7 @@ plus a set of <strong>evidence anchors</strong>, each a claim tied to a real art
 delegation link, a user message, a retrieved document) by that artifact's hash.
 The justification is committed by digest, optionally deposited with a neutral
 <strong>escrow</strong> that timestamps it, and the executed action credential carries the
-commitment. Three properties then hold:</p>
+commitment. Four properties then hold:</p>
 
 <ul>
 <li>No fabrication. Each reason names an artifact; a verifier re-resolves the
@@ -168,6 +171,9 @@ artifact and checks its hash. "The user told me to" fails if no such message
 exists or its hash does not match.</li>
 <li>No post-hoc rewrite. The action credential carries the justification digest.
 A justification presented later must recompute to that same digest.</li>
+<li>No borrowed reason. The justification names the action it is for, and that
+must be the action in the credential, down to the last member. This is
+checked when signing and when the justification is opened.</li>
 <li>Committed before execution. When escrow is used, the receipt's deposit time
 must not be after the action's execution time, so reasoning cannot be
 invented after seeing the outcome.</li>
@@ -368,6 +374,18 @@ and the receipt attached.</p>
         
     </div>
     <a class="headerlink" href="#REASON_MALFORMED_TIME"></a>
+    
+    
+
+                </section>
+                <section id="REASON_JUSTIFICATION_INTENT_MISMATCH">
+                    <div class="attr variable">
+            <span class="name">REASON_JUSTIFICATION_INTENT_MISMATCH</span>        =
+<span class="default_value">&#39;justification_intent_mismatch&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_JUSTIFICATION_INTENT_MISMATCH"></a>
     
     
 
@@ -621,7 +639,8 @@ revealed later and checked against the digest.</p>
 
 <ul>
 <li><strong>signer:</strong>  The acting agent's <code>Signer</code>.</li>
-<li><strong>intent:</strong>  The action taken. Should match <code>justification["intent"]</code>.</li>
+<li><strong>intent:</strong>  The action taken. It must be <code>justification["intent"]</code>: the
+same members with the same values.</li>
 <li><strong>justification:</strong>  The object from <code><a href="#build_justification">build_justification()</a></code>.</li>
 <li><strong>escrow_receipt:</strong>  A receipt from <code><a href="#build_escrow_receipt">build_escrow_receipt()</a></code>, proving the
 commitment was fixed before this action. Recommended for consequential
@@ -636,6 +655,14 @@ the justification block. Read by the intent recheck
 When escrow is used this SHOULD equal the receipt's <code>depositedAt</code>.
 Omitted by default, so existing callers are unaffected.</li>
 <li><strong>credential_id:</strong>  Optional credential id (defaults to a <code>urn:uuid</code>).</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ReasonedActionError:</strong>  the input is not usable, or the justification is
+for another action (the message starts with
+<code>justification_intent_mismatch</code>).</li>
 </ul>
 </div>
 
@@ -679,8 +706,9 @@ skew (<code>seal_in_future</code>).</li>
 malformed (<code>escrow_receipt_invalid</code>), never "no receipt". A credential
 nested too deeply to canonicalize is <code>invalid_proof</code>.</p>
 
-<p>This does not resolve evidence anchors; that needs the artifacts and is done by
-<code><a href="#verify_justification">verify_justification()</a></code> with a resolver.</p>
+<p>This does not open the justification. Whether it is for this action, and
+whether its evidence is real, is checked by <code><a href="#verify_justification">verify_justification()</a></code>,
+which needs the justification and a resolver for the artifacts.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -720,9 +748,17 @@ nested too deeply to canonicalize is <code>invalid_proof</code>.</p>
     
             <div class="docstring"><p>Check a revealed justification against a verified credential's commitment.</p>
 
-<p>Confirms (1) the presented justification recomputes to the committed digest
-(no post-hoc rewrite) and (2) every evidence anchor resolves via <code>resolver</code>
-and its artifact hashes to the recorded value (no fabricated evidence).</p>
+<p>Confirms, in this order:</p>
+
+<ol>
+<li>the presented justification recomputes to the committed digest (no
+post-hoc rewrite) -> <code>justification_digest_mismatch</code>;</li>
+<li>it is for the action in the credential: its <code>intent</code> is the
+credential's <code>intent</code>, down to the last member (no borrowed reason)
+-> <code>justification_intent_mismatch</code>;</li>
+<li>every evidence anchor resolves via <code>resolver</code> and its artifact hashes
+to the recorded value (no fabricated evidence).</li>
+</ol>
 
 <h6 id="arguments">Arguments:</h6>
 

@@ -20,7 +20,7 @@ from xlang import builders as b
 BASE = datetime(2026, 5, 1, 11, 59, 30, tzinfo=timezone.utc)
 
 AGENT = b.Party(1)
-VALIDATORS = [b.Party(40 + i) for i in range(5)]
+VITALS = [b.Party(40 + i) for i in range(5)]
 ROOT = b.Party(2)
 OTHER = b.Party(5)
 
@@ -37,7 +37,10 @@ ODD = [
     2**53,
     -(2**53),
     0.5,
-    1e21,
+    # No large float such as 1e21: from 2^64 up TypeScript and Go refuse a
+    # whole number on purpose, while Python reads it exactly (see
+    # test_signed_records.py).
+    1e-21,
     1e-7,
     "",
     " ",
@@ -144,7 +147,7 @@ def jcs_cases(rnd: random.Random, n: int) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Session vouchers and trust decay
+# Live passes and trust decay
 # ---------------------------------------------------------------------------
 
 
@@ -155,14 +158,14 @@ def _signer(p: b.Party):
     return Signer(private_key=xlang._jwk(p.seed_hex), did=p.did)
 
 
-def voucher_cases(rnd: random.Random, n: int) -> List[Dict[str, Any]]:
-    from vouch.credential import build_session_voucher, sign_session_voucher
+def live_pass_cases(rnd: random.Random, n: int) -> List[Dict[str, Any]]:
+    from vouch.credential import build_live_pass, sign_live_pass
 
     cases = []
     for i in range(n):
-        named = rnd.sample(VALIDATORS, rnd.randint(1, 4))
+        named = rnd.sample(VITALS, rnd.randint(1, 4))
         issued = BASE + timedelta(seconds=rnd.randint(-30, 30))
-        v = build_session_voucher(
+        v = build_live_pass(
             rnd.choice([AGENT.did, AGENT.did, OTHER.did]),
             [p.did for p in named],
             decay_lambda=rnd.choice([0.001, 0.01, 0.0, 0.5]),
@@ -171,33 +174,33 @@ def voucher_cases(rnd: random.Random, n: int) -> List[Dict[str, Any]]:
             scope=["x"],
             valid_seconds=rnd.choice([60, 300]),
             issued_at=issued,
-            voucher_id=f"urn:uuid:00000000-0000-4000-8000-{i:012d}",
+            live_pass_id=f"urn:uuid:00000000-0000-4000-8000-{i:012d}",
         )
         for j, p in enumerate(rnd.sample(named, rnd.randint(0, len(named)))):
-            v = sign_session_voucher(v, _signer(p), co_sign=j > 0)
+            v = sign_live_pass(v, _signer(p), co_sign=j > 0)
         if rnd.random() < 0.4:
             v = mutate(rnd, v, rnd.randint(1, 2))
         now = b.protocol_time(BASE + timedelta(seconds=rnd.choice([0, 10, 59, 90, 299, 400, -100])))
-        trusted = rnd.sample(VALIDATORS, rnd.randint(1, 5))
+        trusted = rnd.sample(VITALS, rnd.randint(1, 5))
         req: Dict[str, Any] = {
-            "voucher": v,
+            "livePass": v,
             "now": now,
             "clockSkewSeconds": rnd.choice([0, 30, 120]),
         }
         if rnd.random() < 0.3:
-            req["validators"] = trusted[0].did
+            req["vitals"] = trusted[0].did
             req["threshold"] = 1
         else:
-            req["validators"] = [p.did for p in trusted]
+            req["vitals"] = [p.did for p in trusted]
             req["threshold"] = rnd.randint(1, len(trusted))
         if rnd.random() < 0.3:
             req["subjectKey"] = AGENT.multikey
-        cases.append({"id": f"voucher.{i}", "op": "session_voucher", "input": req})
+        cases.append({"id": f"live pass.{i}", "op": "live_pass", "input": req})
         cases.append(
             {
                 "id": f"trust.{i}",
                 "op": "evaluate_trust",
-                "input": {"voucher": v, "threshold": rnd.choice([0.0, 0.5, 0.9, 1.0]), "now": now},
+                "input": {"livePass": v, "threshold": rnd.choice([0.0, 0.5, 0.9, 1.0]), "now": now},
             }
         )
     return cases
@@ -374,10 +377,13 @@ def decision_cases(rnd: random.Random, n: int) -> List[Dict[str, Any]]:
                 cred = b.resign(signer, mutate(rnd, base_cred, 1))
             except Exception:  # noqa: BLE001 - an unsignable mutation stays unsigned
                 cred = mutate(rnd, base_cred, 1)
+        # 299, not 300: at exactly validUntil plus the skew, a check with a
+        # replay store also counts the time it took, so the answer would
+        # depend on how fast each language runs.
         req: Dict[str, Any] = {
             "credential": cred,
             "now": b.protocol_time(
-                BASE + timedelta(seconds=rnd.choice([0, 30, 300, 400, -120, 3000]))
+                BASE + timedelta(seconds=rnd.choice([0, 30, 299, 400, -120, 3000]))
             ),
         }
         if rnd.random() < 0.3:

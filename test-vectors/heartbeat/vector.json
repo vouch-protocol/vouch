@@ -1,5 +1,5 @@
 {
-  "description": "Heartbeat protocol vectors (Specification 11.3). build_request emits the wire format across two intervals (the canary reveal appears in interval 1 and interval_index increments). validate accepts the first heartbeat and returns a fully pinned SessionVoucher; a tampered reveal is rejected with reason 'canary_chain_broken'. The voucher's id/validFrom/validUntil come from the pinned clock and UUID.",
+  "description": "Heartbeat protocol vectors (Specification 11.3). build_request emits the wire format across two intervals (the canary reveal appears in interval 1 and interval_index increments). validate accepts the first heartbeat and returns a fully pinned LivePass; a tampered reveal is rejected with reason 'canary_chain_broken'. The live pass's id/validFrom/validUntil come from the pinned clock and UUID.",
   "module": "vouch.heartbeat",
   "spec_reference": "Specification 11.3",
   "version": "1.0",
@@ -82,9 +82,9 @@
     },
     {
       "name": "validate_accepts_first_heartbeat",
-      "function": "HeartbeatValidator.validate",
+      "function": "HeartbeatVitals.validate",
       "input": {
-        "validator_did": "did:web:validator.example.com",
+        "vitals_did": "did:web:vitals.example.com",
         "request": {
           "version": "1.0",
           "type": "heartbeat_request",
@@ -120,7 +120,7 @@
       "expected": {
         "ok": true,
         "reasons": [],
-        "session_voucher": {
+        "live_pass": {
           "@context": [
             "https://www.w3.org/ns/credentials/v2",
             "https://vouch-protocol.com/contexts/v1"
@@ -128,10 +128,10 @@
           "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
           "type": [
             "VerifiableCredential",
-            "SessionVoucher"
+            "LivePass"
           ],
           "issuer": [
-            "did:web:validator.example.com"
+            "did:web:vitals.example.com"
           ],
           "validFrom": "2026-01-01T00:00:00Z",
           "validUntil": "2026-01-01T00:02:00Z",
@@ -150,9 +150,9 @@
     },
     {
       "name": "validate_rejects_broken_canary_chain",
-      "function": "HeartbeatValidator.validate",
+      "function": "HeartbeatVitals.validate",
       "input": {
-        "validator_did": "did:web:validator.example.com",
+        "vitals_did": "did:web:vitals.example.com",
         "request": {
           "version": "1.0",
           "type": "heartbeat_request",
@@ -187,7 +187,7 @@
         "reasons": [
           "canary_chain_broken"
         ],
-        "session_voucher": null
+        "live_pass": null
       }
     }
   ]

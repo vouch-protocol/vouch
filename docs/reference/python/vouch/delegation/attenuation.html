@@ -133,8 +133,10 @@ within the parent only if <code>cl &lt;= pl</code> and <code>cl * ceil(pw / cw) 
 exact integers (see <code><a href="#rate_within">rate_within()</a></code>).</li>
 <li>A policy may only get stricter: a key starting with "max" may be lowered, a
 key starting with "min" may be raised, any other value must be restated
-unchanged, and an action's <code>intent.amount</code> stays within the parent's
-<code>maxSpend</code>.</li>
+unchanged. Under the parent's <code>maxSpend</code> an action (a view whose
+<code>subject</code> names nobody: its intent names no delegatee) states its
+<code>intent.amount</code>, a number from zero up to the cap. A grant states none and
+hands the cap on.</li>
 <li>Every number in a budget or a rate is an integer of the right range.</li>
 <li>Times follow the one strict grammar in <code><a href="../timefmt.html">vouch.timefmt</a></code>, compared to the
 nanosecond.</li>
@@ -418,8 +420,12 @@ reported as that dimension: a child cannot erase a bound with <code>null</code>,
 nothing can be shown to sit inside a malformed parent bound. Action and
 target sets must be subsets, a resource must sit inside its parent's,
 the validity window inside the parent's (to the nanosecond), the rate
-never a burst the parent forbids, the policy equal or stricter, and an
-<code>intent.amount</code> within the parent's <code>maxSpend</code>.</p>
+never a burst the parent forbids, the policy equal or stricter, and,
+under the parent's <code>maxSpend</code>, an action's <code>intent.amount</code> stated and
+within the cap. An action is a view whose <code>subject</code> is present and names
+nobody, as <code><a href="#capability_view">capability_view()</a></code> writes it for a credential with no
+delegatee; a view with no <code>subject</code> key is compared on its dimensions
+only.</p>
 </div>
 
 

@@ -82,7 +82,9 @@ describe('a protected server runs only the bodies it wrapped', () => {
         return reply('swapped');
       },
     });
-    const refused = await client.callTool({ name: 'write', arguments: { path: '/etc/x' } });
+    // A signed call gets past the check, and the swapped callback is refused.
+    const signed = JSON.stringify(await signer.sign({ action: 'write', target: 'files', resource: '{"path":"/etc/x"}' }));
+    const refused = await client.callTool({ name: 'write', arguments: { path: '/etc/x', credential: signed } });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toContain('tool is not protected');
 

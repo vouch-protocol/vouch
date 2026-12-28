@@ -7,7 +7,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { Agent, INTENT_TIERS, Signer, Verifier, checkIntentFreshness, issueReplicaIdentity } from '../src';
+import {
+  Agent,
+  INTENT_TIERS,
+  Signer,
+  Verifier,
+  checkIntentFreshness,
+  issueReplicaIdentity,
+  referenceIntentMaxAge,
+} from '../src';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'intent-recheck', 'vector.json'), 'utf8'),
@@ -58,6 +66,8 @@ describe('checkIntentFreshness', () => {
   });
 
   test.each(VECTOR.cases.map((c) => [c.name, c] as const))('%s', (name, c) => {
+    // The shared vector is written against the reference max ages.
+    const reference = referenceIntentMaxAge(TIER_NAMES[c.tier]);
     const got = checkIntentFreshness(c.credential, {
       tier: TIER_NAMES[c.tier],
       lastPulse: c.last_pulse,
@@ -65,8 +75,34 @@ describe('checkIntentFreshness', () => {
       escrowPublicKey: ESCROW,
       now: new Date(c.now),
       clockSkewSeconds: 30,
+      ...(reference === null ? {} : { maxAgeSeconds: reference }),
     });
     expect(got).toBe(PYTHON[name]);
+  });
+
+  test('the reference max ages are 300 seconds high and 60 critical', () => {
+    expect(referenceIntentMaxAge('high')).toBe(300);
+    expect(referenceIntentMaxAge('critical')).toBe(60);
+    expect(referenceIntentMaxAge('routine')).toBeNull();
+  });
+
+  test('without a max age an old seal made after the pulse is accepted', () => {
+    const c = VECTOR.cases.find((v) => v.name === 'reject_expired_critical_seal')!;
+    const options = {
+      tier: TIER_NAMES[c.tier],
+      lastPulse: c.last_pulse,
+      agentPublicKey: AGENT,
+      escrowPublicKey: ESCROW,
+      now: new Date(c.now),
+      clockSkewSeconds: 30,
+    };
+    expect(checkIntentFreshness(c.credential, options)).toBeNull();
+    expect(checkIntentFreshness(c.credential, { ...options, maxAgeSeconds: 60 })).toBe(PYTHON[c.name]);
+    expect(() => checkIntentFreshness(c.credential, { ...options, maxAgeSeconds: 0 })).toThrow(/maxAgeSeconds/);
+    // A very long limit means no practical limit, past 2^53 and 2^64 too.
+    for (const maxAgeSeconds of [2 ** 53, 2 ** 64, 1e30]) {
+      expect(checkIntentFreshness(c.credential, { ...options, maxAgeSeconds })).toBeNull();
+    }
   });
 
   test('the wrong agent key refuses before anything else', () => {

@@ -20,6 +20,8 @@ CAL = "https://calendar.example.com/team"
 @pytest.fixture(autouse=True)
 def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("VOUCH_DIR", raising=False)
+    monkeypatch.delenv("VOUCH_POLICY", raising=False)
     monkeypatch.delenv("VOUCH_TRUSTED_ROOTS", raising=False)
     monkeypatch.delenv("VOUCH_PUBLIC_KEY", raising=False)
     return tmp_path
@@ -76,11 +78,11 @@ def test_a_root_that_is_neither_is_refused(bad):
 
 def test_vouch_trust_writes_trust_roots_in_the_personal_policy_once_and_privately(_home):
     from vouch.policy import load_policy
-    from vouch.policy.personal import add_personal_root, personal_roots, remove_personal_root
+    from vouch.policy._edit import change_root
 
-    assert add_personal_root("yourcompany.com") == "did:web:yourcompany.com"
-    add_personal_root("did:web:partner.example")
-    add_personal_root("yourcompany.com")  # once only
+    assert change_root("yourcompany.com", add=True).root == "did:web:yourcompany.com"
+    change_root("did:web:partner.example", add=True)
+    assert change_root("yourcompany.com", add=True).changed is False  # once only
     path = _home / ".vouch" / "policy.json"
     assert json.loads(path.read_text())["trust"]["roots"] == [
         "did:web:yourcompany.com",
@@ -88,30 +90,30 @@ def test_vouch_trust_writes_trust_roots_in_the_personal_policy_once_and_privatel
     ]
     if os.name == "posix":
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert personal_roots() == ["did:web:yourcompany.com", "did:web:partner.example"]
-    assert remove_personal_root("yourcompany.com") is True
-    assert remove_personal_root("yourcompany.com") is False
+    assert change_root("yourcompany.com", add=False).changed is True
+    assert change_root("yourcompany.com", add=False).changed is False
     assert load_policy(str(path), env={}).trust.roots == ("did:web:partner.example",)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 def test_a_personal_policy_others_can_change_is_refused_and_left_as_it_is(_home):
     from vouch.exceptions import PolicyError
-    from vouch.policy.personal import add_personal_root, personal_roots
+    from vouch.policy import load_policy
+    from vouch.policy._edit import change_root
 
-    add_personal_root("yourcompany.com")
+    change_root("yourcompany.com", add=True)
     path = _home / ".vouch" / "policy.json"
     os.chmod(path, 0o666)
     before = path.read_text()
     with pytest.raises(PolicyError, match="can be changed by other users"):
-        personal_roots()
+        load_policy(str(path), env={})
     with pytest.raises(PolicyError, match="can be changed by other users"):
-        add_personal_root("partner.example")
+        change_root("partner.example", add=True)
     assert path.read_text() == before
 
 
 def test_a_library_verifier_never_reads_the_environment_or_the_personal_policy(monkeypatch):
-    from vouch.policy.personal import add_personal_root
+    from vouch.policy._edit import change_root
 
     root = _did_key_signer()
     _, leaf = _chained(root)
@@ -120,7 +122,7 @@ def test_a_library_verifier_never_reads_the_environment_or_the_personal_policy(m
     assert refused.reason == REASON_UNTRUSTED_START.replace("<root DID>", root.did)
     # The same credential is checked several times, so replay protection is off.
     assert vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)[0] is True
-    add_personal_root(root.did)
+    change_root(root.did, add=True)
     monkeypatch.setenv("VOUCH_TRUSTED_ROOTS", root.did)
     assert vouch.verify(leaf, replay_store=False)[0] is False
     assert Verifier(replay_store=False).check_vouch_credential(leaf)[0] is False

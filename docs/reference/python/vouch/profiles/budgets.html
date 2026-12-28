@@ -83,6 +83,9 @@
                                 <a class="function" href="#BudgetVerifier.record_payment">record_payment</a>
                         </li>
                         <li>
+                                <a class="function" href="#BudgetVerifier.reset_totals">reset_totals</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#BudgetVerifier.check_and_record">check_and_record</a>
                         </li>
                 </ul>
@@ -112,9 +115,15 @@
 
 <p>A budget credential binds an agent to spending limits: per transaction, per day,
 per month, and per counterparty. The reference verifier enforces those limits
-against a running tally, and can check that an external signed payment mandate
+against a running total, and can check that an external signed payment mandate
 (for example an AP2-style mandate, or an x402 payment requirement) stays within
 the agent's budget before any money moves.</p>
+
+<p>The day's and the month's total belong to the issuer, the agent, the currency
+and the scopes, not to one credential, so a renewed budget carries them on. They
+are kept in a limit store (<code><a href="../limit_store.html">vouch.limit_store</a></code>). By default that is one
+memory store for the whole process. Give the verifier a <code>FileLimitStore</code>, or
+a store of your own, to keep them across a restart or between processes.</p>
 
 <p>This is the open primitive plus a reference verifier. The hosted
 spend-authorization gateway, metering, and billing are out of scope here.</p>
@@ -191,7 +200,13 @@ scope a payment check asks for when the caller names none.</p>
 agent the budget applies to. All limits are optional; only the ones present
 are enforced. Amounts are in the given currency's minor or major units, the
 verifier just compares numbers, so be consistent. Every amount must be a
-finite number above zero; anything else is refused here.</p>
+finite number above zero; anything else is refused here. A whole number too
+long for a JSON number is written as text, so it is signed digit for digit.</p>
+
+<p>A cap in <code>per_counterparty</code> limits that counterparty only. Anyone it does
+not name can be paid up to the other limits, so set a <code>daily</code> limit too.
+The caps count for the life of this one credential. The day's and the
+month's total carry on when the budget is renewed.</p>
 
 <p><code>scope</code> lists what the budget may be spent on (default <code>["payments"]</code>).
 Every payment check names the scope it needs, and a scope the credential
@@ -271,8 +286,8 @@ does not list is refused.</p>
     </div>
     <a class="headerlink" href="#BudgetVerifier"></a>
     
-            <div class="docstring"><p>Enforces a budget credential against a running tally of spend. In-memory
-reference: tracks spend per day, per month, per counterparty.</p>
+            <div class="docstring"><p>Enforces a budget credential against a running total of spend per day, per
+month and per counterparty.</p>
 
 <p>The verifier needs the principal's public key and the DID of the agent that
 is paying. It checks the credential's proof, that the credential's subject
@@ -280,21 +295,70 @@ is that agent, and (on every payment) that the credential is inside its
 validFrom / validUntil window. A credential that fails any of these denies
 every payment with the reason. Amounts are exact (Decimal).</p>
 
-<p>To spend, call <code><a href="#BudgetVerifier.check_and_record">check_and_record</a></code>: it checks and records under one lock,
-so two concurrent payments cannot both pass the same remaining headroom.
+<p>To spend, call <code><a href="#BudgetVerifier.check_and_record">check_and_record</a></code>: it checks and records in one step, so
+two concurrent payments cannot both pass the same remaining headroom.
 Calling <code><a href="#BudgetVerifier.check_payment">check_payment</a></code> and then <code><a href="#BudgetVerifier.record_payment">record_payment</a></code> separately leaves a
-race and is only for dry runs. The tally lives in this process only.</p>
+race and is only for dry runs.</p>
+
+<p>The totals are kept in <code>store</code>, not in this object. The total of the day
+and of the month belong to the issuer, the agent, the currency and the
+scopes, so every verifier for those shares them, a renewed budget included.
+To keep two budgets for one agent apart, give each its own scope. A cap on
+one counterparty counts for the life of one credential. With no <code>store</code>,
+all verifiers in this process share one in memory, and the totals end with
+the process. The memory store is for one process: where several processes
+pay for one agent, give each the same
+<code><a href="../limit_store.html#FileLimitStore">vouch.limit_store.FileLimitStore</a></code>. A service that takes budgets
+from principals it does not already know should pass <code>issuer_did</code>, or
+give each principal's verifiers a store of their own, so one principal
+cannot fill the store that the others use.</p>
+
+<p>Because the store keeps the totals, a new verifier starts from what was
+already spent. Code that puts earlier payments back with
+<code><a href="#BudgetVerifier.record_payment">record_payment</a></code> each time it makes a verifier would count them twice:
+take that out, or give that verifier <code>store=MemoryLimitStore()</code> (from
+<code><a href="../limit_store.html">vouch.limit_store</a></code>).</p>
+
+<p>A total the store cannot give is a refusal: <code>limit_store_unavailable</code>,
+<code>limit_store_busy</code>, <code>limit_record_unreadable</code> or <code>limit_record_full</code>.
+One record holds the totals of one agent, with the caps of each of its live
+budgets, in 1 MiB at most. That is room for several thousand live budgets
+with capped counterparties. Past it, a payment that needs more room is
+refused with <code>limit_record_full</code> until older budgets end.</p>
+
+<p>The day never goes back. After a payment counted on one day, a clock set to
+an earlier day still counts on the later one, and a budget ends by the
+later of the clock and the last payment counted. A payment refused for
+that also carries <code>clock_behind_last_payment:&lt;time&gt;</code>. It passes once the
+clock reaches that time. If the clock was ahead by mistake,
+<code><a href="#BudgetVerifier.reset_totals">reset_totals()</a></code> starts the totals again.</p>
+
+<p>A cap on one counterparty does not limit the others, so set a daily limit
+too.</p>
 
 <p>Every check names the scope the payment needs (<code>scope</code>, default
 <code>"payments"</code>) and is refused with <code>scope_not_granted:&lt;scope&gt;</code> when the
 credential's <code>scope</code> list does not include it.</p>
 
+<p>The totals are found by the issuer the credential names, so the credential
+has to be that issuer's own. Its proof must name a key of its issuer, and a
+<code>did:key</code> issuer must be the key that checked the proof. Anything else is
+refused with <code>budget_issuer_mismatch</code>. For any other kind of DID, pass
+as <code>public_key</code> the key you looked up for the credential's own issuer,
+and name that issuer in <code>issuer_did</code>.</p>
+
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
 <li><strong>credential:</strong>  The signed budget credential.</li>
-<li><strong>public_key:</strong>  The issuer's key (Ed25519 key object, Multikey string or JWK).</li>
+<li><strong>public_key:</strong>  The key of the credential's issuer (Ed25519 key object,
+Multikey string or JWK).</li>
 <li><strong>agent_did:</strong>  The DID of the agent making the payments.</li>
+<li><strong>store:</strong>  Where the totals are kept (see <code><a href="../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></code>).
+Default: one memory store for the whole process.</li>
+<li><strong>issuer_did:</strong>  The DID of the principal whose key <code>public_key</code> is. A
+credential that names another issuer is refused with
+<code>budget_issuer_mismatch</code>. Default: not checked.</li>
 </ul>
 </div>
 
@@ -302,7 +366,7 @@ credential's <code>scope</code> list does not include it.</p>
                             <div id="BudgetVerifier.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">BudgetVerifier</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">agent_did</span><span class="p">:</span> <span class="nb">str</span></span>)</span>
+        <span class="name">BudgetVerifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">agent_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -368,10 +432,50 @@ use <code><a href="#BudgetVerifier.check_and_record">check_and_record</a></code>
     </div>
     <a class="headerlink" href="#BudgetVerifier.record_payment"></a>
     
-            <div class="docstring"><p>Record a completed payment in the running tally.</p>
+            <div class="docstring"><p>Record a completed payment in the running total.</p>
+
+<p>The time of the payment (<code>now</code>, or the current time) has to fall
+inside the budget's validFrom / validUntil window, because every
+budget that shares the totals counts on from that time.</p>
 
 <p>Raises ValueError for an amount that is not a finite number above zero
-(a refund can not lower the tally).</p>
+(a refund can not lower the total) or a time outside the window, and
+<code><a href="../limit_store.html#LimitStoreError">vouch.limit_store.LimitStoreError</a></code> when the store did not take
+it.</p>
+</div>
+
+
+                            </div>
+                            <div id="BudgetVerifier.reset_totals" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">reset_totals</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#BudgetVerifier.reset_totals"></a>
+    
+            <div class="docstring"><p>Start the totals again at zero, from the current time: the day's,
+the month's and each counterparty's, for every budget that shares them
+with this one.</p>
+
+<p>This is for the person who runs the verifier. Use it when the
+computer's clock was ahead by mistake and a payment was counted at
+that time (<code>clock_behind_last_payment</code>), or when the record cannot
+be read (<code>limit_record_unreadable</code>). It forgets what was spent, so
+put that back with <code><a href="#BudgetVerifier.record_payment">record_payment</a></code> where you know it.</p>
+
+<p>The time (<code>now</code>, or the current time) has to fall inside the
+budget's validFrom / validUntil window, as for <code><a href="#BudgetVerifier.record_payment">record_payment</a></code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the credential failed its checks, so it has no totals,
+or the time is outside the window.</li>
+<li><strong><a href="../limit_store.html#LimitStoreError">vouch.limit_store.LimitStoreError</a>:</strong>  the store did not take it.</li>
+</ul>
 </div>
 
 
@@ -386,10 +490,14 @@ use <code><a href="#BudgetVerifier.check_and_record">check_and_record</a></code>
     </div>
     <a class="headerlink" href="#BudgetVerifier.check_and_record"></a>
     
-            <div class="docstring"><p>Check a payment and, if allowed, record it, atomically under one lock.</p>
+            <div class="docstring"><p>Check a payment and, if allowed, record it, in one step.</p>
 
-<p>The current time is resolved once, so the check and the record fall in
-the same day and month even across a boundary.</p>
+<p>The new total is written only if the total it was checked against is
+still there. When another payment was counted first, this one is checked
+again on the new total. A payment is allowed only once it is counted, so
+a crash can leave too much counted, never too little. The current time
+is resolved once, so the check and the record fall in the same day and
+month even across a boundary.</p>
 </div>
 
 
@@ -421,7 +529,10 @@ must equal <code>agent_did</code>, or the check is refused with <code>mandate_pa
 
 <p>A <code>payee</code> that is not a string (or an object with a string <code>id</code>) is refused
 with <code>counterparty_invalid</code>. <code>scope</code> is what the payment is for and must be
-in the budget's scope list. A malformed mandate is a denial with a reason,
+in the budget's scope list. A whole-number <code>amount</code> has to be one a JSON
+number holds digit for digit. Send a longer one as text, such as
+<code>"10000000000000000500000000"</code>; as a number it is refused with
+<code>amount_invalid</code>. A malformed mandate is a denial with a reason,
 never an exception. This checks one payment against the per-transaction and
 per-counterparty limits; it does not consult a running tally (use
 <a href="#BudgetVerifier.check_and_record">BudgetVerifier.check_and_record</a> for that).</p>

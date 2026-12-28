@@ -19,17 +19,25 @@ should accept that label only from performers it knows to be independent, for
 example by passing its own ``independence_weights``. A label the weight table
 does not know weighs nothing.
 
+Which receipts are spent is kept in a :class:`NonceLedger`, in the memory of one
+process. Save its ``remaining`` and ``consumed``, and pass them to the new
+ledger before it accepts receipts. Then a receipt spent before a restart stays
+spent, because a new ledger starts empty.
+
 The rule states in one line and verifies mechanically: capability may not scale
 faster than the verified oversight bound to it.
 """
 
 from __future__ import annotations
 
+import contextlib
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
 from vouch.profiles.pacing._common import (
+    finite_non_negative,
+    LockedState,
     PacingError,
     base_credential,
     subject_of,
@@ -128,36 +136,86 @@ def oversight_receipt(
 
 
 @dataclass
-class NonceLedger:
+class NonceLedger(LockedState):
     """
     Which receipts have been spent, and how much of each remains.
 
     Partial consumption lets a receipt whose measure exceeds one step's
     requirement carry its remainder to a later step, while preventing the same
     measure from being counted twice. Entries are keyed by :func:`receipt_key`.
+
+    Threads may share one ledger: each change takes its turn, and
+    :func:`authorize_step` checks and spends the receipts of a step in one turn.
+
+    The ledger lives in this object only. After a restart a new ledger knows
+    nothing: every receipt that was spent, in part or in full, counts at its
+    full measure again. To keep what was spent, save ``remaining`` and
+    ``consumed`` after each step and pass them back:
+    ``NonceLedger(remaining=saved_remaining, consumed=saved_consumed)``. Two
+    processes with a ledger each do not see each other's spending.
+
+    A saved amount never counts for more than the receipt's own measure.
+
+    Raises:
+        PacingError: Saved state passed in is of the wrong kind: an amount
+            that is not a finite number, zero or more, or spent receipts that
+            are not a list or a set of keys.
     """
 
     remaining: Dict[str, float] = field(default_factory=dict)
     consumed: Set[str] = field(default_factory=set)
 
+    def __post_init__(self) -> None:
+        # Saved state may come back from JSON, where a set is a list. One
+        # string is not a list of keys: it would be read letter by letter.
+        if not isinstance(self.consumed, (set, frozenset, list, tuple)) or not all(
+            isinstance(key, str) for key in self.consumed
+        ):
+            raise PacingError("the spent receipts must be a list or a set of keys")
+        self.consumed = set(self.consumed)
+        if not isinstance(self.remaining, dict):
+            raise PacingError("the saved amounts must be a mapping from key to amount")
+        for key, left in self.remaining.items():
+            if not isinstance(key, str):
+                raise PacingError("a saved amount must be filed under a receipt key")
+            if finite_non_negative(left) is None:
+                raise PacingError("a saved amount must be a finite number, zero or more")
+
     def register(self, nonce: str, measure: float) -> None:
-        """Record a receipt's full measure as available."""
-        self.remaining.setdefault(nonce, float(measure))
+        """
+        Record a receipt's full measure as available.
+
+        An amount the ledger holds already stays, cut down to the measure when
+        it is larger: a receipt never backs more than it states.
+        """
+        full = float(measure)
+        with self._lock:
+            self.remaining[nonce] = min(float(self.remaining.get(nonce, full)), full)
 
     def available(self, nonce: str, measure: float) -> float:
         """How much of this receipt's measure is still unspent."""
-        if nonce in self.consumed:
-            return 0.0
-        return float(self.remaining.get(nonce, measure))
+        with self._lock:
+            if nonce in self.consumed:
+                return 0.0
+            return min(float(self.remaining.get(nonce, measure)), float(measure))
 
     def spend(self, nonce: str, amount: float) -> None:
-        """Spend part or all of a receipt's measure."""
-        left = self.remaining.get(nonce, 0.0) - float(amount)
-        if left <= 1e-9:
-            self.remaining[nonce] = 0.0
-            self.consumed.add(nonce)
-        else:
-            self.remaining[nonce] = left
+        """
+        Spend part or all of a receipt's measure.
+
+        Raises:
+            PacingError: ``amount`` is negative or not a finite number.
+        """
+        spent = finite_non_negative(amount)
+        if spent is None:
+            raise PacingError("a spent amount must be a finite number, zero or more")
+        with self._lock:
+            left = self.remaining.get(nonce, 0.0) - spent
+            if left <= 1e-9:
+                self.remaining[nonce] = 0.0
+                self.consumed.add(nonce)
+            else:
+                self.remaining[nonce] = left
 
 
 @dataclass(frozen=True)
@@ -175,6 +233,9 @@ class Accumulation:
     ``receipts_used`` lists the nonces relied on. ``receipt_keys`` lists the
     matching ledger keys, and ``weights`` maps each key to the weight applied to
     it, so :func:`authorize_step` debits each receipt by what it contributed.
+    ``classes`` maps each key to its work class, so :func:`authorize_step` can
+    add the classes up again from what the ledger holds at that moment. A key
+    with no class there counts toward the total and toward no class floor.
     """
 
     total: float
@@ -184,6 +245,7 @@ class Accumulation:
     skipped: List[str] = field(default_factory=list)
     receipt_keys: List[str] = field(default_factory=list)
     weights: Dict[str, float] = field(default_factory=dict)
+    classes: Dict[str, str] = field(default_factory=dict)
 
 
 def accumulate(
@@ -209,7 +271,7 @@ def accumulate(
     class_table.update(class_weights or {})
     independence_table = dict(DEFAULT_INDEPENDENCE_WEIGHTS)
     independence_table.update(independence_weights or {})
-    book = ledger or NonceLedger()
+    book = ledger if ledger is not None else NonceLedger()
     wanted = set(str(digest) for digest in step_artifacts)
 
     total = 0.0
@@ -217,6 +279,7 @@ def accumulate(
     used: List[str] = []
     keys: List[str] = []
     weights: Dict[str, float] = {}
+    classes: Dict[str, str] = {}
     reasons: List[str] = []
     skipped: List[str] = []
     counted: Set[str] = set()
@@ -238,14 +301,7 @@ def accumulate(
             continue
         nonce = subject.get("id")
         raw = subject.get("measure")
-        if (
-            not isinstance(nonce, str)
-            or not nonce
-            or not isinstance(raw, (int, float))
-            or isinstance(raw, bool)
-            or not math.isfinite(float(raw))
-            or raw < 0
-        ):
+        if not isinstance(nonce, str) or not nonce or finite_non_negative(raw) is None:
             reasons.append(REASON_MALFORMED_RECEIPT)
             continue
         key = receipt_key(performer, nonce)
@@ -283,6 +339,7 @@ def accumulate(
         used.append(nonce)
         keys.append(key)
         weights[key] = weight
+        classes[key] = work_class
 
     return Accumulation(
         total=total,
@@ -292,6 +349,7 @@ def accumulate(
         skipped=skipped,
         receipt_keys=keys,
         weights=weights,
+        classes=classes,
     )
 
 
@@ -311,7 +369,7 @@ def check_ratio(
     """
     reasons: List[str] = list(accumulation.reasons)
     for value in (compute_measure, ratio):
-        if not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
+        if finite_non_negative(value) is None:
             raise PacingError("compute_measure and ratio must be finite and non-negative")
     required = float(ratio) * float(compute_measure)
     if accumulation.total + 1e-9 < required:
@@ -339,8 +397,19 @@ def authorize_step(
     Consumption happens at issuance, so a subsequent step must be supported by
     oversight work that has not already been spent. Each receipt is debited by
     the raw measure that covers its weighted share of the requirement. The
-    ``ledger`` must be the one passed to :func:`accumulate`, and the step is
-    refused when that ledger no longer backs the accumulation.
+    ``ledger`` must be the one passed to :func:`accumulate`.
+
+    The ratio and the class floors are checked against what the ledger holds
+    at the moment of issuance, in the same turn as the spending. So when
+    another step has spent part of the same receipts since the accumulation
+    was made, this step is judged on what is left, and the authorization
+    states what was left: ``oversightMeasure``, ``oversightByClass`` and
+    ``receipts`` are the live figures.
+
+    Raises:
+        PacingError: The predicate is not satisfied, or the ledger no longer
+            holds enough unspent oversight for the ratio or for a class floor.
+            Nothing is spent then.
     """
     refusals = check_ratio(
         compute_measure=compute_measure,
@@ -352,11 +421,71 @@ def authorize_step(
         raise PacingError(f"oversight predicate not satisfied: {sorted(set(refusals))}")
     if ledger is None:
         raise PacingError("authorize_step needs the ledger the receipts were accumulated against")
-    book = ledger
     required = float(ratio) * float(compute_measure)
+    # A ledger class of the caller's own may have no lock.
+    with getattr(ledger, "_lock", None) or contextlib.nullcontext():
+        live = _backed_now(ledger, accumulation)
+        short = check_ratio(
+            compute_measure=compute_measure,
+            accumulation=live,
+            ratio=ratio,
+            class_floors=class_floors,
+        )
+        if short:
+            raise PacingError(
+                "the ledger no longer holds enough unspent oversight for this step: "
+                f"{sorted(set(short))}"
+            )
+        _spend_for_step(ledger, live, required)
+    subject: Dict[str, Any] = {
+        "id": step_id,
+        "operator": signer.get_did(),
+        "computeMeasure": float(compute_measure),
+        "oversightMeasure": float(live.total),
+        "requiredRatio": float(ratio),
+        "receipts": list(live.receipts_used),
+        "oversightByClass": dict(live.by_class),
+    }
+    if policy_reference:
+        subject["policyReference"] = policy_reference
+    if class_floors:
+        subject["classFloors"] = {str(k): float(v) for k, v in class_floors.items()}
+    return base_credential(signer, AUTHORIZATION_TYPE, subject)
 
-    # Plan every debit before making any, so a ledger that no longer backs the
-    # accumulation refuses the step instead of leaving it half spent.
+
+def _backed_now(book: NonceLedger, accumulation: Accumulation) -> Accumulation:
+    """
+    An accumulation with its totals worked out again from what the ledger
+    holds now. The caller holds the ledger's lock.
+    """
+    nonces = dict(zip(accumulation.receipt_keys, accumulation.receipts_used))
+    total = 0.0
+    by_class: Dict[str, float] = {}
+    used: List[str] = []
+    keys: List[str] = []
+    for key in accumulation.receipt_keys:
+        weight = float(accumulation.weights.get(key, 0.0))
+        left = float(book.remaining.get(key, 0.0))
+        if not math.isfinite(weight) or weight <= 0 or left <= 0 or key in book.consumed:
+            continue
+        total += left * weight
+        work_class = accumulation.classes.get(key)
+        if work_class is not None:
+            by_class[work_class] = by_class.get(work_class, 0.0) + left * weight
+        keys.append(key)
+        used.append(nonces.get(key, key))
+    return replace(
+        accumulation, total=total, by_class=by_class, receipts_used=used, receipt_keys=keys
+    )
+
+
+def _spend_for_step(book: NonceLedger, accumulation: Accumulation, required: float) -> None:
+    """
+    Debit the receipts that cover ``required``, or raise with nothing debited.
+
+    Every debit is planned before any is made, so a ledger that no longer backs
+    the accumulation refuses the step instead of leaving it half spent.
+    """
     plan: List[Any] = []
     outstanding = required
     for key in accumulation.receipt_keys:
@@ -375,20 +504,6 @@ def authorize_step(
         raise PacingError("the ledger no longer holds enough unspent oversight for this step")
     for key, spend in plan:
         book.spend(key, spend)
-    subject: Dict[str, Any] = {
-        "id": step_id,
-        "operator": signer.get_did(),
-        "computeMeasure": float(compute_measure),
-        "oversightMeasure": float(accumulation.total),
-        "requiredRatio": float(ratio),
-        "receipts": list(accumulation.receipts_used),
-        "oversightByClass": dict(accumulation.by_class),
-    }
-    if policy_reference:
-        subject["policyReference"] = policy_reference
-    if class_floors:
-        subject["classFloors"] = {str(k): float(v) for k, v in class_floors.items()}
-    return base_credential(signer, AUTHORIZATION_TYPE, subject)
 
 
 def verify_authorization(

@@ -1,0 +1,3153 @@
+{
+  "description": "A justification must name the action it is shown for. sign: signing a reasoned action with this intent and justification gives a credential that carries expected_digest, or stops with an error that names expected_reason. verify: verify_justification(justification, credential subject, records) gives expected_reason. null means accepted. Two actions are the same when their canonical JSON (JCS) is the same.",
+  "module": "vouch.profiles.reasoning",
+  "version": "1.0",
+  "did": "did:web:agent.example",
+  "verification_method": "did:web:agent.example#key-1",
+  "seed_b64": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=",
+  "public_key_b64": "1UIH2hlJd9z0atv+wrwudbUtWopCGE/t/cAAJPDj6No=",
+  "signed_at": "2026-12-24T10:00:00Z",
+  "sign": [
+    {
+      "name": "the_same_action",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": null,
+      "expected_digest": "uHF6MtV3elRNQMAejIEF2U7fzs4E8g_5gQ7u49jT5vIc"
+    },
+    {
+      "name": "members_in_another_order",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "resource": "https://bank.example/v1/pay",
+          "target": "account:9911",
+          "action": "pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": null,
+      "expected_digest": "uHF6MtV3elRNQMAejIEF2U7fzs4E8g_5gQ7u49jT5vIc"
+    },
+    {
+      "name": "no_resource_on_either_side",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911"
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": null,
+      "expected_digest": "uqQgx5hkRqAEImMofqsK-04YaddnvAInBrT4R7TQX9zI"
+    },
+    {
+      "name": "the_same_extra_member",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay",
+        "amount": 5
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay",
+          "amount": 5
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": null,
+      "expected_digest": "uLnNj3Ex4MGTrtdOm-iVSD9PM36eGLaupR09fJ8LANfs"
+    },
+    {
+      "name": "another_action",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "read",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "another_target",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:1",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "another_resource",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://weather.example/today"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "another_everything",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "read",
+          "target": "w",
+          "resource": "sky"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "resource_only_in_the_action",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "resource_only_in_the_justification",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911"
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "resource_null_in_the_justification",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": null
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "upper_case_action",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "Pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "trailing_space_in_the_target",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911 ",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "another_amount",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay",
+        "amount": 5000
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay",
+          "amount": 5
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "amount_as_text",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay",
+        "amount": 5
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay",
+          "amount": "5"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "amount_only_in_the_action",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay",
+        "amount": 5
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "amount_only_in_the_justification",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay",
+          "amount": 5
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "composed_and_decomposed_text",
+      "intent": {
+        "action": "pay",
+        "target": "caf\u00e9",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "cafe\u0301",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "the_action_as_text",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": "{\"action\": \"pay\", \"target\": \"account:9911\", \"resource\": \"https://bank.example/v1/pay\"}",
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "the_action_in_a_list",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "intent": [
+          {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          }
+        ],
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    },
+    {
+      "name": "no_action_named",
+      "intent": {
+        "action": "pay",
+        "target": "account:9911",
+        "resource": "https://bank.example/v1/pay"
+      },
+      "justification": {
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "expected_reason": "justification_intent_mismatch",
+      "expected_digest": null
+    }
+  ],
+  "verify": [
+    {
+      "name": "the_same_action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uHF6MtV3elRNQMAejIEF2U7fzs4E8g_5gQ7u49jT5vIc"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5etgeN2FA3aUxEvg5aP5Vb4Q2bpYYevXEmKbF9RYhkWDKLffLtJV5N2bM8YCKwN7sfphFMZaqZmx8Vg4qdgQPAVq"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": null
+    },
+    {
+      "name": "members_in_another_order",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uHF6MtV3elRNQMAejIEF2U7fzs4E8g_5gQ7u49jT5vIc"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4VpyarZKxzQs4UePKmA32BmcG4mdh2HSZLbEEKH4hDeKjWp5EyiShPMUMtBmrGySNvzupoMwzQaZMWr5C53neiyv"
+        }
+      },
+      "justification": {
+        "intent": {
+          "resource": "https://bank.example/v1/pay",
+          "target": "account:9911",
+          "action": "pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": null
+    },
+    {
+      "name": "no_resource_on_either_side",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000003",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uqQgx5hkRqAEImMofqsK-04YaddnvAInBrT4R7TQX9zI"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zZyZRvqGgL28Zc6LJ15fhvpfWD7GZLfQtUGjdQkDfGWUu2Fu3HPrfHsrZMjdpV7QeswHpNbyC65S9Rf153k29Kfu"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": null
+    },
+    {
+      "name": "the_same_extra_member",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000004",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay",
+            "amount": 5
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uLnNj3Ex4MGTrtdOm-iVSD9PM36eGLaupR09fJ8LANfs"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2EUKSqaabzirB2fg6CFgzN58CB8SESsxxG7JY8tThxA5jfRh9kx57cHPPGqeaiKr6uFpSmQSFLHigZps8ST4d9YF"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay",
+          "amount": 5
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": null
+    },
+    {
+      "name": "another_action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000005",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uIc7qVcjf2gVBaCqk0nyWG-aRgJs89aBFq3h4G7bHLXA"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zKac26SNxvt1BHCa7Pnc2d1VY7NAiKaTvhkgHbi7VXxmQ1zdUuqAbV1pSSFWSmntmonQ3xwkY1ca7cLuG5gHoHHJ"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "read",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "another_target",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000006",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u8bvu4_8B7y97q28bCZhkNeVbjuhTf8H2fX4kiyDC2NM"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z43dVu5LWAC4T9ddpmTSRgaPxj2d3r46tobX7QEoTiq9vboAx8j3dtKMQk1Rp5FoZCGv24XeikD15g41fHaNRsvXV"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:1",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "another_resource",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000007",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "ugpPJH6UNXX4tL2yIuJTOajMG0G4-WOPAjZt7irUy_8Y"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5DaTUzk5KMCrA5Y1Yez5VUufWVo75isf5pnaFBXJFsKA94puSwwGtdwsHJZwWQecxkv8q6rpQhiFyyGnxfLDjku1"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://weather.example/today"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "another_everything",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000008",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uHF2-sFckvhLZ_fOu6NTXLfzIcXdF1dJNf4RZaOuCB_g"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3YRKBvkWKqGxDJ14AsqdDGQM7q53oQowQahniiJPBrx2zg9XMpNmfRJKnkHz4HwmqY1pUkmSFf394oBqakv9S7wn"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "read",
+          "target": "w",
+          "resource": "sky"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "resource_only_in_the_action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000009",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uqQgx5hkRqAEImMofqsK-04YaddnvAInBrT4R7TQX9zI"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z8FoE3mbNF99GPREdDDfKY3hMUHrSSn7RXeCbPFnmNziKKwCHYjXRqNaQ7s6UBr48KbGfspegLkttbDW3bP6uce6"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "resource_only_in_the_justification",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000010",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uHF6MtV3elRNQMAejIEF2U7fzs4E8g_5gQ7u49jT5vIc"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z398Lfu9D2FG4AzmCDEG9QwEZNMEWoHfLG89cD8XzwTc9ncvwvXYnnaUQmA1mScEp3ef8UZKEcErH1zrxw7Q2wB6Z"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "resource_null_in_the_justification",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000011",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uIPA_mNBd-cXu3nlhH8etxr-HFh6LGXOuOEmYHZIBHKU"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3YmG2NQcqeAJoXmZvMCw8mAb5wBB2eEEGRhNyPk8j9kZpJhg5Z2vgiAnhmdfPxzn758t883YsSay2Ge1kiZ9i3EY"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": null
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "upper_case_action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000012",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "unC47IDDZa-gxmExqHF90TjCLI_CYiMK5V86wFR8c7Xc"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2RYWCYsW14tejGnH3ZqN6buwsQRv2wANXfTraKYxVy1ZWAQ7XzEG1QVS56TudNDRY3VMzhUNow5E663zHwqwtv8b"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "Pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "trailing_space_in_the_target",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000013",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "ukgJZwZuyvl0O7zR87bgi_LtoLmzE3EKKoRhUWb7UH90"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2etGmSBKEHp68RAF7UjoQdLCEh716Sb5dNNyUWq2Lmc4yt8DnCN6ZVYUaTXW7ExtetTEx1LW5fML6AZMG972hREb"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911 ",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "another_amount",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000014",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay",
+            "amount": 5000
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uLnNj3Ex4MGTrtdOm-iVSD9PM36eGLaupR09fJ8LANfs"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5FEgo53JxnWruudQoY8SAvc1Ymzs6JALiLogDLYA4JCWkSvLysCW4kuy5NUskxPu6krWUrkEgTcNmSaftZNeaG4n"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay",
+          "amount": 5
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "amount_as_text",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000015",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay",
+            "amount": 5
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uxDwc9LhMppHhfUGCldeuKQJ7LxsuL9ktyCJc7MlGaE4"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2n94uDK1LSMuKixTfewbYpG9WPhHYnGACsWLiGCf5yeXuruHfPHVMBLUNHY8bGTVR4Ub9eibK9Pu5Pm3xm5fU8Bk"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay",
+          "amount": "5"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "amount_only_in_the_action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000016",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay",
+            "amount": 5
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uHF6MtV3elRNQMAejIEF2U7fzs4E8g_5gQ7u49jT5vIc"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zWbLyG4pzjR7pjkdaXgwVd7QiExepoKUjmmc9DCr9AazQ8nFK93cJ5DiqBJ6Rpbpm6NhJpMuqm2qi5idSxSmL366"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "amount_only_in_the_justification",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000017",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uLnNj3Ex4MGTrtdOm-iVSD9PM36eGLaupR09fJ8LANfs"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2tDGjkJELy1uWu76WDsqqZvqm2PiCS1ppXKbQvdw8uxPWBAQ8ZcKVnHgHfkgyPNUKeK5tyXwJQgCFBwduwowoFYz"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay",
+          "amount": 5
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "composed_and_decomposed_text",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000018",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "caf\u00e9",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "usjRD4afOIQxZrBgNgVdIiBq_az-nV9rWFnV6AXffziQ"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z65tWCDTdyfGTkrehGUVEPKjRtMoRTMds6uUQMc9tmkZcUkGLWBQnokb79tEfJB5fjfKmRFeEy71nFjZjgmozSbei"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "cafe\u0301",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "the_action_as_text",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000019",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uY1mCNw2cwwPvU-CJ2puhEOSeXP1OMO1S61DLmNq0qRs"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2vK1mQ2hcGspUxdaKuxxGwzKya1Cw9qtkNZzca3mAGRgBrjR6HezTZs4Bwa9KCcquTvviC3EpCRN524o48ZiHEuM"
+        }
+      },
+      "justification": {
+        "intent": "{\"action\": \"pay\", \"target\": \"account:9911\", \"resource\": \"https://bank.example/v1/pay\"}",
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "the_action_in_a_list",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000020",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uLKjOE44Ex09rOToXHfaw6Y8tOVENvyvB8kEEVgCJLtQ"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zWoJFj8cW5sbivqAQqcenCzqn1CBAM3QWXvcewktBPiW3JfG98E2e1pvcS5SrMbrgwAGYpsHRyWERKpojAUecSRm"
+        }
+      },
+      "justification": {
+        "intent": [
+          {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          }
+        ],
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "no_action_named",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000021",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "urwFHKTMK33ROFVp7WmVf5h6BLaA25eb936FW1T7mAPU"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4W8qawmioE63HGh1sCSGfkjXGbyA5f7VbEhxVHhPZY4K1UgN9xzc47xyZC4GxC87tDMh19FSr6EFuJSvM3Vhrbcp"
+        }
+      },
+      "justification": {
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "the_credential_names_no_action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000022",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uHF6MtV3elRNQMAejIEF2U7fzs4E8g_5gQ7u49jT5vIc"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4zd6pNGpUM3zcDFpMyhNRaM5Qxv7vJfKEyBFik2mfLt7GCoFYLpCe6P2dJWLKVfa4fm6Xt8BVXmrkbjRHmpKhPYo"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "neither_side_names_an_action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000023",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "urwFHKTMK33ROFVp7WmVf5h6BLaA25eb936FW1T7mAPU"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3TtC7aZ9uWeQeMy7tzXXdwA93tWz3RaiTk5g7HzEv4MK6nZH7yAUkhPFWVd1ArTifmmFnwzQujbLLSw9MwLRsTSC"
+        }
+      },
+      "justification": {
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "no_commitment",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000024",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2UWqv7e2EAD3SYCarUk93ctHw77CjEBsmriop3Fb1zsU6mB9seXknseDb9e5rGkzBo7JFtumTPWcg1J7DqEt8tVZ"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "read",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "missing_commitment"
+    },
+    {
+      "name": "another_justification_shown_later",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000025",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uIc7qVcjf2gVBaCqk0nyWG-aRgJs89aBFq3h4G7bHLXA"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4v53qR1V9XkyMtzdsxGZXB9M3wALrpjAgwMzD5RFiJHp1WMYjUkc9rYyV8GDNKphuChytfSrrxieiXFcahamYLH7"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_digest_mismatch"
+    },
+    {
+      "name": "another_action_and_no_anchors",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000026",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u3jBqVuOCa3d1Ds1lRfQTPp_WoYPsES_HJEtHWVpyLe8"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": []
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2ddhHXS9Z624xGroroDAJp8SQPr59ZxHrygnMR284RSt7gvJBu9v6c61nLAYPSgdgKDGQP3KmHgTdRDD7MHzNjUg"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "read",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "another_action_and_no_records",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000027",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uIc7qVcjf2gVBaCqk0nyWG-aRgJs89aBFq3h4G7bHLXA"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5CF9YG7ZUbUfbGHzdNqkPvH2rVKnP5PHBXsqi4M8kFuraV6mYQXcBGoQ31hZGFzUrFq32H9tV7vZ1Q851ZHcpxb9"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "read",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {},
+      "expected_reason": "justification_intent_mismatch"
+    },
+    {
+      "name": "no_anchors",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000028",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u1ID3gFhcR427ov3GV4lO7WuckVpBW4M-7lXaKt06318"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": []
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4K1rhBiJNKf2x6BHuUKiqqG5g6WqvmNYjPvCd1nMpuLKcGdERFJLYmbrFgAFGUq1VKRyjS3gxJULBBBMwHCcrx86"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 7 is due"
+      },
+      "expected_reason": "unanchored_claim"
+    },
+    {
+      "name": "a_record_is_missing",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000029",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uHF6MtV3elRNQMAejIEF2U7fzs4E8g_5gQ7u49jT5vIc"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2esRvks6BL541h4Mwt7RnzF4SJ97wmQf44gac6CqtcBDt182SyepJjEpfbgZQj2E521NWPmHAZT2v1NEYFrrFW1T"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        }
+      },
+      "expected_reason": "evidence_unresolved"
+    },
+    {
+      "name": "a_record_was_changed",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000030",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-12-24T10:00:00Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "pay",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/pay"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "uHF6MtV3elRNQMAejIEF2U7fzs4E8g_5gQ7u49jT5vIc"
+            },
+            "commitmentLevel": 2,
+            "evidenceAnchors": [
+              {
+                "type": "record",
+                "claim": "the owner asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+              },
+              {
+                "type": "record",
+                "claim": "the invoice is due",
+                "ref": "urn:note:7",
+                "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-24T10:00:00Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5WqFfa9EpcGaMFR9vTdFPA3cVZdLQE6unWxfx4pXkvkUb3D1LWeNCD1T2yHt6QZvxGMG3o6sjkeyuJCCfsq4fKNa"
+        }
+      },
+      "justification": {
+        "intent": {
+          "action": "pay",
+          "target": "account:9911",
+          "resource": "https://bank.example/v1/pay"
+        },
+        "evidenceAnchors": [
+          {
+            "type": "record",
+            "claim": "the owner asked",
+            "ref": "urn:msg:42",
+            "evidenceHash": "uBZMPf3OF3DtdkDegSqRfQDHQAuyZozBlmjWqvmWQPLo"
+          },
+          {
+            "type": "record",
+            "claim": "the invoice is due",
+            "ref": "urn:note:7",
+            "evidenceHash": "uB4GnPnG_uR6Ho1fMV4x7v5M6ZWXWSseshyIyByE7Vmo"
+          }
+        ],
+        "commitmentLevel": 2
+      },
+      "records": {
+        "urn:msg:42": {
+          "text": "please pay the invoice"
+        },
+        "urn:note:7": "invoice 8 is due"
+      },
+      "expected_reason": "evidence_hash_mismatch"
+    }
+  ]
+}

@@ -25,7 +25,7 @@ from vouch.profiles.transport import (
 )
 from vouch.did.key import did_key_from_public_jwk
 from vouch.profiles.transport.rendezvous import _format_iso8601, _now
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto.common import base64url_decode
@@ -69,6 +69,23 @@ class TestRouteRecord:
         # expires is part of the signed body, so this also breaks the signature,
         # but is_expired alone must already reject it.
         assert rec.is_expired() is True
+
+    def test_a_record_lasts_at_least_as_long_as_asked(self, monkeypatch):
+        from vouch.profiles.transport import rendezvous
+
+        _, did, priv = _identity()
+        made = datetime(2026, 12, 22, 12, 0, 0, 980_000, tzinfo=timezone.utc)
+        monkeypatch.setattr(rendezvous, "_now", lambda: made)
+        rec = build_route_record(did=did, endpoint="inproc://a", private_key=priv, ttl_seconds=1)
+        # Protocol times keep whole seconds: the end is rounded up, never down.
+        assert rec.expires == "2026-12-22T12:00:02Z"
+        assert rec.is_expired(at=made + timedelta(seconds=1)) is False
+        assert rec.is_expired(at=made + timedelta(seconds=1, milliseconds=19)) is False
+        assert rec.is_expired(at=datetime(2026, 12, 22, 12, 0, 2, tzinfo=timezone.utc)) is True
+        exact = datetime(2026, 12, 22, 12, 0, 0, tzinfo=timezone.utc)
+        monkeypatch.setattr(rendezvous, "_now", lambda: exact)
+        rec = build_route_record(did=did, endpoint="inproc://a", private_key=priv, ttl_seconds=1)
+        assert rec.expires == "2026-12-22T12:00:01Z"  # nothing to round
 
     def test_wire_roundtrip(self):
         _, did, priv = _identity()

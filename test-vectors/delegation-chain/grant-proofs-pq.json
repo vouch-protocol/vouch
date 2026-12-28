@@ -229,7 +229,7 @@
     },
     {
       "name": "set_grant_ml_member_bad_key_unknown",
-      "note": "no ML-DSA key known and post-quantum not required: the Ed25519 member decides",
+      "note": "every proof on a grant verifies with a key the verifier knows, so an unknown ML-DSA key refuses it",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
@@ -335,7 +335,7 @@
           "proofValue": "z3qrfbBE8zKVmmYEFZxy9QVdUJU8mefwGsr7rYNBowKC7rFc17dFGqckwRKd3ZvxDZyQAAXLofDoJdzAAs6cx7oYF"
         }
       },
-      "expected": null
+      "expected": "delegation_signature_invalid"
     },
     {
       "name": "set_grant_post_quantum_required",

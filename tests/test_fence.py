@@ -250,7 +250,7 @@ def test_any_grant_touching_the_key_store_is_refused(layout, relative):
     policy = fence.FencePolicy(
         workspace=str(layout.workspace), read_only=(str(layout.home / relative),)
     )
-    with pytest.raises(fence.FenceError, match="inside the fence"):
+    with pytest.raises(fence.FenceError, match="(in|out)side the fence"):
         fence.plan_fence([sys.executable], policy)
 
 
@@ -288,6 +288,84 @@ def test_extra_protected_paths_are_honoured(layout):
         protect=(str(layout.outside / "secret.txt"),),
     )
     with pytest.raises(fence.FenceError, match="inside the fence"):
+        fence.plan_fence([sys.executable], policy)
+
+
+@pytest.mark.parametrize("name", ["VOUCH_DIR", "VOUCH_KEY"])
+def test_keys_kept_in_the_workspace_are_protected_too(layout, monkeypatch, name):
+    keys = layout.workspace / "id" / "keys"
+    keys.mkdir(parents=True)
+    (keys / "agent.json").write_text("PRIVATE-KEY-MATERIAL")
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    fence.plan_fence([sys.executable], policy)
+    monkeypatch.chdir(layout.workspace)
+    monkeypatch.setenv(name, "id" if name == "VOUCH_DIR" else "id/keys/agent.json")
+    refused = pytest.raises(fence.FenceError, match="inside the fence, where the agent can read it")
+    with refused:
+        fence.plan_fence([sys.executable], policy)
+    # The same when a launcher gives this agent settings of its own.
+    settings = {name: os.environ[name]}
+    monkeypatch.delenv(name)
+    fence.plan_fence([sys.executable], policy)
+    with refused:
+        fence.plan_fence([sys.executable], policy, env=settings)
+    with refused:
+        fence.run_fenced([sys.executable, "-c", ""], policy, env=settings, allow_unfenced=True)
+
+
+@pytest.mark.parametrize("name", ["VOUCH_DIR", "VOUCH_KEY", "HOME"])
+def test_a_setting_that_the_agent_reads_from_the_workspace(layout, monkeypatch, name):
+    """Started from the folder above, where the same words name nothing."""
+    keys = layout.workspace / "id" / ".vouch" / "keys"
+    keys.mkdir(parents=True)
+    (keys / "agent.json").write_text("PRIVATE-KEY-MATERIAL")
+    words = {
+        "VOUCH_DIR": "id/.vouch",
+        "VOUCH_KEY": "id/.vouch/keys/agent.json",
+        "HOME": str(layout.workspace / "id"),
+    }
+    policy = fence.FencePolicy(workspace=layout.workspace.name, read_execute=PYTHON_PATHS)
+    monkeypatch.chdir(layout.workspace.parent)
+    fence.plan_fence([sys.executable], policy, env={**os.environ, "VOUCH_DIR": "not-there"})
+    refused = pytest.raises(fence.FenceError, match="inside the fence, where the agent can read it")
+    with refused:
+        fence.plan_fence([sys.executable], policy, env={**os.environ, name: words[name]})
+    # The workspace is the launcher's word, whatever home the agent has.
+    monkeypatch.setenv("HOME", str(layout.workspace.parent))
+    policy = fence.FencePolicy(workspace=f"~/{layout.workspace.name}", read_execute=PYTHON_PATHS)
+    settings = {**os.environ, "HOME": str(layout.outside), name: words[name]}
+    with refused:
+        fence.plan_fence([sys.executable], policy, env=settings)
+
+
+def test_an_agent_may_have_a_home_of_its_own_in_the_workspace(layout):
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    for home in (layout.workspace, layout.workspace / ".agent-home"):
+        env = {**os.environ, "HOME": str(home)}
+        fence.plan_fence([sys.executable], policy, env=env)
+        # What an agent leaves there that only looks for an identity.
+        for name in ("keys", "logs"):
+            (home / ".vouch" / name).mkdir(parents=True)
+        (home / ".vouch" / "logs" / "calls.jsonl").write_text("{}")
+        fence.plan_fence([sys.executable], policy, env=env)
+        (home / ".vouch" / "keys" / "mine.json").write_text("{}")
+        with pytest.raises(fence.FenceError, match="inside the fence"):
+            fence.plan_fence([sys.executable], policy, env=env)
+        shutil.rmtree(home / ".vouch")
+
+
+def test_a_key_folder_that_is_a_link_into_the_workspace(layout):
+    (layout.home / ".vouch" / "keys").rename(layout.workspace / "mine")
+    (layout.home / ".vouch" / "keys").symlink_to(layout.workspace / "mine")
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    with pytest.raises(fence.FenceError, match="mine inside the fence"):
+        fence.plan_fence([sys.executable], policy)
+
+
+def test_a_workspace_in_the_folder_of_the_keys_is_told_what_is_wrong(layout, monkeypatch):
+    monkeypatch.setenv("VOUCH_DIR", str(layout.root))
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    with pytest.raises(fence.FenceError, match="choose a folder that is not in there"):
         fence.plan_fence([sys.executable], policy)
 
 

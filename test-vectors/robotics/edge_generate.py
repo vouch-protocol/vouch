@@ -59,10 +59,13 @@ def main():
     seeds = {p.did: s for p, s in ((a, 0x61), (bb, 0x62), (c, 0x63), (auth, 0x64))}
     cases = []
 
-    def add(name, fn, params, expect, seed=None):
+    def add(name, fn, params, expect, seed=None, json_number_grammar=False):
         case = {"name": name, "fn": fn, "params": params, "expect": expect}
         if seed is not None:
             case["seed"] = seed
+        if json_number_grammar:
+            # The case needs a JSON reader that keeps 9.0 apart from 9.
+            case["jsonNumberGrammar"] = True
         cases.append(case)
 
     def build(name, fn, party, params, py_cred):
@@ -1740,6 +1743,29 @@ def main():
             params,
             quorum_trust.preserves_or_narrows(base_old, reissued, authority_did=authority_did),
         )
+    # A whole number past 2^53 - 1 never equals a float: the float may round.
+    big_old = dict(copy.deepcopy(base_old))
+    big_old["credentialSubject"] = dict(base_old["credentialSubject"], maxEpochGap=2**53 + 3)
+    for label, value, want in (
+        ("a float in place of a whole number past 2^53 - 1", 9007199254740996.0, False),
+        ("a float equal to a safe whole number", None, True),
+    ):
+        old_c = big_old
+        if value is None:
+            old_c = dict(copy.deepcopy(base_old))
+            old_c["credentialSubject"] = dict(base_old["credentialSubject"], maxEpochGap=12)
+            value = 12.0
+        new_c = dict(copy.deepcopy(old_c), id="urn:mission:2")
+        new_c["credentialSubject"] = dict(old_c["credentialSubject"], maxEpochGap=value)
+        got = quorum_trust.preserves_or_narrows(old_c, new_c)
+        assert got is want, (label, got)
+        add(
+            f"preserves or narrows, {label}",
+            "preserves_or_narrows",
+            {"original": old_c, "reissued": new_c},
+            got,
+            json_number_grammar=True,
+        )
 
     # --- integers: no integer beyond +-(2^53 - 1) (L6) ----------------------------
     add(
@@ -1757,8 +1783,9 @@ def main():
     add(
         "epoch acceptable refuses an integral float (9.0)",
         "epoch_acceptable",
-        {"epoch": 9.0, "verifierEpoch": 10, "seenEpoch": None, "jsonNumberGrammar": True},
+        {"epoch": 9.0, "verifierEpoch": 10, "seenEpoch": None},
         freshness.epoch_acceptable(9.0, verifier_epoch=10, tier="critical"),
+        json_number_grammar=True,
     )
 
     # --- integrity chain against the verifier's last head (L11) -------------------

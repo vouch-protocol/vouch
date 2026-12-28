@@ -41,7 +41,7 @@ VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
 
 VC_TYPE = "VerifiableCredential"
 VOUCH_CREDENTIAL_TYPE = "VouchCredential"
-SESSION_VOUCHER_TYPE = "SessionVoucher"
+LIVE_PASS_TYPE = "LivePass"
 
 PROTOCOL_VERSION = "1.0"
 
@@ -141,9 +141,9 @@ def _micro(moment: datetime) -> str:
     )
 
 
-def build_session_voucher(
+def build_live_pass(
     subject_did: str,
-    validator_dids: List[str],
+    vitals_dids: List[str],
     *,
     decay_lambda: float,
     initial_trust: float,
@@ -152,39 +152,39 @@ def build_session_voucher(
     valid_seconds: int = 60,
     authority_epoch: Optional[int] = None,
     issued_at: Optional[datetime] = None,
-    voucher_id: Optional[str] = None,
+    live_pass_id: Optional[str] = None,
     authority: Optional[Dict[str, Any]] = None,
     session_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Construct an unsigned SessionVoucher credential (Specification §11.4).
-    Each validator in `validator_dids` signs it with `sign_session_voucher`:
+    Construct an unsigned LivePass credential (Specification §11.4).
+    Each vitals service in `vitals_dids` signs it with `sign_live_pass`:
     alone (one proof), or with `co_sign=True` adding its proof to the ones
-    already there, for an M-of-N voucher. A verifier MUST reject a voucher
-    that carries no proof it can verify, and a voucher whose subject is one
+    already there, for an M-of-N live pass. A verifier MUST reject a live pass
+    that carries no proof it can verify, and a live pass whose subject is one
     of its own issuers (an agent cannot vouch for itself).
 
-    When `authority_epoch` is supplied, the voucher records the authority-state
+    When `authority_epoch` is supplied, the live pass records the authority-state
     epoch it was minted under (Authority Freshness, `vouch.status.authority`). A
     verifier compares it against the highest epoch it has seen and collapses the
     freshness window on a stale epoch. Omitting it keeps the pre-Authority-
     Freshness wire shape unchanged.
 
-    `issued_at` overrides the issuance time (default: now, UTC). Validators
-    running on an injected clock pass it so the voucher window matches that
+    `issued_at` overrides the issuance time (default: now, UTC). Vitals services
+    running on an injected clock pass it so the live pass window matches that
     clock.
 
-    `voucher_id` overrides the random `id`. Validators of a quorum run apart
-    pass `quorum_voucher_id(...)`, so each builds the same voucher body.
+    `live_pass_id` overrides the random `id`. Vitals services of a quorum run apart
+    pass `quorum_live_pass_id(...)`, so each builds the same live pass body.
 
     `authority` records a verified AuthorityState: {"digest", "epoch",
     "status", "issuer", "valid_until"} (all required; `valid_until` a
-    datetime). The voucher then carries `authorityStateDigest`,
+    datetime). The live pass then carries `authorityStateDigest`,
     `authorityEpoch`, `authorityStatus` and `authorityIssuer` (all four or
-    none), and its validUntil is no later than the state's. A validator fills
+    none), and its validUntil is no later than the state's. A vitals service fills
     it only from a state it verified itself, never from what an agent says.
 
-    `session_id` records the heartbeat session the voucher renews
+    `session_id` records the heartbeat session the live pass renews
     (`sessionId`), so a verifier can see two sessions of one agent overlap.
     """
     check_valid_seconds(valid_seconds)
@@ -235,28 +235,28 @@ def build_session_voucher(
         subject["sessionId"] = session_id
     return {
         "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "id": voucher_id if voucher_id is not None else _new_uuid_urn(),
-        "type": [VC_TYPE, SESSION_VOUCHER_TYPE],
-        "issuer": validator_dids,
+        "id": live_pass_id if live_pass_id is not None else _new_uuid_urn(),
+        "type": [VC_TYPE, LIVE_PASS_TYPE],
+        "issuer": vitals_dids,
         "validFrom": _iso(issued_at),
         "validUntil": _iso(expires_at),
         "credentialSubject": subject,
     }
 
 
-def quorum_voucher_id(heartbeat_digest: str, validator_dids: List[str]) -> str:
+def quorum_live_pass_id(heartbeat_digest: str, vitals_dids: List[str]) -> str:
     """
-    The `id` every validator of a quorum gives the voucher for one heartbeat.
+    The `id` every vitals service of a quorum gives the live pass for one heartbeat.
 
     It is a UUID URN made from SHA-256 over the JCS form of
-    {"heartbeat": <heartbeat content digest>, "validators": <sorted DIDs>},
+    {"heartbeat": <heartbeat content digest>, "vitals services": <sorted DIDs>},
     with the RFC 9562 version 8 (custom) and variant bits set. The heartbeat
     content digest is `HeartbeatRequest.content_digest()`: everything the
     heartbeat reports except when it was sent, so a resend gets the same id.
-    Each validator computes it alone and gets the same answer.
+    Each vitals service computes it alone and gets the same answer.
 
     Raises:
-      ValueError: the digest is not a string or no validator is named.
+      ValueError: the digest is not a string or no vitals service is named.
     """
     import hashlib
 
@@ -264,49 +264,49 @@ def quorum_voucher_id(heartbeat_digest: str, validator_dids: List[str]) -> str:
 
     if not isinstance(heartbeat_digest, str) or not heartbeat_digest:
         raise ValueError("heartbeat_digest must be a non-empty string")
-    members = sorted(set(validator_dids))
+    members = sorted(set(vitals_dids))
     if not members or not all(isinstance(d, str) and d for d in members):
-        raise ValueError("validator_dids must name at least one validator DID")
-    material = jcs.canonicalize({"heartbeat": heartbeat_digest, "validators": members})
+        raise ValueError("vitals_dids must name at least one vitals service DID")
+    material = jcs.canonicalize({"heartbeat": heartbeat_digest, "vitals": members})
     raw = bytearray(hashlib.sha256(material).digest()[:16])
     raw[6] = (raw[6] & 0x0F) | 0x80  # version 8: custom
     raw[8] = (raw[8] & 0x3F) | 0x80  # RFC 9562 variant
     return f"urn:uuid:{uuid.UUID(bytes=bytes(raw))}"
 
 
-def sign_session_voucher(
-    voucher: Dict[str, Any], signer: Any, *, co_sign: bool = False
+def sign_live_pass(
+    live_pass: Dict[str, Any], signer: Any, *, co_sign: bool = False
 ) -> Dict[str, Any]:
     """
-    Sign a SessionVoucher with one validator's `eddsa-jcs-2022` proof.
+    Sign a LivePass with one vitals service's `eddsa-jcs-2022` proof.
 
-    The signer's DID must be one of the voucher's issuers. The input is not
+    The signer's DID must be one of the live pass's issuers. The input is not
     modified; a new dict is returned.
 
-    By default the new proof replaces any proof the voucher already carried.
+    By default the new proof replaces any proof the live pass already carried.
     With `co_sign=True` it is added to them instead (a proof set: every proof
-    signs the voucher without its proofs), so the approving validators of a
-    quorum each add their own proof to one voucher. A proof this signer made
+    signs the live pass without its proofs), so the approving vitals services of a
+    quorum each add their own proof to one live pass. A proof this signer made
     before is replaced, so signing twice never counts twice. A verifier
-    checks one proof with `vouch.heartbeat.voucher.verify_session_voucher` and M of N
-    with `vouch.heartbeat.voucher.verify_session_voucher_quorum`.
+    checks one proof with `vouch.heartbeat.live_pass.verify_live_pass` and M of N
+    with `vouch.heartbeat.live_pass.verify_live_pass_quorum`.
     """
     from vouch.crypto import data_integrity
 
-    issuers = voucher.get("issuer")
+    issuers = live_pass.get("issuer")
     issuer_list = issuers if isinstance(issuers, list) else [issuers]
     if signer.did not in issuer_list:
-        raise ValueError(f"signer {signer.did!r} is not an issuer of this voucher")
+        raise ValueError(f"signer {signer.did!r} is not an issuer of this live pass")
     key = getattr(signer, "_raw_priv", None) or getattr(signer, "_sign_func", None)
     if key is None:
         raise ValueError("signer cannot sign: no private key or sign callback available")
-    unsigned = {k: v for k, v in voucher.items() if k != "proof"}
+    unsigned = {k: v for k, v in live_pass.items() if k != "proof"}
     proof = data_integrity.build_proof(unsigned, key, signer.verification_method_id())
     signed = dict(unsigned)
     if not co_sign:
         signed["proof"] = proof
         return signed
-    existing = voucher.get("proof")
+    existing = live_pass.get("proof")
     if existing is None:
         earlier: List[Any] = []
     elif isinstance(existing, list):
@@ -500,21 +500,38 @@ class Credential:
         *,
         allow_did_resolution: bool = True,
         trusted_roots: Optional[Any] = None,
+        trusted_root: Optional[Any] = None,
     ) -> Tuple[bool, Optional[CredentialPassport]]:
         """Verify this credential.
 
         With ``public_key`` it verifies offline against that key. Without it,
         the issuer key is resolved from trusted roots, ``did:web``, or
         ``did:key`` (set ``allow_did_resolution=False`` to forbid the network).
-        ``trusted_roots`` names the trusted starting points of a delegation
-        chain, as for :func:`vouch.verify` (when omitted there are none).
+        ``trusted_root`` says who you trust to start a delegation chain, as
+        for :func:`vouch.verify`: one DID, a list of DIDs, or a
+        ``{did: key}`` map (when omitted there are none, and an empty list
+        trusts nobody). ``trusted_roots`` is its earlier name and means the
+        same. Give one of the two: both in one call is a ``TypeError``.
         Returns ``(is_valid, CredentialPassport | None)``.
+
+        Which signatures: the key here is an Ed25519 key, and the Ed25519
+        signature is always checked. This call takes no ML-DSA-44 or SLH-DSA
+        key. A credential that carries one of those signatures is checked
+        with the key its issuer's DID document publishes. To give that key
+        yourself, use :func:`vouch.verify` (``mldsa44_public_key``,
+        ``slhdsa128_public_key``).
+
+        Raises:
+          TypeError: ``trusted_root`` and ``trusted_roots`` are both given.
+          vouch.verifier.MissingMLDSA44KeyError: ``public_key`` is given and
+            the credential carries a post-quantum signature.
         """
         return verify(
             self._cred,
             public_key=public_key,
             allow_did_resolution=allow_did_resolution,
             trusted_roots=trusted_roots,
+            trusted_root=trusted_root,
         )
 
     # -- serialization --------------------------------------------------------

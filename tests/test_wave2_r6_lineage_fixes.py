@@ -3,15 +3,15 @@
 Each test here fails on the behaviour before round 6:
 
 - an honest agent that starts again without its lineage file is never
-  frozen: two "genesis" openings are no proof, the validator answers with its
+  frozen: two "genesis" openings are no proof, the vitals service answers with its
   chain head, and the scheduler follows it;
-- a key copy that reached a validator first is reported to the genuine agent
+- a key copy that reached a vitals service first is reported to the genuine agent
   (`HeartbeatKeyCopySuspected`);
 - a single-mode scheduler recovers after a lineage refusal (openings ride on
   resends);
 - junk pushes never keep a valid AuthorityState out;
 - an empty trusted-authority list is a configuration error;
-- equivocation proofs past the 16th, the journal, frozen keys, voucher
+- equivocation proofs past the 16th, the journal, frozen keys, live_pass
   epochs, chain members without a key, lineage growth, replica grants,
   payee spellings and the seed reveal.
 """
@@ -39,7 +39,7 @@ from vouch.heartbeat.session import (
     HeartbeatSession,
 )
 from vouch.heartbeat.scheduler import HeartbeatScheduler
-from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.vitals import HeartbeatVitals
 from vouch.heartbeat.lineage import (
     MAX_PROOFS_CHECKED,
     AgentLineageStore,
@@ -74,15 +74,15 @@ def did_key_signer() -> Signer:
     )
 
 
-def single(validator: HeartbeatValidator, signer: Signer):
-    from vouch.servers.validator.server import _normalize
-    from vouch.credential import sign_session_voucher
+def single(vitals: HeartbeatVitals, signer: Signer):
+    from vouch.servers.vitals.server import _normalize
+    from vouch.credential import sign_live_pass
 
     async def submit(request: HeartbeatRequest) -> Any:
-        result = validator.validate(request.to_dict())
+        result = vitals.validate(request.to_dict())
         out = _normalize(result)
         if result.ok:
-            out["session_voucher"] = sign_session_voucher(result.session_voucher, signer)
+            out["live_pass"] = sign_live_pass(result.live_pass, signer)
         return out
 
     return submit
@@ -105,8 +105,8 @@ def scheduler_for(session: HeartbeatSession, submit: Any, clock: Clock) -> Heart
     )
 
 
-def enforce(clock: Clock, did: str = "did:web:v.example", **kw: Any) -> HeartbeatValidator:
-    return HeartbeatValidator(validator_did=did, clock=clock, session_lineage="enforce", **kw)
+def enforce(clock: Clock, did: str = "did:web:v.example", **kw: Any) -> HeartbeatVitals:
+    return HeartbeatVitals(vitals_did=did, clock=clock, session_lineage="enforce", **kw)
 
 
 # ---------------------------------------------------------------------------
@@ -226,7 +226,7 @@ def test_the_verdict_names_a_lost_lineage_when_no_digests_are_held():
 
 
 # ---------------------------------------------------------------------------
-# M-2: a key copy that reached a validator first
+# M-2: a key copy that reached a vitals service first
 # ---------------------------------------------------------------------------
 
 
@@ -303,9 +303,9 @@ def test_junk_pushes_never_keep_a_suspension_out(monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    from vouch.servers.validator import server as validator_server
+    from vouch.servers.vitals import server as vitals_server
     from vouch.status.authority import sign_authority_state
-    from vouch.servers.validator.server import create_validator_app
+    from vouch.servers.vitals.server import create_vitals_app
 
     class _StoppedClock:
         # The refused-push limit refills five a second; with its clock
@@ -317,14 +317,14 @@ def test_junk_pushes_never_keep_a_suspension_out(monkeypatch):
         def monotonic():
             return 1000.0
 
-    monkeypatch.setattr(validator_server, "time", _StoppedClock())
+    monkeypatch.setattr(vitals_server, "time", _StoppedClock())
 
     now = datetime.now(timezone.utc).replace(microsecond=0)
     clock = Clock(now)
     vkey, authority, agent = did_key_signer(), did_key_signer(), did_key_signer()
-    v = HeartbeatValidator(validator_did=vkey.did, clock=clock, trusted_authorities=[authority.did])
+    v = HeartbeatVitals(vitals_did=vkey.did, clock=clock, trusted_authorities=[authority.did])
     client = TestClient(
-        create_validator_app(v, vkey, revoke_token="t"), base_url="http://127.0.0.1:8088"
+        create_vitals_app(v, vkey, revoke_token="t"), base_url="http://127.0.0.1:8088"
     )
     for _ in range(40):
         client.post("/authority-state", content=b"{}", headers={"content-type": "application/json"})
@@ -362,7 +362,7 @@ def test_an_empty_trusted_authority_list_is_an_error(empty):
     with pytest.raises(ValueError, match="trusted-authority list is empty"):
         trusted_authority_keys(empty)
     with pytest.raises(HeartbeatError, match="trusted-authority list is empty"):
-        HeartbeatValidator(validator_did="did:web:v.example", trusted_authorities=empty)
+        HeartbeatVitals(vitals_did="did:web:v.example", trusted_authorities=empty)
     assert "empty" in EMPTY_TRUSTED_AUTHORITIES
 
 
@@ -402,11 +402,11 @@ def test_proofs_for_other_dids_do_not_use_up_the_cap():
 
 
 # ---------------------------------------------------------------------------
-# L-1: the validator's lineage journal
+# L-1: the vitals service's lineage journal
 # ---------------------------------------------------------------------------
 
 
-def _frozen_registry(path: str, clock: Clock, agent: Signer) -> HeartbeatValidator:
+def _frozen_registry(path: str, clock: Clock, agent: Signer) -> HeartbeatVitals:
     v = enforce(clock, lineage=LineageRegistry(path=path))
     s = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(s.build_request(now=clock()).to_dict()).ok
@@ -478,7 +478,7 @@ def test_compaction_runs_off_the_request_path_and_keeps_every_record(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def _frozen(clock: Clock, agent: Signer, did: str = "did:web:v.example") -> HeartbeatValidator:
+def _frozen(clock: Clock, agent: Signer, did: str = "did:web:v.example") -> HeartbeatVitals:
     v = enforce(clock, did)
     s = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(s.build_request(now=clock()).to_dict()).ok
@@ -494,7 +494,7 @@ def _frozen(clock: Clock, agent: Signer, did: str = "did:web:v.example") -> Hear
 def test_a_reset_that_names_the_frozen_key_is_refused():
     from fastapi.testclient import TestClient
 
-    from vouch.servers.validator.server import create_validator_app
+    from vouch.servers.vitals.server import create_vitals_app
 
     clock, agent, vkey = Clock(), did_key_signer(), did_key_signer()
     v = _frozen(clock, agent, vkey.did)
@@ -505,7 +505,7 @@ def test_a_reset_that_names_the_frozen_key_is_refused():
         v.rotate_agent_key(agent.did, frozen_key)
     assert v.lineage.frozen(agent.did, frozen_key) is not None
     client = TestClient(
-        create_validator_app(v, vkey, revoke_token="t"), base_url="http://127.0.0.1:8088"
+        create_vitals_app(v, vkey, revoke_token="t"), base_url="http://127.0.0.1:8088"
     )
     answer = client.post(
         "/reset",
@@ -531,26 +531,26 @@ def test_frozen_keys_are_a_set_per_did():
 
 
 # ---------------------------------------------------------------------------
-# L-3: a voucher epoch that is not a whole number
+# L-3: a live pass epoch that is not a whole number
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("bad", ["3", -1, 2**53, 3.5, True])
-def test_a_voucher_epoch_of_the_wrong_type_is_a_refusal_never_a_raise(bad):
-    from vouch.heartbeat.voucher import voucher_authority
-    from vouch.credential import build_session_voucher, sign_session_voucher
+def test_a_live_pass_epoch_of_the_wrong_type_is_a_refusal_never_a_raise(bad):
+    from vouch.heartbeat.live_pass import live_pass_authority
+    from vouch.credential import build_live_pass, sign_live_pass
 
     agent, vkey = did_key_signer(), did_key_signer()
-    voucher = build_session_voucher(
+    live_pass = build_live_pass(
         subject_did=agent.did,
-        validator_dids=[vkey.did],
+        vitals_dids=[vkey.did],
         valid_seconds=120,
         decay_lambda=0.01,
         initial_trust=1.0,
         max_ttl_seconds=3600,
         scope=["agent_actions"],
     )
-    voucher["credentialSubject"].update(
+    live_pass["credentialSubject"].update(
         {
             "authorityStateDigest": "uEi" + "A" * 44,
             "authorityEpoch": bad,
@@ -558,10 +558,10 @@ def test_a_voucher_epoch_of_the_wrong_type_is_a_refusal_never_a_raise(bad):
             "authorityIssuer": "did:web:a.example",
         }
     )
-    assert voucher_authority(voucher) is None
+    assert live_pass_authority(live_pass) is None
     # Old: the record carried the bad epoch on, and verify_agent_call raised
     # ValueError reading it.
-    assert voucher_authority(voucher) is None
+    assert live_pass_authority(live_pass) is None
 
 
 # ---------------------------------------------------------------------------
@@ -608,6 +608,39 @@ def test_the_replica_vector_matches():
             assert str(caught.value) == case["expected_message"]
         else:
             check_grant_chain(case["grants"], case["intent"])
+
+
+# A fleet chain presented one by one must stop at a replica grant too.
+def test_a_fleet_chain_past_a_replica_grant_is_refused():
+    import importlib
+
+    gc = importlib.import_module("vouch.delegation.grants")
+    from vouch.crypto import data_integrity
+    from vouch.delegation.replica import issue_replica_identity
+
+    parent = did_key_signer()
+    replica, grant = issue_replica_identity(
+        parent, action="read", target="inbox", resource="https://mail.example/inbox"
+    )
+    third = did_key_signer()
+
+    def bound(signer, intent, parent_grant):
+        body = {k: v for k, v in signer.sign(intent=intent).items() if k != "proof"}
+        body["credentialSubject"]["parentGrantDigest"] = gc.grant_digest(parent_grant)
+        body["proof"] = data_integrity.build_proof(
+            body, signer._raw_priv, signer.verification_method_id()
+        )
+        return body
+
+    resource = "https://mail.example/inbox"
+    sub = bound(
+        replica,
+        {"action": "read", "target": "inbox", "resource": resource, "delegatee": third.did},
+        grant,
+    )
+    leaf = bound(third, {"action": "read", "target": "inbox", "resource": resource}, sub)
+    problem = gc.presented_chain_problem([grant, sub, leaf])
+    assert problem is not None and problem[1] == "replica_chain_too_long"
 
 
 def test_a_chain_past_a_replica_grant_fails_plain_verification():
@@ -747,12 +780,12 @@ def test_an_equal_epoch_is_kept_only_with_a_later_valid_from():
     from fastapi.testclient import TestClient
 
     from vouch.status.authority import sign_authority_state
-    from vouch.servers.validator.server import create_validator_app
+    from vouch.servers.vitals.server import create_vitals_app
 
     now = datetime.now(timezone.utc).replace(microsecond=0)
     clock = Clock(now)
     vkey, authority, agent = did_key_signer(), did_key_signer(), did_key_signer()
-    v = HeartbeatValidator(validator_did=vkey.did, clock=clock, trusted_authorities=[authority.did])
+    v = HeartbeatVitals(vitals_did=vkey.did, clock=clock, trusted_authorities=[authority.did])
     first = sign_authority_state(
         authority, 4, subject_did=agent.did, status="suspended", valid_from=clock()
     )
@@ -774,7 +807,7 @@ def test_an_equal_epoch_is_kept_only_with_a_later_valid_from():
 
     # Over HTTP a stale push is answered kept false and counts against the limit.
     client = TestClient(
-        create_validator_app(v, vkey, revoke_token="t"), base_url="http://127.0.0.1:8088"
+        create_vitals_app(v, vkey, revoke_token="t"), base_url="http://127.0.0.1:8088"
     )
     answer = client.post("/authority-state", json=earlier)
     assert answer.status_code == 422

@@ -19,7 +19,7 @@ applies).
 
 - **JCS canonicalization** (RFC 8785)
 - **Ed25519** keygen, sign, verify
-- **did:key** and **multikey** (Ed25519 `0xed01`, ML-DSA-44 `0x8724`) encode/decode
+- **did:key** and **multikey** (Ed25519 `0xed01`, ML-DSA-44 `0x1210`) encode/decode
 - **Data Integrity proofs**, cryptosuite `eddsa-jcs-2022` (build/verify)
 - **Vouch credentials** build + verify (with validity-window checks)
 - **Delegation** time-bound chain validation (Specification 9.3 step 6)
@@ -49,9 +49,13 @@ applies).
   the window clamp and the proof (or a signing input for a KMS or backend signer)
 - **Grant chains and attenuation**: grant digests, chain binding and the rule
   that no step is broader than the one before it
-- **Authority state, lineage and session vouchers**: build and verify, freshness,
-  equivocation proofs, SessionVoucher checks (one validator or M of N) and
+- **Authority state, lineage and live passes**: build and verify, freshness,
+  equivocation proofs, LivePass checks (one vitals service or M of N) and
   decayed trust
+
+## Revoked DIDs and trace spans in the Rust SDK
+
+`RevocationRegistry` (feature `sdk`) keeps the DIDs you revoke in memory, so they are gone after a restart. There is no Redis store built in. To keep them in Redis or a database, implement `RevocationStore` and pass it to `RevocationRegistry::with_store`. `sdk::telemetry::enable` gives your tracer one span for each sign, delegate and verify.
 
 ## Who calls it
 

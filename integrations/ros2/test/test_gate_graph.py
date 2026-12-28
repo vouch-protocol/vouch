@@ -1,3 +1,17 @@
+# Copyright 2026 Vouch Protocol Contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """
 The action gate on a real ROS 2 graph, run by ``colcon test``.
 
@@ -24,10 +38,10 @@ import uuid
 
 import pytest
 
-if os.environ.get("VOUCH_ROS2_REQUIRE_ROS"):
+if os.environ.get('VOUCH_ROS2_REQUIRE_ROS'):
     import rclpy  # CI sets this: a missing rclpy there is a failure, not a skip
 else:
-    rclpy = pytest.importorskip("rclpy")
+    rclpy = pytest.importorskip('rclpy')
 
 from rclpy.executors import SingleThreadedExecutor  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
@@ -46,9 +60,9 @@ def test_gate_allows_the_valid_request_and_denies_the_rest(tmp_path):
     planner, did, _ = new_planner()
     operator, operator_did, _ = new_planner()
     delegate, _, _ = new_planner()
-    namespace = "/vouch_selftest_" + uuid.uuid4().hex[:8]
-    log_path = os.path.join(str(tmp_path), "blackbox.jsonl")
-    status_dir = os.path.join(str(tmp_path), "status-lists")
+    namespace = '/vouch_selftest_' + uuid.uuid4().hex[:8]
+    log_path = os.path.join(str(tmp_path), 'blackbox.jsonl')
+    status_dir = os.path.join(str(tmp_path), 'status-lists')
 
     rclpy.init()
     try:
@@ -56,18 +70,18 @@ def test_gate_allows_the_valid_request_and_denies_the_rest(tmp_path):
             namespace=namespace,
             parameter_overrides=[
                 Parameter(
-                    "request.trusted_planners_json",
+                    'request.trusted_planners_json',
                     Parameter.Type.STRING,
                     trusted_planners_json(did),
                 ),
-                Parameter("blackbox.log_path", Parameter.Type.STRING, log_path),
+                Parameter('blackbox.log_path', Parameter.Type.STRING, log_path),
                 Parameter(
-                    "request.trusted_operators_json",
+                    'request.trusted_operators_json',
                     Parameter.Type.STRING,
                     trusted_planners_json(operator_did),
                 ),
-                Parameter("request.status_list_dir", Parameter.Type.STRING, status_dir),
-                Parameter("request.fetch_status_lists", Parameter.Type.BOOL, False),
+                Parameter('request.status_list_dir', Parameter.Type.STRING, status_dir),
+                Parameter('request.fetch_status_lists', Parameter.Type.BOOL, False),
             ],
         )
         tester = GateSelfTest(
@@ -84,7 +98,7 @@ def test_gate_allows_the_valid_request_and_denies_the_rest(tmp_path):
         # Let the latched black-box head catch up with the last decision.
         _spin_until(
             executor,
-            lambda: (tester.head or {}).get("entries") == 1 + len(tester.results),
+            lambda: (tester.head or {}).get('entries') == 1 + len(tester.results),
             5.0,
         )
         summary = tester.summary()
@@ -96,34 +110,34 @@ def test_gate_allows_the_valid_request_and_denies_the_rest(tmp_path):
         rclpy.shutdown()
 
     print(json.dumps(summary, indent=2))
-    assert summary["provenanceReceived"], "the latched provenance attestation never arrived"
-    assert [c["case"] for c in summary["cases"]] == [
-        "valid",
-        "tampered",
-        "out_of_grant",
-        "expired",
-        "replayed",
-        "untrusted_planner",
-        "grant_valid",
-        "grant_outside",
-        "grant_widened",
-        "grant_too_long",
-        "grant_expired",
-        "grant_revoked",
-        "grant_unlisted_operator",
+    assert summary['provenanceReceived'], 'the latched provenance attestation never arrived'
+    assert [c['case'] for c in summary['cases']] == [
+        'valid',
+        'tampered',
+        'out_of_grant',
+        'expired',
+        'replayed',
+        'untrusted_planner',
+        'grant_valid',
+        'grant_outside',
+        'grant_widened',
+        'grant_too_long',
+        'grant_expired',
+        'grant_revoked',
+        'grant_unlisted_operator',
     ]
-    failed = [c for c in summary["cases"] if not c["passed"]]
+    failed = [c for c in summary['cases'] if not c['passed']]
     assert not failed, failed
-    assert summary["passed"]
-    assert summary["blackboxHead"]["allowed"] == 2
-    assert summary["blackboxHead"]["denied"] == 11
+    assert summary['passed']
+    assert summary['blackboxHead']['allowed'] == 2
+    assert summary['blackboxHead']['denied'] == 11
 
     from vouch.profiles.robotics import verify_blackbox_chain
 
-    with open(log_path, encoding="utf-8") as handle:
+    with open(log_path, encoding='utf-8') as handle:
         entries = [json.loads(line) for line in handle if line.strip()]
-    allowed, denied = "actuation_allowed", "actuation_denied"
-    assert [e["event"] for e in entries] == (
-        ["provenance_recorded", allowed] + [denied] * 5 + [allowed] + [denied] * 6
+    allowed, denied = 'actuation_allowed', 'actuation_denied'
+    assert [e['event'] for e in entries] == (
+        ['provenance_recorded', allowed] + [denied] * 5 + [allowed] + [denied] * 6
     )
     assert verify_blackbox_chain(entries) == (True, None)

@@ -107,8 +107,8 @@ source, in one ordered timeline, each record checked before it is shown.</p>
 
 <p>An agent leaves traces in many places: the hash-chained audit trail, the
 flight recorder's log, transparency log receipts, the delegation grants it
-issued and received, the revocations a validator saw, and the heartbeat
-sessions, vouchers and equivocation proofs a validator keeps. Answering
+issued and received, the revocations a vitals service saw, and the heartbeat
+sessions, live_passes and equivocation proofs a vitals service keeps. Answering
 "what did this agent do, and can I trust what I am reading" means opening
 each one with its own tool. <code><a href="#build_history">build_history()</a></code> reads them all for one DID
 and merges them by time.</p>
@@ -128,9 +128,9 @@ for its signer was given; or it is an audit trail entry whose hash chain
 holds but no signed head covers it (anyone can write a hash chain, so an
 intact chain proves nothing about who wrote it); or it was signed by a
 did:key that is neither the agent nor a key the caller gave (anyone can
-make a did:key and sign a grant or a voucher with it).</li>
+make a did:key and sign a grant or a live pass with it).</li>
 <li><code>unsigned</code>: the format carries no signature or hash to check (the
-flight recorder's log, a validator's local revocation list and journal
+flight recorder's log, a vitals service's local revocation list and journal
 bookkeeping). It is shown as written.</li>
 </ul>
 
@@ -165,7 +165,7 @@ and key material are never copied into the timeline.</p>
 does not say.</li>
 <li><strong>source:</strong>  where it came from: <code>audit-trail</code>, <code>flight-recorder</code>,
 <code>transparency</code>, <code>grant</code>, <code>revocation</code>, <code>lineage</code>,
-<code>voucher</code>.</li>
+<code>live_pass</code>.</li>
 <li><strong>event:</strong>  what happened, in a few words (<code>grant issued</code>, ``session
 opened<code>,</code>equivocation proven`` ...).</li>
 <li><strong>status:</strong>  <code>verified</code>, <code>failed</code>, <code>unverifiable</code> or <code>unsigned</code>.</li>
@@ -286,7 +286,7 @@ opened<code>,</code>equivocation proven`` ...).</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_history</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">audit_trails</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">audit_heads</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">audit_head_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">audit_head_signers</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">flight_recorders</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">transparency</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">grants</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">validator_dirs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">vouchers</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#HistoryRecord">HistoryRecord</a></span><span class="p">]</span>:</span></span>
+        <span class="name">build_history</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">audit_trails</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">audit_heads</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">audit_head_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">audit_head_signers</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">flight_recorders</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">transparency</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">grants</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">vitals_dirs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">live_passes</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#HistoryRecord">HistoryRecord</a></span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -315,14 +315,14 @@ signed it (<code>head_signed_by_agent</code>).</li>
 <li><strong>transparency:</strong>  files of transparency log receipts, each
 <code>{"entry": &lt;credential&gt;, "index": n, "proof": [...], "sth": &lt;SignedTreeHead&gt;}</code>.</li>
 <li><strong>grants:</strong>  grant files or folders of them (a grant, or a grant chain).</li>
-<li><strong>validator_dirs:</strong>  heartbeat validator data directories (<code>revocations.json</code>
+<li><strong>vitals_dirs:</strong>  heartbeat vitals service data directories (<code>revocations.json</code>
 and <code>lineage.jsonl</code>).</li>
-<li><strong>vouchers:</strong>  SessionVoucher files (one, a list, or JSON lines).</li>
+<li><strong>live_passes:</strong>  LivePass files (one, a list, or JSON lines).</li>
 <li><strong>keys:</strong>  <code>{did: public key}</code> for the signers you vouch for: grant
-issuers, validators, log entry issuers, the DIDs in
+issuers, vitals services, log entry issuers, the DIDs in
 <code>audit_head_signers</code>, and the agent itself when
-it is not a did:key. A grant from another did:key, or a voucher from
-a validator, is verified only with a key given here.</li>
+it is not a did:key. A grant from another did:key, or a live pass from
+a vitals service, is verified only with a key given here.</li>
 <li><strong>key_resolver:</strong>  <code>did -&gt; public key</code> asked after <code>keys</code>.</li>
 <li><strong>log_public_key:</strong>  the transparency log's key, to check its tree heads.</li>
 <li><strong>mldsa44_keys:</strong>  <code>{did: ML-DSA-44 public key}</code> (a Multikey string) for

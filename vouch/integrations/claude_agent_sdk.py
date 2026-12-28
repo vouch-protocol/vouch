@@ -52,7 +52,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from vouch.autosign import AmountField, IntentField, OnSigned
+from vouch.autosign import AmountField, IntentField, OnSigned, mark_signed, to_wrap
 from vouch.integrations._toolsign import (
     ActionField,
     CallSigner,
@@ -70,7 +70,6 @@ __all__ = [
 ]
 
 _FRAMEWORK = "claude-agent-sdk"
-_SIGNED = "__vouch_signed__"
 
 
 def _signing(**options: Any) -> CallSigner:
@@ -132,8 +131,12 @@ def sign_tools(
                 f"vouch sign_tools() cannot sign a {type(t).__name__}: pass the tools made "
                 "with claude_agent_sdk.tool, and sign other tools with signing_hook"
             )
-        handler = getattr(t.handler, "__vouch_original__", t.handler)
-        out.append(dataclasses.replace(t, handler=_signed_handler(t.name, handler, signing)))
+        handler = to_wrap(t.handler, signing.has_options)
+        if handler is None:
+            out.append(t)  # signed already, and nothing new to sign it with
+            continue
+        handler = _signed_handler(t.name, handler, signing.over(t.handler))
+        out.append(dataclasses.replace(t, handler=handler))
     return out
 
 
@@ -142,16 +145,14 @@ def _signed_handler(
 ) -> Callable[[Any], Any]:
     async def signed_handler(args: Any) -> Dict[str, Any]:
         try:
-            signing.sign(name, args if isinstance(args, dict) else {})
+            await signing.asign(name, args if isinstance(args, dict) else {})
         except SigningRefusedError as e:
             # The tool does not run: Claude gets the refusal as an error result.
             text = signing.refused(e)
             return {"content": [{"type": "text", "text": text}], "is_error": True}
         return await handler(args)
 
-    setattr(signed_handler, _SIGNED, True)
-    signed_handler.__vouch_original__ = handler  # type: ignore[attr-defined]
-    signed_handler.__wrapped__ = handler  # type: ignore[attr-defined]
+    mark_signed(signed_handler, handler, settings=signing.settings(name))
     return signed_handler
 
 
@@ -235,7 +236,7 @@ def signing_hook(
                 raise SigningRefusedError(
                     f"{tool_name} was not run: its input is not an object, so it cannot be signed"
                 )
-            signing.sign(tool_name, tool_input)
+            await signing.asign(tool_name, tool_input)
         except Exception as e:  # noqa: BLE001 - a hook that raises lets the tool run
             refusal = (
                 e

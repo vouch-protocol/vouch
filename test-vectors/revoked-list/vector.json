@@ -1,0 +1,575 @@
+{
+  "description": "``credential`` is one call: a company gave an agent a grant, the agent passed a part of it on to a helper, and the helper signed the call. Each case is a list (``revokedList``, the text of the file) and what a verifier says to that call: ``reason`` and ``entry`` (the DID or the grant's digest on the list), or ``null`` for a call that is accepted. A list that cannot be used refuses every call, with ``revoked_list_unavailable``.",
+  "version": "1.0",
+  "credential": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000014",
+    "type": [
+      "VerifiableCredential",
+      "VouchCredential"
+    ],
+    "issuer": "did:web:Helper.example:team:Writer",
+    "validFrom": "2026-05-01T11:59:00Z",
+    "validUntil": "2026-05-01T12:04:00Z",
+    "credentialSubject": {
+      "id": "did:web:Helper.example:team:Writer",
+      "vouchVersion": "1.0",
+      "intent": {
+        "action": "read",
+        "target": "files",
+        "resource": "https://files.example/reports/q3"
+      },
+      "delegationChain": [
+        {
+          "issuer": "did:web:company.example",
+          "subject": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
+          "intent": {
+            "action": "read",
+            "resource": "https://files.example/reports",
+            "delegatee": "did:web:Helper.example:team:Writer"
+          },
+          "validFrom": "2026-05-01T11:59:00Z",
+          "validUntil": "2026-05-01T12:59:00Z",
+          "parentProofValue": "zG5ybrgkfABuHmppaJ7EqsuZmmywFFKoCarSNMeZevQKRNLLePL4Xsu56zxcf8Ry",
+          "parentCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-000000000011",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:web:company.example",
+            "validFrom": "2026-05-01T11:59:00Z",
+            "validUntil": "2026-05-01T12:59:00Z",
+            "credentialSubject": {
+              "id": "did:web:company.example",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "read",
+                "resource": "https://files.example/reports",
+                "delegatee": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV"
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-21T13:21:50Z",
+              "verificationMethod": "did:web:company.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zG5ybrgkfABuHmppaJ7EqsuZmmywFFKoCarSNMeZevQKRNLLePL4Xsu56zxcf8Ryi2dM187nphVyww5xAsbwAzgY"
+            }
+          }
+        },
+        {
+          "issuer": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
+          "subject": "did:web:Helper.example:team:Writer",
+          "intent": {
+            "action": "read",
+            "target": "files",
+            "resource": "https://files.example/reports/q3"
+          },
+          "validFrom": "2026-05-01T11:59:00Z",
+          "validUntil": "2026-05-01T12:29:00Z",
+          "parentProofValue": "zaRhejpQtEj5dqhgtTcPwQse3JCoFcU1L2BG3RhRoipsorkeJGEhjkE2cre43deT",
+          "parentCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-000000000013",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
+            "validFrom": "2026-05-01T11:59:00Z",
+            "validUntil": "2026-05-01T12:29:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "read",
+                "resource": "https://files.example/reports",
+                "delegatee": "did:web:Helper.example:team:Writer"
+              },
+              "parentGrantDigest": "uEiClcEykJIIM27iMNlCvL8yT4ETIyzg8VpFfAzpfZTFlNQ"
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-21T13:21:50Z",
+              "verificationMethod": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV#z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zaRhejpQtEj5dqhgtTcPwQse3JCoFcU1L2BG3RhRoipsorkeJGEhjkE2cre43deT7aeraKNvkU6UzrbsvdTGEDH6"
+            }
+          }
+        }
+      ]
+    },
+    "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-21T13:21:50Z",
+      "verificationMethod": "did:web:Helper.example:team:Writer#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zBGtUeJ8Ttx8DuFBjn4cGV6ddL17cqnZzhE9xATtN5obfTnoRLpXSDPV5BU13wJdvNwcgySATP6TdFweFgXYzYwK"
+    }
+  },
+  "now": "2026-05-01T12:00:00Z",
+  "trustedRoots": [
+    "did:web:company.example"
+  ],
+  "resolvedKeys": {
+    "did:web:company.example": "z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH",
+    "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV": "z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
+    "did:web:Helper.example:team:Writer": "z6MkodJHzY8Bn6PycRu3pon7V3vzfk12nbndWcBz2mxMAsa2"
+  },
+  "grants": {
+    "top": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-000000000011",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:web:company.example",
+      "validFrom": "2026-05-01T11:59:00Z",
+      "validUntil": "2026-05-01T12:59:00Z",
+      "credentialSubject": {
+        "id": "did:web:company.example",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "resource": "https://files.example/reports",
+          "delegatee": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV"
+        }
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-21T13:21:50Z",
+        "verificationMethod": "did:web:company.example#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "zG5ybrgkfABuHmppaJ7EqsuZmmywFFKoCarSNMeZevQKRNLLePL4Xsu56zxcf8Ryi2dM187nphVyww5xAsbwAzgY"
+      }
+    },
+    "passedOn": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-000000000013",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
+      "validFrom": "2026-05-01T11:59:00Z",
+      "validUntil": "2026-05-01T12:29:00Z",
+      "credentialSubject": {
+        "id": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "resource": "https://files.example/reports",
+          "delegatee": "did:web:Helper.example:team:Writer"
+        },
+        "parentGrantDigest": "uEiClcEykJIIM27iMNlCvL8yT4ETIyzg8VpFfAzpfZTFlNQ"
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-21T13:21:50Z",
+        "verificationMethod": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV#z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "zaRhejpQtEj5dqhgtTcPwQse3JCoFcU1L2BG3RhRoipsorkeJGEhjkE2cre43deT7aeraKNvkU6UzrbsvdTGEDH6"
+      }
+    },
+    "sibling": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-000000000012",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:web:company.example",
+      "validFrom": "2026-05-01T11:59:00Z",
+      "validUntil": "2026-05-01T12:59:00Z",
+      "credentialSubject": {
+        "id": "did:web:company.example",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "resource": "https://files.example/reports",
+          "delegatee": "did:key:z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK"
+        }
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-21T13:21:50Z",
+        "verificationMethod": "did:web:company.example#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "zqfCaDcfsQoo9hdU2Jpwr9GKShfmZYGaLh3uYCopxy9piB52g14No6sqNXziX62qNBbXQu7TNLe3ReyBGPDqFQ1a"
+      }
+    }
+  },
+  "digests": {
+    "top": "uEiBpNIfFYfuZ2Erd12XclGeMOGafmMLW7u0KD79w1DOERQ",
+    "passedOn": "uEiBzcxfFGpsNt16bTWQGygHIvuuW0gwGaJR4flTFoK-MtA",
+    "sibling": "uEiD7nEqgK5xcKObdyaxziL3yGgzIUbrhSd1WGzQbUi5zeA"
+  },
+  "cases": [
+    {
+      "name": "an empty list",
+      "revokedList": "{\"version\": 1, \"revoked\": []}",
+      "expect": {
+        "valid": true,
+        "reason": null,
+        "entry": null
+      }
+    },
+    {
+      "name": "another agent",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:key:z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK\", \"at\": \"2026-04-30T09:00:00Z\"}]}",
+      "expect": {
+        "valid": true,
+        "reason": null,
+        "entry": null
+      }
+    },
+    {
+      "name": "another grant of the same company",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiD7nEqgK5xcKObdyaxziL3yGgzIUbrhSd1WGzQbUi5zeA\", \"at\": \"2026-04-30T09:00:00Z\"}]}",
+      "expect": {
+        "valid": true,
+        "reason": null,
+        "entry": null
+      }
+    },
+    {
+      "name": "the agent that signed the call",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:web:Helper.example:team:Writer\", \"at\": \"2026-04-30T09:00:00Z\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:agent",
+        "entry": "did:web:helper.example:team:Writer"
+      }
+    },
+    {
+      "name": "the agent in the middle",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV\", \"at\": \"2026-04-30T09:00:00Z\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:agent",
+        "entry": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV"
+      }
+    },
+    {
+      "name": "the company that gave the first grant",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:web:company.example\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:agent",
+        "entry": "did:web:company.example"
+      }
+    },
+    {
+      "name": "a DID with its key named",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV#key-1\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:agent",
+        "entry": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV"
+      }
+    },
+    {
+      "name": "a host in capitals",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:web:COMPANY.example\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:agent",
+        "entry": "did:web:company.example"
+      }
+    },
+    {
+      "name": "the https port",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:web:company.example%3A443\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:agent",
+        "entry": "did:web:company.example"
+      }
+    },
+    {
+      "name": "a dot after the host",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:web:company.example.\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:agent",
+        "entry": "did:web:company.example"
+      }
+    },
+    {
+      "name": "another port is another DID",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:web:company.example%3A8443\"}]}",
+      "expect": {
+        "valid": true,
+        "reason": null,
+        "entry": null
+      }
+    },
+    {
+      "name": "a path in other capitals is another DID",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:web:helper.example:team:writer\"}]}",
+      "expect": {
+        "valid": true,
+        "reason": null,
+        "entry": null
+      }
+    },
+    {
+      "name": "a did:key in other capitals is another DID",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:key:Z6mKJKXCRSUbxgXvyazfc1HpuvIIrxlc5kUP4g9AbKfOpIMv\"}]}",
+      "expect": {
+        "valid": true,
+        "reason": null,
+        "entry": null
+      }
+    },
+    {
+      "name": "a longer DID is another DID",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:web:company.example:team\"}]}",
+      "expect": {
+        "valid": true,
+        "reason": null,
+        "entry": null
+      }
+    },
+    {
+      "name": "the first grant",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiBpNIfFYfuZ2Erd12XclGeMOGafmMLW7u0KD79w1DOERQ\", \"until\": \"2026-04-30T09:00:00Z\", \"at\": \"2026-04-30T09:00:00Z\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:grant",
+        "entry": "uEiBpNIfFYfuZ2Erd12XclGeMOGafmMLW7u0KD79w1DOERQ"
+      }
+    },
+    {
+      "name": "the grant that was passed on",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiBzcxfFGpsNt16bTWQGygHIvuuW0gwGaJR4flTFoK-MtA\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:grant",
+        "entry": "uEiBzcxfFGpsNt16bTWQGygHIvuuW0gwGaJR4flTFoK-MtA"
+      }
+    },
+    {
+      "name": "the call itself",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiAoqmvAMXjZSlu-zP0wXL4RV1GJCPTbkS0Myn2_xvX1aA\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:grant",
+        "entry": "uEiAoqmvAMXjZSlu-zP0wXL4RV1GJCPTbkS0Myn2_xvX1aA"
+      }
+    },
+    {
+      "name": "a grant whose proof was made again",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiBpNIfFYfuZ2Erd12XclGeMOGafmMLW7u0KD79w1DOERQ\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:grant",
+        "entry": "uEiBpNIfFYfuZ2Erd12XclGeMOGafmMLW7u0KD79w1DOERQ"
+      }
+    },
+    {
+      "name": "a grant whose proof is gone",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiBzcxfFGpsNt16bTWQGygHIvuuW0gwGaJR4flTFoK-MtA\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:grant",
+        "entry": "uEiBzcxfFGpsNt16bTWQGygHIvuuW0gwGaJR4flTFoK-MtA"
+      }
+    },
+    {
+      "name": "one entry among others",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:key:z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK\"}, {\"grant\": \"uEiD7nEqgK5xcKObdyaxziL3yGgzIUbrhSd1WGzQbUi5zeA\"}, {\"did\": \"did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:agent",
+        "entry": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV"
+      }
+    },
+    {
+      "name": "a list with a byte order mark",
+      "revokedList": "﻿{\"version\": 1, \"revoked\": [{\"did\": \"did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_here:agent",
+        "entry": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV"
+      }
+    },
+    {
+      "name": "an empty file",
+      "revokedList": "",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "it is not valid JSON"
+      }
+    },
+    {
+      "name": "a file cut short",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:key:z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK\"",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "it is not valid JSON"
+      }
+    },
+    {
+      "name": "a list that is not an object",
+      "revokedList": "[]",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "it is not a JSON object"
+      }
+    },
+    {
+      "name": "a later version",
+      "revokedList": "{\"version\": 2, \"revoked\": []}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "\"version\" must be 1"
+      }
+    },
+    {
+      "name": "no version",
+      "revokedList": "{\"revoked\": []}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "\"version\" must be 1"
+      }
+    },
+    {
+      "name": "no entries member",
+      "revokedList": "{\"version\": 1}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "\"revoked\" must be a list"
+      }
+    },
+    {
+      "name": "a member nobody knows",
+      "revokedList": "{\"version\": 1, \"revoked\": [], \"strict\": false}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "it holds an unknown member \"strict\""
+      }
+    },
+    {
+      "name": "a member written twice",
+      "revokedList": "{\"version\": 1, \"revoked\": [], \"revoked\": []}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "it is not valid JSON"
+      }
+    },
+    {
+      "name": "an entry nobody knows",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:key:z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK\"}, {\"tool\": \"x\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "entry 2 must name one \"did\" or one \"grant\""
+      }
+    },
+    {
+      "name": "an entry that names both",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:key:z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK\", \"grant\": \"uEiBpNIfFYfuZ2Erd12XclGeMOGafmMLW7u0KD79w1DOERQ\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "entry 1 must name one \"did\" or one \"grant\""
+      }
+    },
+    {
+      "name": "an entry with a member nobody knows",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:key:z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK\", \"unless\": \"x\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "entry 1 holds an unknown member \"unless\""
+      }
+    },
+    {
+      "name": "a DID that is none",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"company.example\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "entry 1 has a \"did\" that is not a DID"
+      }
+    },
+    {
+      "name": "a digest that is none",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiShort\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "entry 1 has a \"grant\" that is not a grant's digest"
+      }
+    },
+    {
+      "name": "a time that is none",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"did\": \"did:key:z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK\", \"at\": \"today\"}]}",
+      "expect": {
+        "valid": false,
+        "reason": "revoked_list_unavailable",
+        "entry": "entry 1 has a \"at\" that is not a time"
+      }
+    }
+  ]
+}

@@ -23,8 +23,19 @@ from vouch import timefmt
 from vouch.profiles.reputation.aggregate import ReputationScore
 from vouch.profiles.reputation.ledger import (
     REPUTATION_CREDENTIAL_TYPE,
-    verify_reputation_credential,
+    _signed_snapshot,
+    verify_reputation_credential,  # noqa: F401  (still importable from here, as before)
 )
+from vouch.profiles.reputation.receipts import _window
+
+# How far the snapshot issuer's clock may differ from this one, as in
+# verify_reputation_credential.
+_CLOCK_SKEW_SECONDS = 30
+_WINDOW_FAILURES = {
+    "not_yet_valid": "snapshot is not yet valid",
+    "expired": "snapshot has expired",
+    "inverted": "snapshot ends before it starts",
+}
 
 
 @dataclass
@@ -80,7 +91,8 @@ def _coerce(
         if public_key is None:
             return None, {}, ["snapshot needs the issuer public_key to be trusted"]
         try:
-            ok, _ = verify_reputation_credential(value, public_key)
+            # The signature only: the dates are checked below, to say which one failed.
+            ok, _ = _signed_snapshot(value, public_key)
         except Exception as exc:
             return None, {}, [f"snapshot signature check failed: {type(exc).__name__}"]
         if not ok:
@@ -89,25 +101,28 @@ def _coerce(
         cs = value.get("credentialSubject")
         if not isinstance(cs, dict) or cs.get("id") != subject:
             return None, {}, ["snapshot is about a different subject"]
+        issued: Optional[datetime] = None
         try:
             issued = timefmt.parse_protocol_time(value.get("validFrom"))
         except timefmt.ProtocolTimeError:
             failures.append("snapshot has no usable validFrom")
-        else:
-            if issued > at:
-                failures.append("snapshot is not yet valid")
-            elif policy.max_age_seconds is not None and (
-                (at - issued).total_seconds() > policy.max_age_seconds
-            ):
-                failures.append("snapshot is stale")
         if value.get("validUntil") is not None:
             try:
-                until = timefmt.parse_protocol_time(value.get("validUntil"))
+                timefmt.parse_protocol_time(value.get("validUntil"))
             except timefmt.ProtocolTimeError:
                 failures.append("snapshot has an unusable validUntil")
-            else:
-                if until < at:
-                    failures.append("snapshot has expired")
+        if not failures:
+            # The same window, and the same clock allowance, as
+            # verify_reputation_credential, so both give one answer.
+            state = _window(value, at, _CLOCK_SKEW_SECONDS)
+            if state != "ok":
+                failures.append(_WINDOW_FAILURES.get(state, "snapshot dates cannot be read"))
+            elif (
+                issued is not None
+                and policy.max_age_seconds is not None
+                and (at - issued).total_seconds() > policy.max_age_seconds
+            ):
+                failures.append("snapshot is stale")
         score = cs.get("score")
         score = score if isinstance(score, dict) else {}
         dims = score.get("dimensions")
@@ -141,7 +156,9 @@ def evaluate_reputation(
         public_key: The snapshot issuer's key. A snapshot is refused without it.
         at: The moment to judge freshness at (aware datetime), default now.
             The snapshot's validFrom / validUntil and the policy's
-            max_age_seconds are always checked against it.
+            max_age_seconds are always checked against it. The issuer's
+            clock may differ from yours by 30 seconds, as in
+            ``verify_reputation_credential``.
         allow_unsigned: Accept a plain ``{"composite": ..., "dimensions": ...}``
             dict. Off by default because nothing signs such a dict.
 

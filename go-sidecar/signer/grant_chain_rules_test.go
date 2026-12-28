@@ -75,14 +75,14 @@ func everyPath(t *testing.T, cred map[string]any, holder *Signer, roots []string
 			t.Fatalf("%s: chain verdict %q, built %q", form, got, reason)
 		}
 		key := holder.PublicKeyEd25519()
-		ok, _, err := VerifyWith(c, WithoutPinnedDidKey(), WithPublicKey(key), WithTrustedRoots(roots...), WithoutReplayStore())
+		ok, _, err := VerifyWith(c, WithoutPinnedDidKey(), WithPublicKey(key), namedRoots(roots), WithoutReplayStore())
 		if err != nil {
 			t.Fatalf("%s: VerifyWith: %v", form, err)
 		}
 		accepted = ok
 		paths := map[string]func() (bool, *CredentialPassport, error){
 			"VerifyWith (did:key, no key)": func() (bool, *CredentialPassport, error) {
-				return VerifyWith(c, WithoutPinnedDidKey(), WithTrustedRoots(roots...), WithoutReplayStore())
+				return VerifyWith(c, WithoutPinnedDidKey(), namedRoots(roots), WithoutReplayStore())
 			},
 			"VerifyCredential": func() (bool, *CredentialPassport, error) {
 				return VerifyCredential(c, key, nowISO(), 30)
@@ -453,7 +453,8 @@ func TestVerifyWithRefusesAChainFromItsLinkFieldsBeforeAnyKeyLookup(t *testing.T
 	looked := 0
 	resolver := func(string) (ed25519.PublicKey, error) {
 		looked++
-		return nil, errors.New("a key was looked up")
+		// Not known here: a did:key falls back to its own key.
+		return nil, nil
 	}
 	spliced := forge(t, p.b, chainLinksFor(t, []map[string]any{c.g1, c.g2b}))
 	broken := chainLinksFor(t, []map[string]any{c.g1, c.g2})
@@ -475,7 +476,7 @@ func TestVerifyWithRefusesAChainFromItsLinkFieldsBeforeAnyKeyLookup(t *testing.T
 			looked = 0
 			// No key is supplied, so the verifier would look one up for the
 			// leaf too; the chain is refused first.
-			ok, _, err := VerifyWith(tc.cred, WithoutPinnedDidKey(), WithTrustedRoots(tc.roots...), WithKeyResolver(resolver), WithoutReplayStore())
+			ok, _, err := VerifyWith(tc.cred, WithoutPinnedDidKey(), namedRoots(tc.roots), WithKeyResolver(resolver), WithoutReplayStore())
 			if ok || err != nil {
 				t.Fatalf("verify = %v, %v", ok, err)
 			}
@@ -713,12 +714,13 @@ func TestADelegateeThatIsNotAStringNamesSomeoneElse(t *testing.T) {
 			cred["credentialSubject"].(map[string]any)["intent"].(map[string]any)["delegatee"] = delegatee
 		})
 	}
-	for delegatee, shown := range map[any]string{5.0: "5", true: "True", "did:key:zOther": "'did:key:zOther'"} {
+	const hidden = "a DID with unusual characters (not shown)"
+	for delegatee, shown := range map[any]string{5.0: hidden, true: hidden, "did:web:run this": hidden, "did:key:zOther": "'did:key:zOther'"} {
 		_, err := p.a.Sign(SignOptions{Intent: readIntent(nil), ParentCredential: grantWith(delegatee), ValidSeconds: 60})
 		wantErrExactly(t, err, "Delegation refused: the parent grant names delegatee "+shown+", not this signer '"+p.a.DID()+"'")
 	}
 	_, err := p.a.Sign(SignOptions{Intent: readIntent(nil), ParentCredential: grantWith([]any{p.a.DID()}), ValidSeconds: 60})
-	wantErrExactly(t, err, "Delegation refused: the parent grant names delegatee ['"+p.a.DID()+"'], not this signer '"+p.a.DID()+"'")
+	wantErrExactly(t, err, "Delegation refused: the parent grant names delegatee "+hidden+", not this signer '"+p.a.DID()+"'")
 	for _, falsy := range []any{nil, "", 0.0, false, []any{}, map[string]any{}} {
 		_, err := p.a.Sign(SignOptions{Intent: readIntent(nil), ParentCredential: grantWith(falsy), ValidSeconds: 60})
 		wantErrContaining(t, err, "names no delegatee")

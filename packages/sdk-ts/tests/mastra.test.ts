@@ -12,6 +12,7 @@ import {
   Agent,
   Guard,
   MemoryReplayStore,
+  Signer,
   callResource,
   policyFromObject,
   grantChain,
@@ -250,5 +251,52 @@ describe('signMastraTools', () => {
     const me = await Agent.create(undefined, { persist: false });
     expect(() => signMastraTools([] as never, { signer: me })).toThrow(TypeError);
     expect(() => signMastraTools({ a: readDayTool([]) }, {} as never)).toThrow(/needs a signer/);
+  });
+});
+
+describe('what the signer gives back', () => {
+  test("a credential for another call, or one given before, is refused and the tool does not run", async () => {
+    const me = await Agent.create(undefined, { persist: false });
+    let kept: unknown;
+    const keeps = { did: me.did, sign: async (request: never) => (kept ??= await me.sign(request)) } as never;
+    const ran: string[] = [];
+    const tools = signMastraTools({ readDay: readDayTool(ran) }, { signer: keeps });
+    type Execute = { execute: (i: unknown, o: unknown) => Promise<unknown> };
+    const run = async (made: Record<string, unknown>, input: Record<string, unknown>) =>
+      String(await (made.readDay as unknown as Execute).execute(input, {}));
+    await run(tools, { user: 'alice', day: 'mon' });
+    expect(await run(tools, { user: 'alice', day: 'mon' })).toContain(`${REFUSED}: readDay was not run`);
+    expect(await run(tools, { user: 'alice', day: 'mon' })).toContain('a credential it gave before');
+    expect(await run(tools, { user: 'bob', day: 'tue' })).toContain('a credential for another call');
+    const nothing = signMastraTools({ readDay: readDayTool(ran) }, { signer: { sign: async () => undefined } as never });
+    expect(await run(nothing, { user: 'a', day: 'b' })).toContain('the signer gave back no credential');
+    expect(ran).toEqual(['alice/mon']);
+  });
+
+  test('a credential its own key did not sign, or one that leaves the grant out, is refused', async () => {
+    const me = await Agent.create(undefined, { persist: false });
+    const root = await Agent.create(undefined, { persist: false });
+    const grant = await root.delegate({ action: 'readDay', target: 'calendar', resource: 'calendar:alice', to: me.did });
+    type Execute = { execute: (i: unknown, o: unknown) => Promise<unknown> };
+    const run = async (made: Record<string, unknown>) =>
+      String(await (made.readDay as unknown as Execute).execute({ user: 'alice', day: 'mon' }, {}));
+    const ran: string[] = [];
+    const zeros = Signer.fromBackend(me.did, await me.signer.getPublicKeyMultikey(), () => new Uint8Array(64));
+    expect(await run(signMastraTools({ readDay: readDayTool(ran) }, { signer: zeros }))).toContain(
+      'the signer gave back a credential it did not sign',
+    );
+    const drops = {
+      did: me.did,
+      sign: async ({ parentCredential: _, ...rest }: Record<string, unknown>) => me.signer.sign(rest as never),
+    } as never;
+    const tools = signMastraTools(
+      { readDay: readDayTool(ran) },
+      { signer: drops, parent: grant, resource: 'calendar:{user}/{day}' },
+    );
+    expect(await run(tools)).toContain('the signer gave back a credential for another call');
+    expect(ran).toEqual([]);
+    const honest = signMastraTools({ readDay: readDayTool(ran) }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
+    await run(honest);
+    expect(ran).toEqual(['alice/mon']);
   });
 });

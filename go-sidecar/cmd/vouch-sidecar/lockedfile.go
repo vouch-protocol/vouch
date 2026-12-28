@@ -257,6 +257,7 @@ func terminalPassphrase() func(did string) (string, error) {
 				_ = term.Restore(fd, state)
 				fmt.Fprintln(tty)
 				fmt.Fprintln(os.Stderr, "vouch-sidecar:", errNoPassphraseEntered)
+				fmt.Fprintln(os.Stderr, startupHelpLine(errNoPassphraseEntered.Error()))
 				os.Exit(1)
 			case <-done:
 			}

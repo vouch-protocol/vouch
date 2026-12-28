@@ -25,13 +25,12 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI
 
-from vouch.guard import Guard, load_policy
 from vouch.guard.fastapi import RouteGuard
 
 app = FastAPI(title="Vouch Protocol route guard")
 
 # One guard per app, from vouch-policy.json (or the file VOUCH_POLICY names).
-route_guard = RouteGuard(Guard(load_policy()))
+route_guard = RouteGuard()
 
 
 @app.post("/api/resource")

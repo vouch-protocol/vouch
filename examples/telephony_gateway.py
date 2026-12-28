@@ -83,14 +83,14 @@ class TelephonyGateway:
         >>> agent.process(packet)
     """
 
-    def __init__(self, agent: Optional[vouch.Agent] = None):
+    def __init__(self, agent: Optional[vouch.AgentIdentity] = None):
         """Initialize the telephony gateway.
 
         Args:
             agent: The gateway's identity. A fresh did:key identity (kept in
                 memory) is made when none is given.
         """
-        self._agent = agent or vouch.Agent(persist=False)
+        self._agent = agent or vouch.AgentIdentity(persist=False)
 
         # Simulated caller verification database
         self._verified_numbers: set[str] = {

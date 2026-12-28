@@ -68,7 +68,9 @@ code every Vouch Protocol SDK uses, so every language signs the same bytes:</p>
 <li>text is written as UTF-8 with only the escapes RFC 8785 allows;</li>
 <li>numbers are written as ECMAScript writes them (<code>1e-7</code>, <code>1e+21</code>); whole
 numbers inside the 64-bit range are written exactly, and larger ones as
-the nearest double, as every other language reads them;</li>
+the nearest double, as every other language reads them (a signed document
+holds only whole numbers inside that range: see
+<code><a href="data_integrity.html#build_proof">vouch.crypto.data_integrity.build_proof()</a></code>);</li>
 <li>NaN and Infinity are refused, and so is an object key that is not text.</li>
 </ul>
 

@@ -117,6 +117,216 @@ def test_scan_reports_clean_text(server_with_identity):
     )
 
 
+def _answer(server, tool, arguments):
+    """What a client gets for a call, an error included."""
+    try:
+        return str(asyncio.run(server.mcp.call_tool(tool, arguments)))
+    except Exception as error:  # noqa: BLE001 - its words are what is checked
+        return f"{type(error).__name__}: {error}"
+
+
+def test_scan_never_repeats_a_key(server_with_identity):
+    """The key can come as text, as the JSON object itself, or under a name
+    the tool does not have."""
+    server, _ = server_with_identity
+    pair = generate_identity("leaked.example.com")
+    jwk = json.loads(pair.private_key_jwk)
+    seed = "0123456789abcdef" * 4
+    for arguments, found in (
+        ({"text": pair.private_key_jwk}, True),
+        ({"text": jwk}, True),
+        ({"text": {"keys": [jwk]}}, True),
+        ({"text": [f"ED25519_SEED={seed}"]}, True),
+        ({"words": jwk}, False),
+        ({"text": None, "words": pair.private_key_jwk}, False),
+    ):
+        said = _answer(server, "scan", arguments)
+        assert ("LEAK RISK" in said) is found, said
+        assert "CLEAN" not in said
+        for start in range(len(jwk["d"]) - 5):
+            assert jwk["d"][start : start + 6] not in said
+        assert seed[:10] not in said
+
+
+def test_an_argument_no_tool_can_read_is_not_repeated(server_with_identity):
+    server, _ = server_with_identity
+    key = json.loads(generate_identity("leaked.example.com").private_key_jwk)["d"]
+    for tool in ("verify", "sign", "decode_did", "check_action", "get_identity"):
+        for arguments in ({"no_such_name": key}, {"key": [key], "action": {"d": key}}):
+            said = _answer(server, tool, arguments)
+            for start in range(len(key) - 5):
+                assert key[start : start + 6] not in said, tool
+
+
+def _pasted_keys():
+    """A private key in the forms a person pastes: JWK text, YAML or TOML, a
+    private Multikey, a did:key made from it, a seed in a setting, a JWK cut
+    short, and a bare "d" or seed, on its own or inside a larger argument.
+    With the parts of each that must never come back."""
+    import base64
+
+    from vouch.keys import keyfile
+
+    pair = generate_identity("leaked.example.com")
+    d = json.loads(pair.private_key_jwk)["d"]
+    seed = base64.urlsafe_b64decode(d + "=")
+    multikey = keyfile.encode_secret("Ed25519", seed)
+    forms = {
+        "jwk": pair.private_key_jwk,
+        "multikey": multikey,
+        "did:key": "did:key:" + multikey,
+        "seed": "ED25519_SEED=" + seed.hex(),
+        "cut jwk": pair.private_key_jwk[:-5],
+        "bare d": d,
+        "bare seed": seed.hex(),
+        # A bare key inside a larger argument.
+        "d in a web address": "https://example.com/r?k=" + d,
+        "d in quotes": '"' + d + '"',
+        "d under another name": json.dumps({"key": d}),
+        "seed under another name": json.dumps({"seed": seed.hex()}),
+        "seed in a path": "/tmp/" + seed.hex() + ".txt",
+        "seed with 0x": "0x" + seed.hex(),
+        "d then more text": d + " was the key",
+        "d split by a space": d[:20] + " " + d[20:],
+        "seed in standard base64": base64.b64encode(seed).decode(),
+        # A JWK written as YAML lines, which an answer then holds as "\\n".
+        "flat yaml jwk": "kty: OKP\ncrv: Ed25519\nd: " + d + "\n",
+        "toml jwk": '[jwk]\nkty = "OKP"\ncrv = "Ed25519"\nd = "' + d + '"\n',
+    }
+    return forms, [d, multikey[4:], seed.hex(), base64.b64encode(seed).decode()]
+
+
+def test_no_tool_repeats_a_key_pasted_into_an_argument(server_with_identity):
+    """Answers that succeed are checked too. A signed credential carries what
+    the caller asked to sign, so it is left as it is."""
+    server, _ = server_with_identity
+    forms, secrets = _pasted_keys()
+    for tool in server.mcp._tool_manager.list_tools():
+        for name, spec in tool.parameters.get("properties", {}).items():
+            kinds = [spec.get("type")] + [one.get("type") for one in spec.get("anyOf", [])]
+            if "string" not in kinds:
+                continue
+            for form, value in forms.items():
+                said = _answer(server, tool.name, {name: value})
+                if '"proof"' in said:
+                    continue
+                for secret in secrets:
+                    for start in range(0, len(secret) - 9):
+                        part = secret[start : start + 10]
+                        assert part not in said, (tool.name, name, form)
+
+
+def test_a_reason_names_a_status_word_and_hides_anything_else(server_with_identity):
+    server, _ = server_with_identity
+    forms, secrets = _pasted_keys()
+    for value in [*forms.values(), secrets[0], secrets[2]]:
+        said = _answer(server, "check_authority_freshness", {"current_status": value})
+        for secret in secrets:
+            assert secret[:10] not in said
+    said = _answer(server, "check_authority_freshness", {"current_status": secrets[2]})
+    assert "status=other" in said
+    said = _answer(server, "check_authority_freshness", {"current_status": "suspended"})
+    assert "authority_status_not_active:status=suspended" in said
+
+
+@pytest.mark.parametrize("tool", ["sign", "delegate", "disclose_ai_origin"])
+def test_a_refusal_does_not_repeat_a_bare_key(server_with_identity, tool):
+    server, _ = server_with_identity
+    forms, secrets = _pasted_keys()
+    arguments = {
+        "sign": {"action": "pay", "target": "x", "resource": forms["bare d"]},
+        "delegate": {"action": "pay", "target": "x", "resource": forms["bare d"]},
+        "disclose_ai_origin": {"content_hash": forms["bare seed"]},
+    }[tool]
+    said = _answer(server, tool, arguments)
+    assert "[hidden]" in said
+    for secret in secrets:
+        assert secret[:10] not in said and secret[-10:] not in said
+
+
+def test_a_chain_of_signed_grants_comes_back_as_it_was_signed():
+    """A signature can start with the letters a private Multikey starts with."""
+    from vouch.servers import mcp_signer
+    from vouch.tools.scan.finders import hide_secrets
+
+    letters = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    signature = "z3u2" + "".join(letters[(n * 7) % 58] for n in range(84))
+    grant = {"type": ["VerifiableCredential"], "proof": {"proofValue": signature}}
+    chain = json.dumps([grant, grant], separators=(",", ":"))
+    assert mcp_signer._signed(chain)
+    assert mcp_signer._hiding_keys(lambda: chain)() == chain
+    # Inside any other answer the signature is left as it is too.
+    answer = json.dumps({"note": "made", "grant": grant})
+    assert hide_secrets(answer) == answer
+    # A list that is not all signed documents is not taken as signed.
+    assert not mcp_signer._signed(json.dumps([grant, {"a": 1}]))
+    assert not mcp_signer._signed("[]")
+
+
+@pytest.mark.parametrize("form", ["multikey", "did:key", "seed", "bare seed", "bare d", "jwk"])
+def test_the_signer_does_not_log_a_key_pasted_as_the_grant(form, monkeypatch, tmp_path):
+    """FastMCP sets up its log handler before the server starts, holding the
+    error stream of that time, or wrapping long lines. The grant's path is
+    logged with any key in it hidden all the same."""
+    import io
+    import logging
+
+    from vouch.servers import mcp_signer
+
+    forms, secrets = _pasted_keys()
+    monkeypatch.setenv("VOUCH_KEY", "ephemeral")
+    monkeypatch.setenv("VOUCH_GRANT", str(tmp_path / forms[form]))
+    early = io.StringIO()
+    handler = logging.StreamHandler(early)
+    logging.getLogger().addHandler(handler)
+    handlers = [handler]
+    try:
+        try:
+            from rich.console import Console
+            from rich.logging import RichHandler
+
+            wraps = RichHandler(console=Console(file=early, width=40))
+            logging.getLogger().addHandler(wraps)
+            handlers.append(wraps)
+        except ImportError:
+            pass
+        monkeypatch.setattr(mcp_signer, "_main", lambda argv: mcp_signer._check_grant_at_startup())
+        mcp_signer.main([])
+    finally:
+        for one in handlers:
+            logging.getLogger().removeHandler(one)
+    said = early.getvalue()
+    assert "VOUCH_GRANT" in said
+    flat = said.replace("\n", "").replace(" ", "").replace("│", "")
+    for secret in secrets:
+        for start in range(0, len(secret) - 9):
+            assert secret[start : start + 10] not in said, form
+        assert secret[:10] not in flat, form
+
+
+@pytest.mark.parametrize("where", ["VOUCH_POLICY", "--policy"])
+def test_the_signer_started_on_its_own_does_not_repeat_a_pasted_key(where, monkeypatch, capsys):
+    from vouch.servers import mcp_signer
+
+    forms, secrets = _pasted_keys()
+    pasted = [forms[form] for form in ("jwk", "multikey", "did:key", "cut jwk")]
+    for value in [*pasted, forms["multikey"][:-3]]:
+        monkeypatch.delenv("VOUCH_POLICY", raising=False)
+        if where == "VOUCH_POLICY":
+            monkeypatch.setenv("VOUCH_POLICY", value)
+            argv = []
+        else:
+            argv = ["--policy", value]
+        with pytest.raises(SystemExit) as stop:
+            mcp_signer.main(argv)
+        assert stop.value.code == 2
+        said = capsys.readouterr()
+        assert "cannot start" in said.err
+        for secret in secrets:
+            for start in range(0, len(secret) - 9):
+                assert secret[start : start + 10] not in said.err + said.out
+
+
 def test_decode_did_reports_ed25519(server_with_identity):
     server, kp = server_with_identity
     mk = _multikey_for(kp)
@@ -311,7 +521,8 @@ def test_delegate_reads_the_parent_with_the_bounded_loader(server_with_identity)
         to=helper.did,
         parent="[" * 100000 + "]" * 100000,
     )
-    assert out.startswith("Error issuing delegation: nested too deeply")
+    assert out.startswith("Error issuing delegation: 'parent' must be a grant")
+    assert "nested too deeply" in out
 
 
 def test_verify_notes_a_sub_grant(server_with_identity, monkeypatch):
@@ -373,9 +584,9 @@ def test_verify_on_a_grant_chain_says_what_to_pass(server_with_identity):
     out = server.verify(json.dumps([root]))
     assert out == (
         "REJECTED: the credential must be a JSON object\n"
-        "  This is a JSON list, such as a grant chain. Pass one grant or one credential "
-        "instead: a grant chain is checked when you run `vouch verify` on a credential "
-        "signed under it."
+        "  This is a JSON list, such as a grant chain. A grant chain is checked when you use "
+        "it: pass it to `delegate` as `parent`, or sign under it. To check it by itself, run "
+        "`vouch verify chain.json` in a terminal."
     )
 
 
@@ -414,18 +625,18 @@ def test_check_action_allows_and_denies(server_with_identity, tmp_path):
         stranger = server.check_action(
             "read_file", "filesystem", "reports/q3.txt", "did:web:stranger.example"
         )
-        assert stranger == "DENY: unknown did"
+        assert stranger == server.with_help("DENY: unknown did")
     finally:
         server._use_policy(None)
 
 
-def test_check_trust_passes_a_fresh_voucher(server_with_identity):
+def test_check_trust_passes_a_fresh_live_pass(server_with_identity):
     server, _ = server_with_identity
-    voucher = server.create_session("calendar", valid_seconds=3600)
-    # A brand-new voucher's trust is ~1.0, comfortably above 0.5.
-    assert server.check_trust(voucher, threshold=0.5).startswith("ALLOW")
+    live_pass = server.create_session("calendar", valid_seconds=3600)
+    # A brand-new live pass's trust is ~1.0, comfortably above 0.5.
+    assert server.check_trust(live_pass, threshold=0.5).startswith("ALLOW")
     # No trust can exceed the initial 1.0, so a threshold above it must deny.
-    assert server.check_trust(voucher, threshold=1.5).startswith("DENY")
+    assert server.check_trust(live_pass, threshold=1.5).startswith("DENY")
 
 
 def test_authority_state_roundtrips_through_build_and_verify(server_with_identity):
@@ -452,16 +663,16 @@ def test_authority_state_rejects_a_foreign_key(server_with_identity):
 
 def test_check_authority_freshness_denies_a_stale_epoch(server_with_identity):
     server, _ = server_with_identity
-    # The authority bumped its epoch to 7; a voucher minted under 5 is stale, so
+    # The authority bumped its epoch to 7; a live pass minted under 5 is stale, so
     # a sensitive action is refused even though its time-decay trust still passes.
-    out = server.check_authority_freshness(tier="sensitive", voucher_epoch=5, last_seen_epoch=7)
+    out = server.check_authority_freshness(tier="sensitive", live_pass_epoch=5, last_seen_epoch=7)
     assert out.startswith("DENY")
-    assert "authority_epoch_stale:seen=7,voucher=5" in out
+    assert "authority_epoch_stale:seen=7,live_pass=5" in out
 
 
 def test_check_authority_freshness_allows_a_current_epoch(server_with_identity):
     server, _ = server_with_identity
-    out = server.check_authority_freshness(tier="sensitive", voucher_epoch=7, last_seen_epoch=7)
+    out = server.check_authority_freshness(tier="sensitive", live_pass_epoch=7, last_seen_epoch=7)
     assert out.startswith("ALLOW")
     # A routine action never consults authority state at all.
     assert server.check_authority_freshness(tier="routine").startswith("ALLOW")
@@ -469,12 +680,12 @@ def test_check_authority_freshness_allows_a_current_epoch(server_with_identity):
 
 def test_check_authority_freshness_critical_needs_a_live_cosign(server_with_identity):
     server, _ = server_with_identity
-    denied = server.check_authority_freshness(tier="critical", voucher_epoch=7, last_seen_epoch=7)
+    denied = server.check_authority_freshness(tier="critical", live_pass_epoch=7, last_seen_epoch=7)
     assert denied.startswith("DENY")
     assert "live_cosign_required" in denied
 
     allowed = server.check_authority_freshness(
-        tier="critical", voucher_epoch=7, last_seen_epoch=7, live_cosign_ok=True
+        tier="critical", live_pass_epoch=7, last_seen_epoch=7, live_cosign_ok=True
     )
     assert allowed.startswith("ALLOW")
 
@@ -482,7 +693,7 @@ def test_check_authority_freshness_critical_needs_a_live_cosign(server_with_iden
 def test_check_authority_freshness_denies_a_suspended_authority(server_with_identity):
     server, _ = server_with_identity
     out = server.check_authority_freshness(
-        tier="sensitive", voucher_epoch=7, last_seen_epoch=7, current_status="suspended"
+        tier="sensitive", live_pass_epoch=7, last_seen_epoch=7, current_status="suspended"
     )
     assert out.startswith("DENY")
     assert "authority_status_not_active:status=suspended" in out
@@ -497,7 +708,7 @@ def test_disclose_ai_origin_signs_a_verifiable_credential(server_with_identity):
     # did:web, which is not published anywhere, it uses its own key.
     assert server.verify(out).startswith("VERIFIED")
     # Each credential verifies once.
-    assert server.verify(out) == "REJECTED: this credential was already used"
+    assert server.verify(out) == server.with_help("REJECTED: this credential was already used")
 
 
 # --- Tier 3: accountability -------------------------------------------------
@@ -651,6 +862,31 @@ def test_robot_check_action_allows_and_denies(server_with_identity):
     )
     assert zone.startswith("DENY")
     assert "zone_not_allowed" in zone
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        '{"speedMps":0.3,"speedMps":2.5,"nearHumans":true,"zone":"cell-3"}',
+        '{"speedMps":2.5,"speedMps":0.3,"nearHumans":true,"zone":"cell-3"}',
+        '{"speedMps":0.3,"\\u0073peedMps":2.5,"nearHumans":true,"zone":"cell-3"}',
+    ],
+)
+def test_robot_check_action_refuses_an_action_that_names_a_value_twice(
+    server_with_identity, action
+):
+    server, _ = server_with_identity
+    issuer, cred = _signed_scope()
+    refused = 'REJECTED: action_json names "speedMps" twice'
+    assert server.robot_check_action(cred, action, issuer.public_key_jwk, issuer.did) == refused
+    # The same for a client, whose text the server reads before the tool does.
+    sent = {
+        "scope_json": cred,
+        "action_json": action,
+        "issuer_public_key": issuer.public_key_jwk,
+        "issuer_did": issuer.did,
+    }
+    assert refused in str(asyncio.run(server.mcp.call_tool("robot_check_action", sent)))
 
 
 def test_robot_check_action_refuses_unsigned_scopes_and_odd_actions(server_with_identity):

@@ -9,21 +9,56 @@
  * {@link Refused}. Mirrors vouch/guard/function.py.
  */
 
-import { callResource, type Decision, type Guard } from './engine';
+import { codeFor, helpFor, type RefusalCode } from '../help';
+import { PolicyError } from '../policy';
+import {
+  checkResource,
+  NAMES_NO_ARGUMENT,
+  namesNoArgument,
+  resourceProblem,
+  TemplateError,
+  type Resource,
+} from '../template';
+import { callSpend, checkAmount, type Amount } from './amount';
+import { argsDigest, callResource, shortResource, type Decision, type Guard } from './engine';
 
 /** A guarded call was refused. `decision` says why, in the fixed vocabulary. */
 export class Refused extends Error {
   readonly decision: Decision;
+  /** What to do next, in one or two plain sentences. The message is unchanged. */
+  declare readonly help?: string;
+  /**
+   * The fixed code for the message, when it has one (see `REFUSAL_CODES`). It says no more than the message does, so
+   * it can go to a caller, as some web frameworks send it. The exact one, for your own log, is `decision.code`.
+   */
+  declare readonly code?: RefusalCode;
   constructor(decision: Decision, readonly tool?: string) {
     super(decision.detail ? `${decision.reason} (${decision.detail})` : decision.reason ?? 'refused');
     this.name = 'Refused';
     this.decision = decision;
+    const help = decision.help ?? helpFor(decision.reason, decision.detail);
+    if (help !== undefined) this.help = help;
+    const code = codeFor(decision.reason, decision.detail);
+    if (code !== undefined) this.code = code;
   }
 }
 
 export interface RequireOptions {
   action?: string;
-  resource?: (args: Record<string, unknown>) => string;
+  /**
+   * What the call acts on: a template such as `accounts/{to}`, or a function of
+   * the arguments. Leave it out and a credential is for exactly these
+   * arguments, as JSON. A template names at least one argument: a call with
+   * arguments is refused under a template that names none, because one
+   * credential would stand for calls with any arguments.
+   */
+  resource?: Resource;
+  /**
+   * The argument that holds what a call spends, by name, or a function of the
+   * arguments, so that a spending cap (`maxSpend`) in the caller's grant holds
+   * for it: the credential must state the same `amount`.
+   */
+  amount?: Amount;
 }
 
 type Args = Record<string, unknown>;
@@ -35,9 +70,9 @@ const GUARDED = new WeakMap<object, Guard>();
  *
  * @example
  * ```ts
- * import { Agent, Guard, callResource, policyFromObject, requireGuard } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, Guard, callResource, policyFromObject, requireGuard } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const guard = new Guard(policyFromObject({
  *   version: 1,
  *   target: 'ledger',
@@ -60,22 +95,37 @@ export function guardHandler<A extends Args, R>(
   handler: (args: A) => R | Promise<R>,
   options: RequireOptions = {},
 ): (args: A & { credential?: unknown }) => Promise<R> {
+  if (guard.policy.target === undefined) {
+    const { source } = guard.policy;
+    throw new PolicyError(
+      `the policy does not say what callers sign for: add "target": "billing-api" (the name of your service) to ${source.startsWith('<') ? 'it' : source}`,
+    );
+  }
   const action = options.action ?? (handler.name || 'handler');
+  checkResource(options.resource, action);
+  checkAmount(options.amount, action);
   const wrapped = async (args: A & { credential?: unknown }): Promise<R> => {
     const { credential, ...rest } = (args ?? {}) as Args;
     let resource = '';
     let resourceError: string | undefined;
     try {
+      // One credential must not cover calls with any arguments.
+      if (namesNoArgument(options.resource, Object.keys(rest))) throw new TemplateError(NAMES_NO_ARGUMENT);
       resource = callResource(rest, options.resource);
     } catch (error) {
-      resourceError = error instanceof Error ? error.name : 'Error';
+      resourceError = resourceProblem(error);
     }
     const decision = await guard.check(credential, {
       action,
       resource,
       transport: 'function',
       resourceError,
-      logResource: resourceError ? 'args=-' : undefined,
+      amount: callSpend(rest, options.amount),
+      // The log shows what the call acts on when a resource function chose it
+      // and it is short plain text, then the digest of the arguments, as the
+      // Python guard does. Never the arguments themselves.
+      logResource: options.resource !== undefined && !resourceError ? shortResource(resource) : undefined,
+      logArgs: resourceError ? 'args=-' : argsDigest(rest),
     });
     if (!decision.allowed) throw new Refused(decision, action);
     return handler(rest as A);

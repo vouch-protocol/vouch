@@ -10,13 +10,25 @@
  */
 
 import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 
-import { othersCanWrite } from '../file-mode';
+import { othersCanWrite, ownedByAnother } from '../file-mode';
 import { b58decode, decode as decodeMultikey } from '../multikey';
+import { inFolder, pathAsWritten } from '../paths';
+import { shellQuote, vouchDir } from '../readfile';
+import { tryParseProtocolTimeNs } from '../timefmt';
 import { normalizeRoot } from '../trusted-roots';
-import { ANY, RuleError, RuleSet, TIERS, loadPolicyRules, normalizePattern } from './rules';
+import {
+  ANY,
+  RuleError,
+  RuleSet,
+  TIERS,
+  blockDidProblem,
+  exceptListProblem,
+  loadPolicyRules,
+  normalizeExcept,
+  normalizePattern,
+  patternProblem,
+} from './rules';
 import {
   JsonSyntaxError,
   JsonTooDeepError,
@@ -41,6 +53,9 @@ export class PolicyError extends Error {
 export const DEFAULT_MAX_LIFETIME = 3600;
 export const MAX_LIFETIME_LIMIT = 12 * 3600;
 export const DEFAULT_MAX_PRESENTATION_LIFETIME = 30 * 86400;
+/** The bounds of `credential.maxGrantLifetime`: one minute to 400 days. */
+export const MIN_GRANT_LIFETIME = 60;
+export const MAX_GRANT_LIFETIME_LIMIT = 400 * 86400;
 export const DEFAULT_MAX_BYTES = 262144;
 /** The default `robotics.maxInputBytes`: the largest log or history the robotics log checks and fork check read in one call (64 MiB). */
 export const DEFAULT_ROBOTICS_MAX_INPUT_BYTES = 64 * 1024 * 1024;
@@ -99,8 +114,14 @@ export interface Policy {
      */
     requireSuites: string[];
     maxBytes: number;
+    /**
+     * The longest a grant may last (maxGrantLifetime), in seconds, or
+     * undefined for no limit. With it, every grant in a chain must end, and
+     * end at most this long after it starts.
+     */
+    maxGrantLifetime?: number;
   };
-  checks: { revocation: boolean; chain: 'auto' | 'required' | 'optional'; requireResource: boolean };
+  checks: { revocation: boolean; chain: 'auto' | 'required' | 'optional'; requireResource: boolean; revokedList?: string };
   rules: RuleSet;
   freshness: { defaultTier: string; authorityEpochMaxStep: number; tiers: Map<string, TierPolicy> };
   network: {
@@ -117,7 +138,30 @@ export interface Policy {
   heartbeat: HeartbeatPolicy;
   signing: SigningPolicy;
   robotics: RoboticsPolicy;
+  /** Where a guard records each decision (`audit`, new in 4.5.0). */
+  audit: AuditPolicy;
   source: string;
+  /**
+   * The whole path of the file it was loaded from, also when the program has since gone to another folder. Undefined
+   * for a policy built in code.
+   */
+  file?: string;
+}
+
+/**
+ * Where a guard records each decision (`audit`, new in 4.5.0). Recording is
+ * on by default, in `vouch-audit.jsonl` next to the policy file.
+ * `"audit": false` turns it off, `{"file": ...}` names the file, and
+ * `{"required": true}` refuses a call whose entry could not be written.
+ */
+export interface AuditPolicy {
+  /** False when the policy says `"audit": false`. */
+  on: boolean;
+  /** The file as the policy names it; undefined means `vouch-audit.jsonl`. */
+  file?: string;
+  required: boolean;
+  /** Whether the policy wrote `audit` at all. */
+  written: boolean;
 }
 
 /** Limits for the robotics log checks and fork check (see `robotics` in vouch-policy.json). */
@@ -126,12 +170,12 @@ export interface RoboticsPolicy {
   maxItems: number;
 }
 
-export interface ValidatorPolicy {
+export interface VitalsPolicy {
   agents: string[];
   acceptAnyDidKey: boolean;
   interval: number;
   maxMissed: number;
-  voucherValidity: number;
+  livePassValidity: number;
   requireAudience: boolean;
   quorumMembers: string[];
   initialTrust: number;
@@ -143,11 +187,11 @@ export interface ValidatorPolicy {
 }
 
 export interface HeartbeatPolicy {
-  trustedValidators: string[];
+  vitals: string[];
   quorum: number;
-  client: { validator?: string; interval: number };
-  /** Undefined when the policy has no `heartbeat.validator` section. */
-  validator?: ValidatorPolicy;
+  client: { vitals?: string; interval: number };
+  /** Undefined when the policy has no `heartbeat.vitalsService` section. */
+  vitalsService?: VitalsPolicy;
 }
 
 export interface SigningPolicy {
@@ -160,10 +204,11 @@ export interface SigningPolicy {
   allowGrants: boolean;
 }
 
+// No tier asks for an intent seal unless the policy file sets intentSealMaxAge for it.
 const TIER_DEFAULTS: Record<string, [number, number, boolean, boolean, number | undefined]> = {
   routine: [30 * 86400, 0.5, false, false, undefined],
-  sensitive: [86400, 0.75, true, false, 300],
-  critical: [3600, 0.9, true, true, 60],
+  sensitive: [86400, 0.75, true, false, undefined],
+  critical: [3600, 0.9, true, true, undefined],
 };
 
 /** The defaults of one tier. */
@@ -207,6 +252,15 @@ const UNIT: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
 const DID_RE = /^did:[a-z0-9]+:\S+$/;
 const HOST_RE = /^[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 const ORIGIN_RE = /^(https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?|chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** `origin` in small letters, without the port that goes without saying. */
+function asABrowserSends(origin: string): string {
+  const small = origin.toLowerCase();
+  const [found, scheme, host, port] = /^(https?):\/\/([^:]+):(\d+)$/.exec(small) ?? [];
+  if (found === undefined) return small;
+  return Number(port) === (scheme === 'http' ? 80 : 443) ? `${scheme}://${host}` : `${scheme}://${host}:${Number(port)}`;
+}
+
 const MULTIKEY_RE = /^z[1-9A-HJ-NP-Za-km-z]+$/;
 const SLHDSA128_MULTIKEY_RE = /^u[A-Za-z0-9_-]{46}$/;
 const REPLAY_RE = /^(memory|(redis|rediss|unix):\/\/[\s\S]+)$/;
@@ -223,13 +277,14 @@ const DAY = 86400;
 const LIMITS: Record<string, [number, number]> = {
   maxLifetime: [1, MAX_LIFETIME_LIMIT],
   maxPresentationLifetime: [1, 366 * DAY],
+  maxGrantLifetime: [MIN_GRANT_LIFETIME, MAX_GRANT_LIFETIME_LIMIT],
   clockSkew: [0, 120],
   statusMaxAge: [0, 366 * DAY],
   intentSealMaxAge: [1, DAY],
   fetchBudget: [1, 300],
   clientInterval: [1, DAY],
-  validatorInterval: [1, DAY],
-  voucherValidity: [1, 30 * DAY],
+  vitalsInterval: [1, DAY],
+  livePassValidity: [1, 30 * DAY],
   maxTtl: [1, 30 * DAY],
   maxRequestAge: [1, DAY],
   defaultValidity: [1, MAX_LIFETIME_LIMIT],
@@ -289,7 +344,7 @@ class Reader {
   constructor(private readonly source: string) {}
 
   err(pointer: string, message: string): void {
-    const line = `${this.source}: ${pointer}: ${message}`;
+    const line = `${this.source}: ${pointer ? `${pointer}: ` : ''}${message}`;
     if (!this.errors.includes(line)) this.errors.push(line);
   }
 
@@ -509,9 +564,9 @@ class Reader {
         this.err(`${p}/${key}/${i}`, 'is not an origin like "https://app.example.com"');
         return;
       }
-      out.push(item);
+      out.push(asABrowserSends(item));
     });
-    return out;
+    return [...new Set(out)];
   }
 
   multikey(
@@ -546,7 +601,88 @@ function isWeakEd25519(value: string): boolean {
   }
 }
 
-const TOP = ['$schema', 'version', 'description', 'target', 'trust', 'credential', 'checks', 'rules', 'freshness', 'network', 'heartbeat', 'signing', 'robotics'];
+/**
+ * Check an allow entry's `except` list. `resource` is the entry's own pattern,
+ * normalised, or null when it does not load.
+ */
+function readExcepts(r: Reader, value: unknown, p: string, resource: string | null): void {
+  const problem = exceptListProblem(value);
+  if (problem !== null) {
+    r.err(p, problem);
+    return;
+  }
+  (value as unknown[]).forEach((pattern, k) => {
+    try {
+      normalizeExcept(pattern, resource);
+    } catch (error) {
+      if (!(error instanceof RuleError)) throw error;
+      r.err(`${p}/${k}`, error.message);
+    }
+  });
+}
+
+const TOP = ['$schema', 'version', 'description', 'target', 'trust', 'credential', 'checks', 'rules', 'freshness', 'network', 'heartbeat', 'signing', 'robotics', 'audit'];
+
+/** `audit`: false, true, or `{"file"?, "required"?}`. Null is the same as leaving it out. */
+function readAudit(r: Reader, doc: Obj): AuditPolicy {
+  const p = '/audit';
+  const value = doc.audit;
+  const written = own(doc, 'audit') && value !== null && value !== undefined;
+  if (value === undefined || value === null || typeof value === 'boolean') {
+    return { on: value !== false, required: false, written };
+  }
+  if (!isObj(value)) {
+    r.err(p, 'must be false, true, or an object with "file" and "required"');
+    return { on: true, required: false, written };
+  }
+  const section = r.obj(value, p, ['file', 'required']);
+  let file: string | undefined;
+  if (own(section, 'file')) {
+    const given = section.file;
+    if (typeof given !== 'string' || given.length === 0) r.err(`${p}/file`, 'must be a non-empty string');
+    // eslint-disable-next-line no-control-regex
+    else if ([...given].length > 4096 || /[\u0000-\u001f\u007f]/.test(given)) {
+      r.err(`${p}/file`, 'must be at most 4096 characters, with no control characters');
+    } else file = given;
+  }
+  return { on: true, ...(file !== undefined ? { file } : {}), required: r.bool(section, 'required', p, false), written };
+}
+
+/**
+ * The policy as JSON text the core reads, kept for each policy this module
+ * made: the document as it was written. A guard hands it to the core, which
+ * works out from it where the guard records and the policy's id.
+ */
+const DOCUMENTS = new WeakMap<object, string>();
+
+/** Keep `document`'s JSON text for `policy`. A document with no JSON form keeps none. */
+export function keepPolicyText(policy: object, document: unknown): void {
+  try {
+    const text = typeof document === 'string' ? document : JSON.stringify(document);
+    if (typeof text === 'string') DOCUMENTS.set(policy, text);
+  } catch {
+    // Nothing kept: policyText writes a short form.
+  }
+}
+
+/**
+ * The policy as JSON text for the core: the document it was read from. A
+ * policy made some other way gets a short document with its target and its
+ * `audit` setting.
+ */
+export function policyText(policy: Policy): string {
+  const kept = DOCUMENTS.get(policy);
+  if (kept !== undefined) return kept;
+  const shortForm: Obj = { version: 1 };
+  if (policy.target !== undefined) shortForm.target = policy.target;
+  const audit = policy.audit;
+  if (audit?.written) {
+    if (!audit.on) shortForm.audit = false;
+    else if (audit.file === undefined && !audit.required) shortForm.audit = true;
+    else shortForm.audit = { ...(audit.file !== undefined ? { file: audit.file } : {}), ...(audit.required ? { required: true } : {}) };
+  }
+  return JSON.stringify(shortForm);
+}
 
 function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritten: boolean): RuleSet {
   if (!own(doc, 'rules')) return new RuleSet();
@@ -568,14 +704,17 @@ function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritte
     }
     r.obj(block, bp, ['did', 'allow']);
     const did = block.did;
-    // eslint-disable-next-line no-control-regex
-    if (did !== ANY && (typeof did !== 'string' || did.length > 2048 || !DID_RE.test(did) || /[\u0000-\u001f\u007f-\u009f]/.test(did))) {
-      r.err(`${bp}/did`, 'must be a DID or "*"');
-    }
+    const notADid =
+      // eslint-disable-next-line no-control-regex
+      did !== ANY && (typeof did !== 'string' || did.length > 2048 || !DID_RE.test(did) || /[\u0000-\u001f\u007f-\u009f]/.test(did));
+    if (notADid) r.err(`${bp}/did`, 'must be a DID or "*"');
     if (!Array.isArray(block.allow)) {
       r.err(`${bp}/allow`, 'must be a list');
       return;
     }
+    const fenced = block.allow.some((entry: unknown) => isObj(entry) && Object.prototype.hasOwnProperty.call(entry, 'except'));
+    const problem = fenced && !notADid ? blockDidProblem(did) : null;
+    if (problem !== null) r.err(`${bp}/did`, problem);
     if (block.allow.length > LIST_MAX) {
       r.err(`${bp}/allow`, `must have at most ${LIST_MAX} items`);
       return;
@@ -586,25 +725,27 @@ function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritte
         r.err(ep, 'must be an object');
         return;
       }
-      r.obj(entry, ep, ['id', 'action', 'target', 'resource', 'tier']);
+      r.obj(entry, ep, ['id', 'action', 'target', 'resource', 'tier', 'except']);
       r.name(entry.action, `${ep}/action`);
       if (own(entry, 'target')) r.name(entry.target, `${ep}/target`);
       if (!own(entry, 'target') && target === undefined && !targetWritten) {
         r.err(ep, 'has no target and the policy has no top-level target');
       }
       const resource = entry.resource;
+      let normalised: string | null = null;
       if (typeof resource !== 'string' || resource.length === 0) {
         r.err(`${ep}/resource`, 'must be a non-empty string');
       } else if (resource.length > 4096) {
         r.err(`${ep}/resource`, 'must be at most 4096 characters');
       } else {
         try {
-          normalizePattern(resource);
+          normalised = normalizePattern(resource);
         } catch (error) {
-          const text = error instanceof Error ? error.message : String(error);
-          r.err(`${ep}/resource`, text.includes('too many segments') ? 'pattern has more than 64 segments' : 'pattern is not a valid resource pattern');
+          if (!(error instanceof RuleError)) throw error;
+          r.err(`${ep}/resource`, patternProblem(error));
         }
       }
+      if (own(entry, 'except')) readExcepts(r, entry.except, `${ep}/except`, normalised);
       if (own(entry, 'id') && (typeof entry.id !== 'string' || entry.id.length > 256)) {
         r.err(`${ep}/id`, 'must be a string of at most 256 characters');
       }
@@ -622,12 +763,12 @@ function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritte
   }
 }
 
-function readValidator(r: Reader, value: unknown): ValidatorPolicy {
-  const p = '/heartbeat/validator';
-  const s = r.obj(value, p, ['agents', 'acceptAnyDidKey', 'interval', 'maxMissed', 'voucherValidity', 'requireAudience', 'quorumMembers', 'initialTrust', 'decayLambda', 'maxTtl', 'scope', 'maxRequestAge', 'requireActionLeafHashes']);
+function readVitals(r: Reader, value: unknown): VitalsPolicy {
+  const p = '/heartbeat/vitalsService';
+  const s = r.obj(value, p, ['agents', 'acceptAnyDidKey', 'interval', 'maxMissed', 'livePassValidity', 'requireAudience', 'quorumMembers', 'initialTrust', 'decayLambda', 'maxTtl', 'scope', 'maxRequestAge', 'requireActionLeafHashes']);
   const members = r.dids(s, 'quorumMembers', p, false, 16);
   if (Array.isArray(s.quorumMembers) && s.quorumMembers.length === 1) {
-    r.err(`${p}/quorumMembers`, 'must name no validators, or 2 to 16');
+    r.err(`${p}/quorumMembers`, 'must name no vitals services, or 2 to 16');
   }
   let scope = ['agent_actions'];
   if (own(s, 'scope')) {
@@ -636,15 +777,15 @@ function readValidator(r: Reader, value: unknown): ValidatorPolicy {
     const names = items.map((item, i) => r.name(item, `${p}/scope/${i}`));
     if (items.length > 0 && names.every((n) => n !== undefined)) scope = names as string[];
   }
-  const interval = r.seconds(s, 'interval', p, 60, 'validatorInterval');
-  const voucher = r.seconds(s, 'voucherValidity', p, 120, 'voucherValidity');
-  if (voucher < interval) r.err(`${p}/voucherValidity`, 'a voucher must last at least one interval');
+  const interval = r.seconds(s, 'interval', p, 60, 'vitalsInterval');
+  const livePass = r.seconds(s, 'livePassValidity', p, 120, 'livePassValidity');
+  if (livePass < interval) r.err(`${p}/livePassValidity`, 'a live pass must last at least one interval');
   return {
     agents: r.dids(s, 'agents', p, false, 100000),
     acceptAnyDidKey: r.bool(s, 'acceptAnyDidKey', p, false),
     interval,
     maxMissed: r.int(s, 'maxMissed', p, 2, 0, 1000),
-    voucherValidity: voucher,
+    livePassValidity: livePass,
     requireAudience: r.bool(s, 'requireAudience', p, true),
     quorumMembers: members,
     initialTrust: r.number(s, 'initialTrust', p, 1, 0, 1),
@@ -688,6 +829,7 @@ export function policyFromObject(
   }
   const doc = r.obj(document, '', TOP);
   if (!own(doc, 'version')) r.err('/version', 'version is required');
+  else if (doc.version === '1') r.err('/version', 'must be the number 1, not the text "1": take the quotes away');
   else if (isDecimal(doc, 'version') && typeof doc.version === 'number') {
     r.err('/version', `unsupported version ${cut(decimalText(doc.version))}; this loader reads version 1`);
   } else if (doc.version !== 1) r.err('/version', `unsupported version ${cut(pyRepr(doc.version))}; this loader reads version 1`);
@@ -741,7 +883,7 @@ export function policyFromObject(
   };
 
   // credential
-  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requireSuites', 'maxBytes']);
+  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requireSuites', 'maxBytes', 'maxGrantLifetime']);
   const credential = {
     maxLifetime: r.seconds(c, 'maxLifetime', '/credential', DEFAULT_MAX_LIFETIME, 'maxLifetime'),
     maxPresentationLifetime: r.seconds(c, 'maxPresentationLifetime', '/credential', DEFAULT_MAX_PRESENTATION_LIFETIME, 'maxPresentationLifetime'),
@@ -749,10 +891,11 @@ export function policyFromObject(
     requirePostQuantum: r.bool(c, 'requirePostQuantum', '/credential', false),
     requireSuites: r.suites(c, 'requireSuites', '/credential'),
     maxBytes: r.int(c, 'maxBytes', '/credential', DEFAULT_MAX_BYTES, 1024, 4194304),
+    maxGrantLifetime: own(c, 'maxGrantLifetime') ? r.seconds(c, 'maxGrantLifetime', '/credential', 0, 'maxGrantLifetime') : undefined,
   };
 
   // checks
-  const ch = r.obj(doc.checks, '/checks', ['revocation', 'chain', 'requireResource']);
+  const ch = r.obj(doc.checks, '/checks', ['revocation', 'chain', 'requireResource', 'revokedList']);
   let chain = (own(ch, 'chain') ? ch.chain : 'auto') as Policy['checks']['chain'];
   if (!['auto', 'required', 'optional'].includes(chain)) {
     r.err('/checks/chain', 'must be "auto", "required" or "optional"');
@@ -762,6 +905,8 @@ export function policyFromObject(
     revocation: r.bool(ch, 'revocation', '/checks', true),
     chain,
     requireResource: r.bool(ch, 'requireResource', '/checks', true),
+    // The file `vouch revoke` keeps, when the policy names it.
+    revokedList: own(ch, 'revokedList') ? r.name(ch.revokedList, '/checks/revokedList') : undefined,
   };
 
   const rules = readRules(r, doc, target, own(doc, 'target'));
@@ -831,18 +976,18 @@ export function policyFromObject(
   };
 
   // heartbeat
-  const h = r.obj(doc.heartbeat, '/heartbeat', ['trustedValidators', 'quorum', 'client', 'validator']);
-  const cl = r.obj(h.client, '/heartbeat/client', ['validator', 'interval']);
-  let url = r.string(cl, 'validator', '/heartbeat/client', 2048);
+  const h = r.obj(doc.heartbeat, '/heartbeat', ['vitals', 'quorum', 'client', 'vitalsService']);
+  const cl = r.obj(h.client, '/heartbeat/client', ['vitals', 'interval']);
+  let url = r.string(cl, 'vitals', '/heartbeat/client', 2048);
   if (url !== undefined && !URL_RE.test(url)) {
-    r.err('/heartbeat/client/validator', 'must be an http:// or https:// URL');
+    r.err('/heartbeat/client/vitals', 'must be an http:// or https:// URL');
     url = undefined;
   }
   const heartbeat: HeartbeatPolicy = {
-    trustedValidators: r.dids(h, 'trustedValidators', '/heartbeat', false, 16),
+    vitals: r.dids(h, 'vitals', '/heartbeat', false, 16),
     quorum: r.int(h, 'quorum', '/heartbeat', 1, 1, 16),
-    client: { validator: url, interval: r.seconds(cl, 'interval', '/heartbeat/client', 60, 'clientInterval') },
-    validator: own(h, 'validator') ? readValidator(r, h.validator) : undefined,
+    client: { vitals: url, interval: r.seconds(cl, 'interval', '/heartbeat/client', 60, 'clientInterval') },
+    vitalsService: own(h, 'vitalsService') ? readVitals(r, h.vitalsService) : undefined,
   };
 
   // signing
@@ -878,17 +1023,19 @@ export function policyFromObject(
     maxItems: r.ceiling(rb, 'maxItems', '/robotics', DEFAULT_ROBOTICS_MAX_ITEMS, 10_000, ROBOTICS_CEILING_ITEMS, 'items'),
   };
 
+  const audit = readAudit(r, doc);
+
   if (checks.chain === 'required' && trust.roots.length === 0) {
     r.err('/checks/chain', 'a chain is required but trust.roots is empty, so nothing says where a chain may start');
   }
   if (trust.acceptDelegates === true && trust.roots.length === 0) {
     r.err('/trust/acceptDelegates', 'accepting delegates needs trust.roots');
   }
-  if (heartbeat.quorum > Math.max(1, heartbeat.trustedValidators.length)) {
-    r.err('/heartbeat/quorum', 'quorum is larger than the number of trusted validators');
+  if (heartbeat.quorum > Math.max(1, heartbeat.vitals.length)) {
+    r.err('/heartbeat/quorum', 'quorum is larger than the number of trusted vitals services');
   }
   if (r.errors.length > 0) throw new PolicyError(r.errors.join('\n'));
-  return Object.freeze({
+  const policy = Object.freeze({
     version: 1,
     target,
     trust: Object.freeze(trust),
@@ -900,38 +1047,70 @@ export function policyFromObject(
     heartbeat: Object.freeze(heartbeat),
     signing: Object.freeze(signing),
     robotics: Object.freeze(robotics),
+    audit: Object.freeze(audit),
     source,
   }) as Policy;
+  keepPolicyText(policy, document);
+  return policy;
 }
 
-/** True when a signer with DID `did` may sign under `policy`. */
+const rulesFor = (policy: Policy, did: string): number =>
+  (policy.rules as unknown as { byDid?: Map<string, unknown[]> }).byDid?.get(did)?.length ?? 0;
+
+/**
+ * Which grant breaks `credential.maxGrantLifetime`: the index of the first
+ * one, root first, that lasts longer than `limit` seconds or whose start or
+ * end is missing or unreadable, or undefined when every grant keeps it
+ * (always undefined with no limit). A grant that lasts exactly `limit` keeps
+ * it. `test-vectors/grant-lifetime` holds every language to the same answers.
+ *
+ * @example
+ * grantTooLong([['2026-01-01T00:00:00Z', '2026-03-01T00:00:00Z']], 30 * 86400); // 0
+ */
+export function grantTooLong(windows: ReadonlyArray<readonly [unknown, unknown]>, limit: number | undefined): number | undefined {
+  if (limit === undefined) return undefined;
+  const most = BigInt(Math.trunc(limit)) * 1_000_000_000n;
+  for (let i = 0; i < windows.length; i++) {
+    const from = tryParseProtocolTimeNs(windows[i][0]);
+    const until = tryParseProtocolTimeNs(windows[i][1]);
+    if (from === null || until === null || until - from > most) return i;
+  }
+  return undefined;
+}
+
+/**
+ * True when a signer with DID `did` may sign something under `policy`: the
+ * rules name it, or `signing.allowAnyAction` is set, or there is a `"*"` rule
+ * and the signer is one of the callers `trust` accepts, or could be with a
+ * grant from a root.
+ */
 export function signerMaySign(policy: Policy, did: string): boolean {
-  if (policy.signing.allowAnyAction) return true;
-  const byDid = (policy.rules as unknown as { byDid?: Map<string, unknown[]> }).byDid;
-  if (!byDid) return false;
-  return (byDid.get(did)?.length ?? 0) > 0 || (byDid.get(ANY)?.length ?? 0) > 0;
+  if (policy.signing.allowAnyAction || rulesFor(policy, did) > 0) return true;
+  if (rulesFor(policy, ANY) === 0) return false;
+  const { issuers, keys, roots, allowAnyIssuer } = policy.trust;
+  return allowAnyIssuer || issuers.includes(did) || keys.has(did) || roots.includes(did) || delegatesAccepted(policy.trust);
 }
 
 /** The start-up check of a signer. @throws PolicyError */
 export function checkSigner(policy: Policy, did: string): void {
   if (!signerMaySign(policy, did)) {
-    throw new PolicyError(`the signer has no rules for its own DID ${cut(did)}; add rules or set signing.allowAnyAction`);
+    const shown = cut(did);
+    const star =
+      rulesFor(policy, ANY) > 0 ? ' (a "*" rule is for the callers in "trust", and this DID is not one)' : '';
+    throw new PolicyError(
+      `the signer has no rules for its own DID ${shown}${star}. Add what it may sign to "rules", for example ` +
+        `{"did": "${shown}", "allow": [{"action": "read_report", "target": "files", "resource": "reports/**"}]}`,
+    );
   }
 }
 
 // -- finding and reading the file ---------------------------------------------
 
-/** Vouch Protocol's own folder: `$VOUCH_DIR`, default `~/.vouch`. */
-export function vouchDir(env: Record<string, string | undefined> = process.env): string {
-  const value = (env.VOUCH_DIR ?? '').trim();
-  const home = env.HOME || env.USERPROFILE || os.homedir();
-  if (!value) return path.join(home, '.vouch');
-  return value.startsWith('~') ? path.join(home, value.slice(1)) : value;
-}
+export { vouchDir };
 
 /** The command-line tools' personal policy: `$VOUCH_DIR/policy.json`. */
 export function cliPolicyPath(env: Record<string, string | undefined> = process.env): string {
-  return path.join(vouchDir(env), CLI_POLICY_FILE);
+  return inFolder(vouchDir(env), CLI_POLICY_FILE);
 }
 
 /** The file the search order names, or undefined. */
@@ -945,27 +1124,53 @@ export function findPolicyFile(file: string | undefined, env: Record<string, str
   return undefined;
 }
 
+/** The command is in the Python package; npm users may not have it. */
+const WRITE_ONE =
+  'To write one: pip install vouch-protocol, then vouch policy init --root yourcompany.com';
+
 function noPolicyMessage(cli: boolean): string {
   let places = 'pass one in code (or --policy), set VOUCH_POLICY, or put vouch-policy.json in the working directory';
-  if (cli) places += ', or save one at $VOUCH_DIR/policy.json (vouch policy init)';
-  return `no policy file: ${places}`;
+  if (cli) places += ', or save one at $VOUCH_DIR/policy.json';
+  return `no policy file: ${places}. ${WRITE_ONE}`;
 }
 
 
 /** Read the policy file under the file rules (regular file, 1 MiB, owner-only writes). */
 export function readPolicyBytes(file: string): Buffer {
+  const raw = readOwnFile(file, 'policy file');
+  if (raw === undefined) {
+    throw new PolicyError(
+      `${file}: there is no such file. To make it: pip install vouch-protocol, then ` +
+        `vouch policy init ${shellQuote(file)} --root yourcompany.com`,
+    );
+  }
+  return raw;
+}
+
+/**
+ * Read a file only this user (or root) can change, under the policy file's
+ * rules: a regular file of at most 1 MiB. `kind` names it in the errors.
+ *
+ * @returns its bytes, or undefined when there is no such file.
+ * @throws PolicyError it cannot be read, or breaks a rule.
+ */
+export function readOwnFile(file: string, kind: string): Buffer | undefined {
   let fd: number;
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? 'Error';
-    throw new PolicyError(`${file}: cannot read the policy file (${code})`);
+    if (code === 'ENOENT') return undefined;
+    throw new PolicyError(`${file}: cannot read the ${kind} (${code})`);
   }
   try {
     const st = fs.fstatSync(fd);
-    if (!st.isFile()) throw new PolicyError(`${file}: cannot read the policy file (not a regular file)`);
-    if (othersCanWrite(st)) throw new PolicyError(`${file}: policy file can be changed by other users`);
-    if (st.size > MAX_POLICY_BYTES) throw new PolicyError(`${file}: policy file is larger than 1 MiB`);
+    if (!st.isFile()) throw new PolicyError(`${file}: cannot read the ${kind} (not a regular file)`);
+    if (othersCanWrite(st)) {
+      const fix = ownedByAnother(st) ? 'it belongs to another user' : `to fix it, run: chmod go-w ${shellQuote(file)}`;
+      throw new PolicyError(`${file}: ${kind} can be changed by other users (${fix})`);
+    }
+    if (st.size > MAX_POLICY_BYTES) throw new PolicyError(`${file}: ${kind} is larger than 1 MiB`);
     const buf = Buffer.alloc(MAX_POLICY_BYTES + 1);
     let total = 0;
     for (;;) {
@@ -974,7 +1179,7 @@ export function readPolicyBytes(file: string): Buffer {
       total += n;
       if (total > MAX_POLICY_BYTES) break;
     }
-    if (total > MAX_POLICY_BYTES) throw new PolicyError(`${file}: policy file is larger than 1 MiB`);
+    if (total > MAX_POLICY_BYTES) throw new PolicyError(`${file}: ${kind} is larger than 1 MiB`);
     return buf.subarray(0, total);
   } finally {
     fs.closeSync(fd);
@@ -991,7 +1196,8 @@ function defaultYamlParse(): YamlParse | undefined {
       const doc = yaml.parseDocument(text, { schema: 'core', merge: false, uniqueKeys: true, prettyErrors: false });
       // Any warning (an unknown tag such as !foo or !!binary) is an error, as
       // in the Python reference.
-      if (doc.errors.length > 0 || doc.warnings.length > 0) throw new JsonSyntaxError('not valid YAML');
+      const [first] = [...doc.errors, ...doc.warnings];
+      if (first) throw new JsonSyntaxError('not valid YAML', text.slice(0, first.pos[0]).split('\n').length);
       return yamlNodeToPlain(yaml, doc.contents);
     };
   } catch {
@@ -1032,8 +1238,8 @@ export function parsePolicyText(raw: Uint8Array, source: string, options: { yaml
     if (error instanceof JsonTooDeepError || error instanceof RangeError) {
       throw new PolicyError(`${source}: nested more than ${MAX_DEPTH} levels`);
     }
-    if (error instanceof JsonSyntaxError) throw new PolicyError(`${source}: not valid ${kind}`);
-    throw new PolicyError(`${source}: not valid ${kind}`);
+    const near = error instanceof JsonSyntaxError && error.line !== undefined ? ` (near line ${error.line})` : '';
+    throw new PolicyError(`${source}: not valid ${kind}${near}`);
   }
 }
 
@@ -1073,12 +1279,15 @@ export function loadPolicy(
     yaml: lower.endsWith('.yaml') || lower.endsWith('.yml'),
     yamlParse: options.yamlParse,
   });
-  return policyFromObject(document, { source: found, env, problems });
+  const policy = Object.freeze({ ...policyFromObject(document, { source: found, env, problems }), file: pathAsWritten(found) });
+  keepPolicyText(policy, document);
+  return policy;
 }
 
 /** A Policy from what a component was given: a Policy, a path, a document, or nothing (the search order). */
 export function resolvePolicy(policy?: Policy | string | Record<string, unknown>, options: { env?: Record<string, string | undefined> } = {}): Policy {
   if (policy === undefined || typeof policy === 'string') return loadPolicy(policy, options);
+  if (policy === null || typeof policy !== 'object') throw new PolicyError('a policy is a Policy, a file path or an object');
   if ((policy as Policy).rules instanceof RuleSet && own(policy, 'source')) return policy as Policy;
   return policyFromObject(policy, options);
 }

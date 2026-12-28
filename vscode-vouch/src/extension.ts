@@ -14,7 +14,7 @@
  *      asking for a domain (default "localhost" for dev work). Friendly nudge
  *      toward did:web:localhost first, then graduate to a real domain.
  *
- *   3. Open the Vouch Assistant chat in the user's default browser, so they
+ *   3. Open the Vouch Protocol AI Assistant chat in the user's default browser, so they
  *      can ask Vouch-specific questions without copy-pasting docs.
  *
  * A status-bar item (right side) gives a single click into the Vouch command
@@ -55,12 +55,12 @@ decision = guard.check(credential, Call("submit_claim", "https://insurance.examp
 print("allowed:", decision.allowed, decision.reason or "")
 `;
 
-const QUICKSTART_TYPESCRIPT = `import { Agent, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
+const QUICKSTART_TYPESCRIPT = `import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
 
 async function main() {
   // An identity that lasts for this run (persist: false). Run \`vouch init\`
   // for one that is saved.
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
 
   // The agent signs one action.
   const credential = await agent.sign({
@@ -224,7 +224,7 @@ function createStatusBarItem(context: vscode.ExtensionContext): void {
 
   const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
   item.text = '$(shield) Vouch';
-  item.tooltip = 'Vouch Protocol: insert quickstart, init identity, or open the assistant';
+  item.tooltip = 'Vouch Protocol: insert quickstart, init identity, or open the AI assistant';
   // Use the workbench action to filter palette to "Vouch:".
   item.command = {
     title: 'Show Vouch commands',

@@ -2,7 +2,7 @@
 
 A delegation chain proves who allowed an action, step by step: "the principal allowed the agent, the agent allowed the sub-agent, and the sub-agent took the action." A principal is whoever holds the authority to begin with, such as a person or a company.
 
-Each step can only narrow what the step above it allowed. Think of a manager who gives an assistant a spending card with a lower limit than their own. The assistant can hand a helper an even lower one, never a higher one.
+Each step can only narrow what the step above it allowed. Think of a manager who gives a team member a spending card with a lower limit than their own. The team member can hand a helper an even lower one, never a higher one.
 
 ## When to use a delegation chain
 
@@ -25,6 +25,10 @@ vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --re
 
 The resource is a plain prefix, not a pattern. `--resource orders` covers `orders` and anything under it at a `/`, such as `orders/HC-001`, but not `ordersX`. Write `orders`, not `orders/**`.
 
+In code a grant lasts 5 minutes unless you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give `--valid-for`. For example, `--valid-for 8h` fits a work day and `--valid-for 30d` a month. The command prints when it ends. If the agent spends money, `--max-spend 100` says the most one action may spend.
+
+A server can also limit how long a grant may last. With `"credential": {"maxGrantLifetime": "30d"}` (new in 4.5.0; not in 4.4.1) in its policy, a call is refused when any grant in its chain lasts longer than 30 days or has no end date, even when the last grant is short. The limit can be from `1m` to `400d`. Leave it out and a grant may last as long as its issuer chose.
+
 2. The agent passes a narrower part on to a worker. `--parent` is the grant the agent holds. The file written is the grant chain for the worker:
 
 ```bash
@@ -46,15 +50,17 @@ vouch verify action.json
 
 Without the `vouch trust` line, the check is refused. The message says the chain's starting point is not trusted.
 
-A worker that tries to sign for a resource outside its grant (here, `orders/HC-002`) is refused while signing.
+A worker that tries to sign for a resource outside its grant (here, `orders/HC-002`) is refused while signing. So is a worker whose grant was changed after the company signed it.
 
 The same flow in one Python file, with three in-memory identities:
 
+(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
+
 ```python
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 
-company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+company, agent, worker = AgentIdentity(persist=False), AgentIdentity(persist=False), AgentIdentity(persist=False)
 
 grant = company.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
@@ -69,9 +75,11 @@ action = worker.sign(
     action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
     parent_credential=chain,
 )
-ok, passport = vouch.verify(action, trusted_roots=[company.did])
+ok, passport = vouch.verify(action, trusted_root=[company.did])
 print(ok, passport.iss == worker.did)   # True True
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 A verifier accepts a credential once. So a second `vouch.verify(action, ...)` of the same credential returns `(False, None)`. In a demo, pass `replay_store=False` to check it again.
 
@@ -146,7 +154,7 @@ Chains built the older nested way (a grant that embeds its own chain) still veri
 
 ## Construction (one line)
 
-The one-line path uses `vouch.delegate` on the principal side and a `parent=` argument on the agent side. The agent's tools are then chained under the grant automatically.
+The one-line path uses `vouch.delegate` on the principal side and a `parent_credential=` argument on the agent side (its earlier name, `parent=`, still works). The agent's tools are then chained under the grant automatically.
 
 The protocol makes sure each link can only narrow the authority, never widen it. Name the delegate with `to=` (its DID). A child credential can only be issued by the delegate the grant names.
 
@@ -161,35 +169,51 @@ grant = vouch.delegate(
 
 # Every action the agent signs is chained under the grant.
 agent.tools = vouch.sign_tools(
-    [submit_claim], parent=grant,
+    [submit_claim], parent_credential=grant,
     action="submit_claim", target="claim:HC-001", resource="orders/{claim_id}",
 )
 ```
 
-`parent=` also works on `@signed` and `sign_intent`.
+`parent_credential=` also works on `@signed` and `sign_intent`.
+
+**No change to the agent's code.** Save the grant in a file and name the file in the agent's environment:
+
+```bash
+VOUCH_GRANT=grant.json python3 agent.py
+```
+
+Every call this agent signs is now signed under that grant. A call the grant doesn't cover is refused, and the tool doesn't run.
+
+- Each tool says what a call acts on, as it does under `parent=`: `resource="orders/{claim_id}"`. When a tool doesn't, its call is refused, and the refusal shows the `resource=` to write.
+- It works with every wrapper that signs a tool's calls, `sign_intent`, `agent.sign`, `vouch.sign`, the `vouch sign` command, the MCP signer and the sidecar. In TypeScript it works with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools`. The low-level `Signer` signs only what you hand it, and so do the helpers that sign a model or an agent card.
+- The file is read again for each call, so you can swap the grant without a restart. While the file is missing, damaged or out of date, every call is refused.
+- When the agent hands part of its permission on, it gets the whole chain back, ready to give to the helper. This goes for `vouch delegate`, `vouch.delegate`, `agent.delegate`, the MCP signer and the sidecar.
+- A grant given in code (`parent_credential=`) comes first. On the command line, `--parent FILE` uses another grant, and `--no-parent` signs without one.
+- While it's set, a request to the MCP signer or the sidecar can't bring a grant of its own. So a model can't swap the grant you chose for a wider one.
+- It counts for the agent this program runs as. If the same program also signs as another agent, that one doesn't use it, and the log says so once. A program that starts with a grant file nobody can read signs nothing, as any agent.
 
 To pass part of a grant you hold on to another agent:
 
-1. Give the grant (or the grant chain you were handed) as `parent=`.
+1. Give the grant (or the grant chain you were handed) as `parent_credential=`.
 2. Hand the delegatee the grant chain.
 
 ```python
 # agent_signer is the agent's own Signer, the delegate that `grant` names.
 sub = vouch.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
-    to="did:web:sub.example.com", signer=agent_signer, parent=grant,
+    to="did:web:sub.example.com", signer=agent_signer, parent_credential=grant,
 )
 handoff = vouch.grant_chain(grant, sub)   # a list of grants, root first
 # On the sub-agent, with its own identity:
 sub_tools = vouch.sign_tools(
-    [submit_claim], parent=handoff,
+    [submit_claim], parent_credential=handoff,
     action="submit_claim", target="claim:HC-001", resource="orders/{claim_id}",
 )
 ```
 
 In other places:
 
-- `Agent.delegate(..., parent_credential=...)` does the same on an `Agent`.
+- `AgentIdentity.delegate(..., parent_credential=...)` does the same on an `AgentIdentity`.
 - In TypeScript, use `grantChain(parent, grant)` and the `parentCredential` option (a grant or an array).
 - In Go, a single root grant goes in `SignOptions.ParentCredential`, and a grant chain (from `GrantChain`) goes in `SignOptions.ParentChain`. Set one of them, never both.
 
@@ -238,15 +262,32 @@ action = sub_signer.sign(
 
 A sub-grant handed on alone is refused at signing: "this grant names a parent grant; pass the whole grant chain (a list, root first)". A single root grant (the first grant in a chain) can still be passed alone.
 
-You can check a sub-grant on its own, with `vouch verify` or `vouch.verify`:
+### The signer checks the grant first
 
-- It passes its signature and window checks.
-- Its `parentGrantDigest` is returned in the passport as `parent_grant_digest`.
-- The CLI also prints "This is a sub-grant: verify it with its grant chain."
+Before it signs, the signer checks the signature of every grant above it. A grant that was changed is refused: "Delegation refused: the parent grant's signature does not verify". There is nothing to turn on.
 
-Whether it was made under a trusted chain is checked with its grant chain. Verify a credential signed under it, or present the chain as a fleet.
+Signing never opens a connection, so the check uses the keys at hand:
 
-From the command line, `vouch delegate` writes the grant or the chain to hand on. Here:
+- A did:key grant is always checked, because the DID is the key.
+- A did:web or did:webvh grant is checked when the policy pins its issuer's key (`trust.keys`), or when you pass `key_resolver=` or `documents=` to the signer (`keyResolver` or `documents` in TypeScript, `GrantKeys` in Go).
+- For any other grant, the signer signs and says which signature it could not check. Whoever receives the call checks it.
+
+### Check a grant, or a whole chain
+
+`vouch verify` reads a grant, and a grant chain as `vouch delegate --parent` writes it:
+
+```bash
+vouch verify grant.json
+vouch verify chain.json
+```
+
+It says in words what each grant lets whom do, and until when. When you don't trust who gave the first one, it prints the command to run if you do.
+
+A sub-grant handed over alone only proves who signed it. To learn whether it comes from a root you trust, check the whole chain. In code, pass `as_grant=True` to `vouch.verify` (`asGrant: true` in TypeScript, `WithGrantRole()` in Go) for a grant that names no target. With a policy (`policy=`), `vouch.verify` accepts a grant only when you pass `as_grant=True`, whether it names a target or not: a grant is never the credential for a call. The policy then checks who signed the grant. When it has rules and names its `target`, the grant must name that same target, or no target. Rules that allow nothing refuse every grant. Its rules apply to each call made under it. The `parentGrantDigest` of a sub-grant comes back in the passport as `parent_grant_digest`.
+
+From the command line, `vouch delegate` writes the grant or the chain to hand on. A resource covers everything under it, so write `--resource reports`. The command refuses `reports/**` and `./reports`, which would cover nothing, and prints what to type instead.
+
+Here:
 
 1. The sub-agent runs the first line, with the chain it was handed.
 2. The worker signs under the result with the second.
@@ -258,6 +299,31 @@ vouch delegate --to did:web:worker.example.com --action submit_claim --target cl
 vouch sign --json '{"action":"submit_claim","target":"claim:HC-001","resource":"orders/HC-001/notes"}' --parent worker-chain.json
 ```
 
+## Replica grants (copies of an agent)
+
+When one agent runs as many copies, give each copy its own DID. One DID can hold only one live heartbeat session, and two copies on one DID look like a stolen key.
+
+The agent signs each copy a replica grant. It is an ordinary grant that names the copy as delegatee and carries `replicaOf`, the agent's own DID. The copy signs its calls with that grant as `parent_credential`. A grant lasts one day unless you set another length.
+
+```python
+from vouch.delegation.replica import issue_replica_identity
+
+# agent_signer is the agent's own Signer.
+copy, grant = issue_replica_identity(
+    agent_signer, action="read", target="shop", resource="https://shop.example.com/orders"
+)
+call = copy.sign(
+    intent={"action": "read", "target": "shop", "resource": "https://shop.example.com/orders/17"},
+    parent_credential=grant,
+)
+```
+
+- The copy can never do more than the grant. The signer refuses, with "Delegation violates the non-expansion rule" or "resource-narrowing rule".
+- A copy cannot hand its permission on. A signer refuses to sign a grant under a replica grant, and every verifier refuses such a chain with `replica_chain_too_long`. Issue grants from the original agent instead.
+- One copy can be cut off alone: revoke that copy's DID or its grant (`vouch revoke <copy DID>` at a server). Or give the grant a `credential_status` entry when issuing it, and revoke it on your status list. The other copies keep working.
+
+In TypeScript it is `issueReplicaIdentity(agent, {action, target, resource})`. See "Language SDKs" for the other languages.
+
 ## Verification
 
 A chain has to start somewhere you trust, so you name that starting point. A bare domain means its did:web. A did:webvh root is always the exact DID, SCID included:
@@ -265,7 +331,7 @@ A chain has to start somewhere you trust, so you name that starting point. A bar
 ```python
 import vouch
 
-ok, passport = vouch.verify(action, trusted_roots=["cfo.example.com"])
+ok, passport = vouch.verify(action, trusted_root=["cfo.example.com"])
 ```
 
 Or save it once, and every later check uses it:
@@ -277,12 +343,12 @@ vouch verify credential.json
 
 Where the trusted roots come from:
 
-- `vouch trust` writes the root into `trust.roots` of `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). The command-line tools read it.
-- The Python and TypeScript libraries read only what you hand them. Pass `trusted_roots=`, or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
+- `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). It prints the file it changed. `--policy FILE` names another.
+- The Python and TypeScript libraries read only what you hand them. Pass `trusted_root=` (TypeScript `trustedRoot`, Go `WithTrustedRoot` (new in 4.5.0, and in the next TypeScript release); the earlier names `trusted_roots`, `trustedRoots` and `WithTrustedRoots` still work), or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
 - Services keep `trust.roots` in their `vouch-policy.json`.
-- `vouch verify` also takes `--trust ROOT` and `--policy FILE`.
+- `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits on a call and on a grant, its rules for a call, the status-list age of the rule's tier, the checks `vouch.verify` makes on a grant with `as_grant=True` (on each grant of a grant chain too), and look-ups only where `network` lets them go. The policy in your home folder sets no limits or rules on a call.
 
-A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root and the `vouch trust` command that fixes it. A credential with no chain needs no roots.
+A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root, and the help says what to do next. If you are the caller, get a chain that starts with someone the server trusts. Only the server's owner decides, on purpose, to add a root. A credential with no chain needs no roots.
 
 A guard (`vouch.guard.Guard`) applies the same idea from the policy file. With `trust.roots` set:
 
@@ -292,11 +358,11 @@ A guard (`vouch.guard.Guard`) applies the same idea from the policy file. With `
 The same idea in the other SDKs:
 
 ```ts
-const result = await verify(credential, key, { trustedRoots: ['yourcompany.com'] });
+const result = await verify(credential, key, { trustedRoot: ['yourcompany.com'] });
 ```
 
 ```go
-ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("yourcompany.com"))
+ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoot("yourcompany.com"))
 ```
 
 Grant issuers' keys come from any of these:
@@ -304,19 +370,19 @@ Grant issuers' keys come from any of these:
 - did:key,
 - their did:web DID documents,
 - the latest state of their did:webvh logs,
-- a `trusted_roots` map (`{did: public key}`),
+- a `trusted_root` map (`{did: public key}`),
 - a `key_resolver` (`did -> key`).
 
 To check a did:web chain with nothing hosted, give the verifier the key of every DID in the chain, the signer included:
 
 ```python
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 
 # Three did:web identities, checked here with nothing hosted.
-company = Agent("company.example", persist=False)
-agent = Agent("agent.example", persist=False)
-worker = Agent("worker.example", persist=False)
+company = AgentIdentity("company.example", persist=False)
+agent = AgentIdentity("agent.example", persist=False)
+worker = AgentIdentity("worker.example", persist=False)
 
 grant = company.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
@@ -338,13 +404,13 @@ keys = {
 }
 ok, passport = vouch.verify(
     action,
-    trusted_roots=[company.did],   # where the chain may start
+    trusted_root=[company.did],   # where the chain may start
     key_resolver=keys.get,         # did -> key
 )
 print(ok)   # True
 ```
 
-The `trusted_roots` map form (`trusted_roots=keys`) works too, when it lists every DID in the chain, the signer included. But every DID in that map also becomes a trusted starting point. So the `key_resolver` form above, with `trusted_roots` naming the root alone, is the narrower choice.
+The `trusted_root` map form (`trusted_root=keys`) works too, when it lists every DID in the chain, the signer included. But every DID in that map also becomes a trusted starting point. So the `key_resolver` form above, with `trusted_root` naming the root alone, is the narrower choice.
 
 Before any signature is checked:
 
@@ -364,7 +430,7 @@ Then the verifier checks each link:
 
 When the caller requires the post-quantum profile, or a grant issuer's DID document publishes an ML-DSA-44 key, every grant must carry a valid proof set.
 
-If any check fails, the whole action credential is rejected with a specific reason (`delegation_signature_invalid`, `delegation_subject_mismatch`, `delegation_expired`, `scope_exceeds_parent:<dimension>`, etc.).
+If any check fails, the whole action credential is rejected with a specific reason (`delegation_signature_invalid`, `delegation_subject_mismatch`, `delegation_expired`, `scope_exceeds_parent:<dimension>`, etc.). The answer also has a fixed `code` that your program can match on, for example `scope_exceeds_parent`. The list of codes is in the Troubleshooting Reference, under "Reading a refusal".
 
 The same check is available directly as `vouch.verifier.verify_delegation_chain`. The TypeScript SDK, the Go sidecar, and the Rust core apply the same rules.
 
@@ -398,7 +464,7 @@ Policy limits narrow by name:
 - A `min*` limit can only be raised.
 - Other numeric limits are carried unchanged.
 
-`policy.maxSpend` caps the `amount` of every action under the grant. A dimension a link leaves out is inherited from its parent, so a later link is held to it.
+`policy.maxSpend` caps the `amount` of every action under the grant. Set it with `vouch delegate --max-spend 100`, `max_spend=100` in Python or `maxSpend: 100` in TypeScript. A dimension a link leaves out is inherited from its parent, so a later link is held to it.
 
 ## Chain length and verifier budgets
 
@@ -412,11 +478,12 @@ A caller can set its own budget too, such as `max_depth=`.
 
 - **`delegation_link_tampered`**: a link's `parentProofValue` doesn't match its signed grant. Usually the chain was put back together out of order.
 - **`delegation_parent_mismatch`**: a grant isn't bound to the grant before it. Either its `parentGrantDigest` doesn't match, or the first grant isn't a root grant, or an older nested grant embeds a chain that differs from the links before it. Hand the delegatee the grant chain that was built with the grant.
-- **`malformed_delegation`**: a binding field has the wrong type. That's a `parentGrantDigest` that isn't a string, a `delegationChain` that isn't a list, a digest together with a non-empty `delegationChain`, or a grant that can't be put in JCS form.
+- **`delegation_cycle`**: the chain comes back to a signer it already passed through (A to B and back to A). Each signer may appear in a chain once. Signers also refuse to issue a grant that would make such a loop, including a grant to themselves.
+- **`malformed_delegation`**: a link has no `parentProofValue`, or a binding field has the wrong type. That's a `parentGrantDigest` that isn't a string, a `delegationChain` that isn't a list, a digest together with a non-empty `delegationChain`, or a grant that can't be put in JCS form.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate than the link's subject. Issue grants with `to=<delegate DID>`.
 - **`verifier_budget_exceeded`**: the chain is larger than 1 MiB, or passes a budget the caller set.
-- **`untrusted_principal`** ("the chain's starting point is not trusted"): the chain doesn't start at one of the trusted roots, or none were given. Pass `trusted_roots=`, or run `vouch trust` with the chain's root DID.
+- **`untrusted_principal`** ("the chain's starting point is not trusted"): the chain doesn't start at one of the trusted roots, or none were given. A caller gets a chain from a root the server trusts. A server owner who decides to trust the root passes `trusted_root=`, or runs `vouch trust` with the chain's root DID.
 - **`delegation_signature_invalid`**: a delegation link's signature failed verification. Usually a key rotation or a DID Doc cache miss.
 
 ## Common patterns
@@ -436,4 +503,69 @@ Set `validUntil` on the delegation link to the expiry you want. Even if the agen
 ### Single-use delegation
 Set a short `validUntil` on the grant. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice.
 
-If you run more than one server, give them one shared store. Pass it as `replay_store=` (`vouch.replay.RedisNonceTracker`).
+If you run more than one server, give them one shared store. Pass it as `replay_store=` (`vouch.replay.RedisReplayStore` (new in 4.5.0; on 4.4.1 use `RedisNonceTracker`)).
+
+## End every grant an agent holds, at once (grant epochs)
+
+A grant can carry a number, `intent.delegateeEpoch`. Raise the agent's number and every grant with the old number stops working.
+
+Example: a worker agent has three grants, all with the number 0. The authority publishes the worker's next state with the number 1. A guard that has heard of it refuses all three.
+
+- Python, TypeScript and Go check this.
+- A guard checks it when you give it the epochs (`Guard(policy, epochs=...)` in Python, `GuardOptions.epochs` in TypeScript, `WithGuardEpochs` in Go), or an authority source that serves them.
+- The match is exact. A grant behind the number has ended. A grant ahead of it waits until the guard hears the new number.
+- Publish the new number to every guard first, and only then give grants with it.
+- A guard that has not heard the new number still accepts old grants until they end.
+- Once a guard checks numbers, it also refuses a grant with no number, and an agent whose number it has not heard. So publish the first number, and put it in every grant, before you turn this on.
+
+## What a credential and a chain must hold
+
+A verifier refuses a credential that leaves out any of these: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` and `proof.created`. Every call Vouch Protocol signs has them already.
+
+- `intent.action` and `intent.target` are text, or a list of texts, and never empty.
+- Only a grant may leave the target out, and only where it is checked as a grant.
+- Every link in a chain holds `parentProofValue`, `validFrom`, `validUntil`, an `intent` with its `resource`, and the whole signed grant. Anything less is `malformed_delegation`.
+- Nobody may be in a chain twice. That is refused as `delegation_cycle`.
+
+## What you cannot put in a grant, and who a "*" rule is for
+
+- `vouch delegate` refuses `*` as an action or a resource, because a grant names what it covers. It refuses `reports/**` too, and prints what to type instead.
+- A rule for `"*"` in a policy is for the callers you trust. The sidecar and the MCP signer sign by it only when `trust` accepts their own DID, or under a grant that starts at a root in `trust.roots`. Otherwise run `vouch policy init --signer --action ACTION` to write a rule for your signer.
+- When the operator sets `VOUCH_GRANT`, a request to the MCP signer or the sidecar cannot bring a grant of its own. Leave `parent` or `parentCredential` out.
+
+## Read and check a grant before using it
+
+`vouch verify grant.json` reads a grant, or a chain of grants, and says in words who lets whom do what, until when, and whether you trust who gave it. When you do not, it shows the command to run. `vouch verify --policy FILE` gives the same answer a server with that policy gives.
+
+To check only the signatures, without signing:
+
+```python
+from vouch.delegation.grants import check_parent_grants
+
+check = check_parent_grants(grant)   # one grant, or a chain with the root first
+# {"refusal": None, "unchecked": []}
+```
+
+```typescript
+const { refusal, unchecked } = await checkParentGrants(grant);
+```
+
+Signing runs this check by itself, so call it only to look first. Nothing is fetched. A `did:key` grant is always checked. For other issuers, pass their key or DID document (`key_resolver` or `documents` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go). Names: Go `signer.CheckParentGrants`, Rust `check_parent_grants_json`, C++ `check_parent_grants`, .NET `Vouch.CheckParentGrants`, Java and Swift `Vouch.checkParentGrants`. The Rust, C++, .NET, Java and Swift calls take a JSON request with `parentCredential` and `now`.
+
+## Ending grants by epoch in code
+
+```python
+from vouch.guard import Guard
+from vouch.status.authority import AuthorityEpochs
+
+epochs = AuthorityEpochs({authority_did: authority_key})
+guard = Guard(rules, epochs=epochs)
+epochs.publish(signed_state)
+```
+
+```typescript
+const epochs = new AuthorityEpochs({ [authorityDid]: authorityKey });
+const guard = new Guard(rules, { epochs });
+```
+
+Go uses `WithGuardEpochs`. Publish the new number to every guard first, then give grants with it.

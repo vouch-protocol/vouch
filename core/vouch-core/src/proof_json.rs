@@ -9,9 +9,10 @@
 //! encodings, the strict key and signature rules and every verification run
 //! here.
 //!
-//! These are the primitives: a proof is checked against the key the caller
-//! names, with no issuer binding. The verifier's decision
-//! ([`crate::decision`]) adds the binding.
+//! These are the primitives. One proof is checked against the key the caller
+//! names, and who signed is the caller's to compare. A proof set speaks for
+//! the document's issuer: every proof in it is for "assertionMethod" and names
+//! a key of the issuer, as in the verifier's decision ([`crate::decision`]).
 //!
 //! One entry, [`rules_json`], `{"op": ...}` in, JSON out; bytes are standard
 //! base64. A refusal is an `Err`: [`CoreError::Crypto`] for a key or
@@ -342,13 +343,14 @@ pub fn attach(proof: &Map<String, Value>, signature: &[u8]) -> Result<Value> {
 }
 
 // ---------------------------------------------------------------------------
-// Verification (the reference's primitives: no issuer binding)
+// Verification (the reference's primitives)
 // ---------------------------------------------------------------------------
 
 /// Verify the single eddsa-jcs-2022 proof of `document` with `public_key`.
 /// Ok(false) is a signature that does not verify; Err is a malformed proof
 /// or a key or signature the strict rules refuse. The pre-alignment signing
-/// input is accepted too.
+/// input is accepted too. The answer is about the signature and the key: the
+/// proof may name someone other than the document's issuer (an endorsement).
 pub fn verify_eddsa(document: &Value, public_key: &[u8]) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
     let proof = document
@@ -484,6 +486,10 @@ fn verify_members(
     if proof_suites(document).len() < 2 {
         return Ok(None);
     }
+    // Every proof is for "assertionMethod" and names a key of the issuer.
+    if !crate::credentials::proofs_bound_to_issuer(document, proofs) {
+        return Ok(None);
+    }
     let base = unsecured_document(document)?;
     let mut seen = Seen::default();
     for proof in proofs {
@@ -523,8 +529,10 @@ fn verify_members(
     Ok(Some(seen))
 }
 
-/// Verify a proof set: the Ed25519 proof and every post-quantum proof must
-/// verify, and a post-quantum proof whose key is not given fails the set.
+/// Verify a proof set with the issuer's keys: the Ed25519 proof and every
+/// post-quantum proof must verify, and a post-quantum proof whose key is not
+/// given fails the set. So does a proof that is not the issuer's: each one is
+/// for "assertionMethod" and names a key of the document's `issuer`.
 pub fn verify_proof_set(
     document: &Value,
     ed25519: &[u8],
@@ -536,7 +544,8 @@ pub fn verify_proof_set(
         .is_some_and(|s| s.eddsa && (s.mldsa44 || s.slhdsa128)))
 }
 
-/// Verify a proof set of exactly the Ed25519 and the ML-DSA-44 proof.
+/// Verify a proof set of exactly the Ed25519 and the ML-DSA-44 proof
+/// ([`verify_proof_set`]).
 pub fn verify_dual(document: &Value, ed25519: &[u8], mldsa44: &[u8]) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
     Ok(verify_members(document, ed25519, Some(mldsa44), None)?
@@ -911,6 +920,10 @@ fn proof_field(request: &Value) -> Result<&Map<String, Value>> {
 /// * `proofNamesIssuer` `{proof, issuer}` -> `{names}`: whether the proof's
 ///   verificationMethod names a key of the issuer
 ///   ([`crate::verification_method::proof_method_names`]).
+/// * `proofBoundToIssuer` `{proof, issuer}` -> `{bound}`: the same, and the
+///   issuer is a DID and the proof is for assertionMethod
+///   ([`crate::credentials::proof_bound_to_issuer`]), the rule every member of
+///   a credential's proof set follows.
 /// * `secretMultikeyEncode` `{algorithm, secretKey}` ->
 ///   `{secretKeyMultibase}`; `secretMultikeyDecode` `{secretKeyMultibase}` ->
 ///   `{algorithm, secretKey}` (the key file's secret-key form; the request
@@ -1128,6 +1141,15 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             };
             Ok(json!({ "names": names }))
         }
+        "proofBoundToIssuer" => {
+            let bound = match (request.get("proof"), request.get("issuer")) {
+                (Some(proof @ Value::Object(_)), Some(Value::String(issuer))) => {
+                    crate::credentials::proof_bound_to_issuer(proof, issuer)
+                }
+                _ => false,
+            };
+            Ok(json!({ "bound": bound }))
+        }
         "secretMultikeyEncode" => {
             let secret = zeroize::Zeroizing::new(bytes_field(request, "secretKey")?);
             let text = secret_multikey_encode(text_field(request, "algorithm")?, &secret)?;
@@ -1193,6 +1215,56 @@ mod tests {
     fn vector(rel: &str) -> Value {
         let path = format!("{}/../../test-vectors/{rel}", env!("CARGO_MANIFEST_DIR"));
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    // proofBoundToIssuer is proofNamesIssuer plus the assertionMethod purpose.
+    #[test]
+    fn proof_bound_to_issuer_needs_the_purpose_and_the_name() {
+        let did = "did:web:agent.example";
+        let bound = |proof: Value, issuer: Value| {
+            rules_json(&json!({"op": "proofBoundToIssuer", "proof": proof, "issuer": issuer}))
+                .unwrap()["bound"]
+                .as_bool()
+                .unwrap()
+        };
+        let good = json!({"verificationMethod": format!("{did}#key-1"), "proofPurpose": "assertionMethod"});
+        assert!(bound(good.clone(), json!(did)));
+        for (proof, why) in [
+            (
+                json!({"verificationMethod": format!("{did}#key-1"), "proofPurpose": "authentication"}),
+                "another purpose",
+            ),
+            (
+                json!({"verificationMethod": format!("{did}#key-1")}),
+                "no purpose",
+            ),
+            (
+                json!({"verificationMethod": "did:web:other.example#key-1", "proofPurpose": "assertionMethod"}),
+                "another DID",
+            ),
+            (
+                json!({"verificationMethod": "", "proofPurpose": "assertionMethod"}),
+                "an empty method",
+            ),
+            (json!({"proofPurpose": "assertionMethod"}), "no method"),
+            (json!([good.clone()]), "a list"),
+            (json!(null), "null"),
+        ] {
+            assert!(!bound(proof, json!(did)), "{why}");
+        }
+        assert!(!bound(good.clone(), json!(null)));
+        assert!(!bound(good, json!([did])));
+        // The issuer is a DID, as the full check needs.
+        for (issuer, vm) in [
+            ("https://a.example", "https://a.example#key-1"),
+            ("did:", "did:#key-1"),
+            ("", "#key-1"),
+            ("a", "a"),
+            (" ", " #k"),
+        ] {
+            let proof = json!({"verificationMethod": vm, "proofPurpose": "assertionMethod"});
+            assert!(!bound(proof, json!(issuer)), "issuer {issuer:?}");
+        }
     }
 
     #[test]

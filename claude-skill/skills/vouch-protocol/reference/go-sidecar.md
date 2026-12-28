@@ -35,22 +35,22 @@ go build ./cmd/vouch-sidecar
 
 ## Run
 
-The sidecar needs a policy file and won't start without one. `vouch policy init` writes a starter, and `vouch policy check` lists the problems in one.
+The sidecar needs a policy file and won't start without one. `vouch policy init --signer --action transfer` writes one that lets this machine's own DID sign `transfer` and nothing else. `vouch policy check` lists the problems in one. The sidecar reads JSON only.
 
 **macOS / Linux**
 
 ```bash
 vouch init -y                                  # an identity in ~/.vouch/keys
-vouch policy init                              # then add rules for the DID `vouch whoami` prints
-./vouch-sidecar --policy vouch-policy.json     # listens on 127.0.0.1:8877
+vouch policy init --signer --action transfer   # what it may sign
+./vouch-sidecar                                # listens on 127.0.0.1:8877
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
 vouch init -y
-vouch policy init
-.\vouch-sidecar.exe --policy vouch-policy.json
+vouch policy init --signer --action transfer
+.\vouch-sidecar.exe
 ```
 
 For a quick try with no saved identity, `VOUCH_KEY=ephemeral` uses a throwaway key for this run:
@@ -74,6 +74,8 @@ Here's a policy that lets the sidecar sign one action. The rule names the sideca
 
 The sidecar refuses to start when the rules have nothing for its own DID, unless the policy sets `signing.allowAnyAction`.
 
+A `"*"` rule is for the callers `trust` accepts. The sidecar signs by it only when its own DID is one of those callers, or when the request brings a grant that starts at a root in `trust.roots` (`parentCredential`) and the sidecar can check every signature in it. A did:key grant always checks. For a did:web company, put its key in `trust.keys`. For anything else, add a rule for the sidecar's own DID.
+
 | Policy section | What the sidecar reads from it |
 |---|---|
 | `rules` | What it may sign for its own DID. `checks.requireResource` refuses a credential with no resource |
@@ -94,7 +96,9 @@ Flags and settings:
 | `--otel-endpoint` | | OpenTelemetry collector address, such as `http://localhost:4318`. Each signing request becomes a trace span |
 | `--verbose` | | Log every request |
 
-With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved, and reads `./vouch-policy.json`.
+With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved, and reads `./vouch-policy.json`. At start it logs which policy file it read and how it found it. It does not read your own `~/.vouch/policy.json` (the one the MCP signer reads) unless you name it; when it finds no policy and that file exists, it says how to use it. To have both read one file, name it with `VOUCH_POLICY`.
+
+Every `POST` needs the header `Content-Type: application/json`. Without it the answer is 415, which keeps a web page's form posts out. The answer's first line is `Content-Type must be application/json`, and the lines after it show a `curl` example with the header.
 
 A few rules about keys and old settings:
 
@@ -140,7 +144,8 @@ Request:
 Only `intent` is required.
 
 - `validSeconds` is a whole number above zero. Leave it out for the default.
-- `parentCredential` is a grant, or a grant chain with the root first. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, and builds the delegation links itself. Anything outside the grant is refused with a 403 and the SDK's reason.
+- For an action that spends, put the amount in the intent: `"amount": 50`. A grant with a spending cap needs it on every action, 0 for one that spends nothing.
+- `parentCredential` is a grant, or a grant chain with the root first. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, and builds the delegation links itself. Anything outside the grant is refused with a 403 and the SDK's reason. The `Vouch-Code` header has one fixed word for it, such as `scope_exceeds_parent`.
 - A `delegationChain` in the request is a 400. So is any field the sidecar doesn't know, with the field named.
 
 Response (`200 OK`):
@@ -200,7 +205,7 @@ For browser callers:
 
 - With `network.allowedOrigins` set, a request with any other `Origin` header is a 403 before anything runs.
 - Every browser request needs the token. The sidecar makes one in `~/.vouch/sidecar-token` when none is set.
-- With `signing.consent` on, the sidecar asks the person before it signs content for a page. `first-use` asks once per caller, and `always` asks every time.
+- With `signing.consent` on, the sidecar asks the person before it signs content for a page. `first-use` asks once per caller for credentials and once for grants, and `always` asks every time. Signing page content (`POST /sign/content`) always asks.
 
 ## Calling from Python
 
@@ -254,15 +259,15 @@ COPY --from=build /vouch-sidecar /vouch-sidecar
 ENTRYPOINT ["/vouch-sidecar"]
 ```
 
-The published image does this for you. Mount the identity folder and the policy read-only:
+The published image does this for you. Run it in the folder that holds the policy, so that `vouch revoke` in that folder reaches the sidecar too:
 
 ```bash
 docker run --rm -p 127.0.0.1:8877:8877 \
   --user "$(id -u):$(id -g)" -e HOME=/home/vouch \
-  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
+  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
-  -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
-  ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
+  -v "$PWD:/policy:ro" \
+  ghcr.io/vouch-protocol/sidecar:0.8.0 --host 0.0.0.0
 ```
 
 Inside a container, the sidecar listens on all addresses so the port mapping can reach it. So it needs `VOUCH_SIDECAR_TOKEN`.
@@ -333,14 +338,14 @@ cred, err := s.Sign(signer.SignOptions{
 To verify:
 
 - `signer.VerifyWith(credential, opts...)` returns whether it passed, and the passport.
-- `signer.VerifyWithReason` also returns why a credential was refused, in the same words every Vouch Protocol SDK uses.
+- `signer.VerifyWithReason` also returns why a credential was refused, in the same words every Vouch Protocol SDK uses. `signer.VerifyWithOutcome` gives the same answer with a `Code`, one fixed word such as `nonce_replay`, when a chain of grants is the problem or the credential was already used. `help.CodeFor(reason, detail)` gives the code of a reason you already have.
 - With trusted roots named, a credential from an issuer outside them needs a delegation chain back to a root. `signer.WithChainOutsideRoots()` turns that off, for a host that applies its own chain rule.
 
 ## The policy package and the Go guard
 
 The policy loader is public: `github.com/vouch-protocol/vouch/go-sidecar/policy`.
 
-A loaded policy keeps its trust keys, delegate setting, credential limits (including `requireSuites`), freshness tiers, heartbeat validators and the `robotics` limits.
+A loaded policy keeps its trust keys, delegate setting, credential limits (including `requireSuites`), freshness tiers, heartbeat vitals services and the `robotics` limits.
 
 ```go
 p, err := policy.Load("vouch-policy.json")
@@ -349,9 +354,27 @@ guard, err := p.Guard()
 decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: "inbox"})
 ```
 
-`signer.Guard` decides a call with the same steps and refusal words as the Python and TypeScript guards. `signer.VerifySessionVoucher` and `signer.EvaluateTrust` check a SessionVoucher on the Rust core.
+`signer.Guard` decides a call with the same steps and refusal words as the Python and TypeScript guards. `signer.VerifyLivePass` and `signer.EvaluateTrust` check a LivePass on the Rust core.
 
-A verifier given no key source accepts a did:key issuer only once it's named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoots`). Otherwise `VerifyWithReason` answers with `ReasonUnpinnedDidKey`. `WithoutPinnedDidKey()` is for a host that decides issuer trust itself.
+The guard can read an agent's DID document. Give it a function that gets JSON from a URL, and it works out the URL from the agent's `did:web`. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`):
+
+```go
+guard, err := p.Guard(
+	signer.WithGuardDIDDocumentFetcher(getJSON), // the DID documents of agents
+	signer.WithGuardStatusFetcher(getJSON),      // the lists of revoked credentials
+)
+```
+
+- The agent's keys come from its document. When a post-quantum key is listed there for signing, the guard asks for that signature too, on the call and on every grant above it.
+- A pinned agent's document is read as well, for the same reason. If it cannot be fetched, the pinned keys decide.
+- An agent is refused when the document at its address is not its own: one with another `id`, or with none. That holds for a pinned agent too.
+- The guard asks your function only for agents the policy accepts, only for addresses on a host in `network.fetchHosts`, and never with `network.didResolution` off. It stops asking once the time in `network.fetchBudget` is spent.
+- Your function decides how long a fetched document is kept. Keep it for at most 300 seconds, as the other guards do.
+- `WithGuardDIDLogFetcher` does the same for `did:webvh`.
+- `VerifyWith` has both options too: `WithDIDDocumentFetcher` and `WithDIDLogFetcher`.
+- `WithGuardKeyResolver` gives the guard one key, so the guard checks one signature with it. With both, the document alone decides for a `did:web` agent. The key resolver is not asked for that agent, also when its document cannot be fetched or `network.didResolution` is off.
+
+A verifier given no key source accepts a did:key issuer only once it's named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoot`, whose earlier name `WithTrustedRoots` still works). Otherwise `VerifyWithReason` answers with `ReasonUnpinnedDidKey`. `WithoutPinnedDidKey()` is for a host that decides issuer trust itself.
 
 The sidecar's `-s` / `--sensitive` flag stops the start with "sensitive mode is not available in this release".
 
@@ -371,16 +394,20 @@ decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r
 
 A call whose mTLS peer isn't the workload the agent bound itself to is refused with `untrusted issuer` and a fixed detail.
 
+`spiffe.LoadBindings("bindings.json", spiffe.BindingsOptions{})` takes the file that `vouch bind` writes, and reads it again at every call.
+
 For an HTTP server:
 
 - `spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains, Bundles})` builds a reader. It refuses to build without a bundle for every trust domain.
 - `reader.PeerFromRequest(r)` verifies the certificates the client presented (`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain. So it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls` client verification.
-- `reader.CallFromRequest(r, call)` puts the peer on a `GuardCall`, replacing any value already there.
+- `reader.CallFromRequest(r, call)` puts the peer on a `GuardCall`, replacing any value already there. The guard needs `signer.WithGuardPeerCheck(bindings)`: without it, a call read this way is refused with `this server does not check which workspace a call comes from`.
 - A header, two SPIFFE URI SANs, a CA leaf, a certificate from another domain's CA or a trust domain outside the list gives no peer.
 
 The shared vectors are `test-vectors/spiffe/binding.json` and `test-vectors/spiffe/svid-chains.json`.
 
 With `--otel-endpoint`, the sidecar's span for each signing request carries `vouch.operation` (`sign`) and `vouch.decision` (`allow` or `refuse`). These are the same attribute names as the Python and TypeScript SDKs.
+
+A refused request's span shows the action as `<action>` and `vouch.refusal.reason` in fixed words. A signing that failed in the sidecar (status 500 or above) also carries `error.type`, the status code. The `refused` log line shows the action as a short digest. The Go guard's log line for a refused call shows a digest of the issuer, the action and the resource, as Python and TypeScript do. An issuer your policy names is shown as written.
 
 ## Modules quick-map
 

@@ -58,5 +58,20 @@
     "login": "sriram14-cdrom",
     "pr": 377,
     "title": "Event-triggered intent recheck (secondary seal)"
+  },
+  {
+    "login": "stan270",
+    "pr": 519,
+    "title": "chore: add Ruff pre-commit hooks"
+  },
+  {
+    "login": "mir-ashiq",
+    "pr": 520,
+    "title": "docs: Hindi translation of the Python quickstart"
+  },
+  {
+    "login": "ff66ccff",
+    "pr": 597,
+    "title": "docs(go): add credential verification example"
   }
 ]

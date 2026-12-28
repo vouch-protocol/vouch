@@ -284,7 +284,7 @@ def build() -> Dict[str, Any]:
         forged(
             a,
             {"action": "read", "target": "calendar", "resource": CAL},
-            [_link(short_grant, a.did, {"action": "read"})],
+            [_link(short_grant, a.did, {"action": "read", "target": "calendar", "resource": CAL})],
             "urn:uuid:00000000-0000-4000-8000-000000000041",
             valid_from=T0 + timedelta(hours=11),
             valid_seconds=86400,
@@ -429,6 +429,54 @@ def build() -> Dict[str, Any]:
         "scope_exceeds_parent:policy",
         note="a's grant omits the policy, so the root's cap of 50 still binds b",
     )
+    # Under a cap an action states what it spends. A grant states nothing: it
+    # hands the cap on.
+    unstated = {"action": "read", "target": "calendar", "resource": CAL}
+    case(
+        "spend_unstated_under_cap",
+        forged(
+            b,
+            dict(unstated),
+            _nested_chain(b, cap_a, dict(unstated)),
+            "urn:uuid:00000000-0000-4000-8000-000000000088",
+        ),
+        "scope_exceeds_parent:policy",
+        note="b's action states no amount under a cap of 20",
+    )
+    case(
+        "spend_unstated_under_inherited_cap",
+        forged(
+            b,
+            dict(unstated),
+            [_link(cap_root, a.did, open_grant), _link(open_a, b.did, dict(unstated))],
+            "urn:uuid:00000000-0000-4000-8000-000000000089",
+        ),
+        "scope_exceeds_parent:policy",
+        note="a's grant omits the policy, and b's action states no amount under the root's cap",
+    )
+    case(
+        "spend_null_under_cap",
+        forged(
+            b,
+            dict(unstated, amount=None),
+            _nested_chain(b, cap_a, dict(unstated, amount=None)),
+            "urn:uuid:00000000-0000-4000-8000-00000000008a",
+        ),
+        "scope_exceeds_parent:policy",
+        note="b's action writes the amount as null",
+    )
+    hand_on = dict(unstated, delegatee=mallory.did)
+    case(
+        "sub_grant_under_cap_states_no_amount",
+        forged(
+            b,
+            dict(hand_on),
+            _nested_chain(b, cap_a, dict(hand_on)),
+            "urn:uuid:00000000-0000-4000-8000-00000000008b",
+        ),
+        None,
+        note="b hands its authority on with no amount: a grant hands the cap on",
+    )
 
     case(
         "expired_grant",
@@ -507,10 +555,13 @@ def _hardening_cases(case, root, a, b, root_grant, cap_root) -> None:
     ):
         mid = dict(base, delegatee=b.did)
         mid[dim] = None
+        # A grant must carry its action and resource (a grant may leave only
+        # its target out), so a null one is a malformed grant.
+        required = dim in ("action", "resource")
         case(
             f"null_{dim}_on_intermediate_grant",
             two_hop(root_grant, mid, dict(base, **wide)),
-            f"scope_exceeds_parent:{dim}",
+            "malformed_delegation" if required else f"scope_exceeds_parent:{dim}",
             note=f"a's grant writes intent.{dim} = null; b then claims a {dim} root never granted",
         )
     mid = dict(base, delegatee=b.did, policy=None)
@@ -550,14 +601,14 @@ def _hardening_cases(case, root, a, b, root_grant, cap_root) -> None:
     case(
         "root_malformed_action_array",
         one_hop(bad_root({"action": ["read", 1]}), dict(base, action="delete")),
-        "scope_exceeds_parent:action",
-        note="the root grant signs action ['read', 1]",
+        "malformed_delegation",
+        note="the root grant signs action ['read', 1]: an action is a string or a list of strings",
     )
     case(
         "root_resource_array",
         one_hop(bad_root({"resource": [CAL]}), dict(base, resource="https://evil.example/")),
-        "scope_exceeds_parent:resource",
-        note="the root grant signs resource [CAL]",
+        "malformed_delegation",
+        note="the root grant signs resource [CAL]: a resource is one string",
     )
     for name, rate in (
         ("rate_unicode_digit_window", {"limit": 1, "window": "PT١H"}),
@@ -785,10 +836,10 @@ def _round2_cases(case, root, a, b) -> None:
             note=f"the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: {note}",
         )
     case(
-        "grant_proof_set_ml_member_unchecked_without_its_key",
+        "grant_proof_set_ml_member_without_its_key_is_refused",
         leaf_under(grant(lambda c: [ed(c), dict(fake_ml)])),
-        None,
-        note="no ML-DSA-44 key is known and post-quantum is not required: the Ed25519 member decides",
+        "delegation_signature_invalid",
+        note="every proof on a grant verifies with a key the verifier knows: an ML-DSA-44 member whose key is not known refuses the grant",
     )
     case(
         "grant_issuer_array",
@@ -817,13 +868,13 @@ def _round2_cases(case, root, a, b) -> None:
             note=f"delegationChain given as {json.dumps(value)} is not an absent chain",
         )
 
-    # A delegatee that is not a string names no delegatee.
+    # A delegatee that is not a DID string makes the grant malformed.
     for name, delegatee in (("number", 5), ("list", None)):
         value = [a.did] if delegatee is None else delegatee
         case(
             f"grant_delegatee_{name}",
             leaf_under(grant(lambda c: ed(c), intent=dict(base, delegatee=value))),
-            "delegation_no_delegatee",
+            "malformed_delegation",
             note=f"intent.delegatee is {json.dumps(value)[:40]}",
         )
 
@@ -885,10 +936,27 @@ def _round3_cases(case, a) -> None:
     root = "did:web:root.example"
 
     def leaf(cid: str, subject: str) -> Dict[str, Any]:
+        scope = {"action": "read", "target": "calendar", "resource": CAL}
+        grant = {
+            "@context": [vc.VC_CONTEXT_V2, vc.VOUCH_CONTEXT_V1],
+            "type": ["VerifiableCredential", "VouchCredential"],
+            "issuer": root,
+            "validFrom": "2026-11-10T00:00:00Z",
+            "validUntil": "2026-11-11T00:00:00Z",
+            "credentialSubject": {
+                "id": root,
+                "vouchVersion": "1.0",
+                "intent": dict(scope, delegatee=subject),
+            },
+            "proof": {"type": "DataIntegrityProof"},
+        }
         link = {
             "issuer": root,
             "subject": subject,
-            "parentCredential": {"issuer": root, "proof": {"type": "DataIntegrityProof"}},
+            "intent": scope,
+            "validFrom": grant["validFrom"],
+            "validUntil": grant["validUntil"],
+            "parentCredential": grant,
         }
         cred = _build_vc(
             issuer_did=a.did,
@@ -1036,8 +1104,8 @@ def pq_vector() -> Dict[str, Any]:
             "set_bad_ml",
             {},
             False,
-            None,
-            "no ML-DSA key known and post-quantum not required: the Ed25519 member decides",
+            "delegation_signature_invalid",
+            "every proof on a grant verifies with a key the verifier knows, so an unknown ML-DSA key refuses it",
         ),
         ("set_grant_post_quantum_required", "set", known, True, None, ""),
         (
@@ -1726,6 +1794,32 @@ def flat_vector() -> Dict[str, Any]:
         'the root grant\'s issuer is an object, {"id": <root>}: the fleet reads its string id '
         "as the issuer, the same as an issuer string",
     )
+
+    # Under a spend cap an action states what it spends. Made after every case
+    # above, so their ids and proofs stay as they were.
+    g1_cap = _build(root, dict(_grant_intent(a.did), policy={"maxSpend": 20}), cid())
+    g2_cap = _issue_under(a, _grant_intent(b.did), cid(), g1_cap)
+    for name, intent, expected, note in (
+        (
+            "spend_unstated_under_inherited_cap",
+            _leaf_intent(),
+            "scope_exceeds_parent:policy",
+            "the root grant caps spending at 20 and a's sub-grant writes no policy: b's action "
+            "states no amount",
+        ),
+        (
+            "spend_stated_under_inherited_cap",
+            dict(_leaf_intent(), amount=20),
+            None,
+            "b's action states 20 under the inherited cap of 20",
+        ),
+    ):
+        case(
+            name,
+            _build(b, intent, cid(), chain=_plain_links([g1_cap, g2_cap], intent)),
+            expected,
+            note,
+        )
 
     return {
         "description": (

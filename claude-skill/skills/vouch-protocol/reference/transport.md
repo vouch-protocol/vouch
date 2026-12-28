@@ -21,6 +21,17 @@ means an agent is always reachable. Vouch Protocol develops the resolver in
 the open and tracks the W3C UDNA Community Group, so the two interoperate as
 UDNA's baseline lands.
 
+## In every language
+
+Sealed envelopes, signed routes and the transport manager are in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). The names are `buildEnvelope`, `openEnvelope`, `buildRouteRecord`, `verifyRouteRecord` and `TransportManager`, spelled each language's way.
+
+```typescript
+const { wire } = buildEnvelope({ from: did, to: peerDid, payload: JSON.stringify(credential) });
+const opened = openEnvelope(wire);
+```
+
+You give the transport manager the transports that connect. The rest of this page shows the Python resolver and rendezvous. See `media.md` for an example in each language.
+
 ## Why it exists
 
 Agents come and go, start sub-agents, and move across hosts and clouds. They
@@ -41,8 +52,16 @@ of preference:
 2. `HttpTransport` (did:web, DNS, HTTPS), the fallback that works for everyone.
 
 If a transport can't reach a peer, it raises `TransportUnavailable`, and the
-manager moves to the next one. `DeliveryResult.attempts` records the path
-taken, for example `["udna", "http"]`.
+manager moves to the next one. It does the same after any other error in a
+transport, such as an unsafe address or a connection that breaks.
+`DeliveryResult.attempts` records the path taken, for example
+`["udna", "http"]`.
+
+The same message can arrive twice. A timeout can come after the peer already
+took it, and then the manager sends it again through the next transport. So
+check every message you receive with one `vouch.Verifier` that has a replay
+store, and share it between all your inboxes. The first copy passes, and the
+second is refused as a replay.
 
 ## Reaching an agent by DID, today
 

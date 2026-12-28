@@ -4,13 +4,23 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vouch-mcp-signer"
-version = "4.3.0"
-description = "Model Context Protocol server that issues and verifies Vouch Protocol credentials to authorize AI agent tool calls."
+version = "4.4.0"
+description = "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Ramprasad Gaddam" }]
-keywords = ["mcp", "vouch", "ai-agents", "verifiable-credentials", "identity", "eddsa-jcs-2022"]
+keywords = [
+    "vouch-protocol",
+    "ai-agents",
+    "agent-identity",
+    "mcp",
+    "verifiable-credentials",
+    "delegation",
+    "authorization",
+    "did",
+    "robotics",
+]
 classifiers = [
     "Development Status :: 4 - Beta",
     "License :: OSI Approved :: Apache Software License",
@@ -19,7 +29,7 @@ classifiers = [
 ]
 # The server's code ships in vouch-protocol (vouch.servers.mcp_signer). This
 # package is the name MCP clients and the MCP registry install it by.
-dependencies = ["vouch-protocol[mcp-signer]>=4.3.0"]
+dependencies = ["vouch-protocol[mcp-signer]>=4.4.0"]
 
 [project.urls]
 Homepage = "https://vouch-protocol.org"

@@ -20,6 +20,9 @@
   --color-burgundy-light: 155 64 81;        /* #9B4051 */
   --color-rule: 217 207 182;                /* #D9CFB6 */
   --color-rule-light: 232 223 201;          /* #E8DFC9 */
+  --color-gold: 200 150 46;                 /* #C8962E - owner, "you are here" */
+  --color-card: 255 255 255;                /* concept map chips */
+  --color-tool: 15 23 42;                   /* concept map: your tool and its guard */
 
   /* Code block surface */
   --color-code-bg: 15 23 42;                /* ink */
@@ -47,6 +50,8 @@
   /* Rules */
   --color-rule: 64 65 80;                   /* #404150 */
   --color-rule-light: 50 51 65;             /* #323341 */
+  --color-card: 34 36 50;
+  --color-tool: 148 163 184;                /* lifted so the guard shows on dark */
 
   /* Code block surface (slightly elevated above the page) */
   --color-code-bg: 8 9 14;                  /* near-black */

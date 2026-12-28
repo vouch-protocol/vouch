@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import sys
 
@@ -18,7 +19,7 @@ from vouch.exceptions import PolicyError
 from vouch.policy import (
     Policy,
     check_signer,
-    check_validator,
+    check_vitals,
     load_policy,
     policy_schema,
     resolve_policy,
@@ -81,10 +82,10 @@ def test_worked_example_b_loads_with_its_meaning():
     payer = p.trust.keys["did:web:agents.example.org:payer"]
     assert payer.mldsa44 is not None
     assert p.freshness.tier("critical").require_session
-    assert p.heartbeat.trusted_validators == ("did:web:validator.example.org",)
-    v = check_validator(p)
-    assert (v.interval, v.voucher_validity, v.require_audience) == (30, 45, True)
-    assert p.network.allowed_hosts == ("validator.example.org",)
+    assert p.heartbeat.trusted_vitals == ("did:web:vitals.example.org",)
+    v = check_vitals(p)
+    assert (v.interval, v.live_pass_validity, v.require_audience) == (30, 45, True)
+    assert p.network.allowed_hosts == ("vitals.example.org",)
     decision = p.rules.check(
         "did:web:agents.example.org:payer",
         "pay_invoice",
@@ -98,7 +99,7 @@ def test_the_smallest_policy_is_just_the_version():
     p = Policy.from_dict({"version": 1}, env={})
     assert p.credential.max_lifetime == 3600
     assert p.signing.default_validity == 300 and p.signing.max_validity == 3600
-    assert p.heartbeat.validator is None
+    assert p.heartbeat.vitals_service is None
 
 
 def test_defaults_are_filled_in_and_the_effective_policy_loads_again():
@@ -164,7 +165,9 @@ def test_json_comes_before_yaml_in_the_working_directory(tmp_path, monkeypatch):
 def test_a_missing_vouch_policy_file_is_an_error_not_a_fall_through(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     write(tmp_path, "vouch-policy.json", json.dumps(base()))
-    with pytest.raises(PolicyError, match=r"cannot read the policy file \(FileNotFoundError\)"):
+    with pytest.raises(
+        PolicyError, match=r"typo\.json: there is no such file\. To make it: vouch policy init "
+    ):
         load_policy(env={"VOUCH_POLICY": str(tmp_path / "typo.json")})
 
 
@@ -223,7 +226,8 @@ def test_a_file_over_one_mebibyte_is_refused(tmp_path):
 @pytest.mark.parametrize("mode", [0o602, 0o666, 0o646])
 def test_a_file_other_users_can_change_is_refused(tmp_path, mode):
     path = write(tmp_path, "p.json", json.dumps(base()), mode=mode)
-    with pytest.raises(PolicyError, match="can be changed by other users"):
+    fix = rf"can be changed by other users \(to fix it, run: chmod go-w {re.escape(path)}\)"
+    with pytest.raises(PolicyError, match=fix):
         load_policy(path, env={})
 
 
@@ -256,6 +260,18 @@ def test_text_that_is_not_strict_json_is_refused(tmp_path, body, message):
         load_policy(write(tmp_path, "p.json", body), env={})
 
 
+def test_a_file_that_is_not_json_or_yaml_says_which_line(tmp_path):
+    def near(name, text):
+        with pytest.raises(PolicyError) as caught:
+            load_policy(write(tmp_path, name, text), env={})
+        return str(caught.value).rpartition(": not valid ")[2]
+
+    assert near("a.json", '{\n  "version": 1,\n  "target" "a"\n}') == "JSON (near line 3)"
+    assert near("b.json", '{\n  "version": 1\n') == "JSON (near line 3)"
+    pytest.importorskip("yaml")
+    assert near("c.yaml", "version: 1\ntarget: [a\nrules: }\n") == "YAML (near line 3)"
+
+
 def test_duplicate_keys_are_named_by_pointer(tmp_path):
     body = '{"version": 1, "trust": {"issuers": [], "issuers": []}, "target": "a", "target": "b"}'
     with pytest.raises(PolicyError) as caught:
@@ -267,8 +283,10 @@ def test_duplicate_keys_are_named_by_pointer(tmp_path):
 
 @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity", "1e999"])
 def test_nan_and_infinity_are_refused_with_their_pointer(tmp_path, constant):
-    body = '{"version": 1, "heartbeat": {"validator": {"initialTrust": %s}}}' % constant
-    with pytest.raises(PolicyError, match="/heartbeat/validator/initialTrust: NaN and Infinity"):
+    body = '{"version": 1, "heartbeat": {"vitalsService": {"initialTrust": %s}}}' % constant
+    with pytest.raises(
+        PolicyError, match="/heartbeat/vitalsService/initialTrust: NaN and Infinity"
+    ):
         load_policy(write(tmp_path, "p.json", body), env={})
 
 
@@ -329,7 +347,7 @@ def test_every_error_is_collected_and_each_names_source_and_pointer():
     assert (
         "vouch-policy.json: /version: unsupported version 2; this loader reads version 1" in lines
     )
-    assert 'vouch-policy.json: : unknown key "resourse"' in lines
+    assert 'vouch-policy.json: unknown key "resourse"' in lines
     assert "vouch-policy.json: /trust/issuers/0: is not a DID" in lines
     assert any("/credential/maxLifetime: must be a duration" in line for line in lines)
     assert 'vouch-policy.json: /rules/0/did: must be a DID or "*"' in lines
@@ -357,7 +375,7 @@ def test_a_policy_must_be_an_object(document):
         ("checks", "revocations"),
         ("freshness", "tier"),
         ("network", "replay"),
-        ("heartbeat", "validators"),
+        ("heartbeat", "trustedValidators"),
         ("signing", "allowAny"),
     ],
 )
@@ -376,7 +394,7 @@ def test_unknown_keys_in_every_section_are_refused(section, key):
         ),
         ("/freshness/tiers", {"freshness": {"tiers": {"urgent": {}}}}),
         ("/heartbeat/client", {"heartbeat": {"client": {"url": "x"}}}),
-        ("/heartbeat/validator", {"heartbeat": {"validator": {"agent": []}}}),
+        ("/heartbeat/vitalsService", {"heartbeat": {"vitalsService": {"agent": []}}}),
         (
             "/trust/keys/did:web:a.example",
             {"trust": {"keys": {"did:web:a.example": {"ed25519": ED, "rsa": "z1"}}}},
@@ -469,33 +487,33 @@ def test_unknown_keys_in_nested_objects_are_refused(where, document):
         ),
         ({"heartbeat": {"quorum": 17}}, "/heartbeat/quorum", "must be between 1 and 16"),
         (
-            {"heartbeat": {"client": {"validator": "ftp://v"}}},
-            "/heartbeat/client/validator",
+            {"heartbeat": {"client": {"vitals": "ftp://v"}}},
+            "/heartbeat/client/vitals",
             "must be an http:// or https:// URL",
         ),
         (
-            {"heartbeat": {"validator": {"maxMissed": 1001}}},
-            "/heartbeat/validator/maxMissed",
+            {"heartbeat": {"vitalsService": {"maxMissed": 1001}}},
+            "/heartbeat/vitalsService/maxMissed",
             "must be between 0 and 1000",
         ),
         (
-            {"heartbeat": {"validator": {"decayLambda": 0}}},
-            "/heartbeat/validator/decayLambda",
+            {"heartbeat": {"vitalsService": {"decayLambda": 0}}},
+            "/heartbeat/vitalsService/decayLambda",
             "must be between more than 0 and 10",
         ),
         (
-            {"heartbeat": {"validator": {"initialTrust": 2}}},
-            "/heartbeat/validator/initialTrust",
+            {"heartbeat": {"vitalsService": {"initialTrust": 2}}},
+            "/heartbeat/vitalsService/initialTrust",
             "must be between 0 and 1",
         ),
         (
-            {"heartbeat": {"validator": {"scope": []}}},
-            "/heartbeat/validator/scope",
+            {"heartbeat": {"vitalsService": {"scope": []}}},
+            "/heartbeat/vitalsService/scope",
             "must name at least one scope",
         ),
         (
-            {"heartbeat": {"validator": {"agents": ["x"]}}},
-            "/heartbeat/validator/agents/0",
+            {"heartbeat": {"vitalsService": {"agents": ["x"]}}},
+            "/heartbeat/vitalsService/agents/0",
             "is not a DID",
         ),
         (
@@ -587,12 +605,20 @@ def test_lists_must_not_repeat():
         (
             [{"did": "*", "allow": [{"action": "a", "resource": "a/../b"}]}],
             "/rules/0/allow/0/resource",
-            "pattern is not a valid resource pattern",
+            'pattern is not a valid resource pattern, because it has a "." or ".." part; '
+            "write the path it leads to instead",
         ),
         (
             [{"did": "*", "allow": [{"action": "a", "resource": "a**"}]}],
             "/rules/0/allow/0/resource",
-            "pattern is not a valid resource pattern",
+            'pattern is not a valid resource pattern, because it has a "**" inside a part; '
+            'write "*" there, or "**" alone between "/"',
+        ),
+        (
+            [{"did": "*", "allow": [{"action": "a", "resource": "https://h:x/**"}]}],
+            "/rules/0/allow/0/resource",
+            "pattern is not a valid resource pattern, because a web address is written "
+            "scheme://host/path or METHOD scheme://host/path, but its port is not a number",
         ),
         (
             [{"did": "*", "allow": [{"action": "a", "resource": "**", "tier": "urgent"}]}],
@@ -633,20 +659,20 @@ def test_a_rule_with_no_target_needs_a_top_level_target():
             "accepting delegates needs trust.roots",
         ),
         (
-            {"heartbeat": {"trustedValidators": ["did:web:v.example"], "quorum": 2}},
+            {"heartbeat": {"vitals": ["did:web:v.example"], "quorum": 2}},
             "/heartbeat/quorum",
-            "quorum is larger than the number of trusted validators",
+            "quorum is larger than the number of trusted vitals services",
         ),
         ({"heartbeat": {"quorum": 2}}, "/heartbeat/quorum", "quorum is larger"),
         (
-            {"heartbeat": {"validator": {"interval": "60s", "voucherValidity": "30s"}}},
-            "/heartbeat/validator/voucherValidity",
-            "a voucher must last at least one interval",
+            {"heartbeat": {"vitalsService": {"interval": "60s", "livePassValidity": "30s"}}},
+            "/heartbeat/vitalsService/livePassValidity",
+            "a live pass must last at least one interval",
         ),
         (
-            {"heartbeat": {"validator": {"quorumMembers": ["did:web:v.example"]}}},
-            "/heartbeat/validator/quorumMembers",
-            "must name no validators, or 2 to 16",
+            {"heartbeat": {"vitalsService": {"quorumMembers": ["did:web:v.example"]}}},
+            "/heartbeat/vitalsService/quorumMembers",
+            "must name no vitals services, or 2 to 16",
         ),
         (
             {"signing": {"defaultValidity": "2h", "maxValidity": "1h"}},
@@ -662,7 +688,7 @@ def test_each_cross_field_rule(document, pointer, message):
 
 def test_messages_cut_long_values_to_80_characters():
     lines = errors_of(base(**{"x" * 200: 1}))
-    assert lines == ['<memory>: : unknown key "' + "x" * 77 + '..."']
+    assert lines == ['<memory>: unknown key "' + "x" * 77 + '..."']
 
 
 def test_intent_seal_null_means_no_requirement():
@@ -670,7 +696,7 @@ def test_intent_seal_null_means_no_requirement():
         base(freshness={"tiers": {"critical": {"intentSealMaxAge": None}}}), env={}
     )
     assert p.freshness.tier("critical").intent_seal_max_age is None
-    assert p.freshness.tier("sensitive").intent_seal_max_age == 300
+    assert p.freshness.tier("sensitive").intent_seal_max_age is None
 
 
 # ---------------------------------------------------------------------------
@@ -747,14 +773,60 @@ def test_a_signer_needs_rules_for_its_own_did_or_allow_any_action():
     check_signer(Policy.from_dict(named, env={}), "did:web:s.example")
     with pytest.raises(PolicyError):
         check_signer(Policy.from_dict(named, env={}), "did:web:other.example")
-    check_signer(Policy.from_dict(base(), env={}), "did:web:anyone.example")
+    # A "*" rule is for the callers trust names, so it lets nobody else sign.
+    star = Policy.from_dict(base(), env={})
+    with pytest.raises(PolicyError, match="this DID is not one") as refused:
+        check_signer(star, "did:web:anyone.example")
+    check_signer(star, star.trust.issuers[0])
+    # What the message says to add is what it takes.
+    example = json.loads(str(refused.value).split("for example ")[1])
+    check_signer(Policy.from_dict(base(rules=[example]), env={}), "did:web:anyone.example")
 
 
-def test_the_validator_needs_its_section():
-    with pytest.raises(PolicyError, match="the validator needs heartbeat.validator"):
-        check_validator(Policy.from_dict({"version": 1}, env={}))
-    v = check_validator(Policy.from_dict({"version": 1, "heartbeat": {"validator": {}}}, env={}))
-    assert v.require_audience is True and v.voucher_validity == 120
+def test_a_star_rule_is_for_callers_and_not_for_the_signer():
+    """A signer is held to what trust would accept from it as a caller."""
+    root, own = "did:web:root.example", "did:web:s.example"
+    everything = {"did": "*", "allow": [{"action": "*", "resource": "**"}]}
+
+    def may(policy, did=own, under=None):
+        rules = policy.signer_rules(did, root=under)
+        return rules.check(did, "wire_money", "t", "x").allow
+
+    rooted = Policy.from_dict(base(trust={"roots": [root]}, rules=[everything]), env={})
+    assert not may(rooted)
+    assert not may(rooted, under="did:web:stranger.example")
+    assert not may(rooted, under="*")
+    assert may(rooted, under=root)
+    assert may(rooted, did=root)
+    assert rooted.rules.check("did:web:caller.example", "wire_money", "t", "x").allow
+
+    named = {"did": own, "allow": [{"action": "wire_money", "resource": "x"}]}
+    both = Policy.from_dict(base(trust={"roots": [root]}, rules=[everything, named]), env={})
+    assert may(both)
+    assert not both.signer_rules(own).check(own, "read", "t", "x").allow
+    # Without roots it counts for the callers trust names, and no one else.
+    for trust, yes in (
+        ({}, False),
+        ({"issuers": [root]}, False),
+        ({"issuers": [own]}, True),
+        ({"keys": {own: "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"}}, True),
+        ({"allowAnyIssuer": True}, True),
+        ({"roots": [own]}, True),
+        ({"roots": [root], "acceptDelegates": False}, False),
+    ):
+        policy = Policy.from_dict(base(trust=trust, rules=[everything]), env={})
+        assert may(policy) is yes, trust
+        assert policy.signer_may_sign(own) is yes, trust
+    assert not may(policy, under=root)  # it takes no grants
+    assert rooted.signer_may_sign(own)  # it may, under a grant
+    assert rooted.rules_naming("*").by_did == {}
+
+
+def test_the_vitals_needs_its_section():
+    with pytest.raises(PolicyError, match="the vitals service needs heartbeat.vitalsService"):
+        check_vitals(Policy.from_dict({"version": 1}, env={}))
+    v = check_vitals(Policy.from_dict({"version": 1, "heartbeat": {"vitalsService": {}}}, env={}))
+    assert v.require_audience is True and v.live_pass_validity == 120
 
 
 # ---------------------------------------------------------------------------
@@ -782,7 +854,7 @@ SCHEMA_CASES = [
     (base(network={"replayStore": "http://x"}), False),
     (base(checks={"chain": "always"}), False),
     (base(signing={"consent": "sometimes"}), False),
-    (base(heartbeat={"validator": {"quorumMembers": ["did:web:v.example"]}}), False),
+    (base(heartbeat={"vitalsService": {"quorumMembers": ["did:web:v.example"]}}), False),
     (base(trust={"issuers": [AGENT, AGENT]}), False),
     (base(network={"allowedOrigins": ["app.example.com"]}), False),
 ]
@@ -879,3 +951,16 @@ def test_error_vectors(case):
     except PolicyError as e:
         got = str(e).splitlines()
     assert sorted(got) == sorted(case["errors"])
+
+
+def test_an_origin_counts_as_a_browser_writes_it():
+    listed = ["https://App.Example.com", "https://app.example.com:443", "http://a.example:80"]
+    listed += ["http://a.example:443", "https://b.example:08443", "chrome-extension://" + "a" * 32]
+    policy = Policy.from_dict({"version": 1, "network": {"allowedOrigins": listed}})
+    assert policy.network.allowed_origins == (
+        "https://app.example.com",
+        "http://a.example",
+        "http://a.example:443",
+        "https://b.example:8443",
+        "chrome-extension://" + "a" * 32,
+    )

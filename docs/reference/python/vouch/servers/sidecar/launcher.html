@@ -79,6 +79,9 @@
             <li>
                     <a class="class" href="#BinaryNotFound">BinaryNotFound</a>
                             <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#BinaryNotFound.help">help</a>
+                        </li>
                 </ul>
 
             </li>
@@ -165,9 +168,13 @@ here, the binary must match <code>SHA256SUMS</code> from the same release, and a
 warning says the pin is not there.</li>
 </ul>
 
-<p>A binary that fails the check is deleted and never run. A cached binary of a
-pinned version is hashed again before every run; one that does not match the
-pin is deleted. Set
+<p>A binary that fails the check is deleted and never run. Every redirect is
+checked, and an https download is never followed to plain http. A cached
+binary is hashed again before every run, against the pin, or, for a version
+with no pin, against the <code>SHA256SUMS</code> hash recorded next to it when it was
+downloaded; one that does not match is deleted. <code>~/.vouch</code>, <code>~/.vouch/bin</code>
+and the cached binary must be this user's own: a symbolic link, or anything
+other users can change, is never used. Set
 <code>VOUCH_SIDECAR_NO_DOWNLOAD=1</code> to turn the download off; the command then says
 how to get a binary and exits with status 127.</p>
 
@@ -219,7 +226,7 @@ command does and how it gets the binary, and exits with status 0.</p>
                 <section id="SIDECAR_VERSION">
                     <div class="attr variable">
             <span class="name">SIDECAR_VERSION</span>        =
-<span class="default_value">&#39;0.7.0&#39;</span>
+<span class="default_value">&#39;0.8.0&#39;</span>
 
         
     </div>
@@ -378,10 +385,23 @@ command does and how it gets the binary, and exits with status 0.</p>
     </div>
     <a class="headerlink" href="#BinaryNotFound"></a>
     
-            <div class="docstring"><p>No Go sidecar binary was found.</p>
+            <div class="docstring"><p>No Go sidecar binary was found. <code><a href="#BinaryNotFound.help">help</a></code> says what to do next.</p>
 </div>
 
 
+                            <div id="BinaryNotFound.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BinaryNotFound.help"></a>
+    
+            <div class="docstring"><p>What to do next: get the binary, or name one already there.</p>
+</div>
+
+
+                            </div>
                 </section>
                 <section id="DownloadRefused">
                     <div class="attr class">
@@ -398,6 +418,15 @@ SHA-256 check. Nothing was installed.</p>
 </div>
 
 
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="#BinaryNotFound">BinaryNotFound</a></dt>
+                                <dd id="DownloadRefused.help" class="variable"><a href="#BinaryNotFound.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
                 </section>
                 <section id="platform_tag">
                     <div class="attr function">

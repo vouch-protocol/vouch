@@ -27,7 +27,7 @@ func TestAGuardForAnAuthorityTierIsRefused(t *testing.T) {
 	if tier := p.Tiers["critical"]; tier.Authority == nil || !tier.Authority.EnforceEpoch || tier.StatusMaxAge != 300 {
 		t.Fatalf("tier read as %+v", tier)
 	}
-	if gt := p.GuardPolicy().Tiers["critical"]; gt.Authority == nil || gt.StatusMaxAge != 300 {
+	if gt := p.GuardPolicy().Tiers["critical"]; gt.Authority == nil || gt.StatusMaxAge == nil || *gt.StatusMaxAge != 300 {
 		t.Fatalf("guard tier %+v", gt)
 	}
 	_, err = p.Guard(signer.WithGuardLog(nil))

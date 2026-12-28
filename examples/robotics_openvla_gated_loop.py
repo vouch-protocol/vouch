@@ -390,7 +390,7 @@ def action_vector_to_physical_action(
     vector: Sequence[float],
     *,
     zone: Optional[str] = None,
-    near_humans: bool = False,
+    near_humans: Optional[bool] = None,
     control_period_s: float = CONTROL_PERIOD_S,
     max_grip_force_n: float = MAX_GRIP_FORCE_N,
     gripper_closed_at: Optional[float] = GRIPPER_CLOSED_AT,
@@ -459,7 +459,11 @@ def action_vector_to_physical_action(
           notion of either. They come from the robot's own state estimator
           (localisation, safety scanners, light curtains) and are passed in by
           the caller. Feeding the model's own belief about its zone into the
-          gate would let the model argue its way past the envelope.
+          gate would let the model argue its way past the envelope. When the
+          estimator does not say (near_humans left as None), the gate checks
+          the step as if a person were near, so the lower near-human speed cap
+          applies. Pass near_humans=False only when the robot knows no person
+          is near.
 
     Rotation deltas are deliberately NOT folded into the speed figure. Turning
     an angular delta into a linear speed needs the end effector's radius from

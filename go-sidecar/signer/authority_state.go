@@ -1,16 +1,16 @@
 // Authority Freshness: authority state as a first-class input to trust
 // freshness, and authority state by reference (issuer binding, content
-// digest, and the voucher authority fields).
+// digest, and the live pass authority fields).
 //
 // The rules run in the Rust core (vouch_core::authority_state, through
 // internal/core), the same code every SDK calls. A signed AuthorityState
 // credential carries a monotonic authorityEpoch and a status. The collapse
-// rule (EvaluateAuthorityFreshness) rejects a voucher minted under a stale
+// rule (EvaluateAuthorityFreshness) rejects a live pass minted under a stale
 // epoch for a state-freshness action, even when its time-decay trust still
 // passes. A state verifies only under its own issuer's key; its content
-// digest is what a heartbeat signs and a SessionVoucher records; a verifier
+// digest is what a heartbeat signs and a LivePass records; a verifier
 // checks the state attached to a call itself and never learns an epoch from
-// a voucher. Shared vector: test-vectors/authority-state/.
+// a live pass. Shared vector: test-vectors/authority-state/.
 
 package signer
 
@@ -58,11 +58,11 @@ const (
 // (2^53 - 1).
 const MaxAuthorityEpoch int64 = 1<<53 - 1
 
-// VoucherAuthorityFields are the fields a SessionVoucher records from a
+// LivePassAuthorityFields are the fields a LivePass records from a
 // verified AuthorityState: all four or none. A lone authorityEpoch (written by
-// validators before authority state by reference) is an agent's own claim: it
+// vitals services before authority state by reference) is an agent's own claim: it
 // is ignored, never trusted.
-var VoucherAuthorityFields = [4]string{
+var LivePassAuthorityFields = [4]string{
 	"authorityStateDigest",
 	"authorityEpoch",
 	"authorityStatus",
@@ -87,6 +87,9 @@ func authorityRule(request map[string]any, out any) error {
 func stateText(credential map[string]any) ([]byte, error) {
 	if credential == nil {
 		return nil, errors.New("an AuthorityState must be a JSON object")
+	}
+	if err := core.CheckExactJSON(credential); err != nil {
+		return nil, err
 	}
 	return core.Marshal(credential)
 }
@@ -272,19 +275,19 @@ type AuthorityFreshnessVerdict struct {
 // evaluated (the live co-sign). The reason is the shared cross-language code.
 func EvaluateAuthorityFreshness(
 	tier string,
-	voucherEpoch *int64,
+	livePassEpoch *int64,
 	lastSeenEpoch *int64,
 	currentStatus *string,
 	liveCosignOK *bool,
 ) (AuthorityFreshnessVerdict, error) {
-	for name, e := range map[string]*int64{"voucherEpoch": voucherEpoch, "lastSeenEpoch": lastSeenEpoch} {
+	for name, e := range map[string]*int64{"livePassEpoch": livePassEpoch, "lastSeenEpoch": lastSeenEpoch} {
 		if e != nil && (*e < 0 || *e > MaxAuthorityEpoch) {
 			return AuthorityFreshnessVerdict{}, fmt.Errorf("%s must be a whole number from 0 to 2^53 - 1", name)
 		}
 	}
 	answer, err := core.EvaluateAuthorityFreshness(map[string]any{
 		"tier":          tier,
-		"voucherEpoch":  voucherEpoch,
+		"livePassEpoch": livePassEpoch,
 		"lastSeenEpoch": lastSeenEpoch,
 		"currentStatus": currentStatus,
 		"liveCosignOk":  liveCosignOK,
@@ -314,7 +317,7 @@ func CheckNoDuplicateKeys(text []byte) error {
 }
 
 // AuthorityStateDigest is the content digest of an AuthorityState: what a
-// heartbeat signs as authorityStateDigest and a SessionVoucher records,
+// heartbeat signs as authorityStateDigest and a LivePass records,
 // "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))).
 func AuthorityStateDigest(credential map[string]any) (string, error) {
 	text, err := stateText(credential)
@@ -452,7 +455,7 @@ func VerifyAuthorityStateBound(credential map[string]any, binding AuthorityBindi
 	if binding.Trusted != nil && len(binding.Trusted) == 0 {
 		return nil, ErrEmptyTrustedAuthorities
 	}
-	if credential == nil {
+	if credential == nil || core.CheckExactJSON(credential) != nil {
 		return nil, nil
 	}
 	text, err := core.Marshal(credential)
@@ -498,8 +501,8 @@ func VerifyAuthorityStateBoundText(text []byte, binding AuthorityBinding, nowISO
 	return out.Passport.passport(), nil
 }
 
-// voucherAuthority is the core's reading of a voucher's authority fields.
-type voucherAuthority struct {
+// livePassAuthority is the core's reading of a live pass's authority fields.
+type livePassAuthority struct {
 	Authority *struct {
 		Digest string `json:"digest"`
 		Epoch  int64  `json:"epoch"`
@@ -509,61 +512,69 @@ type voucherAuthority struct {
 	Problem *string `json:"problem"`
 }
 
-func readVoucherAuthority(voucher any) voucherAuthority {
-	var out voucherAuthority
-	text, err := core.Marshal(voucher)
+// readLivePassAuthority asks the core to read a live pass's authority fields,
+// after check (core.CheckExactJSON, or core.CheckUTF8Only for an answer that only
+// names a problem with the fields) passes.
+func readLivePassAuthority(livePass any, check func(any) error) livePassAuthority {
+	var out livePassAuthority
+	if check(livePass) != nil {
+		return out
+	}
+	text, err := core.Marshal(livePass)
 	if err != nil {
 		return out
 	}
-	answer, err := core.VoucherAuthority(text)
+	answer, err := core.LivePassAuthority(text)
 	if err == nil {
 		_ = core.Into(answer, &out)
 	}
 	return out
 }
 
-// VoucherAuthorityProblem says why a voucher's authority fields (in its
+// LivePassAuthorityProblem says why a live pass's authority fields (in its
 // credentialSubject) are not well formed: all four or none, the strings
 // non-empty, the epoch a whole number from 0 to 2^53-1. "" when they are (or
-// the voucher carries none, or only a lone authorityEpoch).
-func VoucherAuthorityProblem(subject any) string {
+// the live pass carries none, or only a lone authorityEpoch).
+func LivePassAuthorityProblem(subject any) string {
 	if _, ok := subject.(map[string]any); !ok {
 		return ""
 	}
-	out := readVoucherAuthority(map[string]any{"credentialSubject": subject})
+	// Only the four fields are read and no signature is checked, so a wide
+	// float elsewhere in the subject does not hide their problem.
+	out := readLivePassAuthority(map[string]any{"credentialSubject": subject}, core.CheckUTF8Only)
 	if out.Problem == nil {
 		return ""
 	}
 	return *out.Problem
 }
 
-// VoucherAuthority is the authority record of a SessionVoucher.
-type VoucherAuthority struct {
+// LivePassAuthority is the authority record of a LivePass.
+type LivePassAuthority struct {
 	Digest string
 	Epoch  int64
 	Status string
 	Issuer string
 }
 
-// VoucherAuthorityOf returns a voucher's authority record, or nil when it
+// LivePassAuthorityOf returns a live pass's authority record, or nil when it
 // carries none (a lone authorityEpoch counts as none) or the fields are
 // malformed.
-func VoucherAuthorityOf(voucher map[string]any) *VoucherAuthority {
-	if voucher == nil {
+func LivePassAuthorityOf(livePass map[string]any) *LivePassAuthority {
+	if livePass == nil {
 		return nil
 	}
-	a := readVoucherAuthority(voucher).Authority
+	a := readLivePassAuthority(livePass, core.CheckExactJSON).Authority
 	if a == nil {
 		return nil
 	}
-	return &VoucherAuthority{Digest: a.Digest, Epoch: a.Epoch, Status: a.Status, Issuer: a.Issuer}
+	return &LivePassAuthority{Digest: a.Digest, Epoch: a.Epoch, Status: a.Status, Issuer: a.Issuer}
 }
 
-// VoucherAuthorityEpoch is the epoch a verifier may take from a voucher for
-// Authority Freshness: the recorded one, or nil for a voucher without the four
+// LivePassAuthorityEpoch is the epoch a verifier may take from a live pass for
+// Authority Freshness: the recorded one, or nil for a live pass without the four
 // authority fields.
-func VoucherAuthorityEpoch(voucher map[string]any) *int64 {
-	if a := VoucherAuthorityOf(voucher); a != nil {
+func LivePassAuthorityEpoch(livePass map[string]any) *int64 {
+	if a := LivePassAuthorityOf(livePass); a != nil {
 		e := a.Epoch
 		return &e
 	}
@@ -571,29 +582,32 @@ func VoucherAuthorityEpoch(voucher map[string]any) *int64 {
 }
 
 // CheckAttachedAuthorityState checks the AuthorityState attached to a call
-// (nil when none) against the trusted authorities and the call's voucher: the
+// (nil when none) against the trusted authorities and the call's live pass: the
 // state must verify under a trusted issuer's key, be about the caller, and
-// be the one the voucher recorded (its digest and issuer). It returns the
+// be the one the live pass recorded (its digest and issuer). It returns the
 // passport, or the refusal reason (AuthorityStateMissing,
 // AuthorityIssuerUntrusted, AuthorityStateDigestMismatch).
 //
 // On success the passport's epoch and status are what Authority Freshness
-// reads; a voucher's own epoch is never used.
-func CheckAttachedAuthorityState(state map[string]any, trusted map[string]ed25519.PublicKey, voucher map[string]any, caller string, nowISO string, clockSkewSeconds int64) (*AuthorityStatePassport, string, error) {
+// reads; a live pass's own epoch is never used.
+func CheckAttachedAuthorityState(state map[string]any, trusted map[string]ed25519.PublicKey, livePass map[string]any, caller string, nowISO string, clockSkewSeconds int64) (*AuthorityStatePassport, string, error) {
 	var text []byte
 	if state != nil {
 		var err error
+		if core.CheckExactJSON(state) != nil {
+			return nil, AuthorityStateMissing, nil
+		}
 		if text, err = core.Marshal(state); err != nil {
 			return nil, AuthorityStateMissing, nil
 		}
 	}
-	return CheckAttachedAuthorityStateText(text, trusted, voucher, caller, nowISO, clockSkewSeconds)
+	return CheckAttachedAuthorityStateText(text, trusted, livePass, caller, nowISO, clockSkewSeconds)
 }
 
 // CheckAttachedAuthorityStateText is CheckAttachedAuthorityState with the
 // state as JSON text (nil when none): a key named twice, or an epoch written
 // as a float, is refused as a missing state.
-func CheckAttachedAuthorityStateText(stateText []byte, trusted map[string]ed25519.PublicKey, voucher map[string]any, caller string, nowISO string, clockSkewSeconds int64) (*AuthorityStatePassport, string, error) {
+func CheckAttachedAuthorityStateText(stateText []byte, trusted map[string]ed25519.PublicKey, livePass map[string]any, caller string, nowISO string, clockSkewSeconds int64) (*AuthorityStatePassport, string, error) {
 	if err := CheckClockSkew(clockSkewSeconds); err != nil {
 		return nil, "", err
 	}
@@ -605,8 +619,9 @@ func CheckAttachedAuthorityStateText(stateText []byte, trusted map[string]ed2551
 		"nowIso":             nowISO,
 		"clockSkewSeconds":   clockSkewSeconds,
 	}
-	if voucher != nil {
-		request["voucher"] = voucher
+	// A live pass with no exact JSON form counts as none, as in TypeScript.
+	if livePass != nil && core.CheckExactJSON(livePass) == nil {
+		request["livePass"] = livePass
 	}
 	if caller != "" {
 		request["caller"] = caller

@@ -8,7 +8,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from vouch.crypto import data_integrity
-from vouch.heartbeat.intent import default_requirement, verify_intent_freshness
+from vouch.heartbeat.intent import reference_requirement, verify_intent_freshness
 from vouch.profiles.reasoning import artifact_digest, check_reasoned_action, justification_digest
 from vouch.timefmt import parse_protocol_time
 
@@ -42,7 +42,7 @@ def test_case(case):
         cred,
         case["tier"],
         case["last_pulse"],
-        default_requirement(case["tier"]),
+        reference_requirement(case["tier"]),
         escrow_public_key=ESCROW,
         now=now,
         clock_skew_seconds=SKEW,

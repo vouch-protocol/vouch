@@ -23,6 +23,7 @@ from vouch.exceptions import PolicyError, VouchError
 _LAZY = {
     # identity and keys
     "Agent": "vouch.agent",
+    "AgentIdentity": "vouch.agent",
     "KeyPair": "vouch.keys",
     "generate_identity": "vouch.keys",
     "KeyStore": "vouch.keys.store",
@@ -39,6 +40,7 @@ _LAZY = {
     "Verifier": "vouch.verifier",
     "verify": "vouch.verifier",
     "Passport": "vouch.verifier",
+    "CredentialPassport": "vouch.verifier",
     "VerifyOutcome": "vouch.verifier",
     "VerificationError": "vouch.verifier",
     # delegate
@@ -59,8 +61,10 @@ _LAZY = {
     # heartbeat
     "HeartbeatSession": "vouch.heartbeat.session",
     "HeartbeatScheduler": "vouch.heartbeat.scheduler",
-    "HeartbeatValidator": "vouch.heartbeat.validator",
-    "verify_session_voucher": "vouch.heartbeat.voucher",
+    "HeartbeatVitals": "vouch.heartbeat.vitals",
+    "Vitals": "vouch.heartbeat.vitals",
+    "HeartbeatRefused": "vouch.heartbeat.vitals",
+    "verify_live_pass": "vouch.heartbeat.live_pass",
     "evaluate_trust": "vouch.heartbeat.trust",
     # accountability
     "AuditTrail": "vouch.accountability.audit_trail",

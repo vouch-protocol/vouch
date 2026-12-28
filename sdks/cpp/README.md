@@ -11,6 +11,8 @@ that can call C, including .NET P/Invoke) link against it. Apache-2.0.
 ```
 sdks/cpp/
   include/vouch_core.h     the C header (cbindgen-generated)
+  include/vouch.hpp        the C++ layer: identities, signing, verifying
+  include/vouch_guard.hpp  the C++ guard: may this call run?
   lib/libvouch_core_uniffi.so   prebuilt shared library (linux-x64)
   examples/example.c       a working example + Makefile
   CMakeLists.txt           CMake build of the example
@@ -22,9 +24,10 @@ sdks/cpp/
 JCS canonicalization, Ed25519, did:key/multikey, Data Integrity proofs
 (eddsa-jcs-2022), credential verify, delegation (build a link, validate a chain's
 time-bound rule), dual-proof ML-DSA-44 verify (the earlier composite proof is refused), and
-BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++:
-`Agent::verify` decides on the Rust core and accepts the agent's own
-credentials and those of issuers named with `Agent::trust(did, public_key)` (a
+BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++.
+`vouch::AgentIdentity` holds an identity and signs with it. `vouch::Agent` is the same class under its older name, so code that uses `vouch::Agent` keeps working. (`vouch::AgentIdentity` is new in 4.5.0; on 4.4.1 use `vouch::Agent`)
+`AgentIdentity::verify` decides on the Rust core and accepts the agent's own
+credentials and those of issuers named with `AgentIdentity::trust(did, public_key)` (a
 did:key only once named, and a short-lived credential once), and
 `vouch_robotics_call` / `vouch_robotics_call_limited` reach every robotics check
 and builder, with the host's limits for long logs. A curated robotics surface in the
@@ -33,10 +36,63 @@ post-quantum), mints and verifies identity, checks regulatory conformance, verif
 a passport, and checks a physical action. The black-box head, perception segment and
 robot credential checks take the moment to check at (`now_iso`, empty or NULL for the host
 clock). Every value crossing the ABI is a NUL-terminated
-UTF-8 C string: JSON for credentials and proofs, base64 for binary. Returned
+UTF-8 C string: JSON for credentials and proofs, base64 for binary. So
+`vouch.hpp` refuses a `std::string` that holds a zero character with a
+`VouchError`, and the core always reads the whole text you pass. Returned
 strings are heap allocated and must be freed with `vouch_string_free`. On error a
 function returns NULL and writes a message to the `err_out` argument (also freed
 with `vouch_string_free`).
+
+`AgentIdentity::load()` opens the identity `vouch init` saved. `from_backend` signs with a key held in a key service.
+
+## Start here (new in the next release)
+
+Build the library once. You need Rust for this step.
+
+```
+cd sdks/cpp
+mkdir -p lib
+./build-native.sh
+```
+
+Save this as `start.cpp` in `sdks/cpp`. It signs an action, checks it, gives a
+helper a permission, and guards a call.
+
+```cpp
+#include <iostream>
+#include "vouch_guard.hpp"
+
+int main() {
+  // Sign one action.
+  vouch::Agent boss = vouch::Agent::create();
+  std::string credential = boss.sign("read_customer", "crm", "customers/7");
+
+  // Verify it.
+  std::cout << boss.verify(credential) << "\n";  // 1
+
+  // Delegate: the helper may read customers for you.
+  vouch::Agent helper = vouch::Agent::create();
+  std::string grant = boss.delegate(helper.did(), "read_customer", "crm", "customers");
+  vouch::SignOptions under;
+  under.parent_credential = grant;
+  std::string asked = helper.sign("read_customer", "crm", "customers/7", under);
+
+  // Guard: the function runs only when the call is allowed.
+  vouch::Guard gate(vouch::Rules("crm")
+                        .trusted_root(boss.did())
+                        .allow("read_customer", "customers/**"));
+  std::string row = gate.run(asked, vouch::Call("read_customer", "customers/7"),
+                             [] { return std::string("customer 7"); });
+  std::cout << row << "\n";  // customer 7
+}
+```
+
+Then build and run it:
+
+```
+g++ -std=c++17 -Iinclude start.cpp -o start -Llib -lvouch_core_uniffi -pthread
+LD_LIBRARY_PATH=lib ./start
+```
 
 ## Quickstart
 
@@ -55,6 +111,784 @@ int main(void) {
     vouch_string_free(ok);
     return 0;
 }
+```
+
+## Guard a call
+
+`vouch_guard.hpp` (C++17) decides if a call may run. The policy says who may call and what they may do. Each credential works once.
+
+```cpp
+#include "vouch_guard.hpp"
+
+vouch::Guard gate(vouch::Policy::load());  // reads vouch-policy.json
+
+// Runs only when the call is allowed. Else it throws vouch::RefusedError.
+std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7"),
+                           [] { return read_customer(7); });
+```
+
+- Rules in code: `vouch::Rules("crm").trusted_root(boss_did).allow("read_customer", "customers/**")`. Give it to `vouch::Guard` in place of the policy.
+- To get the answer without running anything, call `gate.check(credential, call)`. Read `allowed()`. On a no, `help()` says what the caller can do next.
+- For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`. Give it the tool's input schema too, as the last argument, when the tool has one.
+- With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
+- To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. `vouch::safe_fetch_did_document`, `safe_fetch_did_log` and `safe_fetch_json` below can do the fetching.
+- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`check_agent_card`), OpenAI tool calls (`check_openai_tool_call`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions::on_span`).
+
+### Where revocations are kept, and trace spans
+
+`vouch::RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. There is no Redis store built in. To keep them in Redis or a database, or to share them between servers, write your own `vouch::RevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
+
+`vouch::telemetry::enable(hook)` gives your tracer one span for each sign, verify and live pass check, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
+
+## Stop an agent from code (new in 4.5.0)
+
+Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
+
+```cpp
+vouch::Guard gate(vouch::Policy::load());
+vouch::RevokeResult done = gate.revoke("did:key:z6Mk...");  // refused from its next call on
+std::cout << done.message << "\n";
+gate.unrevoke("did:key:z6Mk...");                           // let it in again
+```
+
+- `revoke` takes an agent's DID or a grant's JSON text. Text is always read that way, never as a file's name. Give a grant's file as a path: `gate.revoke(std::filesystem::path("grant.json"))`. Stopping an agent also stops every grant under it.
+- The change goes to your server's revoked list, the same file the terminal command `vouch revoke` changes. Every guard reads it again for each call, so the change counts at once, in every process.
+- `gate.revoked()` lists who is stopped. A script with no guard calls `vouch::revoke(what, "vouch-policy.json")`, `vouch::unrevoke` and `vouch::revoked`.
+- The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `vouch::PolicyError`.
+- Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
+
+## Audit trail of every decision (new in 4.5.0)
+
+A guard writes down every decision it makes, allowed or refused, before its answer goes back. You do not have to turn it on. The trail is `vouch-audit.jsonl` next to the policy file, or in the current folder for rules written in code. When the guard starts, it says where it records on `std::clog`. Read the trail with `vouch history <DID>`.
+
+```cpp
+vouch::Guard gate(vouch::Policy::load());
+std::optional<std::string> where = gate.audit_path();  // nothing when recording is off
+
+vouch::GuardOptions options;
+options.audit = vouch::Audit::off();                                // record nothing
+options.audit = vouch::Audit::file("logs/audit.jsonl").required();  // this file, and refuse a call it cannot record
+options.audit = vouch::Audit::default_place().required();           // the default file, required
+```
+
+- An entry holds the time, the agent's DID, the action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds a tool call's arguments or a credential.
+- The policy can say the same with `"audit": false`, `"audit": {"file": "logs/audit.jsonl"}` or `"audit": {"required": true}`. The setting in code wins.
+- When the default place cannot be written, the guard keeps serving and says how to fix it. A file you named that cannot be written stops the guard from starting with `vouch::PolicyError`. With `required()`, a call whose entry cannot be written is refused with `vouch::REASON_AUDIT_NOT_WRITTEN`.
+- Several processes, in any language, can share one trail: every writer takes the same lock.
+
+## Trust data
+
+`vouch_trust.hpp` has status lists (`vouch::StatusList`), the narrowing check (`vouch::attenuation`), the root of trust (`vouch::root_of_trust`), fleet records (`vouch::VouchFleet::DeviceRegistry`), `did:key`, `vouch::multikey` and protocol times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
+
+## Names shared with the other SDKs
+
+In `vouch.hpp`, the same thing has the same name as in every other Vouch Protocol SDK. The earlier names keep working and give the same answer.
+
+(The options form, with `VerifyOptions` and `trusted_root`, is new in 4.5.0; on 4.4.1 pass the values by position, with `verify_with_roots` for trusted roots.)
+
+- `vouch::verify_with_keys(credential_json, options)` verifies a credential with the keys you hold. The options are `public_key_b64` (required), `mldsa44_public_key_b64`, `slhdsa128_public_key_b64`, `now`, `clock_skew_seconds`, `trusted_root` and `require_post_quantum`. .NET, Java and Swift use the same option names. The positional `verify_with_keys`, `verify_with_roots` and `verify_with_root_keys` are the earlier forms.
+- `trusted_root` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
+- `vouch::attach_proof` adds one signature (Ed25519) to a finished credential.
+- `vouch::generate_slhdsa128` makes an SLH-DSA key pair. `vouch::slhdsa128_generate` is its earlier name.
+
+```cpp
+vouch::VerifyOptions options;
+options.public_key_b64 = public_key;
+options.trusted_root = "did:web:yourcompany.com";
+std::string answer = vouch::verify_with_keys(credential_json, options);
+```
+
+There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `verify_with_keys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
+
+## Text rules
+
+A call that sends text holding a zero character stops with a clear error.
+
+## Help for errors
+
+A `vouch::VouchError` has a `help()` text that says what to do next, in one or two plain sentences. `has_help()` tells you if there is one. The error message is the same as before. `vouch::help_for(reason)` looks up the help for a reason you already have.
+
+When a chain of grants is refused, or a credential was already used, there is also a code: one fixed word, such as `scope_exceeds_parent`, spelled the same in every language, so your program can match on it. You find it in `code()` on `vouch::VouchError`, with `has_code()` to tell you if there is one, and `vouch::code_for(reason)` looks it up. In C it is `vouch_code_for`, and the JSON answer of `vouch_verify_delegated_chain` has a `code` key.
+
+## Check a credential with your agent
+
+```cpp
+#include "vouch.hpp"
+
+vouch::Agent agent = vouch::Agent::create("agent.example");
+agent.trust("did:web:partner.example", partner_public_key_b64);   // an issuer you accept
+
+if (agent.verify(credential_json)) {
+  vouch::Credential asked(credential_json);
+  // Now check asked.action(), asked.target() and asked.resource() against the call.
+}
+```
+
+`Agent::verify` says yes only when all of this is true:
+
+- The issuer is this agent, or one you named with `Agent::trust`. A did:key counts only once you have named it.
+- The signature is good, and that issuer's key made it.
+- The credential has started and has not ended (30 seconds of slack).
+- If it comes with grants, they start at an issuer you trust and every step allows the next.
+- You see it for the first time. A credential that lasts more than 12 hours can be shown again.
+- It names no status list, or you handed the list over and the credential is not cancelled in it.
+
+`Agent::verify` does not do these things:
+
+- **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
+- **It fetches nothing.** It does not look up a DID document or a status list.
+- **It does not check post-quantum signatures.** It refuses a credential that carries one. `vouch::verify_decision` checks those.
+- **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
+
+`Agent::verify_with(credential_json, public_key_b64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+
+### Cancelled credentials
+
+An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `Agent::verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
+
+```cpp
+// You fetched the list. The URL is in credentialStatus.statusListCredential.
+vouch::VerifyOutcome outcome =
+    agent.verify(credential_json, vouch::StatusCheck::lists({{url, list_text}}));
+
+// Or your own code checks the status.
+vouch::VerifyOutcome outcome =
+    agent.verify(credential_json, vouch::StatusCheck::by_caller());
+
+if (!outcome.valid) std::cout << outcome.reason << "\n";
+```
+
+Fetch a list over https, and only from the website of an issuer you trust. `Agent::verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
+
+`Agent::load(did, seed_b64, public_key_b64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `vouch::VouchError`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+
+## Audit trail, history and actions that wait
+
+Keep a log where a changed or missing line shows, look back at what an agent
+did, pass on a permission with limits, and make a big action wait so a person
+can stop it. The answers are the same as in Python.
+
+```cpp
+#include "vouch_audit.hpp"
+
+vouch::AuditTrail trail("audit.jsonl");
+trail.append("pay", "did:web:agent.example", "invoice-7");
+std::cout << trail.verify(); // {"ok":true, ...}
+```
+
+## Fetch safely, and sign through the sidecar
+
+`vouch_fetch.hpp` gets DID documents, did:webvh logs and status lists over https from public addresses only, and `vouch_sidecar.hpp` has `vouch::SidecarClient`, which asks the signing sidecar to sign so the key stays out of your program. For https you give `vouch::Network::tls` your own TLS function, because this SDK adds no TLS library. Both headers need POSIX sockets and `-pthread`.
+
+```cpp
+#include "vouch_sidecar.hpp"
+
+vouch::SidecarClient sidecar;  // http://127.0.0.1:8877
+std::string credential = sidecar.sign(R"({"action":"read","target":"crm","resource":"customers/7"})");
+```
+
+## More examples
+
+Each block starts with the headers it needs. Put the headers at the top of your
+file and the rest inside `main`. A heading marked "new in the next release" uses
+names that 4.4.0 does not have. `vouch_trust.hpp` has
+`generate_did_key_identity()`, a quick way to get a DID and its key.
+
+### Identities and keys (new in the next release)
+
+```cpp
+#include <cstdlib>
+#include "vouch.hpp"
+#include "vouch_trust.hpp"
+
+// An identity for your own domain, saved locked with a password.
+vouch::Agent shop = vouch::Agent::create("shop.example.com");
+std::string where = shop.save("a long passphrase");
+
+// Open it again. VOUCH_KEY_PASSPHRASE unlocks it.
+setenv("VOUCH_KEY_PASSPHRASE", "a long passphrase", 1);
+vouch::Agent again = vouch::Agent::load(shop.did());
+
+// A key that stays in a key service. Your function gets the bytes to sign in
+// base64 and gives back the signature in base64.
+auto service = vouch::root_of_trust::generate_did_key_identity();  // stands in for yours
+std::string public_key = service.did.substr(std::string("did:key:").size());
+vouch::Agent remote = vouch::Agent::from_backend(
+    "did:web:shop.example.com", public_key, [service](const std::string& bytes_b64) {
+      char* err = nullptr;
+      return vouch::detail::take(
+          vouch_ed25519_sign(service.seed_b64.c_str(), bytes_b64.c_str(), &err), err);
+    });
+std::string paid = remote.sign("pay", "bank", "accounts/7");
+```
+
+### Say how much, and hand on a smaller permission (new in the next release)
+
+```cpp
+#include <iostream>
+#include "vouch.hpp"
+
+vouch::Agent boss = vouch::Agent::create();
+vouch::Agent helper = vouch::Agent::create();
+
+// The helper may pay from this account, at most 50 each time.
+vouch::DelegateOptions cap;
+cap.max_spend = 50;
+std::string grant = boss.delegate(helper.did(), "pay", "bank", "accounts/7", cap);
+
+vouch::SignOptions pay;
+pay.parent_credential = grant;
+pay.amount = 20;
+std::string credential = helper.sign("pay", "bank", "accounts/7", pay);
+
+// A third party accepts the helper because its permission starts at the boss.
+vouch::Agent server = vouch::Agent::create();
+server.trust(helper.did(), helper.public_key_b64());
+vouch::AgentVerifyOptions from;
+from.trusted_root = {boss.did()};
+vouch::VerifyOutcome outcome = server.verify(credential, from);
+std::cout << outcome.valid << " " << outcome.reason << "\n";
+```
+
+### Read a credential, and sign any JSON document (new in the next release)
+
+```cpp
+#include <iostream>
+#include "vouch.hpp"
+#include "vouch_trust.hpp"
+
+vouch::Agent agent = vouch::Agent::create();
+std::string credential = agent.sign("read", "crm", "customers/7");
+
+// What it says. This reads it and does not verify it.
+vouch::Credential read(credential);
+std::cout << read.action() << " " << read.resource() << "\n";
+
+// Is it well formed? The shape only, never trust.
+std::string shape = vouch::check_structure_only(
+    "{\"credential\":" + credential + ",\"now\":\"" + vouch::detail::iso_now() + "\"}");
+
+// One signature on any JSON document, and the check.
+auto key = vouch::root_of_trust::generate_did_key_identity();
+std::string note = R"({"note":"shipped","order":7})";
+std::string signed_note = vouch::attach_proof(note, key.seed_b64, key.did + "#key-1",
+                                              "2026-07-01T00:00:00Z");
+// build_proof gives the proof alone.
+std::string proof = vouch::build_proof(note, key.seed_b64, key.did + "#key-1",
+                                       "2026-07-01T00:00:00Z");
+
+// The bytes that are signed, the same in every language.
+std::string canonical = vouch::canonicalize(R"({"b":1,"a":2})");  // {"a":2,"b":1}
+```
+
+### Guard tool calls (new in the next release)
+
+```cpp
+#include <iostream>
+#include "vouch_guard.hpp"
+
+vouch::Agent agent = vouch::Agent::create();
+vouch::Policy policy = vouch::Rules("crm")
+                           .trusted_root(agent.did())
+                           .allow("read_customer", "customers/**")
+                           .policy();
+
+// Ask the rules alone, for a caller you have already verified.
+vouch::RuleDecision rule = policy.check(agent.did(), "read_customer", "crm", "customers/7");
+
+vouch::Guard gate(policy);
+
+// OpenAI: the credential comes beside the call.
+std::string call = R"({"type":"function","id":"call_1",
+  "function":{"name":"read_customer","arguments":"{\"id\": 8}"}})";
+vouch::Decision openai = gate.check_openai_tool_call(
+    call, agent.sign("read_customer", "crm", "customers/8"), "customers/{id}");
+
+// A2A: give the card's text as you got it. This one carries no credential.
+vouch::Decision card = gate.check_agent_card(R"({"name":"Billing agent"})");
+
+// Hasura: call authenticate from your auth webhook with the request headers.
+vouch::HasuraWebhook hook(gate, "https://db.example.com/v1/graphql");
+vouch::HasuraResponse answer = hook.authenticate({});  // no credential: 401
+
+// What to say after a no.
+std::cout << vouch::help_for("credential already used") << "\n";
+```
+
+### More checks on a guard (new in the next release)
+
+Each is a function of yours, or a store you fill. A function that throws
+refuses the call.
+
+```cpp
+#include <iostream>
+#include "vouch_guard.hpp"
+
+auto registry = std::make_shared<vouch::RevocationRegistry>();
+registry->revoke("did:web:rogue.example");
+
+// Cancel every grant given before an authority's latest epoch.
+auto epochs = std::make_shared<vouch::AuthorityEpochs>(
+    R"(["did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"])");
+
+vouch::GuardOptions options;
+options.replay_store = std::make_shared<vouch::MemoryReplayStore>(10000);
+options.revocation_registry = [registry](const std::string& did) { return registry->is_revoked(did); };
+options.authority_epochs = epochs;
+// The workload a credential is tied to. The file is the one `vouch bind` writes.
+options.spiffe = vouch::SpiffeBindings::from_file("bindings.json");
+// Ask for a live session, and whether the authority still stands.
+options.last_pulse = [](const std::string&) { return std::string("2026-07-01T00:00:00Z"); };
+options.authority_source = [](const std::string&) { return std::string(R"({"status":"active"})"); };
+// One span for each decision, to put on your tracer.
+options.on_span = [](const std::string& span) { std::cout << span << "\n"; };
+
+vouch::Guard gate(vouch::Rules("crm")
+                      .trusted_root("did:web:boss.example")
+                      .allow("read_customer", "customers/**"),
+                  options);
+```
+
+### Sign the calls your agent makes (new in the next release)
+
+```cpp
+#include "vouch_call.hpp"
+
+vouch::Agent agent = vouch::Agent::create();
+
+// Your own functions: each run is signed first.
+vouch::SignToolsOptions for_reports;
+for_reports.target = "reports-api";
+auto tools = vouch::sign_tools(
+    agent,
+    {{"read_report", [](const std::string& arguments, const std::string& credential) {
+        return arguments;
+      }}},
+    for_reports);
+std::string report = tools["read_report"](R"({"id":3})");
+
+// A tool on a guarded MCP server. The two functions are your MCP client.
+vouch::McpSession session(
+    [](const std::string& cursor) {
+      return std::string(R"({"tools":[{"name":"read_customer","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}},
+        "_meta":{"com.vouch-protocol/intent":{"resource":"customers/{id}"}}}]})");
+    },
+    [](const vouch::ToolRequest& request) { return std::string(R"({"content":[]})"); });
+vouch::CallOptions options;
+options.target = "crm";
+std::string result = agent.call(session, "read_customer", R"({"id":"7"})", options);
+```
+
+### Fetch safely (new in the next release)
+
+```cpp
+#include <iostream>
+#include "vouch_fetch.hpp"
+
+// Only public addresses are fetched. This one is this machine, so it throws.
+try {
+  vouch::safe_fetch_json("https://127.0.0.1/status.json");
+} catch (const vouch::VouchError& refused) {
+  std::cout << refused.what() << "\n";
+}
+```
+
+### Cancelled credentials, narrowing and roots of trust (new in the next release)
+
+```cpp
+#include <iostream>
+#include "vouch_trust.hpp"
+
+auto issuer = vouch::root_of_trust::generate_did_key_identity();
+const std::string url = "https://issuer.example.com/status/1";
+
+// Make a list, cancel entry 7, and sign it before you publish it.
+vouch::StatusList list(url);
+list.revoke(7);
+const std::string now = vouch::detail::iso_now();
+std::string signed_list = vouch::attach_proof(
+    vouch::build_status_list_credential(issuer.did, list, 3600, now), issuer.seed_b64,
+    issuer.did + "#key-1", now);
+
+std::string credential = "{\"issuer\":\"" + issuer.did + "\",\"credentialStatus\":" +
+                         vouch::build_status_list_entry(url, 7) + "}";
+std::string status = vouch::check_credential_status(
+    credential, "{\"" + url + "\":" + signed_list + "}",
+    vouch::detail::base64_encode(vouch::ed25519_public_from_did_key(issuer.did)), "", now, 30);
+std::cout << status << "\n";  // reason: revoked
+
+// Each link in a delegation chain must be no wider than the one before.
+auto link = [](const std::string& from, const std::string& to, const std::string& resource) {
+  return R"({"issuer":")" + from + R"(","subject":")" + to +
+         R"(","intent":{"action":"read","target":"depot","resource":")" + resource +
+         R"("},"validFrom":"2026-07-01T09:00:00Z","validUntil":"2026-07-01T12:00:00Z"})";
+};
+vouch::attenuation::Options at;
+at.now_iso = "2026-07-01T10:00:00Z";
+vouch::attenuation::Verdict wider = vouch::attenuation::validate_chain(
+    {link("did:web:a.example", "did:web:b.example", "https://depot/shelves"),
+     link("did:web:b.example", "did:web:c.example", "https://depot")},
+    at);  // not valid: the second link asks for more
+
+// Follow an agent's identity back to the organization behind it.
+namespace rot = vouch::root_of_trust;
+auto root = rot::generate_did_key_identity();
+auto bank = rot::generate_did_key_identity();
+auto agent = rot::generate_did_key_identity();
+std::string recognized = rot::build_recognized_issuer(root, bank.did);
+std::string identity = rot::build_agent_identity(bank, agent.did, R"({"owner":"Acme"})");
+vouch::IdentityChainResult found = rot::verify_identity_chain(identity, recognized, root.did);
+std::cout << found.ok << " " << found.issuer_did << "\n";
+```
+
+### Fleets of devices (new in the next release)
+
+```cpp
+#include <iostream>
+#include "vouch.hpp"
+#include "vouch_json.hpp"
+#include "vouch_trust.hpp"
+
+vouch::Agent fleet = vouch::Agent::create();
+vouch::Agent device = vouch::Agent::create();
+std::string grant = fleet.delegate(device.did(), "read", "depot", "shelves");
+vouch::SignOptions under;
+under.parent_credential = grant;
+std::string action = device.sign("read", "depot", "shelves/3", under);
+
+// Enroll the device, and cancel it when it is lost.
+vouch::VouchFleet::DeviceRegistry registry;
+registry.enroll(device.did(), grant);
+
+// Offline: the grant and the action, checked under the fleet's key.
+using vouch::detail::Json;
+Json chain = Json::array();  // each credential as text
+chain.push(Json::text(grant));
+chain.push(Json::text(action));
+std::string checked = vouch::verify_delegated_chain(
+    chain.dump(),
+    "{\"" + fleet.did() + "\":\"" + fleet.public_key_b64() + "\"}",
+    "{\"nowIso\":\"" + vouch::detail::iso_now() + "\"}");
+std::cout << checked << "\n";
+registry.revoke(device.did());
+```
+
+### Keys, DIDs and times (new in the next release)
+
+```cpp
+#include <fstream>
+#include "vouch.hpp"
+#include "vouch_trust.hpp"
+
+auto key = vouch::root_of_trust::generate_did_key_identity();
+
+// A DID and its public key, both ways.
+std::vector<uint8_t> raw = vouch::ed25519_public_from_did_key(key.did);
+std::string did = vouch::did_key_from_ed25519_public(raw);
+
+// A public key as one short text, and back.
+std::string text = vouch::multikey::encode_ed25519_public(raw);
+std::vector<uint8_t> back = vouch::multikey::decode(text).public_key;
+
+// A time, read the one way every language reads it.
+vouch::ProtocolInstant when = vouch::parse_protocol_time("2026-07-01T00:00:00Z");
+
+// The whole history of a did:webvh identity, from its did.jsonl file.
+std::ifstream file("../../test-vectors/did-webvh/example.jsonl");
+std::string log((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+std::string resolved = vouch::verify_did_webvh_log(
+    "did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com", log,
+    "2026-07-01T00:00:00Z");
+```
+
+### Post-quantum, group signing and recovery (new in the next release)
+
+The group and recovery functions take and give JSON text.
+
+```cpp
+#include "vouch.hpp"
+#include "vouch_json.hpp"
+#include "vouch_trust.hpp"
+
+using vouch::detail::Json;
+auto key = vouch::root_of_trust::generate_did_key_identity();
+char* err = nullptr;
+
+// An ML-DSA-44 signature next to the Ed25519 one.
+Json mldsa = Json::parse(vouch::generate_mldsa44());
+std::string dual = vouch::sign_dual(
+    "{\"issuer\":\"" + key.did + "\"}", key.seed_b64, mldsa.at("secret_b64").as_text(),
+    mldsa.at("public_b64").as_text(), key.did + "#key-1", key.did + "#key-2",
+    "2026-07-01T00:00:00Z");
+
+// SLH-DSA-SHA2-128s, a second kind of post-quantum signature.
+Json slh = Json::parse(vouch::generate_slhdsa128());
+std::string signature = vouch::slhdsa128_sign(
+    "{\"secretKey\":\"" + slh.at("secretKey").as_text() + "\",\"message\":\"aGVsbG8=\"}");
+
+// Any 2 of 3 members make one normal Ed25519 signature.
+Json group = Json::parse(vouch::threshold_generate_key(2, 3));
+const std::string message = "cGF5IDc=";  // "pay 7"
+Json commitments = Json::object();
+std::vector<std::pair<Json, std::string>> members;  // a share and its nonces
+for (size_t i = 0; i < 2; i++) {
+  const Json& share = group.at("shares").as_list()[i];
+  Json round = Json::parse(vouch::threshold_commit(share.dump()));
+  commitments.set(share.at("identifier").as_text(), round.at("commitments"));
+  members.emplace_back(share, round.at("nonces").as_text());
+}
+Json shares = Json::object();
+for (const auto& [share, nonces] : members) {
+  shares.set(share.at("identifier").as_text(),
+             Json::text(vouch::threshold_sign_share(message, share.dump(), nonces, commitments.dump())));
+}
+std::string together = vouch::threshold_aggregate(message, commitments.dump(), shares.dump(),
+                                                  group.at("group_public_key").dump());
+
+// Split an identity between 3 people. Any 2 bring it back.
+std::string parts = vouch::recovery_split_identity(key.seed_b64, 2, 3);
+std::string restored = vouch::recovery_recover_identity(parts, key.did);
+```
+
+### Records you can check later (new in the next release)
+
+These take and give JSON text. The signer holds a key.
+
+```cpp
+#include <iostream>
+#include "vouch_audit.hpp"
+#include "vouch_trust.hpp"
+
+using vouch::detail::Json;
+auto key = vouch::root_of_trust::generate_did_key_identity();
+const std::string public_b64 =
+    vouch::detail::base64_encode(vouch::ed25519_public_from_did_key(key.did));
+const std::string signer = "{\"did\":\"" + key.did + "\",\"verificationMethod\":\"" + key.did +
+                           "#key-1\",\"created\":\"2026-07-01T00:00:00Z\",\"seed\":\"" +
+                           key.seed_b64 + "\"}";
+
+// Say what you expect before an action.
+std::string committed = vouch::commit_outcome(
+    "{\"signer\":" + signer +
+    R"(,"claim":{"price":10},"settlement":{"method":"oracle","resolutionCriteria":"close"}})");
+
+// A permission with limits, and a check against them.
+std::string built = vouch::build_capability(
+    "{\"signer\":" + signer +
+    R"(,"to":"did:web:helper.example","attenuation":"{\"action\":[\"pay\"]}",)"
+    R"("caveats":["{\"id\":\"c1\",\"type\":\"value_ceiling\",\"params\":{\"field\":\"amount\",\"max\":100}}"],)"
+    R"("validFrom":"2026-07-01T00:00:00Z","now":"2026-07-01T00:00:00Z"})");
+const Json link = Json::parse(built).at("document");
+Json ask = Json::object();
+Json chain = Json::array();
+chain.push(link.is_text() ? link : Json::text(link.dump()));
+ask.set("chain", chain);
+ask.set("context", Json::text(R"({"action":"pay","amount":50})"));
+ask.set("rootIssuer", Json::text(key.did));
+ask.set("now", Json::text("2026-07-01T00:10:00Z"));
+std::string verdict = vouch::verify_capability(ask.dump(), [](const std::string&) {
+  return std::string();  // a did:key carries its own key
+});
+std::cout << verdict << "\n";
+
+// Announce a big action and make it wait, so a person can stop it.
+std::string waiting = vouch::commit_intent(
+    "{\"signer\":" + signer +
+    R"(,"intent":{"action":"wire","target":"bank","resource":"accounts/7"},)"
+    R"("reversibilityClass":"irreversible-financial","minSeconds":3600,)"
+    R"("opensAt":"2026-07-01T00:00:00Z"})");
+```
+
+### Reasons, sessions and authority (new in the next release)
+
+```cpp
+#include <iostream>
+#include <fstream>
+#include "vouch_audit.hpp"
+#include "vouch_trust.hpp"
+
+using vouch::detail::Json;
+auto key = vouch::root_of_trust::generate_did_key_identity();
+
+// Seal the reason for an action when you sign it.
+std::string intent = R"({"action":"pay","target":"bank","resource":"accounts/7"})";
+std::string reasoned = vouch::sign_reasoned_action(
+    "{\"seed\":\"" + key.seed_b64 + "\",\"issuerDid\":\"" + key.did +
+    "\",\"verificationMethod\":\"" + key.did + "#key-1\",\"intent\":" + intent +
+    ",\"justification\":{\"intent\":" + intent +
+    R"(,"evidenceAnchors":[{"type":"tool_result","claim":"invoice approved",)"
+    R"("ref":"urn:invoice:7","evidenceHash":"zQmExample"}]},)"
+    R"("validFrom":"2026-07-01T00:00:00Z","credentialId":"urn:uuid:3"})");
+
+// An authority says whether it still stands.
+char* err = nullptr;
+std::string state = vouch::detail::take(
+    vouch_sign_authority_state(
+        ("{\"issuerDid\":\"" + key.did +
+         R"(","credentialId":"urn:uuid:4","authorityEpoch":1,"status":"active",)"
+         R"("validFrom":"2026-07-01T00:00:00Z","validUntil":"2026-07-02T00:00:00Z",)"
+         "\"seed\":\"" + key.seed_b64 + "\",\"verificationMethod\":\"" + key.did +
+         R"(#key-1","created":"2026-07-01T00:00:00Z"})")
+            .c_str(),
+        &err),
+    err);
+
+// The next two read the shared test vectors in this repository.
+auto read = [](const std::string& path) {
+  std::ifstream file(path);
+  return Json::parse(std::string((std::istreambuf_iterator<char>(file)),
+                                 std::istreambuf_iterator<char>()));
+};
+
+// A live pass: proof that a session was just checked.
+const Json sessions = read("../../test-vectors/trust-wrappers/vector.json");
+const Json& one = sessions.at("livePass").at("cases").as_list()[0];
+vouch::LivePassCheck live = vouch::LivePass::verify(
+    one.at("livePass").dump(), one.at("key").as_text(), one.at("now").as_text());
+std::cout << live.ok << "\n";
+
+// Proof that one key signed two different versions of a session.
+const Json twice = read("../../test-vectors/heartbeat-equivocation/vector.json");
+std::string proven = vouch::verify_equivocation_proof(
+    twice.at("cases").as_list()[0].at("proof").dump(),
+    twice.at("ed25519").at("public_key_b64").as_text());
+std::cout << proven << "\n";
+```
+
+`vouch::verify_authority_state_bound(state_json, request_json)` checks a signed
+authority state against the authorities you trust.
+
+### Robots, media and messages (new in the next release)
+
+```cpp
+#include <iostream>
+#include "vouch_media.hpp"
+#include "vouch_trust.hpp"
+
+using vouch::Json;
+auto key = vouch::root_of_trust::generate_did_key_identity();
+auto chip = vouch::root_of_trust::generate_did_key_identity();
+
+// A robot's identity, tied to its hardware. attestation is your hardware
+// root's statement, as multibase.
+std::string robot = vouch::robotics::mint_identity(
+    key.seed_b64, R"({"robotDid":"did:web:arm-7.example.com","make":"Acme","model":"Arm",)"
+                  R"("serial":"7","rootKind":"TPM","rootPublicMultibase":")" +
+                      chip.did.substr(8) +
+                      R"(","attestation":"uAQID","validFrom":"2026-07-01T00:00:00Z"})");
+
+// Sign a picture, and check who made it.
+std::vector<uint8_t> picture = {'p', 'i', 'x'};
+Json who = Json::object();
+who.set("did", Json::text(key.did));
+who.set("displayName", Json::text("Ana"));
+std::string record = vouch::media::sign_image_native(
+                         picture, vouch::detail::base64_bytes(key.seed_b64), who)
+                         .at("record")
+                         .as_text();
+bool genuine = vouch::media::verify_image_native(picture, record).at("valid").as_boolean();
+
+// Send a message to an agent by its DID, whatever the route.
+struct Http : vouch::transport::Transport {
+  std::string name() const override { return "http"; }
+  bool can_route(const std::string&) override { return true; }
+  std::optional<std::string> resolve(const std::string&) override {
+    return "https://b.example/inbox";
+  }
+  std::string send(const std::string& wire, const std::string& to) override {
+    return "delivered";  // send the wire text with your own client
+  }
+};
+Json message = Json::object();
+message.set("from", Json::text("did:web:a.example"));
+message.set("to", Json::text("did:web:b.example"));
+message.set("payload", Json::text(R"({"issuer":"did:web:a.example"})"));
+std::string wire = vouch::transport::build_envelope(message).at("wire").as_text();
+vouch::transport::TransportManager manager({std::make_shared<Http>()});
+std::cout << manager.dispatch(wire).transport << "\n";
+```
+
+### Why a check failed (new in the next release)
+
+`vouch::verify_decision` takes one JSON request and answers in JSON. When the
+credential is refused for its dates, `cause` says if the signature holds, and
+`windowTime` is the signed time it ended or starts. When your revoked list
+refuses it, `revokedEntry` names what is on the list.
+
+```cpp
+#include <iostream>
+#include "vouch.hpp"
+#include "vouch_json.hpp"
+
+using vouch::detail::Json;
+vouch::Agent agent = vouch::Agent::create();
+std::string credential = agent.sign("read", "crm", "customers/7");
+
+// Check it as if it were years later, so it has ended.
+Json request = Json::object();
+request.set("credential", Json::text(credential));
+request.set("now", Json::text("2036-01-01T00:00:00Z"));
+Json answer = Json::parse(vouch::verify_decision(request.dump()));
+std::cout << answer.at("reason").as_text() << " " << answer.at("cause").as_text() << " "
+          << answer.at("windowTime").as_text() << "\n";
+
+// The same credential, today, with its agent on your revoked list.
+request.set("now", Json::text(vouch::detail::iso_now()));
+request.set("revokedList",
+            Json::text("{\"version\":1,\"revoked\":[{\"did\":\"" + agent.did() +
+                       "\",\"at\":\"2026-07-01T00:00:00Z\"}]}"));
+Json stopped = Json::parse(vouch::verify_decision(request.dump()));
+std::cout << stopped.at("reason").as_text() << " " << stopped.at("revokedEntry").as_text() << "\n";
+```
+
+### Limit how long a grant lasts, and leave things out of a rule (new in the next release)
+
+`credential.maxGrantLifetime` in the policy sets the longest a grant may last.
+A rule's `except` list names what the rule does not cover. In a policy file they
+look like this:
+
+```json
+{
+  "version": 1,
+  "credential": {"maxGrantLifetime": "30d"},
+  "rules": [{"did": "*", "allow": [
+    {"action": "read", "resource": "reports/**", "except": ["reports/pay/**"]}
+  ]}]
+}
+```
+
+In code, `Rules::from_json` sets the limit and `RuleOptions::except` sets the list:
+
+```cpp
+#include <iostream>
+#include "vouch_guard.hpp"
+
+vouch::Agent boss = vouch::Agent::create();
+vouch::Agent helper = vouch::Agent::create();
+
+vouch::RuleOptions not_pay;
+not_pay.except = {"reports/pay/**"};
+vouch::Policy policy =
+    vouch::Rules::from_json(
+        R"({"version":1,"target":"crm","credential":{"maxGrantLifetime":"30d"},"rules":[]})")
+        .trusted_root(boss.did())
+        .allow("read", "reports/**", not_pay)
+        .policy();
+
+// The "except" list, asked of the rules alone.
+std::cout << policy.check(boss.did(), "read", "crm", "reports/q1").allow << "\n";     // 1
+std::cout << policy.check(boss.did(), "read", "crm", "reports/pay/7").allow << "\n";  // 0
+
+// A grant for 90 days is longer than the limit, so the call is refused.
+vouch::DelegateOptions long_grant;
+long_grant.valid_seconds = 90 * 86400;
+vouch::SignOptions under;
+under.parent_credential = boss.delegate(helper.did(), "read", "crm", "reports", long_grant);
+std::string asked = helper.sign("read", "crm", "reports/q1", under);
+
+vouch::Guard gate(policy);
+vouch::Decision decision = gate.check(asked, vouch::Call("read", "reports/q1"));
+std::cout << decision.allowed() << " " << decision.detail() << "\n";
 ```
 
 ## Build the example

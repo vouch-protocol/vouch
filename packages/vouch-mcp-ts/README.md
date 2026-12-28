@@ -2,7 +2,7 @@
 
 This package was called `@vouch-protocol-official/mcp` before release 4.0.
 
-A Vouch-protected MCP server. Change one import and every tool checks a
+A Vouch-protected MCP server (such as one for your files or GitHub). Change one import and every tool checks a
 credential before it acts.
 
 ```ts
@@ -10,10 +10,19 @@ import { McpServer } from '@vouch-protocol-official/mcp-guard';
 // was: import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 ```
 
+On the MCP SDK's 2.x line, import it from `/server` instead:
+
+```ts
+import { McpServer } from '@vouch-protocol-official/mcp-guard/server';
+// was: import { McpServer } from '@modelcontextprotocol/server';
+```
+
 Every tool registered on that server is protected. Before a tool body runs, the
 call must arrive with a Vouch Credential that verifies, comes from a trusted
 issuer, authorises *this exact call*, and passes your policy's rules. Any failure
-is refused through the protocol's error path and the body is never entered.
+is refused through the protocol's error path and the body is never entered. The
+check comes before the SDK reads the arguments, so a `refine` or a `transform` in
+the tool's input schema runs only for a call that passed.
 
 Each short-lived credential is accepted once. A call that is refused for the
 wrong issuer, the wrong arguments or your rules leaves the credential usable for
@@ -29,7 +38,45 @@ work happens.
 npm install @vouch-protocol-official/mcp-guard @vouch-protocol-official/sdk @modelcontextprotocol/sdk zod
 ```
 
-It depends on `@vouch-protocol-official/sdk` 5.0 or newer (the guard engine lives in the SDK, and this package is the MCP adapter over it).
+Or, on the MCP SDK's 2.x line:
+
+```bash
+npm install @vouch-protocol-official/mcp-guard @vouch-protocol-official/sdk @modelcontextprotocol/server zod
+```
+
+It depends on `@vouch-protocol-official/sdk` 5.4 or newer (the guard engine lives in the SDK, and this package is the MCP adapter over it).
+
+It works with both lines of the MCP TypeScript SDK:
+
+- `@vouch-protocol-official/mcp-guard` runs on `@modelcontextprotocol/sdk` 1.24 and newer on the 1.x line, which speaks MCP up to the 2025-11-25 revision.
+- `@vouch-protocol-official/mcp-guard/server` runs on `@modelcontextprotocol/server` 2.x, which speaks the 2026-07-28 revision as well as the older ones.
+
+Install the one your server uses. Your tools, your policy and your callers stay the same on both. In Python, `vouch.guard.mcp` works with both lines of the MCP SDK too.
+
+## On the 2026-07-28 revision
+
+In this revision a call can come with no handshake before it, and a tool can ask
+the caller something and get the call sent again with the answer. Each of those
+calls is checked on its own, and each needs its own credential, used once. So one
+credential never covers two rounds of the same call. `vouch connect` signs every
+round for you. A client asking `server/discover` gets the same note on what to sign
+as one that sends `initialize`.
+
+A server on `@modelcontextprotocol/server` speaks this revision over stdio when you
+serve it this way:
+
+```ts
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+
+serveStdio(() => server);
+```
+
+Over HTTP, `createMcpHandler(makeServer)` does the same, where `makeServer` is a
+function that builds the server.
+
+Do any work a tool needs in the tool body, where it runs after the call is
+checked. Middleware for `tools/call` (`server.server.use('tools/call', ...)`) would
+run before the check, so a guarded server does not take it.
 
 ## Use
 
@@ -43,13 +90,36 @@ server.registerTool(
   'read_file',
   {
     inputSchema: { path: z.string() },
-    resource: (args) => args.path as string,
+    resource: 'reports/{path}',
   },
   async ({ path }: { path: string }) => ({
     content: [{ type: 'text', text: read(path) }],
   }),
 );
 ```
+
+`resource` says what each call acts on, filled in from its arguments, so a grant
+for `reports` covers this tool. Clients read the template in the tool's description,
+and in its `_meta` under `com.vouch-protocol/intent`. A function of the arguments
+works too: it gets them as the client sent them, before the tool's own checks run.
+A client cannot read a function, so a tool with one says nothing in `_meta`.
+Without `resource`, a credential is for exactly one set of arguments, and the
+tool's `_meta` says so: `{"arguments": "all"}`.
+
+The signature covers what the template names and nothing else, so name every
+argument that matters: `files/{limit}/{path}`, with the one that may hold a `/`
+last. An argument has to be text, a number, or true or false, and a value cannot
+lead out of what you wrote in front of it.
+A value with a `*` in it is refused, because a rule reads `*` as a pattern for
+many names. A tool that takes arguments needs a template that names one: under a
+template with no `{name}`, the server still starts, the log shows a template that
+works, and every call to that tool is refused.
+
+For a tool that spends, `amount: 'amount'` names the argument that holds the
+amount. The credential must then state the same amount, so a spending cap in the
+caller's grant holds for what the call really spends. The company sets the cap
+when it writes the grant: `vouch delegate ... --max-spend 100`, or
+`company.delegate({ ..., maxSpend: 100 })`.
 
 The wrapper adds a `credential` argument to each tool's schema and consumes it
 before your function runs, so your function body is unchanged. A client can
@@ -73,7 +143,7 @@ The guard's options (`statusFetch` to supply your own status list fetcher, `repl
 ## Refusals
 
 A refusal always carries one of these fixed reasons, never text fetched from a
-verifier: `no credential`, `untrusted issuer`, `credential does not match
+verifier: `no credential`, `credential not readable`, `untrusted issuer`, `credential does not match
 request`, `credential did not verify`, `credential revoked`, `credential
 suspended`, `revocation status unavailable`, `credential already used`, `grant
 revoked`, `grant suspended`, `grant status unavailable`, plus the rules' own
@@ -83,7 +153,26 @@ its credential is checked, the guard still verifies the credential without using
 it up. A genuine credential gets the rules' own reason, such as `resource outside
 scope`, and a credential that does not verify gets the ordinary refusal for that
 failure, so a forged one learns nothing about your rules. The decision log line
-shows a digest of the arguments, not the arguments.
+shows a digest of the arguments, and for a tool with a `resource` also what the
+call acts on.
+
+## Audit trail
+
+The guard records every decision, allowed or refused, before the answer goes back (new in 4.5.0). The file is `vouch-audit.jsonl`, next to your policy file. With rules written in code and no policy file, it is in the current folder.
+
+Each line holds the time, the agent's DID, the tool, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id (a fingerprint of the policy). It never holds the call's arguments or secrets. A tool with no `resource` shows no "what it acts on", because that would be the arguments. Each line is linked to the one before it, so a changed or missing line shows.
+
+Change it in the policy file:
+
+- `"audit": false` turns it off.
+- `"audit": {"file": "logs/audit.jsonl"}` uses that file. A path that is not whole is read from the policy file's folder.
+- `"audit": {"required": true}` refuses a call whose entry could not be written, with the reason `audit not written`. A required trail also saves each decision to disk before the answer goes back, which is slower. Without it, each entry is handed to the system, which saves it to disk soon after.
+
+In code, pass `audit` in the server's options: `{ policy, audit: false }`, `{ policy, audit: 'logs/audit.jsonl' }` or `{ policy, audit: { required: true } }`. With a guard you built, set it on the guard instead: `{ guard: new Guard(policy, { audit: false }) }`. Code wins over the policy.
+
+If the default file cannot be written, for example in a read-only container, the server keeps working and warns once. If a file you named cannot be written, the server does not start.
+
+To read it, use the Python command line (`pip install vouch-protocol`): `vouch history <DID>`.
 
 ## Large integers
 
@@ -117,6 +206,20 @@ first, so `reports/../etc/passwd` cannot slip through a `reports/**` rule.
 That normalisation is lexical and cannot see a symlink, so a server mapping a
 resource onto a real path must also confine that path itself.
 
+## Policy limits
+
+A rule can keep part of what it allows closed with `except`:
+
+```json
+{ "action": "read_file", "resource": "reports/**", "except": ["reports/private/**"] }
+```
+
+A call inside the `except` is refused as `resource outside scope`, whatever other
+rules allow. There a call must name a plain path or an https address.
+
+`credential.maxGrantLifetime`, such as `"30d"`, refuses a call when any grant in
+its chain lasts longer, or has no end date.
+
 ## Resource binding
 
 By default a credential authorises one call with one exact set of arguments:
@@ -125,6 +228,21 @@ changing any argument changes what the credential is for.
 
 `resource` loosens that to a chosen value, which is what lets a rule glob over
 paths or table names. Treat it as a policy decision worth making on purpose.
+
+An argument a call leaves out counts with the tool's default, and the tool gets
+that same value. A default worked out anew for each call, such as a new ID, is
+filled in after the check instead. So give a fixed default to an argument that
+`resource` or `amount` reads, or have callers send it.
+
+When you register the tool, the guard reads its schema. That can run any
+function zod calls to describe the schema (a default, catch or prefault
+function, a lazy schema, or a getter in an object shape). The SDK may run those
+functions too whenever it reads the schema, such as when it lists the tool or,
+on the 2.x SDK over HTTP, before a call. So keep them free of side effects. On
+the 2.x SDK over HTTP, a tool's `scopeChallenge` runs before the check too, even
+for an unsigned call or a tool renamed after the server started. What it returns
+can only end the request, so keep it free of side effects as well. Each round
+of a tool that asks for more input needs its own credential.
 
 ## Opting out
 
@@ -137,6 +255,18 @@ server.registerTool('health', { unprotected: true }, async () => ({
 Logs a warning at registration and on every call. Anything reachable without a
 credential should be something you are happy for anyone to call.
 
+## Callers in Codex, Claude Code and other AI assistants
+
+Your callers don't sign by hand. One command (from the Python package,
+`pip install "vouch-protocol[mcp]"`) stands between their AI assistant and your
+server, and signs each call:
+
+```bash
+VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
+```
+
+It prints the line that adds your server to Codex or to Claude Code.
+
 ## How a refusal reaches the client
 
 A refused call throws `VouchRefusedError` (its `.decision` and `.tool` say why), which the MCP protocol reports to the
@@ -145,30 +275,79 @@ returned object looks like a result, which a model can read straight past, and
 an error cannot be mistaken for data.
 
 Reasons are stable strings you can alert on: `no credential`,
-`credential did not verify`, `untrusted issuer`,
+`credential not readable`, `credential did not verify`, `untrusted issuer`,
 `credential does not match request`, `no matching rule`,
 `resource outside scope`, `unknown did`, `invalid resource`, `malformed rules`.
+
+When a credential does not verify, the `help` says which check failed, and for an expired request the signed end
+time. When the caller can see the tool in the tool list and a rule does not allow the call, the help says that the
+tool exists and the policy does not allow it. A tool the list does not show gets the same answer as one that does
+not exist.
+
+From the TypeScript SDK, `agent.call(client, 'read_file', { path: 'q3.txt' }, { target: 'files' })` reads what a
+tool says to sign, signs just that, and sends the call. If the call does not fit, nothing is sent and
+`CallNotSent` says what to fix.
+
+When a chain of grants is refused, or a credential was already used, the answer can also have a `code`: one fixed word,
+such as `nonce_replay`, spelled the same in every language of Vouch Protocol. For your own log, `.decision.code` holds
+the exact code.
 
 One structured line goes to stderr per decision:
 
 ```
-ALLOW  did:key:z6Mk...  read_file  reports/q3.txt
-DENY   did:key:z6Mk...  read_file  secrets/keys.txt  resource outside scope
+ALLOW  did:key:z6Mk...  read_file  reports/q3.txt args=sha256:8eaed9be67cd4415
+DENY   did:key:z6Mk...  sha256:c9f8123bd2726fc2  sha256:01bfcb1bdc4d00ce args=sha256:4517fe3264c7cc74  resource outside scope
 ```
+
+On a refused call, the tool name and the resource are the caller's own words,
+so the line shows a short digest of each (`sha256:c9f8123bd2726fc2` is
+`read_file`, `sha256:01bfcb1bdc4d00ce` is `secrets/keys.txt`). The digest of
+the arguments comes after the path's. An issuer your policy names is shown as
+written.
 
 ## A note on typing
 
 The SDK's `registerTool` is overloaded and generic, so an override that narrowed
-it would not be assignable to the base class. The config object is typed by
+it would not be assignable to the base class. The 2.x line has no `tool()`, so
+the guarded server from `/server` has none either. The config object is typed by
 `VouchToolConfig`, and tool callbacks take their argument type from an
 annotation, as the example shows. Everything else passes through to the SDK
 unchanged.
 
+## Which workspace a call came from
+
+If your agents run in workspaces with certificates of their own (SPIFFE), the server can check that each
+call comes from the right one. Give it two files: which agent runs in which workspace, and the authority that
+signs the certificates. `peerCertificate` is for the root entry, `@vouch-protocol-official/mcp-guard`, on
+`@modelcontextprotocol/sdk` 1.x, where each request comes with its TLS connection.
+
+```ts
+import { McpServer } from '@vouch-protocol-official/mcp-guard';
+import { Guard, PeerSpiffe, SpiffeBindings } from '@vouch-protocol-official/sdk';
+
+const guard = new Guard(undefined, { spiffe: new SpiffeBindings('bindings.json') });
+const peerCertificate = new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } });
+const server = new McpServer({ name: 'files', version: '1.0.0' }, { guard, peerCertificate });
+```
+
+`vouch bind alice.pem`, run where the agent's identity is, writes `bindings.json`. The file is read again at
+every call.
+
+Serve it with `https.createServer({ key, cert, ca, requestCert: true })`. Make a server and a
+`StreamableHTTPServerTransport` for each request, with one `guard` for them all: a server of the MCP SDK holds
+one connection at a time. [The guide](https://github.com/vouch-protocol/vouch/blob/main/docs/spiffe-bridge.md)
+has a whole server to copy.
+
+A call signed for one workspace and sent from another is refused. A call over stdio has no certificate, so it
+is refused too. If something is missing in the setup, the log says once what to add.
+
 ## Not using `McpServer`?
 
 `guardServer(server, { guard })` applies the same checks to a server this package did not
-construct. It cannot add a `credential` parameter to a schema it does not own,
-so the tool has to accept one already. Prefer `McpServer` where you can: a
+construct: an SDK `McpServer` or a low-level `Server`, from either line (import it from
+`/server` on the 2.x line). It cannot add a `credential` parameter to a schema it does not own,
+so the tool has to accept one already, or the client sends it in `_meta`. Say what its tools act
+on with `guardServer(server, { guard, resource: { read_report: 'reports/{path}' } })`. Prefer `McpServer` where you can: a
 wrapper someone has to remember to apply is a wrapper someone will forget.
 
 ## Related

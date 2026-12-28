@@ -23,6 +23,15 @@
  * over the JCS form of the credential with the unsigned proof attached) so
  * credentials issued before this alignment keep verifying. See
  * {@link legacyProofDigest}.
+ *
+ * A document holds only whole numbers inside the 64-bit range (from -2^63 to
+ * 2^64 - 1). Signing and verifying refuse any other whole number, a bigint or a
+ * number, wherever it sits: it has no exact JSON reading. Write an amount that
+ * large as text. A JavaScript number keeps no difference between 1e21 and the
+ * whole number it stands for, so a whole number from 2^64 up is refused too,
+ * as is one below -2^63. JSON.parse reads a long amount that way: read such a
+ * document with a parser that keeps big numbers as bigints, or write the
+ * amount as text.
  */
 
 import * as crypto from 'crypto';
@@ -78,15 +87,45 @@ export function signerVerificationMethod(did: string): string {
  * ```
  */
 export function proofNamesIssuer(proof: unknown, issuer: unknown): boolean {
+  return issuerRule('proofNamesIssuer', 'names', ['cryptosuite', 'verificationMethod'], proof, issuer);
+}
+
+/**
+ * True when `issuer` is a DID, `proof` is for assertionMethod and it names a
+ * key of `issuer` ({@link proofNamesIssuer}). This is the rule the full check
+ * gives every proof of a credential. For use inside this SDK.
+ *
+ * @internal
+ */
+export function proofBoundToIssuer(proof: unknown, issuer: unknown): boolean {
+  return issuerRule(
+    'proofBoundToIssuer',
+    'bound',
+    ['cryptosuite', 'verificationMethod', 'proofPurpose'],
+    proof,
+    issuer,
+  );
+}
+
+/**
+ * Ask the core one yes-or-no question about a proof and an issuer. Only the
+ * named text members of the proof go to the core. Anything the core refuses
+ * (such as text that is not valid Unicode) is a no.
+ */
+function issuerRule(op: string, answerKey: string, fields: string[], proof: unknown, issuer: unknown): boolean {
   if (proof === null || typeof proof !== 'object' || Array.isArray(proof) || typeof issuer !== 'string') {
     return false;
   }
   const p = proof as Record<string, unknown>;
   const named: Record<string, string> = {};
-  for (const k of ['cryptosuite', 'verificationMethod']) {
+  for (const k of fields) {
     if (typeof p[k] === 'string') named[k] = p[k] as string;
   }
-  return proofCall<{ names: boolean }>({ op: 'proofNamesIssuer', proof: named, issuer }).names === true;
+  try {
+    return proofCall<Record<string, unknown>>({ op, proof: named, issuer })[answerKey] === true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -201,6 +240,11 @@ export function buildProof(
  * Throws on malformed proof structure, with the reference's text. A signature
  * over the pre-alignment signing input is also accepted, so credentials
  * issued before the Data Integrity alignment keep verifying.
+ *
+ * The answer is about the signature and the key you pass. Someone other than
+ * the issuer may sign a document (an endorsement, a co-signature), so this
+ * call does not compare the names: use {@link proofNamesIssuer} for that, or
+ * {@link Verifier.verify}, which checks everything.
  */
 export function verifyProof(
   credential: Record<string, unknown>,

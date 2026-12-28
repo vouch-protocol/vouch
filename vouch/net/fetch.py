@@ -28,10 +28,11 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
 from vouch.net import ssrf
-from vouch import timefmt
+from vouch import _forksafe, timefmt
 
 DEFAULT_CACHE_TTL_SECONDS = 300  # 5 minutes
 DEFAULT_MAX_CACHE_ENTRIES = 1024
+DEFAULT_MAX_CACHE_BYTES = 64 * 1024 * 1024
 
 STATUS_LIST_ACCEPT = "application/vc+ld+json, application/ld+json, application/json"
 
@@ -44,6 +45,7 @@ class StatusListFetchError(Exception):
 class _CacheEntry:
     credential: Dict[str, Any]
     expires_at: float  # time.monotonic()
+    size: int  # bytes, as it was sent
 
 
 # (url, timeout_seconds, max_bytes) -> body of a 200 answer
@@ -60,6 +62,7 @@ def _ssrf_transport(url: str, timeout: float, max_bytes: int) -> bytes:
         max_bytes=max_bytes,
         max_redirects=0,
         accept=STATUS_LIST_ACCEPT,
+        framed=True,
     )
 
 
@@ -80,6 +83,8 @@ class StatusListFetcher:
         DNS lookup to the last byte. Default 10.
       max_response_bytes: Reject responses larger than this. Default 5 MiB.
       max_cache_entries: The most URLs kept in the cache. Default 1024.
+      max_cache_bytes: The most the kept lists may hold together, as they were
+        sent. Default 64 MiB.
       transport: ``(url, timeout_seconds, max_bytes) -> body bytes`` of a 200
         answer, raising on anything else. Defaults to
         :func:`vouch.net.ssrf.fetch_bytes` with redirects refused; tests replace
@@ -91,8 +96,15 @@ class StatusListFetcher:
     max_response_bytes: int = 5 * 1024 * 1024
     max_cache_entries: int = DEFAULT_MAX_CACHE_ENTRIES
     transport: Optional[Transport] = None
+    max_cache_bytes: int = DEFAULT_MAX_CACHE_BYTES
     _cache: Dict[str, _CacheEntry] = field(default_factory=dict, init=False, repr=False)
     _lock: Any = field(default_factory=threading.Lock, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
+        self._lock = threading.Lock()
 
     def get(
         self,
@@ -100,6 +112,7 @@ class StatusListFetcher:
         *,
         force_refresh: bool = False,
         validate: Optional[Callable[[Dict[str, Any]], bool]] = None,
+        usable: Optional[Callable[[Dict[str, Any]], bool]] = None,
         timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
@@ -114,6 +127,9 @@ class StatusListFetcher:
             cached. When it returns False (or raises), the list is returned
             but not cached, so only lists that passed the caller's checks
             (signature, issuer, window) are ever served from the cache.
+          usable: Optional check run on a cached list. When it returns False
+            (the list is too old for this caller, say), the list is fetched
+            again.
           timeout: Optional seconds this fetch may take at most (a verifier's
             remaining fetch budget); the smaller of it and ``timeout_seconds``
             applies. Zero or less refuses without fetching.
@@ -135,12 +151,17 @@ class StatusListFetcher:
             with self._lock:
                 entry = self._cache.get(url)
                 if entry is not None:
-                    if time.monotonic() < entry.expires_at:
-                        return copy.deepcopy(entry.credential)
-                    del self._cache[url]
+                    if time.monotonic() >= entry.expires_at:
+                        del self._cache[url]
+                        entry = None
+            if entry is not None:
+                credential = copy.deepcopy(entry.credential)
+                if usable is None or usable(credential):
+                    return credential
 
         # The lock is not held during the fetch.
-        credential = _parse_body(self._fetch(url, timeout))
+        body = self._fetch(url, timeout)
+        credential = _parse_body(body)
         ttl = self._ttl_for(credential)
         if ttl > 0 and validate is not None:
             try:
@@ -148,17 +169,18 @@ class StatusListFetcher:
                     ttl = 0
             except Exception:  # noqa: BLE001 - a list that fails the check is not cached
                 ttl = 0
-        if ttl > 0:
+        if ttl > 0 and len(body) <= self.max_cache_bytes:
             with self._lock:
-                if url not in self._cache and len(self._cache) >= self.max_cache_entries:
+                self._cache.pop(url, None)
+                if self._full_locked(len(body)):
                     self._purge_expired_locked()
-                    if len(self._cache) >= self.max_cache_entries:
-                        # Make room by dropping the entry closest to expiry.
-                        soonest = min(self._cache, key=lambda k: self._cache[k].expires_at)
-                        del self._cache[soonest]
+                while self._cache and self._full_locked(len(body)):
+                    # Make room by dropping the entry closest to expiry.
+                    del self._cache[min(self._cache, key=lambda k: self._cache[k].expires_at)]
                 self._cache[url] = _CacheEntry(
                     credential=copy.deepcopy(credential),
                     expires_at=time.monotonic() + ttl,
+                    size=len(body),
                 )
         return credential
 
@@ -188,6 +210,10 @@ class StatusListFetcher:
             ttl = min(ttl, (until - datetime.now(timezone.utc)).total_seconds())
         return ttl
 
+    def _full_locked(self, more: int) -> bool:
+        held = sum(entry.size for entry in self._cache.values())
+        return len(self._cache) >= self.max_cache_entries or held + more > self.max_cache_bytes
+
     def _purge_expired_locked(self) -> None:
         now = time.monotonic()
         for key in [k for k, v in self._cache.items() if v.expires_at <= now]:
@@ -215,6 +241,8 @@ def _parse_body(body: bytes) -> Dict[str, Any]:
     # before the parser, or anything that walks the result, can recurse on it.
     if _json_too_deep(body, ssrf.MAX_JSON_DEPTH):
         raise StatusListFetchError("status list JSON is nested too deeply")
+    if ssrf._too_many_values(body):
+        raise StatusListFetchError("status list holds too many values")
     try:
         credential = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
@@ -228,6 +256,12 @@ _default_lock = threading.Lock()
 _default_instance: Optional[StatusListFetcher] = None
 
 
+@_forksafe.on_fork
+def _after_fork() -> None:
+    global _default_lock
+    _default_lock = threading.Lock()
+
+
 def default_fetcher() -> StatusListFetcher:
     """The process-wide fetcher used when a caller does not supply one."""
     global _default_instance
@@ -239,6 +273,7 @@ def default_fetcher() -> StatusListFetcher:
 
 __all__ = [
     "DEFAULT_CACHE_TTL_SECONDS",
+    "DEFAULT_MAX_CACHE_BYTES",
     "DEFAULT_MAX_CACHE_ENTRIES",
     "StatusListFetchError",
     "StatusListFetcher",

@@ -22,6 +22,7 @@ how standing is evaluated.
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
 from datetime import datetime
@@ -29,6 +30,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch import timefmt
 from vouch.profiles.pacing._common import (
+    finite_non_negative,
     PacingError,
     base_credential,
     content_digest_of,
@@ -199,20 +201,46 @@ def select_epoch(
 
     A verifier that has already observed epoch N will not accept an older,
     slower epoch, so a prior rate cannot be replayed to restore authority. Epoch
-    N itself stays acceptable. A verifier should keep the last record it
-    accepted and pass it as ``last_accepted``: it stays in force until a higher
-    epoch replaces it, so withholding records cannot drop the rate back to none.
+    N itself stays acceptable. A verifier should keep the last record this
+    function gave it and pass it as ``last_accepted``: it stays in force until a
+    higher epoch replaces it, so withholding records, or moving the verifier's
+    clock back before the record's start, cannot drop the rate back to none.
+
+    When several records carry one number, the faster rate applies, for each
+    consequence class on its own, over the wider scope. If one of them is the
+    strictest in everything, it is the answer. If not, the answer is a new
+    record that takes the strictest part of each: its other members come from
+    the same one of them whatever the order, its scope is sorted, and its
+    ``classOverrides`` name only the classes whose rate differs from the base
+    rate. So the same set of records gives the same record in any order.
+
+    A rate that cannot be read stays on the refusing side. When one of the
+    records with that number has a base rate or a class rate that is not a
+    finite number, zero or more, the answer carries no rate there, and
+    :func:`effective_lambda` raises for that class as it does for that record
+    alone.
+
+    Check every record with :func:`verify_epoch` before you pass it here. A
+    joined record is not one that the holders endorsed, so ``verify_epoch``
+    cannot check it again. Keep the originals and their endorsements if you
+    want to check again later, for example after a restart, and pass the
+    joined record back as ``last_accepted``: it stays the answer.
+
+    Raises:
+        PacingError: ``last_accepted`` is not a pace epoch record.
     """
     moment = timefmt.resolve_now(at_time, "at_time")
-    candidates = list(records)
     floor = floor_epoch
+    top: Optional[int] = None
+    in_force: List[Dict[str, Any]] = []  # every record that carries the top number
     if last_accepted is not None:
-        candidates.append(last_accepted)
-        accepted_number = last_accepted.get("epoch")
-        if isinstance(accepted_number, int) and not isinstance(accepted_number, bool):
-            floor = max(floor, accepted_number)
-    best: Optional[Dict[str, Any]] = None
-    for record in candidates:
+        accepted_number = last_accepted.get("epoch") if isinstance(last_accepted, dict) else None
+        if not isinstance(accepted_number, int) or isinstance(accepted_number, bool):
+            raise PacingError("last_accepted is not a pace epoch record")
+        if accepted_number >= floor:
+            in_force = [last_accepted]
+            top = floor = accepted_number
+    for record in records:
         if not isinstance(record, dict):
             continue
         try:
@@ -224,9 +252,83 @@ def select_epoch(
             continue
         if effective > moment:
             continue
-        if best is None or number > int(best.get("epoch", -1)):
-            best = record
-    return best
+        if top is None or number > top:
+            in_force, top = [record], number
+        elif number == top:
+            in_force.append(record)
+    return _joined(in_force) if in_force else None
+
+
+def _overrides(record: Dict[str, Any]) -> Dict[Any, Any]:
+    """A record's rates by class, as :func:`effective_lambda` reads them."""
+    overrides = record.get("classOverrides")
+    return overrides if isinstance(overrides, dict) else {}
+
+
+def _rate_for(record: Dict[str, Any], name: Any) -> Any:
+    """The rate a record gives one class, as it is written: its own, or the base rate."""
+    overrides = _overrides(record)
+    return overrides[name] if name in overrides else record.get("paceLambda")
+
+
+def _strictest(values: Sequence[Any]) -> Optional[float]:
+    """
+    The fastest of some rates, or None when one of them cannot be read: then
+    nobody knows how fast the strictest one is, and the answer must not be a
+    rate.
+    """
+    rates = [finite_non_negative(value) for value in values]
+    return None if None in rates else max(rate for rate in rates if rate is not None)
+
+
+def _joined(records: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    The one record that stands for all the records that carry one epoch number.
+
+    It is one of them when that one is the strictest in everything, and a new
+    record with the strictest part of each when none is. The answer is the
+    same for every order of ``records``.
+    """
+    ordered = sorted(records, key=_sort_text)
+    if len({_sort_text(record) for record in ordered}) == 1:
+        return ordered[0]  # one record, however often it was given
+    names = sorted({name for record in ordered for name in _overrides(record)}, key=repr)
+    base = _strictest([record.get("paceLambda") for record in ordered])
+    by_class = {name: _strictest([_rate_for(record, name) for record in ordered]) for name in names}
+    scopes = [_scope(record) for record in ordered]
+    scope = set().union(*scopes) if all(scopes) else set()
+    for record in ordered:
+        # A record with no base rate at all would be read with the caller's
+        # default rate, which may be slower than another record's.
+        if (
+            "paceLambda" in record
+            and finite_non_negative(record["paceLambda"]) == base
+            and all(
+                finite_non_negative(_rate_for(record, name)) == by_class[name] for name in names
+            )
+            and _scope(record) == scope
+        ):
+            return record
+    # The other members come from the first of them, the same one in any order.
+    merged = dict(ordered[0], paceLambda=base, scope=sorted(scope))
+    merged["classOverrides"] = {name: rate for name, rate in by_class.items() if rate != base}
+    if not merged["classOverrides"]:
+        del merged["classOverrides"]
+    return merged
+
+
+def _sort_text(record: Dict[str, Any]) -> str:
+    """A record as text that is the same for the same content, to put records in order."""
+    try:
+        return json.dumps(record, sort_keys=True, default=repr)
+    except (TypeError, ValueError, RecursionError):
+        return repr(record)
+
+
+def _scope(record: Dict[str, Any]) -> set:
+    """The activity classes a record governs. An empty set means all activity."""
+    scope = record.get("scope")
+    return {str(item) for item in scope} if isinstance(scope, list) else set()
 
 
 def effective_lambda(
@@ -245,7 +347,9 @@ def effective_lambda(
     Silence contracts authority. A verifier that has not observed a current
     epoch within ``max_age_seconds`` applies the more conservative of the last
     known rate and the declared stale rate, so a failure of the coordination
-    channel is not the same as permission to continue at full authority.
+    channel is not the same as permission to continue at full authority. An
+    observation more than ``max_age_seconds`` later than ``at_time`` counts as
+    stale too, because its real age is not known.
 
     With no record, the rate is ``default_lambda`` or the stale rate, whichever
     is higher. With neither, this raises instead of returning zero, because no
@@ -264,15 +368,15 @@ def effective_lambda(
             value = overrides[consequence_class]
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             raise PacingError("pace epoch record carries no numeric rate")
-        base = float(value)
-        if not math.isfinite(base) or base < 0:
+        if finite_non_negative(value) is None:
             raise PacingError("pace epoch rate must be finite and non-negative")
+        base = float(value)
     if max_age_seconds is not None and stale_lambda is not None:
         moment = timefmt.resolve_now(at_time, "at_time")
         if last_observed is None:
             return max(base, float(stale_lambda))
         age = (moment - timefmt.require_aware(last_observed, "last_observed")).total_seconds()
-        if age > max_age_seconds:
+        if abs(age) > max_age_seconds:
             return max(base, float(stale_lambda))
     return base
 
@@ -289,7 +393,10 @@ def effective_standing(
 
     ``standing(t) = initial * exp(-lambda * elapsed_seconds)``, the same decay
     model the protocol already uses for session trust, with the rate supplied by
-    the pace epoch rather than by the grant.
+    the pace epoch rather than by the grant. Before ``anchored_at`` the standing
+    is 0.0, because the grant has not started yet. To decide whether a load
+    may run, use ``check_load``: it refuses a load before the start, whatever
+    the threshold table says.
     """
     if initial_standing < 0:
         raise PacingError("initial_standing must be non-negative")
@@ -297,7 +404,9 @@ def effective_standing(
         raise PacingError("pace_lambda must be non-negative")
     moment = timefmt.resolve_now(at_time, "at_time")
     elapsed = (moment - timefmt.require_aware(anchored_at, "anchored_at")).total_seconds()
-    if elapsed <= 0:
+    if elapsed < 0:
+        return 0.0
+    if elapsed == 0:
         return float(initial_standing)
     return float(initial_standing) * math.exp(-float(pace_lambda) * elapsed)
 

@@ -12,13 +12,13 @@
 
 import { REPLICA_OF } from './grant-chain';
 import { Signer, generateIdentity } from './signer';
-import type { VouchCredential } from './types';
+import type { Intent, VouchCredential } from './types';
 
 /** Anything that signs as a DID: a `Signer` or an `Agent`. */
 export interface ReplicaParent {
   readonly did?: string;
   getDid?(): string;
-  sign(opts: { intent: Record<string, unknown>; validSeconds?: number }): Promise<VouchCredential>;
+  sign(opts: { intent: Intent; validSeconds?: number }): Promise<VouchCredential>;
 }
 
 export interface ReplicaOptions {
@@ -63,7 +63,9 @@ export async function issueReplicaIdentity(
   }
   const replicaDid = replica.getDid();
   if (replicaDid === parentDid) throw new Error('a replica needs a DID of its own');
-  const grant = await parent.sign({
+  // The parent's own word, so an Agent signs it as its Signer does.
+  const own = ((parent as { signer?: ReplicaParent }).signer ?? parent) as ReplicaParent;
+  const grant = await own.sign({
     intent: {
       action: options.action,
       target: options.target,

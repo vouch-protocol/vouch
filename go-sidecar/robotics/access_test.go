@@ -94,16 +94,46 @@ func TestAccessGrantWrongOperatorKeyRejected(t *testing.T) {
 
 func newAccessRequest(t *testing.T, robot *signer.Signer, operation, resource string) map[string]any {
 	t.Helper()
+	return newZonedAccessRequest(t, robot, operation, resource, "cell-3")
+}
+
+func newZonedAccessRequest(t *testing.T, robot *signer.Signer, operation, resource, zone string) map[string]any {
+	t.Helper()
 	request, err := BuildAccessRequest(robot, BuildAccessRequestOptions{
 		RobotDID:    robot.DID(),
 		Resource:    resource,
 		Operation:   operation,
 		RequestedAt: accessInWindow,
+		Zone:        zone,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return request
+}
+
+func TestAccessZonedGrantNeedsTheSameZone(t *testing.T) {
+	operator := newRobot(t, "did:web:facility-ops.example.com")
+	robot := newRobot(t, "did:web:robot-a.example.com")
+	grant := newAccessGrant(t, operator, robot.DID())
+	for _, c := range []struct {
+		zone   string
+		ok     bool
+		reason string
+	}{
+		{"cell-3", true, ""},
+		{"cell-9", false, "request is from a zone the grant does not allow"},
+		{"", false, "request does not name the zone the grant is limited to"},
+	} {
+		request := newZonedAccessRequest(t, robot, "open", "door-3", c.zone)
+		res := AuthorizeAccess(grant, request, kd(grant, operator.PublicKeyEd25519()), kd(request, robot.PublicKeyEd25519()), AuthorizeAccessOptions{SeenNonces: map[string]bool{}, Now: accessInWindow})
+		if res.Ok != c.ok {
+			t.Fatalf("zone %q: ok=%v reasons=%v", c.zone, res.Ok, res.Reasons)
+		}
+		if !c.ok && (len(res.Reasons) != 1 || res.Reasons[0] != c.reason) {
+			t.Fatalf("zone %q: reasons %v", c.zone, res.Reasons)
+		}
+	}
 }
 
 func TestAccessPermittedOperationAuthorized(t *testing.T) {

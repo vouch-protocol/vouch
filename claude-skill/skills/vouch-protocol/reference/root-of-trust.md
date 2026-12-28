@@ -95,6 +95,8 @@ A recognized issuer issues this. Here the issuer is different from the subject. 
 
 This is the piece that turns an agent DID that only speaks for itself into an identity a third party vouches for.
 
+An `AgentIdentityCredential` is different: it is a credential an authority signs about an agent identity. `build_agent_identity_credential` makes one (new in 4.5.0; on 4.4.1 use `build_agent_identity`); it does not make an `AgentIdentity` object (new in 4.5.0; on 4.4.1 use `Agent`). It carries one signature (Ed25519).
+
 Required shape:
 
 ```json
@@ -221,10 +223,7 @@ vouch agent enroll \
 vouch agent verify --bundle identity-bundle.json --root did:key:z6MkRoot...
 ```
 
-If you leave out `--root`, it uses:
-
-- the roots you saved with `vouch trust <root DID>` (they live in `trust.roots` of `~/.vouch/policy.json`), or
-- a `vouch-policy.json` that lists them under `trust.roots`, when you point `--policy` at it.
+If you leave out `--root`, it uses the roots of the policy in use: the ones you saved with `vouch trust <root DID>`. `--policy FILE` names another policy file.
 
 A library verifier reads no saved list: `verify_bundle` and `verify_identity_chain` take the `trusted_root` you hand them.
 

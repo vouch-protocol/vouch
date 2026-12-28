@@ -34,6 +34,9 @@
             <li>
                     <a class="class" href="#VouchError">VouchError</a>
                             <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#VouchError.help">help</a>
+                        </li>
                 </ul>
 
             </li>
@@ -55,6 +58,15 @@
                         <li>
                                 <a class="variable" href="#Refused.name">name</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#Refused.code">code</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#CallNotSent">CallNotSent</a>
+                            <ul class="memberlist">
                 </ul>
 
             </li>
@@ -81,6 +93,10 @@
 anything as written, so the component refuses to start. <code><a href="#Refused">Refused</a></code> is what a
 guarded plain function raises when its call is refused; it carries the
 guard's <code><a href="../vouch.html#Decision">vouch.guard.Decision</a></code>.</p>
+
+<p>Each of them has <code>help</code>: what to do next, in one or two plain sentences
+from the help table, or None when the table has nothing for it. The message
+itself stays as it was.</p>
 </div>
 
                 
@@ -99,6 +115,10 @@ guard's <code><a href="../vouch.html#Decision">vouch.guard.Decision</a></code>.<
     
             <div class="docstring"><p>The base of the errors Vouch Protocol raises on purpose.</p>
 
+<p><code><a href="#VouchError.help">help</a></code> says what to do next, in one or two plain sentences (None when
+the help table has nothing for this error). It is fixed text, so it never
+repeats anything from the message.</p>
+
 <h6 id="example">Example:</h6>
 
 <blockquote>
@@ -115,6 +135,19 @@ guard's <code><a href="../vouch.html#Decision">vouch.guard.Decision</a></code>.<
 </div>
 
 
+                            <div id="VouchError.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchError.help"></a>
+    
+            <div class="docstring"><p>What to do next, in one or two plain sentences, or None.</p>
+</div>
+
+
+                            </div>
                 </section>
                 <section id="PolicyError">
                     <div class="attr class">
@@ -141,12 +174,22 @@ of the older guards keeps working.</p>
     <span class="n">Policy</span><span class="o">.</span><span class="n">from_dict</span><span class="p">({</span><span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"credential"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"maxLifetime"</span><span class="p">:</span> <span class="mi">3600</span><span class="p">}})</span>
 <span class="k">except</span> <span class="n">PolicyError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>  <span class="c1"># &lt;memory&gt;: /credential/maxLifetime: must be a duration like "90s", "5m", "1h" or "30d"</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="o">.</span><span class="n">help</span><span class="p">)</span>  <span class="c1"># The policy file has a setting that is missing, ...</span>
 </code></pre>
   </div>
 </blockquote>
 </div>
 
 
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="#VouchError">VouchError</a></dt>
+                                <dd id="PolicyError.help" class="variable"><a href="#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
                 </section>
                 <section id="Refused">
                     <div class="attr class">
@@ -159,7 +202,11 @@ of the older guards keeps working.</p>
     <a class="headerlink" href="#Refused"></a>
     
             <div class="docstring"><p>A guarded call was refused. <code><a href="#Refused.decision">decision</a></code> says why, in the fixed
-refusal vocabulary (<code>decision.reason</code> and <code>decision.detail</code>).</p>
+refusal vocabulary (<code>decision.reason</code> and <code>decision.detail</code>), and
+<code><a href="#Refused.help">help</a></code> says what the caller can do next. <code><a href="#Refused.code">code</a></code> is one fixed word for a
+refused chain of grants or a credential used again, or None. It is the code
+of the message, so it can go wherever the message goes. The exact one, for
+this program and its log, is <code>decision.code</code>.</p>
 </div>
 
 
@@ -196,6 +243,73 @@ refusal vocabulary (<code>decision.reason</code> and <code>decision.detail</code
     
     
 
+                            </div>
+                            <div id="Refused.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Refused.code"></a>
+    
+            <div class="docstring"><p>The fixed code of the message, or None when it has none. It says
+nothing more than the message does. <code>decision.code</code> can: keep that
+one in this program and its log.</p>
+</div>
+
+
+                            </div>
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="#VouchError">VouchError</a></dt>
+                                <dd id="Refused.help" class="variable"><a href="#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
+                </section>
+                <section id="CallNotSent">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">CallNotSent</span><wbr>(<span class="base"><a href="#VouchError">VouchError</a></span>, <span class="base">builtins.PermissionError</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#CallNotSent"></a>
+    
+            <div class="docstring"><p>A call to a guarded MCP server was not sent, so the server never saw it.</p>
+
+<p><code>vouch.AgentIdentity.call()</code> raises it when it cannot sign the call for exactly
+what the call does: the server says nothing clear about what to sign for
+the tool, the arguments do not fit what it says, or the call is outside the
+grant the agent holds. The message says why, and what to do.</p>
+
+<p>It is a <code>PermissionError</code> too, as <code><a href="autosign.html#SigningRefusedError">vouch.autosign.SigningRefusedError</a></code> is.</p>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn"><a href="">vouch.exceptions</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">CallNotSent</span><span class="p">,</span> <span class="n">VouchError</span>
+
+<span class="n">error</span> <span class="o">=</span> <span class="n">CallNotSent</span><span class="p">(</span><span class="s2">"read_customer was not sent: say which server this is, with target="</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">error</span><span class="p">,</span> <span class="n">VouchError</span><span class="p">),</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">error</span><span class="p">,</span> <span class="ne">PermissionError</span><span class="p">))</span>  <span class="c1"># True True</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="#VouchError">VouchError</a></dt>
+                                <dd id="CallNotSent.help" class="variable"><a href="#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
                             </div>
                 </section>
     </main>

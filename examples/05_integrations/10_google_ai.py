@@ -83,7 +83,7 @@ print("PART 3: Google AI WITH Vouch Protocol")
 print("=" * 60)
 
 # A did:key identity kept in memory (nothing is hosted).
-agent = vouch.Agent(persist=False)
+agent = vouch.AgentIdentity(persist=False)
 print(f"\n   Agent Identity: {agent.did[:50]}...")
 
 

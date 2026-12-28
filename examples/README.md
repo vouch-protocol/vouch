@@ -16,10 +16,14 @@ examples:
 pip install "vouch-protocol[media]" numpy scipy requests
 ```
 
-Every example uses an in-memory `did:key` identity (`vouch.Agent(persist=False)`), so
+Every example uses an in-memory `did:key` identity (`vouch.AgentIdentity(persist=False)`) (new in 4.5.0; on 4.4.1 use `Agent`), so
 nothing needs to be hosted and nothing is written to your keystore. Each credential is
 accepted once per verifier (replay protection); the examples that verify the same
 credential twice pass `replay_store=False` and say so.
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+
+New to this? Start with the lessons in [notebooks/](notebooks/): short notebooks you run from top to bottom. The first one starts a guarded server and shares a smaller permission with a second agent.
 
 ## Run Them All
 
@@ -54,6 +58,7 @@ count that as a failure instead.
 | [02a_verify_credential.py](02_core/02a_verify_credential.py) | Verifies a modern Vouch Protocol credential and detects tampering. | `python 02_core/02a_verify_credential.py` |
 | [03_delegation_chain.py](02_core/03_delegation_chain.py) | Delegates from a person to an orchestrator to a worker with grant chains. | `python 02_core/03_delegation_chain.py` |
 | [04_audit_trail.py](02_core/04_audit_trail.py) | Issues credentials and records an audit trail. | `python 02_core/04_audit_trail.py` |
+| [05_why_refused.py](02_core/05_why_refused.py) | Shows why a check said no, the longest a grant may last, and a rule that leaves part out (new in the next release). | `python 02_core/05_why_refused.py` |
 
 ## Media And Audio
 

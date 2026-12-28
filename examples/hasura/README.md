@@ -60,10 +60,9 @@ pip install "vouch-protocol[hasura]"
 `webhook.py` puts one guard over that policy and serves it at `GET /auth`:
 
 ```python
-from vouch.guard import Guard, load_policy
 from vouch.guard.hasura import create_webhook_app
 
-app = create_webhook_app(Guard(load_policy()), resource="http://localhost:8080/v1/graphql")
+app = create_webhook_app(resource="http://localhost:8080/v1/graphql")
 app.run(host="127.0.0.1", port=3000)
 ```
 
@@ -131,12 +130,16 @@ Every role comes from the mapping you write: exact DIDs, organisation DIDs and D
 
 ## Agent Example
 
+(new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+
 ```python
 import requests
 import json
 import vouch
 
-agent = vouch.Agent(persist=False)  # a did:key identity, nothing to host
+agent = vouch.AgentIdentity(persist=False)  # a did:key identity, nothing to host
 
 # Sign the intent (every credential names an action, a target and a resource)
 credential = agent.sign({

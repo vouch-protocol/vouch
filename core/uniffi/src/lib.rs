@@ -30,8 +30,19 @@ impl From<vouch_core::CoreError> for CoreError {
     }
 }
 
+/// JSON text from the caller, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, CoreError> {
-    serde_json::from_str(s).map_err(|e| CoreError::Core(format!("json: {e}")))
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| CoreError::Core(format!("json: {e}")))
+}
+
+/// A credential's JSON text, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), so the verifier and
+/// whoever reads the credential after it see the same values.
+fn parse_credential(s: &str) -> Result<Value, CoreError> {
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| CoreError::Core(format!("json: {e}")))
 }
 
 // Records returned to the foreign side (match the UDL dictionaries).
@@ -49,6 +60,11 @@ pub struct SlhDsaKeyPair {
     pub secret_key: Vec<u8>,
     pub public_key: Vec<u8>,
     pub multikey: String,
+}
+/// The answer of [`media_bytes`].
+pub struct MediaBytes {
+    pub json: String,
+    pub data: Option<Vec<u8>>,
 }
 pub struct DecodedKey {
     pub algorithm: String,
@@ -97,7 +113,7 @@ fn verify_inner(
         ..Default::default()
     };
     let (r, reason) = credentials::verify_with_keys(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         ed25519_public_key,
         mldsa44_public_key,
         now_iso,
@@ -111,8 +127,32 @@ pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// The help for a refusal reason (and its detail), or None when the table has
+/// none. Fixed text: it never repeats what the caller sent.
+pub fn help_for(reason: String, detail: Option<String>) -> Option<String> {
+    vouch_core::help::help_for(&reason, detail.as_deref()).map(str::to_owned)
+}
+
+/// The help for an error a command or server prints, by its text and, when
+/// known, its exit code. Always returns help.
+pub fn help_for_message(text: String, exit_code: Option<i32>) -> String {
+    vouch_core::help::help_for_message(&text, exit_code).to_owned()
+}
+
+/// The fixed code of a refusal, by its reason (and its detail), such as
+/// `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in
+/// every language. None when the refusal has no code. It is for showing,
+/// logging and testing, never for deciding whether a call may run.
+pub fn code_for(reason: String, detail: Option<String>) -> Option<String> {
+    vouch_core::help::code_for(&reason, detail.as_deref()).map(str::to_owned)
+}
+
 pub fn canonicalize(json: String) -> Result<String, CoreError> {
-    Ok(vouch_core::jcs::canonicalize_to_string(&parse(&json)?))
+    // JCS reads any JSON number (an integer past 64 bits as its nearest
+    // double), so canonicalization keeps the plain reader.
+    let value: Value =
+        serde_json::from_str(&json).map_err(|e| CoreError::Core(format!("json: {e}")))?;
+    Ok(vouch_core::jcs::canonicalize_to_string(&value))
 }
 
 pub fn generate_ed25519() -> Result<Ed25519KeyPair, CoreError> {
@@ -167,7 +207,10 @@ pub fn build_proof(
 ) -> Result<String, CoreError> {
     let seed = zeroize::Zeroizing::new(seed);
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    Ok(data_integrity::build_proof(&parse(&credential_json)?, &seed, &opts)?.to_string())
+    Ok(
+        data_integrity::build_proof(&parse_credential(&credential_json)?, &seed, &opts)?
+            .to_string(),
+    )
 }
 
 pub fn sign(
@@ -178,12 +221,12 @@ pub fn sign(
 ) -> Result<String, CoreError> {
     let seed = zeroize::Zeroizing::new(seed);
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    Ok(data_integrity::sign(&parse(&credential_json)?, &seed, &opts)?.to_string())
+    Ok(data_integrity::sign(&parse_credential(&credential_json)?, &seed, &opts)?.to_string())
 }
 
 pub fn verify_proof(credential_json: String, public_key: Vec<u8>) -> Result<bool, CoreError> {
     Ok(data_integrity::verify_proof(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &public_key,
     )?)
 }
@@ -388,21 +431,21 @@ pub fn verify_authority_state_bound(
     .to_string())
 }
 
-/// A SessionVoucher's authority fields: JSON {authority, problem}.
-pub fn voucher_authority(voucher_json: String) -> Result<String, CoreError> {
-    let voucher = parse(&voucher_json)?;
-    let problem = voucher
+/// A LivePass's authority fields: JSON {authority, problem}.
+pub fn live_pass_authority(live_pass_json: String) -> Result<String, CoreError> {
+    let live_pass = parse(&live_pass_json)?;
+    let problem = live_pass
         .get("credentialSubject")
-        .and_then(vouch_core::authority_state::voucher_authority_problem);
+        .and_then(vouch_core::authority_state::live_pass_authority_problem);
     Ok(serde_json::json!({
-        "authority": vouch_core::authority_state::voucher_authority_json(&voucher),
+        "authority": vouch_core::authority_state::live_pass_authority_json(&live_pass),
         "problem": problem,
     })
     .to_string())
 }
 
 /// Check the AuthorityState attached to a call (JSON text, or none) against
-/// the request {trustedAuthorities, voucher?, caller?, nowIso,
+/// the request {trustedAuthorities, live_pass?, caller?, nowIso,
 /// clockSkewSeconds?}. Returns JSON {ok, reason, passport}.
 pub fn check_attached_authority_state(
     state_json: Option<String>,
@@ -412,12 +455,12 @@ pub fn check_attached_authority_state(
     let (trusted, now, skew) = authority_request(&request)?;
     let trusted =
         trusted.ok_or_else(|| CoreError::Core("trustedAuthorities is required".into()))?;
-    let voucher = request.get("voucher").filter(|v| !v.is_null());
+    let live_pass = request.get("livePass").filter(|v| !v.is_null());
     let caller = request.get("caller").and_then(Value::as_str);
     let verdict = vouch_core::authority_state::check_attached_authority_state_text(
         state_json.as_deref(),
         &trusted,
-        voucher,
+        live_pass,
         caller,
         &now,
         skew,
@@ -461,6 +504,15 @@ pub fn parse_did_webvh(did: String) -> String {
 /// DID or the log is refused. Errors on a malformed request.
 pub fn verify_did_webvh_log(request_json: String) -> Result<String, CoreError> {
     Ok(vouch_core::did_webvh::verify_log_json(&parse(&request_json)?)?.to_string())
+}
+
+/// Create a new did:webvh DID for an Ed25519 key, with its log. The request
+/// is JSON `{"seed", "domain", "path", "now"}` (see
+/// `vouch_create_did_webvh_log`). Returns JSON `{"did", "log", "url"}` or
+/// `{"error": {"code", "text"}}`. The request and the answer hold the seed's
+/// work: every copy the library made is wiped.
+pub fn create_did_webvh_log(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::did_webvh::create_log_json_text)
 }
 
 /// Verify a credential whose issuer is a did:webvh DID, with the issuer's log
@@ -513,7 +565,7 @@ pub fn verify_credential_request(request_json: String) -> Result<String, CoreErr
 pub fn presented_chain_problem(credentials: Vec<String>) -> String {
     let parsed: Vec<Value> = credentials
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     match vouch_core::grant_chain::presented_chain_problem(&parsed) {
         None => "null".into(),
@@ -536,15 +588,19 @@ pub struct FleetOptions {
     pub require_resource: Option<String>,
     pub check_status: bool,
     pub status_lists_json: Option<String>,
+    pub max_depth: Option<u32>,
 }
 
 /// The outcome of [`verify_delegated_chain`]: `leaf_json` is the leaf
-/// credential (on success, and when only the leaf policy failed).
+/// credential (on success, and when only the leaf policy failed), and `code`
+/// is the fixed code of a refusal that has one.
 pub struct FleetResult {
     pub ok: bool,
     pub reason: Option<String>,
     pub leaf_json: Option<String>,
     pub root_did: Option<String>,
+    pub limit: Option<String>,
+    pub code: Option<String>,
 }
 
 /// The shared body of the fleet entry points: caller mistakes (a clock skew
@@ -560,12 +616,13 @@ pub(crate) fn fleet_verify(
     require: [Option<&str>; 3],
     check_status: bool,
     status_lists: Option<&serde_json::Map<String, Value>>,
+    max_depth: Option<usize>,
 ) -> Result<vouch_core::fleet::FleetResult, CoreError> {
     vouch_core::time::check_clock_skew(clock_skew_seconds)?;
     vouch_core::time::parse_protocol_time_ns(now_iso)?;
     let parsed: Vec<Value> = credentials
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     Ok(vouch_core::fleet::verify_delegated_chain(
         &parsed,
@@ -579,6 +636,7 @@ pub(crate) fn fleet_verify(
             require_resource: require[2],
             check_status,
             status_lists,
+            max_depth,
         },
     ))
 }
@@ -620,12 +678,15 @@ pub fn verify_delegated_chain(
         ],
         options.check_status,
         lists.as_ref(),
+        options.max_depth.map(|d| d as usize),
     )?;
     Ok(FleetResult {
         ok: r.ok,
         reason: r.reason,
         leaf_json: r.leaf.map(|l| l.to_string()),
         root_did: r.root_did,
+        limit: r.limit.map(String::from),
+        code: r.code.map(String::from),
     })
 }
 
@@ -635,7 +696,7 @@ pub fn verify_delegated_chain(
 pub fn fleet_revocation_candidates(credentials: Vec<String>) -> Vec<String> {
     let parsed: Vec<Value> = credentials
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     vouch_core::fleet::revocation_candidates(&parsed)
 }
@@ -803,7 +864,7 @@ pub fn sign_dual(
     let mldsa_secret = zeroize::Zeroizing::new(mldsa_secret);
     let ml = pq::MlDsa44KeyPair::from_bytes(&mldsa_secret, &mldsa_public)?;
     Ok(hybrid::sign_dual(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &ed25519_seed,
         &ml,
         &ed25519_vm,
@@ -819,7 +880,7 @@ pub fn verify_dual(
     mldsa_public: Vec<u8>,
 ) -> Result<bool, CoreError> {
     Ok(hybrid::verify_dual(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &ed25519_public,
         &mldsa_public,
     )?)
@@ -871,7 +932,7 @@ pub fn verify_proof_set(
     slhdsa_public: Option<Vec<u8>>,
 ) -> Result<bool, CoreError> {
     Ok(hybrid::verify_set(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &ed25519_public,
         mldsa_public.as_deref(),
         slhdsa_public.as_deref(),
@@ -908,7 +969,7 @@ pub fn check_credential_status(
         .as_object()
         .ok_or_else(|| CoreError::Core("status lists must be a JSON object".into()))?;
     let r = status_list::check_credential_status(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         lists,
         issuer_public_key.as_deref(),
         issuer_mldsa44_public_key.as_deref(),
@@ -2287,7 +2348,9 @@ pub fn robotics_call_limited(
     max_input_bytes: u64,
     max_items: u64,
 ) -> Result<String, CoreError> {
-    let mut request = request_json;
+    // The request can carry key material: it is wiped when dropped, on every
+    // path out of this function.
+    let request = zeroize::Zeroizing::new(request_json);
     let defaults = vouch_core::robotics_json::LogLimits::DEFAULT;
     let out = vouch_core::robotics_json::LogLimits::new(
         if max_input_bytes == 0 {
@@ -2304,8 +2367,6 @@ pub fn robotics_call_limited(
     .and_then(|limits| {
         vouch_core::robotics_call::call_limited(&name, &request, &host_now_iso(), limits)
     });
-    // Zero bytes keep the text UTF-8.
-    unsafe { request.as_bytes_mut() }.fill(0);
     Ok(out?)
 }
 pub fn robotics_build_handoff(
@@ -2511,6 +2572,12 @@ pub fn issue_credential(request_json: String) -> Result<String, CoreError> {
     Ok(vouch_core::issuance::issue_json_text(request_json)?.to_string())
 }
 
+/// Check the proofs of a parent grant or grant chain with the keys at hand
+/// (see `vouch_check_parent_grants`).
+pub fn check_parent_grants(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::issuance::check_parent_grants_json(&parse(&request_json)?)?.to_string())
+}
+
 /// AuthorityState rules, {"fn": "build" | "verify" | "readEpoch" |
 /// "readStatus" | "freshnessRule", ...}.
 pub fn authority_state_rules(request_json: String) -> Result<String, CoreError> {
@@ -2525,12 +2592,18 @@ pub fn evaluate_authority_freshness_json(request_json: String) -> Result<String,
 
 /// Build and sign an AuthorityState (see `vouch_sign_authority_state`).
 pub fn sign_authority_state(request_json: String) -> Result<String, CoreError> {
-    c_api::sign_authority_state_json(&parse(&request_json)?).map_err(CoreError::Core)
+    // The request carries the seed: the text and every parsed string are
+    // wiped once the state is signed.
+    let request_json = zeroize::Zeroizing::new(request_json);
+    let mut request = parse(&request_json)?;
+    let out = c_api::sign_authority_state_json(&request).map_err(CoreError::Core);
+    vouch_core::jcs::wipe_strings(&mut request);
+    out
 }
 
-/// Why a voucher's authority fields are not well formed, or None.
-pub fn voucher_authority_problem(subject_json: String) -> Result<Option<String>, CoreError> {
-    Ok(vouch_core::authority_state::voucher_authority_problem(
+/// Why a live pass's authority fields are not well formed, or None.
+pub fn live_pass_authority_problem(subject_json: String) -> Result<Option<String>, CoreError> {
+    Ok(vouch_core::authority_state::live_pass_authority_problem(
         &parse(&subject_json)?,
     ))
 }
@@ -2580,6 +2653,193 @@ pub fn recovery_rules(request_json: String) -> Result<String, CoreError> {
 /// The status list rules (see `vouch_status_list_rules`).
 pub fn status_list_rules(request_json: String) -> Result<String, CoreError> {
     Ok(vouch_core::status_list::rules_json(&parse(&request_json)?)?.to_string())
+}
+
+/// Run one rule of the core over a JSON request.
+fn json_rule(
+    request_json: String,
+    rule: fn(&Value) -> vouch_core::Result<Value>,
+) -> Result<String, CoreError> {
+    Ok(rule(&parse(&request_json)?)?.to_string())
+}
+
+/// [`json_rule`] for a rule whose request or answer may hold a secret.
+fn secret_json_rule(
+    request_json: String,
+    rule: fn(String) -> vouch_core::Result<Value>,
+) -> Result<String, CoreError> {
+    Ok(vouch_core::jcs::secret_json_text(rule(request_json)?))
+}
+
+/// A credential's shape, dates and proof fields, with no signature checked
+/// (see `vouch_check_structure_only`).
+pub fn check_structure_only(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::decision::structure_only_json)
+}
+
+/// Only the delegation chain of a decision request (see
+/// `vouch_verify_delegation_chain_request`).
+pub fn verify_delegation_chain_request(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, |request| {
+        vouch_core::decision::delegation_chain_json_with_clock(
+            request,
+            vouch_core::did_webvh::LogClock::System,
+        )
+    })
+}
+
+/// A trusted root as a DID (see `vouch_normalize_trusted_root`).
+pub fn normalize_trusted_root(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::decision::normalize_root_json)
+}
+
+/// The guard's session check (see `vouch_guard_session_refusal`).
+pub fn guard_session_refusal(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::live_pass::session_refusal_json)
+}
+
+/// The guard's authority check (see `vouch_guard_authority_refusal`).
+pub fn guard_authority_refusal(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::live_pass::authority_refusal_json)
+}
+
+/// Verify a LivePass (see `vouch_verify_live_pass`).
+pub fn verify_live_pass(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::live_pass::verify_live_pass_json)
+}
+
+/// A LivePass's trust at a moment (see `vouch_evaluate_trust`).
+pub fn evaluate_trust(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::live_pass::evaluate_trust_json)
+}
+
+/// The heartbeat lineage rules (see `vouch_lineage_rules`).
+pub fn lineage_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::lineage::rules_json)
+}
+
+/// The delegation links for signing under a parent grant (see
+/// `vouch_delegation_links`).
+pub fn delegation_links(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::issuance::delegation_links_json)
+}
+
+/// The grant chain rules (see `vouch_grant_chain_rules`).
+pub fn grant_chain_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::grant_chain::rules_json)
+}
+
+/// The capability rules (see `vouch_attenuation_rules`).
+pub fn attenuation_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::attenuation::rules_json)
+}
+
+/// An error when the text is not JSON or names a key twice in one object. Keys
+/// are compared after unescaping.
+pub fn check_json_no_duplicates(text: String) -> Result<(), CoreError> {
+    vouch_core::authority_state::parse_json_no_duplicates(&text)?;
+    Ok(())
+}
+
+/// The 32-byte public key of a saved SLH-DSA-SHA2-128s secret key (64 bytes).
+/// A secret key that does not hold its own public key is an error.
+pub fn slhdsa128_public_key(secret: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+    let secret = zeroize::Zeroizing::new(secret);
+    let kp = vouch_core::slh::SlhDsa128KeyPair::from_secret(&secret)?;
+    Ok(kp.public_key().to_vec())
+}
+
+/// The policy rules (see `vouch_policy_rules`).
+pub fn policy_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::policy::rules_json)
+}
+
+/// The guard rules (see `vouch_guard_rules`).
+pub fn guard_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::guard::rules_json)
+}
+
+/// The accountability rules (see `vouch_accountability_rules`).
+pub fn accountability_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(
+        request_json,
+        vouch_core::accountability_json::rules_json_text,
+    )
+}
+
+/// The audit trail's file (see `vouch_trail_file`).
+pub fn trail_file(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::trail_file::rules_json_text)
+}
+
+/// Where a guard records its decisions, and the writing (see
+/// `vouch_guard_audit`).
+pub fn guard_audit(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::guard_audit::rules_json)
+}
+
+/// A server's revoked list on disk (see `vouch_revoked_list_file`).
+pub fn revoked_list_file(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::revoked_file::rules_json)
+}
+
+/// The identity rules (see `vouch_identity_rules`).
+pub fn identity_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::identity::rules_json_text)
+}
+
+/// The saved identity on this machine (see `vouch_identity_store`).
+pub fn identity_store(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::identity_store::rules_json_text)
+}
+
+/// The rules of every limit (see `vouch_limits_rules`).
+pub fn limits_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::limits::rules_json_text)
+}
+
+/// The media rules (see `vouch_media_rules`).
+pub fn media_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::media_rules::rules_json_text)
+}
+
+/// The transport rules (see `vouch_transport_rules`).
+pub fn transport_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::transport_rules::rules_json_text)
+}
+
+/// The tool rules (see `vouch_tool_rules`).
+pub fn tool_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::tool_rules::rules_json_text)
+}
+
+/// The media rules that read a whole file or sound (see `vouch_media_bytes`).
+/// `data` in the answer is the marked sound of "watermarkEmbed", else None.
+pub fn media_bytes(request_json: String, data: Vec<u8>) -> Result<MediaBytes, CoreError> {
+    let (answer, data) = vouch_core::media_rules::bytes_json_text(&request_json, &data)?;
+    Ok(MediaBytes {
+        json: answer.to_string(),
+        data,
+    })
+}
+
+/// The heartbeat rules (see `vouch_heartbeat_rules`).
+pub fn heartbeat_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::heartbeat::rules_json)
+}
+
+/// A new canary secret: its text, as bytes the caller can wipe (see
+/// `vouch_canary_secret`).
+pub fn canary_secret() -> Result<Vec<u8>, CoreError> {
+    Ok(vouch_core::canary::new_secret()?.as_bytes().to_vec())
+}
+
+/// The commitment to a canary secret (see `vouch_canary_commitment`).
+pub fn canary_commitment(secret: Vec<u8>) -> Result<String, CoreError> {
+    let secret = zeroize::Zeroizing::new(secret);
+    let text = std::str::from_utf8(&secret)
+        .map_err(|_| CoreError::Core("the secret is not text".into()))?;
+    Ok(vouch_core::canary::commitment(text)?)
 }
 
 uniffi::include_scaffolding!("vouch_core");

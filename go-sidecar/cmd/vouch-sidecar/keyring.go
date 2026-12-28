@@ -48,7 +48,7 @@ func identityFromKeyring(keyDID, did string) (identity, error) {
 		return identity{}, errors.New("--key keyring:<did> needs a DID, for example keyring:did:web:agent.example.com")
 	}
 	if did != "" && did != keyDID {
-		return identity{}, fmt.Errorf("--key names %s, but --did is %s", keyDID, did)
+		return identity{}, fmt.Errorf("--key names %s, but --did is %s", keyDID, shownDID(did))
 	}
 	text, err := keyringReader(keyringService, keyDID)
 	if err != nil {
@@ -59,7 +59,7 @@ func identityFromKeyring(keyDID, did string) (identity, error) {
 		return identity{}, fmt.Errorf("the keyring entry for %s: %w", keyDID, err)
 	}
 	if id.did != keyDID {
-		return identity{}, fmt.Errorf("the keyring entry for %s holds the key of %s", keyDID, id.did)
+		return identity{}, fmt.Errorf("the keyring entry for %s holds the key of %s", keyDID, shownDID(id.did))
 	}
 	id.source = keyFromKeyring
 	return id, nil

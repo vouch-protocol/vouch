@@ -2,13 +2,17 @@
 
 Three checks, each switched on by the tier in ``policy.freshness``:
 
-- a SessionVoucher must come with the call (``requireSession``), and one that
-  comes counts only if enough of ``heartbeat.trustedValidators`` signed it,
+- a LivePass must come with the call (``requireSession``), and one that
+  comes counts only if enough of ``heartbeat.vitals`` signed it,
   it is inside its window, and it names the verified issuer as its subject;
-- its decayed trust must reach the tier's ``trustThreshold`` (when a voucher
+- its decayed trust must reach the tier's ``trustThreshold`` (when a live pass
   is required or present);
 - the authority state check (``authority``), only where the guard was given
-  an :class:`AuthoritySource`.
+  an :class:`AuthoritySource`;
+- the intent seal check, on a tier whose policy sets ``intentSealMaxAge``:
+  the credential's escrow receipt must verify under the guard's escrow key,
+  and its ``depositedAt`` must be after the last pulse (when the guard knows
+  it) and no older than the tier allows (Section 11.9).
 
 Each check returns None or ``(reason, operator note)``; the note goes to the
 log line only. The checks run in the Rust core (``vouch._core``, the same
@@ -20,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 __all__ = [
     "AuthorityFacts",
@@ -28,12 +32,15 @@ __all__ = [
     "REASON_NO_SESSION",
     "REASON_LOW_TRUST",
     "REASON_AUTHORITY",
+    "REASON_INTENT",
     "freshness_refusal",
+    "intent_refusal",
 ]
 
 REASON_NO_SESSION = "no live session"
 REASON_LOW_TRUST = "trust below threshold"
 REASON_AUTHORITY = "authority not fresh"
+REASON_INTENT = "intent not fresh"
 
 
 @dataclass(frozen=True)
@@ -46,10 +53,10 @@ class AuthorityFacts:
       live_cosign_ok: whether a live co-sign came with the call and verified.
       state: the AuthorityState attached to the call (dict or JSON text).
       trusted_authorities: ``{authority DID: key}``; with it, ``state`` must
-        verify under a trusted authority and match the voucher's
+        verify under a trusted authority and match the live pass's
         ``authorityStateDigest``.
-      voucher_epoch: the epoch the voucher was minted under, when the host
-        knows it from elsewhere (otherwise it is read from a voucher that
+      live_pass_epoch: the epoch the live pass was minted under, when the host
+        knows it from elsewhere (otherwise it is read from a live pass that
         records a verified state; a lone ``authorityEpoch`` never counts).
       equivocations: equivocation proofs the host holds
         (``vouch.heartbeat.lineage``). A proof that holds for the caller, or for any DID
@@ -63,12 +70,12 @@ class AuthorityFacts:
     live_cosign_ok: Optional[bool] = None
     state: Optional[Any] = None
     trusted_authorities: Optional[Any] = None
-    voucher_epoch: Optional[Any] = None
+    live_pass_epoch: Optional[Any] = None
     equivocations: Optional[Any] = None
     equivocation_keys: Optional[Dict[str, Any]] = None
 
 
-#: ``(verified issuer, session voucher or None) -> AuthorityFacts``.
+#: ``(verified issuer, live pass or None) -> AuthorityFacts``.
 AuthoritySource = Callable[[str, Optional[Any]], AuthorityFacts]
 
 Refusal = Optional[Tuple[str, Optional[str]]]
@@ -78,25 +85,29 @@ def freshness_refusal(
     *,
     tier_name: str,
     tier: Any,
-    voucher: Any,
+    live_pass: Any,
     issuer: str,
     issuer_key: Any,
     passport: Any = None,
-    validator_keys: Dict[str, Any],
+    vitals_keys: Dict[str, Any],
     quorum: int,
+    revoked_list: Optional[str] = None,
     authority_source: Optional[AuthoritySource],
-    now: datetime,
+    clock: Callable[[], datetime],
     clock_skew: int,
 ) -> Refusal:
-    """None when the tier's checks pass, else ``(reason, note)``."""
+    """None when the tier's checks pass, else ``(reason, note)``. ``clock``
+    gives the time: read for the live pass, and again for what the
+    authority source answers."""
     refusal = _session_refusal(
         tier=tier,
-        voucher=voucher,
+        live_pass=live_pass,
         issuer=issuer,
         issuer_key=issuer_key,
-        validator_keys=validator_keys,
+        vitals_keys=vitals_keys,
         quorum=quorum,
-        now=now,
+        revoked_list=revoked_list,
+        now=clock(),
         clock_skew=clock_skew,
     )
     if refusal is not None:
@@ -104,8 +115,91 @@ def freshness_refusal(
     if authority_source is None:
         return None
     return _authority_refusal(
-        tier_name, tier, voucher, issuer, issuer_key, passport, authority_source, now, clock_skew
+        tier_name=tier_name,
+        tier=tier,
+        live_pass=live_pass,
+        issuer=issuer,
+        issuer_key=issuer_key,
+        passport=passport,
+        source=authority_source,
+        revoked_list=revoked_list,
+        clock=clock,
+        clock_skew=clock_skew,
     )
+
+
+#: The consequence tier number a freshness tier's seal check reports
+#: (Section 11.9: high is 3, critical is 4).
+_SEAL_TIER = {"routine": 0, "sensitive": 3, "critical": 4}
+
+#: "No pulse boundary known": every seal is after it, so only the receipt and
+#: the tier's ``intentSealMaxAge`` decide.
+_NO_PULSE = "1970-01-01T00:00:00Z"
+
+
+def intent_refusal(
+    *,
+    tier_name: str,
+    tier: Any,
+    credential: Dict[str, Any],
+    escrow_key: Any,
+    last_pulse: Optional[str],
+    now: datetime,
+    clock_skew: int,
+    pins: Mapping[str, Any],
+    revoked_list: Optional[str],
+) -> Refusal:
+    """The intent seal check, for a tier whose policy sets
+    ``intentSealMaxAge``: None when the seal is fresh enough, else
+    ``("intent not fresh", reason)`` with the core's intent recheck reason
+    (``intent_seal_missing``, ``intent_seal_stale``, ``intent_seal_expired``,
+    ``escrow_receipt_invalid`` and the others of Section 11.9). The seal time
+    is the escrow receipt's ``depositedAt``, verified under ``escrow_key``;
+    without that key no receipt verifies, so the call is refused. So is every
+    call when the escrow is on this server's ``revoked_list``, by the did:key
+    of that key, by the DID its receipt names, or by a DID the policy ``pins``
+    the key for (``escrow_revoked``)."""
+    max_age = getattr(tier, "intent_seal_max_age", None)
+    if max_age is None:
+        return None
+    from vouch.heartbeat.intent import FreshnessRequirement, verify_intent_freshness
+
+    requirement = FreshnessRequirement(require_fresh_seal=True, max_age_seconds=int(max_age))
+    try:
+        reason = verify_intent_freshness(
+            credential,
+            _SEAL_TIER.get(tier_name, 4),
+            last_pulse or _NO_PULSE,
+            requirement,
+            # No key verifies nothing: the core refuses every receipt.
+            escrow_public_key=escrow_key if escrow_key is not None else b"",
+            now=now,
+            clock_skew_seconds=clock_skew,
+        )
+        if reason is None and escrow_revoked(credential, escrow_key, pins, revoked_list):
+            reason = "escrow_revoked"
+    except Exception as exc:  # noqa: BLE001 - a seal that cannot be checked is not fresh
+        return REASON_INTENT, f"intent_recheck_error:{type(exc).__name__}"
+    return None if reason is None else (REASON_INTENT, _note(reason))
+
+
+def escrow_revoked(
+    credential: Dict[str, Any], key: Any, pins: Mapping[str, Any], revoked_list: Optional[str]
+) -> bool:
+    """Whether the list names the escrow whose ``key`` the credential's
+    receipt was checked with, by any name this server knows it by."""
+    from vouch.heartbeat.intent import _jblock
+    from vouch.policy._revoked import refused_by
+
+    if revoked_list is None:
+        return False
+    text = (_key_text(key) or "").replace("did:key:", "")
+    named = [did for did, pin in pins.items() if pin.ed25519 == text]
+    who: List[Dict[str, Any]] = [{"issuer": did} for did in (f"did:key:{text}", *named)]
+    receipt = _jblock(credential).get("escrowReceipt")
+    if isinstance(receipt, dict):
+        who.append(receipt)
+    return refused_by(revoked_list, *who) is not None
 
 
 def _key_text(key: Any) -> Optional[str]:
@@ -131,17 +225,19 @@ def _refusal(answer: Dict[str, Any]) -> Refusal:
 def _session_refusal(
     *,
     tier: Any,
-    voucher: Any,
+    live_pass: Any,
     issuer: str,
     issuer_key: Any,
-    validator_keys: Dict[str, Any],
+    vitals_keys: Dict[str, Any],
     quorum: int,
+    revoked_list: Optional[str],
     now: datetime,
     clock_skew: int,
 ) -> Refusal:
-    """The session check, in the core: no voucher where the tier requires one
-    is "no live session"; a voucher counts only when enough trusted
-    validators signed it (one, or ``quorum`` of them), it is inside its
+    """The session check, in the core: no live pass where the tier requires one
+    is "no live session"; a live pass counts only when enough trusted
+    vitals services that this server did not revoke itself signed it (one, or
+    ``quorum`` of them), it is inside its
     window, it is not self-issued, and it names the verified issuer as its
     subject; its decayed trust must reach the tier's threshold ("trust below
     threshold")."""
@@ -151,41 +247,45 @@ def _session_refusal(
     request = {
         "requireSession": bool(tier.require_session),
         "trustThreshold": tier.trust_threshold,
-        "voucher": list(voucher) if isinstance(voucher, tuple) else voucher,
+        "livePass": list(live_pass) if isinstance(live_pass, tuple) else live_pass,
         "issuer": issuer,
         "issuerKey": _key_text(issuer_key),
-        "validators": {did: _key_text(key) for did, key in validator_keys.items()},
+        "vitals": {did: _key_text(key) for did, key in vitals_keys.items()},
         "quorum": quorum,
+        "revokedList": revoked_list,
         "now": _micro(now),
         "clockSkewSeconds": clock_skew,
     }
     try:
         return _refusal(call("guard_session_refusal", request))
-    except Exception as exc:  # noqa: BLE001 - an unreadable voucher is no session
-        return REASON_NO_SESSION, f"voucher_malformed:{type(exc).__name__}"
+    except Exception as exc:  # noqa: BLE001 - an unreadable live_pass is no session
+        return REASON_NO_SESSION, f"live_pass_malformed:{type(exc).__name__}"
 
 
 def _authority_refusal(
+    *,
     tier_name: str,
     tier: Any,
-    voucher: Any,
+    live_pass: Any,
     issuer: str,
     issuer_key: Any,
     passport: Any,
     source: AuthoritySource,
-    now: datetime,
+    revoked_list: Optional[str],
+    clock: Callable[[], datetime],
     clock_skew: int,
 ) -> Refusal:
     """The authority check: the host's authority source answers, the core
     decides. In the core: an equivocation proof that holds for the caller or
     any DID in its delegation chain refuses on every tier; an attached
-    AuthorityState must verify under a trusted authority, name the caller and
-    match the voucher's ``authorityStateDigest``; then the tier's rule (epoch
-    not behind the last seen one, a live co-sign where required)."""
+    AuthorityState must verify under a trusted authority that this server did
+    not revoke itself, name the caller and match the live pass's
+    ``authorityStateDigest``; then the tier's rule (epoch not behind the last
+    seen one, a live co-sign where required)."""
     from vouch._corecall import call, message
     from vouch.verifier import _micro
 
-    one = voucher[0] if isinstance(voucher, (list, tuple)) and voucher else voucher
+    one = live_pass[0] if isinstance(live_pass, (list, tuple)) and live_pass else live_pass
     try:
         facts = source(issuer, one)
     except Exception as exc:  # noqa: BLE001 - an authority that cannot answer is not fresh
@@ -202,7 +302,7 @@ def _authority_refusal(
             "tier": tier_name,
             "enforceEpoch": bool(rule.enforce_epoch),
             "requireLiveCosign": bool(rule.require_live_cosign),
-            "voucher": one,
+            "livePass": one,
             "issuer": issuer,
             "issuerKey": _key_text(issuer_key),
             "chain": chain,
@@ -212,7 +312,7 @@ def _authority_refusal(
                 "liveCosignOk": facts.live_cosign_ok,
                 "state": _state_value(facts.state),
                 "trustedAuthorities": _authorities(facts.trusted_authorities),
-                "voucherEpoch": facts.voucher_epoch,
+                "livePassEpoch": facts.live_pass_epoch,
                 "equivocations": facts.equivocations,
                 "equivocationKeys": {
                     did: text
@@ -223,7 +323,8 @@ def _authority_refusal(
                     if text is not None
                 },
             },
-            "now": _micro(now),
+            "revokedList": revoked_list,
+            "now": _micro(clock()),
             "clockSkewSeconds": clock_skew,
         }
         return _refusal(call("guard_authority_refusal", request))

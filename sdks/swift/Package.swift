@@ -1,7 +1,7 @@
 // swift-tools-version:5.7
 import PackageDescription
 
-// VouchCore: the Swift SDK for the Vouch Protocol (#32).
+// VouchCore: the Vouch Protocol Swift SDK.
 //
 // A thin, idiomatic layer over the UniFFI bindings to the canonical Rust core
 // (`vouch-core`), so iOS and macOS verify credentials with the exact same bytes
@@ -24,8 +24,8 @@ let package = Package(
         // no local Mac. To rebuild locally, swap back to a `path:` binaryTarget.
         .binaryTarget(
             name: "vouch_coreFFI",
-            url: "https://github.com/vouch-protocol/vouch/releases/download/swift-v4.3.0/vouch_coreFFI.xcframework.zip",
-            checksum: "4811a53db1f9e3e7a352ed82b627dc350f9ec88a2cf69b33b1cc618dc0e4217b"
+            url: "https://github.com/vouch-protocol/vouch/releases/download/swift-v4.4.0/vouch_coreFFI.xcframework.zip",
+            checksum: "249d9f3f5e2feba978b4c4ff00e881587463d3e9016bfea08f067d1d4fb44e04"
         ),
         .target(
             name: "VouchCore",
@@ -41,14 +41,39 @@ let package = Package(
             // is a symlink to the canonical test-vectors/robotics/vector.json.
             // flat.json links test-vectors/delegation-chain/flat.json the same way,
             // composite-refusal.json links test-vectors/hybrid-eddsa-mldsa44/vector.json,
-            // slhdsa128.json links test-vectors/slhdsa128-jcs-2024/vector.json and
-            // all-suites.json links test-vectors/proof-set/all-suites.json.
+            // slhdsa128.json links test-vectors/slhdsa128-jcs-2024/vector.json,
+            // all-suites.json links test-vectors/proof-set/all-suites.json,
+            // proof-set-issuer.json links test-vectors/proof-set/issuer.json,
+            // exact-numbers.json links test-vectors/exact-numbers/vector.json,
+            // names.json links test-vectors/names/names.json,
+            // agent-verify.json links test-vectors/agent-verify/vector.json,
+            // revoked-list-edit.json links test-vectors/revoked-list-edit/vector.json,
+            // replica-identity.json links test-vectors/replica-identity/vector.json,
+            // live-cosign.json links test-vectors/live-cosign/vector.json,
+            // did-webvh.json links test-vectors/did-webvh/vector.json and
+            // guard-audit.json links test-vectors/guard-audit/vector.json.
             resources: [
                 .process("Resources/vector.json"),
                 .process("Resources/flat.json"),
                 .process("Resources/composite-refusal.json"),
                 .process("Resources/slhdsa128.json"),
                 .process("Resources/all-suites.json"),
+                .process("Resources/proof-set-issuer.json"),
+                .process("Resources/exact-numbers.json"),
+                .process("Resources/names.json"),
+                .process("Resources/agent-verify.json"),
+                .process("Resources/revoked-list-edit.json"),
+                .process("Resources/guard-audit.json"),
+                .process("Resources/trust-wrappers.json"),
+                .process("Resources/time.json"),
+                .process("Resources/attenuation.json"),
+                .process("Resources/root-of-trust.json"),
+                .process("Resources/status-list.json"),
+                .process("Resources/replica-identity.json"),
+                .process("Resources/live-cosign.json"),
+                .process("Resources/did-webvh.json"),
+                .process("Resources/mt-vec1.json"),
+                .process("Resources/mt-vec2.json"),
             ]
         ),
     ]

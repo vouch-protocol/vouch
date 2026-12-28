@@ -1,7 +1,15 @@
 {
   "no credential": {
-    "meaning": "The call came without a credential, or what came is not a credential the guard can read (the detail says which).",
+    "meaning": "The call came without a credential.",
     "fix": "Send the credential in the Vouch-Credential header (or the credential argument or metadata field the adapter reads), as one JSON object."
+  },
+  "credential not readable": {
+    "meaning": "A credential came with the call, and the guard cannot use it. The detail says why: it is not valid JSON, not one JSON object, nested too deeply, or larger than credential.maxBytes.",
+    "fix": "Send the credential exactly as it was signed, as one JSON object. If it is too large, raise credential.maxBytes in the policy."
+  },
+  "request body too large": {
+    "meaning": "The HTTP request's body is larger than credential.maxBytes, so the guard did not read it.",
+    "fix": "Send a smaller body, or raise credential.maxBytes in the policy."
   },
   "untrusted issuer": {
     "meaning": "The credential's issuer is not one the policy trusts: not in trust.issuers or trust.keys, and not a delegate of a trusted root.",
@@ -43,6 +51,18 @@
     "meaning": "A grant in the chain names a status list that could not be fetched or trusted.",
     "fix": "Make sure every grant's status list is reachable and signed by that grant's issuer."
   },
+  "this server revoked the agent, or one above it": {
+    "meaning": "The server's owner stopped this agent, or an agent whose grant it works under, with vouch revoke.",
+    "fix": "Ask the server's owner. They let the agent in again with vouch revoke --undo and its DID."
+  },
+  "this server revoked it": {
+    "meaning": "The server's owner stopped this credential, or a grant in its chain, with vouch revoke.",
+    "fix": "Ask the grant's issuer for a new grant, or the server's owner to take it off the list with vouch revoke --undo."
+  },
+  "this server's revoked list cannot be used": {
+    "meaning": "The server keeps a list of stopped agents (vouch-revoked.json, or the file checks.revokedList names), and that file is missing, damaged or not readable. Every call is refused until it is back.",
+    "fix": "The server's log says what is wrong with the file. Put it back, or repair it. vouch revoke, in the server's folder, shows the list when it can be read."
+  },
   "tool is not protected": {
     "meaning": "The MCP guard was asked about a tool it does not cover, so it refuses rather than let the call through unchecked.",
     "fix": "Guard the tool (list it when you set up the MCP guard), or call a tool that is guarded."
@@ -55,17 +75,25 @@
     "meaning": "Too many checks for issuers on one did:web host are running at once (network.maxPendingPerHost).",
     "fix": "Try again shortly, or raise network.maxPendingPerHost."
   },
+  "audit not written": {
+    "meaning": "The policy requires an audit entry for every call (\"audit\": {\"required\": true}), and the entry for this call could not be written.",
+    "fix": "Make the audit trail's folder writable for the server's user, or name another file with \"audit\": {\"file\": \"...\"}."
+  },
   "no live session": {
-    "meaning": "The call's tier needs a live session (requireSession), and no valid SessionVoucher came with it.",
-    "fix": "Keep a heartbeat session with a trusted validator and send its SessionVoucher in the Vouch-Session-Voucher header."
+    "meaning": "The call's tier needs a live session (requireSession), and no valid LivePass came with it.",
+    "fix": "Keep a heartbeat session with a trusted vitals service and send its LivePass in the Vouch-Live-Pass header."
   },
   "trust below threshold": {
-    "meaning": "The session voucher's trust, after it decays with time, is below the tier's trustThreshold.",
-    "fix": "Send a fresher SessionVoucher, or lower freshness.tiers.<tier>.trustThreshold if the tier allows it."
+    "meaning": "The live pass's trust, after it decays with time, is below the tier's trustThreshold.",
+    "fix": "Send a fresher LivePass, or lower freshness.tiers.<tier>.trustThreshold if the tier allows it."
   },
   "authority not fresh": {
     "meaning": "The authority behind the credential is not fresh enough for the tier: an old authority epoch, or no live co-signature.",
     "fix": "Refresh the authority state, or check freshness.tiers.<tier>.authority for what the tier needs."
+  },
+  "intent not fresh": {
+    "meaning": "The tier sets intentSealMaxAge, and the credential carries no escrow receipt for its intent, a receipt the guard's escrow key does not verify, or a seal older than the tier allows or made before the last heartbeat.",
+    "fix": "Re-seal the intent with the escrow right before the call (reseal_intent) and send its justification with the call credential, and give the guard the escrow's key."
   },
   "unknown did": {
     "meaning": "The policy has no rules block for this issuer and no \"*\" block.",
@@ -119,13 +147,37 @@
     "meaning": "The credential lasts longer than credential.maxLifetime.",
     "fix": "Sign a shorter credential, or raise credential.maxLifetime (at most 12h)."
   },
+  "a grant in the chain lasts longer than this server accepts": {
+    "meaning": "A grant in the credential's delegation chain lasts longer than this server's credential.maxGrantLifetime, or has no end date. Every grant in the chain counts, from the root down to the last one.",
+    "fix": "Ask whoever gave the grant that is too long for a shorter one (vouch delegate --valid-for), then sign the call again under it. Or raise credential.maxGrantLifetime (at most 400d)."
+  },
   "arguments cannot be canonicalized": {
-    "meaning": "The function's arguments cannot be turned into canonical JSON, so the guard cannot work out the resource.",
-    "fix": "Pass arguments JSON can carry: text, numbers, booleans, lists and objects with text keys."
+    "meaning": "The function's arguments cannot be turned into canonical JSON, so the guard cannot work out the resource. An OpenAI tool call gets this too when it names an argument twice, or its arguments are not JSON, or are nested more than 64 levels deep.",
+    "fix": "Pass arguments JSON can carry: text, numbers, booleans, lists and objects with text keys. Send them as JSON text, name each argument once, and nest them at most 64 levels deep."
+  },
+  "an argument does not fit the resource template": {
+    "meaning": "The tool says what a call acts on with a template such as `reports/{path}`, and an argument it names is missing or null, is a list or an object, holds a path or web address of its own, or holds the character that divides two fields.",
+    "fix": "Send the argument the template names as text, a number, or true or false, such as `q3` for `reports/{path}`."
+  },
+  "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name": {
+    "meaning": "The tool works out what a call acts on with a function, and the text it gave back holds `*`. A rule reads `*` as a pattern for many names, so the guard refuses it.",
+    "fix": "Make the resource function return one name with no `*`, such as `reports/q3`."
   },
   "not valid JSON": {
-    "meaning": "The credential is not valid JSON.",
-    "fix": "Send the credential exactly as the signer returned it, as JSON text."
+    "meaning": "The credential is not valid JSON. A request that sends two credentials gets this too.",
+    "fix": "Send the credential exactly as the signer returned it, as JSON text, in one header."
+  },
+  "the card does not match its credential: it was changed after signing, or the credential was signed for another card": {
+    "meaning": "The agent card is not the card its credential was signed for. Something in the card changed after it was signed, or the credential comes from another card.",
+    "fix": "Sign the card again with `sign_agent_card` after every change, and send the card exactly as it was signed."
+  },
+  "an address in the card is not a plain https address": {
+    "meaning": "An address in the agent card does not read one way. With `credential not readable` it is the card's `url`, the `url` of an interface or an interface's `tenant`, whoever signed the card. With `untrusted issuer` it is an address in a member of the card's own that is not https, from a signer your policy does not list. The guard's log names the member.",
+    "fix": "Write each address as `https://`, a host, and maybe a port and a path, such as `https://agents.example.com/a2a`, and the tenant as one plain name. A card for your own computer can use `http://localhost` when the policy lists its signer."
+  },
+  "an address in the card does not belong to the agent that signed it": {
+    "meaning": "The card is signed by a `did:web`, or under a grant, and one of its addresses is on another host, outside the path the `did:web` names, or outside the grant's `target`. The guard's log names the member.",
+    "fix": "Ask the sender to take that address out, to sign with a DID you list, or to get a grant whose `target` lists every address in the card. If you trust the signer for all its addresses, list its DID in `trust.issuers` or `trust.keys`."
   },
   "credential must be a JSON object": {
     "meaning": "The credential is JSON, but not an object.",
@@ -138,6 +190,18 @@
   "intent.resource does not match these arguments": {
     "meaning": "The credential's resource is not the resource these call arguments make.",
     "fix": "Sign with the resource call_resource (callResource in TypeScript) gives for exactly these arguments."
+  },
+  "intent.amount does not match the amount this call spends": {
+    "meaning": "The tool told the guard what this call really spends, and the credential's intent.amount is missing or is a different number.",
+    "fix": "Sign with intent.amount set to exactly the amount the call spends."
+  },
+  "the call's amount is not a finite number the guard can compare": {
+    "meaning": "The tool passed the guard an amount that is not a finite number of at most 2^53 - 1 in size (a boolean, text, NaN or infinity, for example).",
+    "fix": "Pass the amount the call spends as a plain number."
+  },
+  "a delegating grant is not under its delegate's current authority epoch": {
+    "meaning": "A grant in the delegation chain records an authority epoch (intent.delegateeEpoch) that is not the one this guard knows for its delegate: the grant ended when the epoch moved on, it was issued under an epoch the guard has not learned yet, or it records none.",
+    "fix": "Ask the issuer for a grant under the delegate's current epoch. If the grant is new, make sure the authority published the delegate's new state to this guard first."
   },
   "scope exceeds the delegating grant": {
     "meaning": "The credential asks for more than its grant gives: another action, a wider resource, or a longer time.",
@@ -387,45 +451,45 @@
     "meaning": "A replica grant appears before the end of a chain. A replica may act, and it cannot hand its authority on.",
     "fix": "Issue grants from the original identity, not from a replica."
   },
-  "voucher_malformed:<value>": {
-    "meaning": "The SessionVoucher cannot be read. The part after the colon says what is wrong.",
-    "fix": "Send the voucher exactly as the validator issued it."
+  "live_pass_malformed:<value>": {
+    "meaning": "The LivePass cannot be read. The part after the colon says what is wrong.",
+    "fix": "Send the live pass exactly as the vitals service issued it."
   },
-  "voucher_expired": {
-    "meaning": "The SessionVoucher is past its validUntil.",
-    "fix": "Keep the heartbeat going and send the newest voucher."
+  "live_pass_expired": {
+    "meaning": "The LivePass is past its validUntil.",
+    "fix": "Keep the heartbeat going and send the newest live pass."
   },
-  "voucher_not_yet_valid": {
-    "meaning": "The SessionVoucher starts later than now.",
-    "fix": "Check the clocks of the validator and the verifier."
+  "live_pass_not_yet_valid": {
+    "meaning": "The LivePass starts later than now.",
+    "fix": "Check the clocks of the vitals service and the verifier."
   },
-  "voucher_unverified:<value>": {
-    "meaning": "The voucher's signature could not be checked: the part after the colon says why (no validator key, or a key of the wrong kind).",
-    "fix": "List the validator in heartbeat.trustedValidators, and pin its Ed25519 key in trust.keys if its DID does not resolve."
+  "live_pass_unverified:<value>": {
+    "meaning": "The live pass's signature could not be checked: the part after the colon says why (no vitals service key, or a key of the wrong kind).",
+    "fix": "List the vitals service in heartbeat.vitals, and pin its Ed25519 key in trust.keys if its DID does not resolve."
   },
-  "voucher_signature_invalid": {
-    "meaning": "The voucher's signature does not verify under the validator's key.",
-    "fix": "Send the voucher unchanged, issued by a trusted validator."
+  "live_pass_signature_invalid": {
+    "meaning": "The live pass's signature does not verify under the vitals service's key.",
+    "fix": "Send the live pass unchanged, issued by a trusted vitals service."
   },
-  "voucher_self_issued": {
-    "meaning": "The voucher was issued by the agent to itself.",
-    "fix": "Get vouchers from a separate validator."
+  "live_pass_self_issued": {
+    "meaning": "The live pass was issued by the agent to itself.",
+    "fix": "Get live passes from a separate vitals service."
   },
-  "voucher_copies_differ": {
-    "meaning": "In a quorum, the copies of the voucher from different validators do not say the same thing.",
-    "fix": "Send copies of one voucher from each quorum member."
+  "live_pass_copies_differ": {
+    "meaning": "In a quorum, the copies of the live pass from different vitals services do not say the same thing.",
+    "fix": "Send copies of one live pass from each quorum member."
   },
-  "voucher_quorum_not_met:<value>": {
-    "meaning": "Fewer trusted validators signed the voucher than heartbeat.quorum needs. The part after the colon gives the count and the need.",
-    "fix": "Send the voucher copies from enough trusted validators, or lower heartbeat.quorum."
+  "live_pass_quorum_not_met:<value>": {
+    "meaning": "Fewer trusted vitals services signed the live pass than heartbeat.quorum needs. The part after the colon gives the count and the need.",
+    "fix": "Send the live pass copies from enough trusted vitals services, or lower heartbeat.quorum."
   },
   "agent_equivocated": {
-    "meaning": "The agent signed two different heartbeats for the same moment, and the voucher carries the proof.",
+    "meaning": "The agent signed two different heartbeats for the same moment, and the live pass carries the proof.",
     "fix": "Treat the agent as compromised: revoke its key and investigate."
   },
   "equivocation_key_unknown": {
-    "meaning": "The voucher names an equivocation by an agent whose key the verifier does not know.",
-    "fix": "Give the verifier the agent's key, or treat the voucher as refused."
+    "meaning": "The live pass names an equivocation by an agent whose key the verifier does not know.",
+    "fix": "Give the verifier the agent's key, or treat the live pass as refused."
   },
   "revoked": {
     "meaning": "The status list marks this credential as revoked.",
@@ -471,13 +535,9 @@
     "meaning": "The status list's signature does not match its content and the issuer's key.",
     "fix": "Publish the status list unchanged, signed with the issuer's current key."
   },
-  "status list proof set is not one Ed25519 and one ML-DSA-44 proof": {
-    "meaning": "A post-quantum status list must carry exactly one proof of each kind.",
-    "fix": "Sign the status list with both proofs, as the SDK does."
-  },
-  "no key to check the status list signature with": {
-    "meaning": "No key was found for the status list's issuer.",
-    "fix": "Make the issuer's key available to the verifier."
+  "status list proof set is not one Ed25519 proof and its post-quantum proofs": {
+    "meaning": "A status list's proof set must hold one Ed25519 proof and at most one proof of each post-quantum kind.",
+    "fix": "Sign the status list with the issuer's keys as one proof set, as the SDK does."
   },
   "status list is not a JSON object": {
     "meaning": "What was fetched is not a status list credential.",
@@ -512,8 +572,8 @@
     "fix": "Publish the status list again with a window that ends after it starts."
   },
   "invalid_proof": {
-    "meaning": "The reasoned-action credential's proof does not verify.",
-    "fix": "Send the credential unchanged, signed with the agent's key."
+    "meaning": "A credential's proof does not verify under the key given: a reasoned action, or an announced action or its announcement.",
+    "fix": "Send the credential unchanged, signed with the agent's key, and pass the key that signed it."
   },
   "not_reasoned_action": {
     "meaning": "The credential is not a ReasonedActionCredential.",
@@ -542,6 +602,10 @@
   "justification_digest_mismatch": {
     "meaning": "The justification does not match the commitment in the credential.",
     "fix": "Send the justification the credential was sealed with."
+  },
+  "justification_intent_mismatch": {
+    "meaning": "The justification is for another action. Its intent is not the intent in the credential.",
+    "fix": "Build the justification with the same intent you sign: the same action, target, resource and other fields."
   },
   "evidence_unresolved": {
     "meaning": "An evidence anchor names an artifact the verifier could not fetch.",
@@ -584,7 +648,7 @@
     "fix": "Check the agent's clock."
   },
   "malformed_time": {
-    "meaning": "A time in the credential, the seal or the receipt cannot be read.",
+    "meaning": "A time cannot be read: in a credential, an announcement, a seal or a receipt.",
     "fix": "Write times as UTC, such as 2026-12-04T09:00:00Z."
   },
   "intent_seal_future": {
@@ -613,7 +677,11 @@
   },
   "status list proof does not carry the post-quantum proof the verifier requires": {
     "meaning": "The verifier requires post-quantum proofs, and the status list was signed with Ed25519 alone, so it does not decide revocation.",
-    "fix": "Sign the status list with a proof set (sign_status_list does this when the issuer holds an ML-DSA-44 key), and give the verifier the issuer's ML-DSA-44 key."
+    "fix": "Sign the status list with post_quantum=True, and give the verifier the issuer's ML-DSA-44 key. Do this for every issuer whose post-quantum key a verifier knows (published, pinned or looked up) or whose verifiers require post-quantum proofs. Other issuers sign the list with the Ed25519 proof alone, the default."
+  },
+  "status list carries a proof whose key is not known": {
+    "meaning": "The status list carries a post-quantum proof, and the verifier knows no key of its issuer to check it with. A proof that cannot be checked is never ignored, so the list does not decide revocation.",
+    "fix": "Sign the list with Ed25519 alone (the default). To keep the post-quantum proof, publish its key in the issuer's DID document, or pin it in trust.keys."
   },
   "statusPurpose must be revocation, suspension or message": {
     "meaning": "A status entry or status list names a statusPurpose that is not revocation, suspension or message.",
@@ -699,6 +767,10 @@
     "meaning": "The guard has SPIFFE bindings to check, but the call came without the SPIFFE ID of its mTLS peer.",
     "fix": "Serve the call over mutual TLS and pass the peer's SPIFFE ID with the call (Call(peer_spiffe_id=...), GuardCall.PeerSpiffeID)."
   },
+  "this server does not check which workspace a call comes from": {
+    "meaning": "The call names the workspace it came from, but the guard was given no SPIFFE bindings to check it against.",
+    "fix": "Give the guard its bindings: Guard(spiffe=SpiffeBindings(\"bindings.json\")), in TypeScript new Guard(undefined, { spiffe: new SpiffeBindings('bindings.json') }), in Go signer.WithGuardPeerCheck(bindings). vouch bind writes that file."
+  },
   "the mTLS peer SPIFFE ID is malformed": {
     "meaning": "The SPIFFE ID read from the peer's certificate is not a valid workload SPIFFE ID.",
     "fix": "Read the ID with peer_spiffe_id (Go PeerID) from the verified peer certificate, and check what SPIRE issued."
@@ -770,5 +842,81 @@
   "field_missing": {
     "meaning": "A limit applies to a field the action left out, for example no speed_mps under a speed cap.",
     "fix": "Send every field a limit applies to: force_n, speed_mps, near_humans and zone when the scope or a grant caps them."
+  },
+  "the credential's @context does not include the Vouch Protocol context": {
+    "meaning": "The credential's @context lacks the Vouch Protocol context URL, which every Vouch Protocol credential carries.",
+    "fix": "Issue the credential with an SDK, which writes both the VC 2.0 and the Vouch Protocol contexts."
+  },
+  "a proof has no created time": {
+    "meaning": "A proof on the credential has no created time, which every proof of a Vouch Protocol credential carries.",
+    "fix": "Sign the credential with an SDK, which writes created on every proof."
+  },
+  "delegation_cycle": {
+    "meaning": "The delegation chain names the same DID twice: it delegates back to someone already in the chain.",
+    "fix": "Issue a chain in which every delegate is a different DID, each grant going to a new principal."
+  },
+  "the policy has no target, the name callers sign for": {
+    "meaning": "The guard was asked about a call, and its policy has no target. Only an MCP server may leave it out, because it uses its own name.",
+    "fix": "Set target at the top of vouch-policy.json, to the name callers sign for."
+  },
+  "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name": {
+    "meaning": "The MCP tool has an argument called credential. The guard reads the caller's credential from that name, so the two would clash.",
+    "fix": "Remove the tool's credential argument, or give it another name."
+  },
+  "no key to check the status list signature with": {
+    "meaning": "The verifier does not know the key of the status list's issuer, so it cannot check who signed the list.",
+    "fix": "Publish the issuer's key in its DID document, or give the verifier the key (trust.keys in the policy, or the key argument of the call)."
+  },
+  "not_execute_credential": {
+    "meaning": "The credential is not a VouchExecuteCredential.",
+    "fix": "Send the credential that execute() returns."
+  },
+  "unauthorized_executor": {
+    "meaning": "Another agent signed the execution than the one that announced the action.",
+    "fix": "Let the agent that announced the action execute it."
+  },
+  "intent_not_checked": {
+    "meaning": "The key you gave did not sign the announcement, so nobody checked it.",
+    "fix": "Pass intent_public_key, the key that signed the announcement, and use the announcement exactly as it was signed."
+  },
+  "intent_mismatch": {
+    "meaning": "The execution is not for this announcement, or not for the action it announced.",
+    "fix": "Pass the announcement the execution was made from, and execute exactly the announced action."
+  },
+  "window_missing": {
+    "meaning": "The action is of a risky class and its announcement sets no wait, or the wait cannot be read.",
+    "fix": "Announce the action again with min_seconds above zero."
+  },
+  "class_below_minimum": {
+    "meaning": "The announcement gives the action a safer class than your own rule for it (min_class).",
+    "fix": "Do not run the action. Ask the agent to announce it again with the class your rule asks for, and wait out that wait."
+  },
+  "closed_in_future": {
+    "meaning": "The closing time in the execution is later than the clock of the one who checks.",
+    "fix": "Wait until the window is over, then call execute(). Check the agent's clock if it runs ahead."
+  },
+  "window_not_witnessed": {
+    "meaning": "Nobody other than the agent says when the wait began. Either a witness is needed and none was given (by default, for an action that is risky or sets a wait, unless you pass require_witness=False), or the escrow or log given is the agent itself.",
+    "fix": "Pass seen_at (when you first saw the announcement), or a receipt for it from an escrow or a log run by somebody other than the agent."
+  },
+  "challenge_window_not_elapsed": {
+    "meaning": "The announced wait is not over yet. It starts at the opening time, or at the witness time when that is later, and it must be over on your clock and in the closing time the agent wrote.",
+    "fix": "Wait for the rest of the window, then execute."
+  },
+  "vetoed": {
+    "meaning": "A person who may object said no.",
+    "fix": "Do not run the action. Talk to that person first."
+  },
+  "veto_not_checked": {
+    "meaning": "A veto names a person who may object as its issuer, and this action, but the key you gave for that person does not verify it. You gave no key, the veto names another key (for example a newer one), or something in the veto was changed after it was signed, its type or its decision too. A veto with a proof set counts when its Ed25519 proof verifies. The reason names the person when that is a plain DID.",
+    "fix": "Fetch that person's current key from a source you trust, such as their DID document, and pass it in veto_public_keys. If the veto still does not verify with their current key, it is not theirs: leave it out of vetoes."
+  },
+  "intent_weakened": {
+    "meaning": "The same agent also announced this action with a riskier class, a longer wait or more people who may object, or with a wait or people that cannot be read.",
+    "fix": "Use the announcement that takes more care."
+  },
+  "other_intent_not_checked": {
+    "meaning": "An announcement you passed in other_intents takes more care for the same action, or its wait or its people cannot be read, and the agent's key you gave does not verify it, so it was not checked here. For example, the agent signed it before it changed its key.",
+    "fix": "Check that announcement yourself with the key that signed it. If it holds, the action was announced with more care, so do not run it. If it does not, leave it out of other_intents."
   }
 }

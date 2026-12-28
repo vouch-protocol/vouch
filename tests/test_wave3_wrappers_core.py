@@ -288,9 +288,10 @@ class TestStaleCredential:
 
         [s] = sign_tools([step], signer=agent, resource=resource)
         s(1)
-        s(2)  # signing fails (no parent): runs unsigned
-        assert seen_in_body[0] is not None
-        assert seen_in_body[1] is None
+        assert current_credential() is not None
+        with pytest.raises(autosign.SigningRefusedError, match="cannot name the resource"):
+            s(2)  # signing fails (no parent): the call does not run
+        assert seen_in_body[0] is not None and len(seen_in_body) == 1
         assert current_credential() is None
 
     def test_sign_intent_without_identity_clears(self, agent, no_identity):
@@ -416,3 +417,31 @@ class TestAutosignImports:
 
         mod.register_function(charge, name="charge_invoice")
         assert _intent(registry["charge_invoice"]("42"))["action"] == "charge_invoice"
+
+
+# -- templates that cannot be filled -----------------------------------------
+
+
+def test_a_template_no_call_could_fill_is_refused_when_the_function_is_made():
+    for bad in ("{a}{b}", "reports/{nam}"):
+        for setting in ("resource", "target"):
+            with pytest.raises(ValueError, match="template|nothing stands between"):
+                signed(**{setting: bad})(lambda a, b: a)
+    # A function that takes anything may be given that name by its caller.
+    signed(resource="reports/{nam}")(lambda **kw: kw)
+
+
+def test_a_value_that_does_not_fit_refuses_the_call():
+    """With no grant too, a value the template cannot take refuses the call,
+    as ``sign_tools`` does: it is never signed for something else. Before: it
+    ran, signed for what it would be signed for without the template."""
+    seen = []
+
+    @signed(signer=_signer(), resource="reports/{path}", target="files")
+    def read(path: str) -> str:
+        seen.append(current_credential())
+        return path
+
+    with pytest.raises(autosign.SigningRefusedError, match=r"read was not run: .*\{path\} has a"):
+        read("../payroll")
+    assert seen == [] and current_credential() is None

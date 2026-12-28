@@ -6,7 +6,7 @@ import TryIt from '../TryIt';
 
 export const metadata: Metadata = {
   title: 'Authority freshness demo',
-  description: "Suspend an agent and watch its old vouchers stop working at once. Runs in your browser.",
+  description: "Suspend an agent and watch its old live passes stop working at once. Runs in your browser.",
 };
 
 export default function Page() {
@@ -19,7 +19,7 @@ export default function Page() {
             Stop an agent the moment its authority changes.
           </h1>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose">
-            An agent can hold a voucher that is still in date when its owner suspends it. Here the authority behind the agent bumps a counter, and the guard refuses the old voucher at once instead of waiting for it to run out.
+            An agent can hold a live pass that is still in date when its owner suspends it. Here the authority behind the agent bumps a counter, and the guard refuses the old live pass at once instead of waiting for it to run out.
           </p>
         </div>
       </section>

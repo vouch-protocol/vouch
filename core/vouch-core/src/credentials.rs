@@ -33,24 +33,132 @@ pub struct BuildCredentialOptions {
     pub credential_status: Option<Value>,
 }
 
-/// Validate that `intent` carries the REQUIRED non-empty action/target/resource
-/// (Specification 5.4.1).
-pub fn validate_intent(intent: &Value) -> Result<()> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
-    let obj = intent
-        .as_object()
-        .ok_or_else(|| CoreError::Json("intent must be an object".into()))?;
-    for req in ["action", "target", "resource"] {
-        match obj.get(req).and_then(|v| v.as_str()) {
-            Some(s) if !s.is_empty() => {}
-            _ => {
-                return Err(CoreError::Json(format!(
-                    "intent.{req} is REQUIRED and must be a non-empty string"
-                )))
+/// The role a credential is checked in. A grant (its intent names a
+/// `delegatee`) may leave `intent.target` out only where it is checked as a
+/// grant: as the signed grant of a delegation link, as a grant in a grant
+/// chain, or as a grant of a fleet chain. The credential a verifier is handed
+/// to act on is a leaf, grant or not, and always names its target.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SubjectRole {
+    /// The credential presented to act on.
+    #[default]
+    Leaf,
+    /// A grant other authority is checked against.
+    Grant,
+}
+
+/// True when `v` is a non-empty string, or a non-empty list of non-empty
+/// strings: the shape of `intent.action` and `intent.target`.
+pub fn is_scope_value(v: &Value) -> bool {
+    crate::nesting::deep_guard!(false; v);
+    match v {
+        Value::String(s) => !s.is_empty(),
+        Value::Array(items) => {
+            !items.is_empty()
+                && items
+                    .iter()
+                    .all(|i| i.as_str().is_some_and(|s| !s.is_empty()))
+        }
+        _ => false,
+    }
+}
+
+/// True when `v` is a DID in the W3C DID syntax: "did:", a method name of
+/// lowercase letters and digits, ":", and a method-specific id made of
+/// letters, digits, ".", "-", "_", percent-encoded octets and ":" that does
+/// not end with ":". A DID URL (a path, a `?query` or a `#fragment`) is not
+/// a DID, and neither is text with whitespace.
+pub fn is_did_text(v: &str) -> bool {
+    let Some((method, id)) = v.strip_prefix("did:").and_then(|rest| rest.split_once(':')) else {
+        return false;
+    };
+    if method.is_empty()
+        || !method
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    {
+        return false;
+    }
+    if id.is_empty() || id.ends_with(':') {
+        return false;
+    }
+    let bytes = id.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = |j: usize| bytes.get(j).is_some_and(u8::is_ascii_hexdigit);
+                if !(hex(i + 1) && hex(i + 2)) {
+                    return false;
+                }
+                i += 3;
             }
+            b if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':') => i += 1,
+            _ => return false,
         }
     }
-    Ok(())
+    true
+}
+
+/// The first rule of an intent (Specification 5.4.1) that `intent` breaks
+/// when checked in `role`, or None:
+///
+/// * it is an object;
+/// * `action` is a non-empty string or a non-empty list of non-empty strings;
+/// * `delegatee`, when present, is a DID (null is not);
+/// * `target` has the shape of `action`, and may be left out only by a grant
+///   (an intent that names a delegatee) checked in [`SubjectRole::Grant`];
+/// * `resource` is a non-empty string.
+pub fn intent_problem(intent: &Value, role: SubjectRole) -> Option<&'static str> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP); intent);
+    let Some(obj) = intent.as_object() else {
+        return Some("credentialSubject.intent is not an object");
+    };
+    match obj.get("action") {
+        None | Some(Value::Null) => return Some("intent.action is missing"),
+        Some(v) if !is_scope_value(v) => {
+            return Some(
+                "intent.action must be a non-empty string or a non-empty list of non-empty strings",
+            )
+        }
+        Some(_) => {}
+    }
+    let grant = match obj.get("delegatee") {
+        None => false,
+        Some(Value::String(d)) if is_did_text(d) => true,
+        Some(_) => return Some("intent.delegatee is not a DID"),
+    };
+    match obj.get("target") {
+        None | Some(Value::Null) if grant && role == SubjectRole::Grant => {}
+        None | Some(Value::Null) if grant => {
+            return Some(
+                "intent.target is missing: a grant without a target is checked only as a grant \
+                 of a delegation chain, never as the credential presented",
+            )
+        }
+        None | Some(Value::Null) => return Some("intent.target is missing"),
+        Some(v) if !is_scope_value(v) => {
+            return Some(
+                "intent.target must be a non-empty string or a non-empty list of non-empty strings",
+            )
+        }
+        Some(_) => {}
+    }
+    match obj.get("resource") {
+        Some(Value::String(r)) if !r.is_empty() => None,
+        _ => Some("intent.resource is REQUIRED and must be a non-empty string"),
+    }
+}
+
+/// Validate an intent before it is signed (Specification 5.4.1): the rules
+/// of [`intent_problem`], where a grant (an intent that names a delegatee)
+/// may leave `target` out.
+pub fn validate_intent(intent: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
+    match intent_problem(intent, SubjectRole::Grant) {
+        None => Ok(()),
+        Some(problem) => Err(CoreError::Json(problem.into())),
+    }
 }
 
 /// Construct an unsigned Vouch Credential matching `buildVouchCredential`.
@@ -89,6 +197,26 @@ pub fn sign_sub_grant(
 
 fn build_credential(opts: &BuildCredentialOptions, parent_digest: Option<&str>) -> Result<Value> {
     validate_intent(&opts.intent)?;
+    if opts
+        .intent
+        .get("delegatee")
+        .and_then(Value::as_str)
+        .is_some_and(|d| crate::grant_chain::same_principal(d, &opts.issuer_did))
+    {
+        return Err(CoreError::Json(format!(
+            "a grant cannot name its own issuer as the delegatee ({})",
+            crate::grant_chain::REASON_DELEGATION_CYCLE
+        )));
+    }
+    if let Some(chain) = opts.delegation_chain.as_ref().and_then(Value::as_array) {
+        let delegatee = opts.intent.get("delegatee").and_then(Value::as_str);
+        if crate::grant_chain::chain_loops(chain, delegatee) {
+            return Err(CoreError::Json(format!(
+                "the delegation chain names one principal twice ({})",
+                crate::grant_chain::REASON_DELEGATION_CYCLE
+            )));
+        }
+    }
     let has_chain = opts
         .delegation_chain
         .as_ref()
@@ -193,13 +321,17 @@ pub fn issuer_did(credential: &Value) -> Option<&str> {
     }
 }
 
-/// True when one proof is bound to `issuer`: its proofPurpose is
-/// "assertionMethod" and its verificationMethod names a key of the issuer's
-/// DID (see [`crate::verification_method::proof_method_names`]: a did:key
-/// issuer's Ed25519 proof names `#<mb>` or `#key-1`, otherwise the part
-/// before '#' equals the issuer DID). Applies to every member of a proof set.
+/// True when one proof is bound to `issuer`: the issuer is a DID
+/// ([`is_did`]), the proofPurpose is "assertionMethod" and the
+/// verificationMethod names a key of the issuer's DID (see
+/// [`crate::verification_method::proof_method_names`]: a did:key issuer's
+/// Ed25519 proof names `#<mb>` or `#key-1`, otherwise the part before '#'
+/// equals the issuer DID). Applies to every member of a proof set.
 pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
     crate::nesting::deep_guard!(false; proof);
+    if !is_did(issuer) {
+        return false;
+    }
     let Some(p) = proof.as_object() else {
         return false;
     };
@@ -210,6 +342,26 @@ pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
         Some(vm) if !vm.is_empty() => crate::verification_method::proof_method_names(p, issuer),
         _ => false,
     }
+}
+
+/// True when `credential` names a DID as its issuer ([`did_issuer`]) and
+/// every proof in `proofs` is bound to it ([`proof_bound_to_issuer`]). Both checks of a proof set
+/// ([`crate::hybrid`] and [`crate::proof_json`]) ask this one question, so
+/// every language gives the same answer.
+pub(crate) fn proofs_bound_to_issuer(credential: &Value, proofs: &[Value]) -> bool {
+    did_issuer(credential)
+        .is_some_and(|issuer| proofs.iter().all(|p| proof_bound_to_issuer(p, issuer)))
+}
+
+/// The credential's issuer when it is a DID ([`is_did`]), the only issuer
+/// the full check and the proof-set checks take.
+pub(crate) fn did_issuer(credential: &Value) -> Option<&str> {
+    issuer_did(credential).filter(|i| is_did(i))
+}
+
+/// True when `text` is a DID: "did:" and something after it.
+fn is_did(text: &str) -> bool {
+    text.starts_with("did:") && text.len() > 4
 }
 
 /// Refuse a credential whose `credentialSubject.vouchVersion` is missing or
@@ -249,11 +401,63 @@ pub fn check_intent_resource(credential: &Value) -> Result<()> {
     }
 }
 
+/// True when the credential's `@context` array names the Vouch Protocol
+/// context (Specification §5.3).
+pub fn names_vouch_context(credential: &Value) -> bool {
+    crate::nesting::deep_guard!(false; credential);
+    credential
+        .get("@context")
+        .and_then(Value::as_array)
+        .is_some_and(|c| c.iter().any(|x| x.as_str() == Some(VOUCH_CONTEXT_V1)))
+}
+
+/// The first REQUIRED subject field (Specification §5.4 and §5.4.1) that
+/// `subject` lacks, or None, for the credential presented to act on
+/// ([`SubjectRole::Leaf`]; see [`subject_fields_problem_as`]).
+pub fn subject_fields_problem(subject: &Value) -> Option<&'static str> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP); subject);
+    subject_fields_problem_as(subject, SubjectRole::Leaf)
+}
+
+/// The first REQUIRED subject field (Specification §5.4 and §5.4.1) that
+/// `subject` lacks when checked in `role`, or None: `id` is a DID, and the
+/// intent keeps the rules of [`intent_problem`].
+pub fn subject_fields_problem_as(subject: &Value, role: SubjectRole) -> Option<&'static str> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP); subject);
+    let id_ok = subject
+        .get("id")
+        .and_then(Value::as_str)
+        .is_some_and(is_did_text);
+    if !id_ok {
+        return Some("credentialSubject.id is missing or is not a DID");
+    }
+    let intent = subject.get("intent")?;
+    if let Some(problem) = intent_problem(intent, role) {
+        return Some(problem);
+    }
+    // A grant to the credential's own subject is a loop of one.
+    let (Some(id), Some(delegatee)) = (
+        subject.get("id").and_then(Value::as_str),
+        intent.get("delegatee").and_then(Value::as_str),
+    ) else {
+        return None;
+    };
+    crate::grant_chain::same_principal(id, delegatee)
+        .then_some(crate::grant_chain::REASON_DELEGATION_CYCLE)
+}
+
 /// Refuse a credential whose envelope is not a Vouch Credential: `@context` is
 /// an array starting with the VC 2.0 context, `type` is an array holding
 /// "VerifiableCredential" and "VouchCredential", and `credentialSubject` and
-/// its `intent` are objects.
+/// its `intent` are objects. Checked as the credential presented
+/// ([`SubjectRole::Leaf`]; see [`check_envelope_as`]).
 pub fn check_envelope(credential: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    check_envelope_as(credential, SubjectRole::Leaf)
+}
+
+/// [`check_envelope`] for a credential checked in `role`.
+pub fn check_envelope_as(credential: &Value, role: SubjectRole) -> Result<()> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let ctx_ok = credential
         .get("@context")
@@ -264,6 +468,11 @@ pub fn check_envelope(credential: &Value) -> Result<()> {
     if !ctx_ok {
         return Err(CoreError::Json(
             "the credential's @context must start with the VC 2.0 context".into(),
+        ));
+    }
+    if !names_vouch_context(credential) {
+        return Err(CoreError::Json(
+            "the credential's @context must include the Vouch Protocol context".into(),
         ));
     }
     let types_ok = credential
@@ -289,13 +498,18 @@ pub fn check_envelope(credential: &Value) -> Result<()> {
             "credentialSubject and its intent must be objects".into(),
         ));
     }
+    if let Some(problem) = subject_fields_problem_as(&credential["credentialSubject"], role) {
+        return Err(CoreError::Json(problem.into()));
+    }
     Ok(())
 }
 
 /// A proof's own fields, checked before any signature: type
 /// "DataIntegrityProof", a known cryptosuite, proofPurpose "assertionMethod",
 /// a verificationMethod of the issuer's DID, a non-empty proofValue, and a
-/// `created` (when present) in the time grammar. `Ok(false)` refuses the proof;
+/// `created` (when present) in the time grammar. A Vouch Credential's proofs
+/// (and its grants') must also carry `created` ([`proof_has_created`]); a
+/// status list, a W3C credential of its own, may leave it out. `Ok(false)` refuses the proof;
 /// `Err` is a malformed time.
 fn proof_fields_ok(proof: &Value, issuer: &str) -> Result<bool> {
     let Some(p) = proof.as_object() else {
@@ -330,6 +544,12 @@ fn proof_fields_ok(proof: &Value, issuer: &str) -> Result<bool> {
         }
     }
     Ok(true)
+}
+
+/// True when a proof carries `created`, REQUIRED on every proof of a Vouch
+/// Credential (Specification §5.5). Its form is checked by the proof rules.
+pub(crate) fn proof_has_created(proof: &Value) -> bool {
+    proof.get("created").is_some()
 }
 
 /// The replay key for a credential, the same in every language:
@@ -568,11 +788,17 @@ fn verify_with_selected_keys(
     if !credential.is_object() {
         return Err(CoreError::Json("credential must be an object".into()));
     }
-    check_envelope(credential)?;
+    check_envelope_as(credential, opts.credential_role)?;
+    if crate::grant_chain::grants_to_itself(credential) {
+        return Err(CoreError::Json(format!(
+            "the credential names its own issuer as the delegatee ({})",
+            crate::grant_chain::REASON_DELEGATION_CYCLE
+        )));
+    }
     check_vouch_version(credential)?;
     check_intent_resource(credential)?;
 
-    let issuer = issuer_did(credential).filter(|i| i.starts_with("did:") && i.len() > 4);
+    let issuer = did_issuer(credential);
     let proof_valid = match (issuer, credential.get("proof")) {
         (Some(issuer), Some(proof)) => {
             let members: Vec<&Value> = match proof {
@@ -581,7 +807,7 @@ fn verify_with_selected_keys(
             };
             let mut fields_ok = !members.is_empty();
             for m in &members {
-                fields_ok = fields_ok && proof_fields_ok(m, issuer)?;
+                fields_ok = fields_ok && proof_fields_ok(m, issuer)? && proof_has_created(m);
             }
             match ed25519_key {
                 Some(ed) => {
@@ -798,7 +1024,9 @@ pub fn verify_request_json(request: &Value) -> Result<Value> {
 /// against `logNow` when the request gives one, else against `clock`.
 ///
 /// Returns `{"proofValid", "timeValid", "chainValid", "valid",
-/// "chainReason", "grantVersionIds", "grantLogErrors"}`: the last two give,
+/// "chainReason", "chainLimit", "grantVersionIds", "grantLogErrors"}`
+/// (`chainLimit` is "size" or "depth" when `chainReason` is
+/// `verifier_budget_exceeded`, else null); the last two give,
 /// by DID, the latest versionId of each grant issuer's log the chain needed
 /// (remember it as the version seen) or why it was refused. Errors on a
 /// malformed request.
@@ -870,6 +1098,7 @@ pub fn verify_request_json_with_clock(
         "chainValid": r.chain_valid,
         "valid": r.is_valid(),
         "chainReason": chain_reason,
+        "chainLimit": crate::delegation::budget_limit(credential, chain_reason.as_deref(), &chain),
         "grantVersionIds": grant_versions,
         "grantLogErrors": grant_errors,
     }))
@@ -886,10 +1115,15 @@ fn proof_shape_verifies(
     opts: &crate::delegation::ChainOptions,
 ) -> Result<bool> {
     use crate::hybrid::Suite;
-    let required = crate::hybrid::Required {
+    let mut required = crate::hybrid::Required {
         post_quantum: issuer_requires.post_quantum || opts.require_pq,
         ..issuer_requires
     };
+    // The verifier's requireSuites setting holds for the credential itself,
+    // as it does for every grant of its chain.
+    for suite in opts.require_suites {
+        required = required.with(*suite);
+    }
     match proof {
         // One proof object is an eddsa-jcs-2022 proof or nothing: a
         // post-quantum proof needs its eddsa-jcs-2022 partner in a set, and
@@ -1342,7 +1576,8 @@ mod tests {
             &BuildProofOptions::new("agent.example.com#key-1", "2026-04-26T10:00:00Z"),
         )
         .unwrap();
-        assert!(!verify(&signed, &pk(), NOW, 30).unwrap().proof_valid);
+        // (Its subject id is not a DID either, so the envelope refuses it.)
+        assert!(verify(&signed, &pk(), NOW, 30).map_or(true, |r| !r.proof_valid));
         // A malformed proof.created is refused.
         let mut c = ok.clone();
         c["proof"]["created"] = json!("yesterday");

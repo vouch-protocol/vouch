@@ -5,7 +5,7 @@ Time-decay trust answers how long ago trust was established. That is not enough
 for a treasury agent whose mandate can be suspended seconds after a valid
 credential is issued. An authority publishes a signed state carrying a counter
 that only goes up. Once a verifier has seen a newer counter, the same time-valid
-session voucher minted under the old one is refused for a high-consequence
+live pass minted under the old one is refused for a high-consequence
 action, even though its decayed trust still passes.
 
 Run:
@@ -25,10 +25,10 @@ from vouch.status.list import (
     CONSEQUENCE_SENSITIVE,
 )
 from vouch.guard import AuthorityFacts, Call, Guard
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.policy import Policy
 from vouch.heartbeat.trust import compute_trust_at
-from vouch.credential import build_session_voucher, sign_session_voucher
+from vouch.credential import build_live_pass, sign_live_pass
 
 INTENT = {
     "action": "transfer_funds",
@@ -37,28 +37,26 @@ INTENT = {
 }
 
 
-def check_call(credential, voucher, validator, tier, threshold, last_seen_epoch, agent_key):
-    """The bank's guard: the agent and the validator's key are pinned, a
-    voucher must come with the call, and the authority state is checked for
-    the tier (keys pinned, so nothing is fetched). The bank knows the voucher was minted under epoch 5."""
+def check_call(credential, live_pass, vitals, tier, threshold, last_seen_epoch, agent_key):
+    """The bank's guard: the agent and the vitals service's key are pinned, a
+    live pass must come with the call, and the authority state is checked for
+    the tier (keys pinned, so nothing is fetched). The bank knows the live pass was minted under epoch 5."""
     agent = credential["issuer"]
     policy = Policy.from_dict(
         {
             "version": 1,
             "target": INTENT["target"],
-            "trust": {
-                "keys": {agent: agent_key, validator.did: validator.get_public_key_multikey()}
-            },
+            "trust": {"keys": {agent: agent_key, vitals.did: vitals.get_public_key_multikey()}},
             "checks": {"revocation": False},
             "freshness": {"tiers": {tier: {"requireSession": True, "trustThreshold": threshold}}},
-            "heartbeat": {"trustedValidators": [validator.did]},
+            "heartbeat": {"vitals": [vitals.did]},
             "rules": [{"did": agent, "allow": [{"action": "*", "resource": "**"}]}],
         },
         env={},
     )
-    facts = AuthorityFacts(last_seen_epoch=last_seen_epoch, voucher_epoch=5)
-    guard = Guard(policy, replay_store=MemoryNonceTracker(), authority_source=lambda iss, v: facts)
-    call = Call(INTENT["action"], INTENT["resource"], tier=tier, session_voucher=voucher)
+    facts = AuthorityFacts(last_seen_epoch=last_seen_epoch, live_pass_epoch=5)
+    guard = Guard(policy, replay_store=MemoryReplayStore(), authority_source=lambda iss, v: facts)
+    call = Call(INTENT["action"], INTENT["resource"], tier=tier, live_pass=live_pass)
     return guard.check(credential, call)
 
 
@@ -68,16 +66,16 @@ def main() -> None:
     signer = Signer(private_key=agent.private_key_jwk, did=agent.did)
     credential = signer.sign(intent=INTENT, valid_seconds=300)
 
-    # The agent holds a voucher minted under authority epoch 5. It stays
+    # The agent holds a live pass minted under authority epoch 5. It stays
     # time-valid for the whole demo; only the authority's state moves.
-    # The voucher is signed by the validator that issued it; the verifier
+    # The live pass is signed by the vitals service that issued it; the verifier
     # checks that proof before it trusts the decayed trust value.
-    validator_id = generate_identity(domain="validator.example.com")
-    validator = Signer(private_key=validator_id.private_key_jwk, did=validator_id.did)
-    voucher = sign_session_voucher(
-        build_session_voucher(
+    vitals_id = generate_identity(domain="vitals.example.com")
+    vitals = Signer(private_key=vitals_id.private_key_jwk, did=vitals_id.did)
+    live_pass = sign_live_pass(
+        build_live_pass(
             subject_did=agent.did,
-            validator_dids=[validator.did],
+            vitals_dids=[vitals.did],
             decay_lambda=0.001,
             initial_trust=1.0,
             max_ttl_seconds=3600,
@@ -85,22 +83,22 @@ def main() -> None:
             valid_seconds=300,
             authority_epoch=5,
         ),
-        validator,
+        vitals,
     )
-    print("voucher minted under authorityEpoch 5, time-valid throughout")
+    print("live pass minted under authorityEpoch 5, time-valid throughout")
 
     # Nothing has happened yet. The verifier has seen epoch 5 too.
     v = check_call(
         credential,
-        voucher,
-        validator,
+        live_pass,
+        vitals,
         CONSEQUENCE_SENSITIVE,
         0.9,
         5,
         signer.get_public_key_multikey(),
     )
     print(f"\nbefore the fraud signal, transfer accepted? {'yes' if v.allowed else 'no'}")
-    print(f"  decayed trust {compute_trust_at(voucher):.4f} · {v.note or 'authority fresh'}")
+    print(f"  decayed trust {compute_trust_at(live_pass):.4f} · {v.note or 'authority fresh'}")
 
     # A fraud signal fires. The treasury publishes a suspended state, which
     # bumps the counter to 6, and signs it with its own key.
@@ -111,25 +109,25 @@ def main() -> None:
         f"\nauthority publishes epoch {passport.authority_epoch} · {passport.status} (verified: {ok})"
     )
 
-    # The SAME voucher, still time-valid, is now refused for the transfer.
+    # The SAME live pass, still time-valid, is now refused for the transfer.
     v = check_call(
         credential,
-        voucher,
-        validator,
+        live_pass,
+        vitals,
         CONSEQUENCE_SENSITIVE,
         0.9,
         passport.authority_epoch,
         signer.get_public_key_multikey(),
     )
     print(f"\nafter the fraud signal, transfer accepted? {'yes' if v.allowed else 'no'}")
-    print(f"  decayed trust {compute_trust_at(voucher):.4f} still passes")
+    print(f"  decayed trust {compute_trust_at(live_pass):.4f} still passes")
     print(f"  refused by the state gate: {v.note}")
 
     # A routine read is unaffected: it never depended on authority state.
     v = check_call(
         credential,
-        voucher,
-        validator,
+        live_pass,
+        vitals,
         CONSEQUENCE_ROUTINE,
         0.5,
         passport.authority_epoch,
@@ -141,14 +139,14 @@ def main() -> None:
     # quorum co-sign read at the moment of the action.
     verdict = evaluate_authority_freshness(
         tier=CONSEQUENCE_CRITICAL,
-        voucher_epoch=5,
+        live_pass_epoch=5,
         last_seen_epoch=5,
         live_cosign_ok=None,
     )
     print(f"\ncritical action without a live co-sign: {verdict.reason}")
     verdict = evaluate_authority_freshness(
         tier=CONSEQUENCE_CRITICAL,
-        voucher_epoch=5,
+        live_pass_epoch=5,
         last_seen_epoch=5,
         live_cosign_ok=True,
     )

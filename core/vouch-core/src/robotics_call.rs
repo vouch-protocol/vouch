@@ -63,6 +63,31 @@ fn history_arg(req: &Value) -> Result<Option<String>> {
         )),
     }
 }
+/// Refuse a request member the facade does not read (`now` is read by every
+/// facade). A misspelt optional member, such as a pin on the robot or the
+/// issuer, would otherwise be skipped and the check would run without it.
+fn only_keys(req: &Value, known: &[&str]) -> Result<()> {
+    let o = match req.as_object() {
+        Some(o) => o,
+        None => return Ok(()),
+    };
+    let mut unknown: Vec<&String> = o
+        .keys()
+        .filter(|k| k.as_str() != "now" && !known.contains(&k.as_str()))
+        .collect();
+    unknown.sort();
+    match unknown.first() {
+        None => Ok(()),
+        Some(k) => Err(CoreError::Json(format!(
+            "unknown request member {k:?}; this call reads {}",
+            if known.is_empty() {
+                "only now".to_string()
+            } else {
+                format!("{} and now", known.join(", "))
+            }
+        ))),
+    }
+}
 fn opt_str_arg(req: &Value, k: &str) -> Result<Option<String>> {
     match field(req, k) {
         None => Ok(None),
@@ -114,6 +139,7 @@ pub const NAMES: &[&str] = &[
     "verify_provenance_attestation",
     "build_physical_scope_credential",
     "check_physical_action",
+    "verify_physical_scope_credential",
     "check_physical_action_scope",
     "attenuates",
     "build_hello",
@@ -270,6 +296,7 @@ pub const NAMES: &[&str] = &[
     "region_attenuates",
     "build_geoscoped_grant",
     "verify_geoscoped_grant",
+    "verify_geoscoped_sub_grant",
     "geoscope_permits",
     "build_range_observation",
     "verify_range_observation",
@@ -374,8 +401,8 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
         )));
     }
     crate::nesting::check_text(request_json.as_bytes())?;
-    let req_value: Value =
-        serde_json::from_str(request_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
+    let req_value: Value = crate::authority_state::parse_json_no_duplicates(request_json)
+        .map_err(|e| CoreError::Json(format!("json: {e}")))?;
     if !req_value.is_object() {
         return Err(CoreError::Json("the request must be a JSON object".into()));
     }
@@ -388,11 +415,16 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
     let _ = (&now, &limits);
     match name {
         "mint_robot_identity" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::mint_robot_identity(&robot_seed, &params_json)
         }
         "verify_robot_identity" => {
+            only_keys(
+                req,
+                &["credential", "robotPub", "issuerDid", "hardwareRootMb"],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let robot_pub = bytes_arg(req, "robotPub")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
@@ -406,15 +438,18 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "config_hash" => {
+            only_keys(req, &["config"])?;
             let config_json = json_arg(req, "config")?;
             Ok(Value::String(rj::config_hash(&config_json)?).to_string())
         }
         "build_provenance_attestation" => {
+            only_keys(req, &["signerSeed", "params"])?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_provenance_attestation(&signer_seed, &params_json)
         }
         "verify_provenance_attestation" => {
+            only_keys(req, &["attestation", "publicKey", "config", "issuerDid"])?;
             let attestation_json = json_arg(req, "attestation")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let config_json = opt_json_arg(req, "config")?;
@@ -428,11 +463,22 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "build_physical_scope_credential" => {
+            only_keys(req, &["signerSeed", "params"])?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_physical_scope_credential(&signer_seed, &params_json)
         }
         "check_physical_action" => {
+            only_keys(
+                req,
+                &[
+                    "scopeCredential",
+                    "action",
+                    "publicKey",
+                    "issuerDid",
+                    "robotDid",
+                ],
+            )?;
             let scope_credential_json = json_arg(req, "scopeCredential")?;
             let action_json = json_arg(req, "action")?;
             let public_key = bytes_arg(req, "publicKey")?;
@@ -447,22 +493,43 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
                 &now,
             )
         }
+        "verify_physical_scope_credential" => {
+            only_keys(req, &["credential", "publicKey", "issuerDid", "subjectDid"])?;
+            let credential_json = json_arg(req, "credential")?;
+            let public_key = bytes_arg(req, "publicKey")?;
+            let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let subject_did = opt_str_arg(req, "subjectDid")?;
+            rj::verify_physical_scope_credential(
+                &credential_json,
+                &public_key,
+                issuer_did.as_deref(),
+                subject_did.as_deref(),
+                &now,
+            )
+        }
         "check_physical_action_scope" => {
+            only_keys(req, &["scope", "action"])?;
             let scope_json = json_arg(req, "scope")?;
             let action_json = json_arg(req, "action")?;
             rj::check_physical_action_scope(&scope_json, &action_json)
         }
         "attenuates" => {
+            only_keys(req, &["parent", "child"])?;
             let parent_json = json_arg(req, "parent")?;
             let child_json = json_arg(req, "child")?;
             Ok(Value::Bool(rj::attenuates(&parent_json, &child_json)?).to_string())
         }
         "build_hello" => {
+            only_keys(req, &["signerSeed", "params"])?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_hello(&signer_seed, &params_json)
         }
         "build_accept" => {
+            only_keys(
+                req,
+                &["signerSeed", "hello", "helloPublicKey", "policy", "params"],
+            )?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let hello_json = json_arg(req, "hello")?;
             let hello_public_key = bytes_arg(req, "helloPublicKey")?;
@@ -477,6 +544,17 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "verify_accept" => {
+            only_keys(
+                req,
+                &[
+                    "accept",
+                    "acceptPublicKey",
+                    "hello",
+                    "expectedNonce",
+                    "policy",
+                    "responderDid",
+                ],
+            )?;
             let accept_json = json_arg(req, "accept")?;
             let accept_public_key = bytes_arg(req, "acceptPublicKey")?;
             let hello_json = json_arg(req, "hello")?;
@@ -494,6 +572,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "build_confirm" => {
+            only_keys(req, &["signerSeed", "fromDid", "session", "created"])?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let from_did = str_arg(req, "fromDid")?;
             let session_json = json_arg(req, "session")?;
@@ -501,6 +580,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_confirm(&signer_seed, &from_did, &session_json, &created)
         }
         "verify_confirm" => {
+            only_keys(
+                req,
+                &["confirm", "confirmPublicKey", "accept", "initiatorDid"],
+            )?;
             let confirm_json = json_arg(req, "confirm")?;
             let confirm_public_key = bytes_arg(req, "confirmPublicKey")?;
             let accept_json = json_arg(req, "accept")?;
@@ -514,8 +597,15 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )?)
             .to_string())
         }
-        "genesis_prev_hash" => Ok(Value::String(rj::genesis_prev_hash()).to_string()),
+        "genesis_prev_hash" => {
+            only_keys(req, &[])?;
+            Ok(Value::String(rj::genesis_prev_hash()).to_string())
+        }
         "blackbox_append_entry" => {
+            only_keys(
+                req,
+                &["key", "seq", "event", "payload", "timestamp", "prevHash"],
+            )?;
             let key = bytes_arg(req, "key")?;
             let seq = u64_arg(req, "seq")?;
             let event = str_arg(req, "event")?;
@@ -525,22 +615,29 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::blackbox_append_entry(&key, seq, &event, &payload_json, &timestamp, &prev_hash)
         }
         "blackbox_open_entry" => {
+            only_keys(req, &["entry", "key"])?;
             let entry_json = json_arg(req, "entry")?;
             let key = bytes_arg(req, "key")?;
             rj::blackbox_open_entry(&entry_json, &key)
         }
         "verify_blackbox_chain" => {
+            only_keys(req, &["entries", "genesisPrevHash"])?;
             let entries_json = json_arg(req, "entries")?;
             let genesis_prev_hash = opt_str_arg(req, "genesisPrevHash")?;
             drop(req_value);
             rj::verify_blackbox_chain_with(&entries_json, genesis_prev_hash.as_deref(), limits)
         }
         "build_killswitch_credential" => {
+            only_keys(req, &["authoritySeed", "params"])?;
             let authority_seed = bytes_arg(req, "authoritySeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_killswitch_credential(&authority_seed, &params_json)
         }
         "verify_killswitch_credential" => {
+            only_keys(
+                req,
+                &["credential", "publicKey", "trustedAuthorities", "issuerDid"],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let trusted_authorities_json = opt_json_arg(req, "trustedAuthorities")?;
@@ -554,6 +651,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "verify_blackbox_head" => {
+            only_keys(req, &["params", "robotPub", "issuerDid"])?;
             let params_json = json_arg(req, "params")?;
             let robot_pub = bytes_arg(req, "robotPub")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
@@ -567,16 +665,19 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "build_blackbox_head" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_blackbox_head(&robot_seed, &params_json)
         }
         "build_safety_evidence" => {
+            only_keys(req, &["signerSeed", "params"])?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_safety_evidence(&signer_seed, &params_json)
         }
         "verify_safety_evidence" => {
+            only_keys(req, &["credential", "robotPub", "entries", "issuerDid"])?;
             let credential_json = json_arg(req, "credential")?;
             let robot_pub = bytes_arg(req, "robotPub")?;
             let entries_json = opt_json_arg(req, "entries")?.unwrap_or_else(|| "null".into());
@@ -590,44 +691,53 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "build_passport" => {
+            only_keys(req, &["signerSeed", "params"])?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_passport(&signer_seed, &params_json)
         }
         "encode_passport" => {
+            only_keys(req, &["passport"])?;
             let passport_json = json_arg(req, "passport")?;
             Ok(Value::String(rj::encode_passport(&passport_json)?).to_string())
         }
         "decode_passport" => {
+            only_keys(req, &["uri"])?;
             let uri = str_arg(req, "uri")?;
             rj::decode_passport(&uri)
         }
         "verify_passport" => {
+            only_keys(req, &["passport", "publicKey", "issuerDid"])?;
             let passport_json = json_arg(req, "passport")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             rj::verify_passport(&passport_json, &public_key, &now, issuer_did.as_deref())
         }
         "verify_passport_uri" => {
+            only_keys(req, &["uri", "publicKey", "issuerDid"])?;
             let uri = str_arg(req, "uri")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             rj::verify_passport_uri(&uri, &public_key, &now, issuer_did.as_deref())
         }
         "motion_digest" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::motion_digest(&params_json)
         }
         "validate_motion_digest" => {
+            only_keys(req, &["digest"])?;
             let digest_json = json_arg(req, "digest")?;
             Ok(Value::Bool(rj::validate_motion_digest(&digest_json)?).to_string())
         }
         "build_robot_heartbeat" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_robot_heartbeat(&robot_seed, &params_json)
         }
         "verify_robot_heartbeat" => {
+            only_keys(req, &["credential", "robotPublicKey", "issuerDid"])?;
             let credential_json = json_arg(req, "credential")?;
             let robot_public_key = bytes_arg(req, "robotPublicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
@@ -639,6 +749,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "is_live" => {
+            only_keys(req, &["credential", "intervalSeconds", "graceIntervals"])?;
             let credential_json = json_arg(req, "credential")?;
             let interval_seconds = opt_i64_arg(req, "intervalSeconds")?;
             let grace_intervals = i64_arg(req, "graceIntervals")?;
@@ -651,6 +762,15 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             .to_string())
         }
         "build_status_list_entry" => {
+            only_keys(
+                req,
+                &[
+                    "statusListCredential",
+                    "statusListIndex",
+                    "statusPurpose",
+                    "entryId",
+                ],
+            )?;
             let status_list_credential = str_arg(req, "statusListCredential")?;
             let status_list_index = i64_arg(req, "statusListIndex")?;
             let status_purpose = str_arg(req, "statusPurpose")?;
@@ -663,12 +783,17 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "attach_credential_status" => {
+            only_keys(req, &["credential", "signerSeed", "params"])?;
             let credential_json = json_arg(req, "credential")?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::attach_credential_status(&credential_json, &signer_seed, &params_json)
         }
         "check_credential_status" => {
+            only_keys(
+                req,
+                &["credential", "statusListCredential", "statusPurpose"],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let status_list_credential_json = json_arg(req, "statusListCredential")?;
             let status_purpose = str_arg(req, "statusPurpose")?;
@@ -680,26 +805,31 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             .to_string())
         }
         "safety_append_entry" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::safety_append_entry(&params_json)
         }
         "verify_safety_log" => {
+            only_keys(req, &["entries", "genesisPrevHash"])?;
             let entries_json = json_arg(req, "entries")?;
             let genesis_prev_hash = opt_str_arg(req, "genesisPrevHash")?;
             drop(req_value);
             rj::verify_safety_log_with(&entries_json, genesis_prev_hash.as_deref(), limits)
         }
         "summarize_entries" => {
+            only_keys(req, &["entries", "head"])?;
             let entries_json = json_arg(req, "entries")?;
             let head = opt_str_arg(req, "head")?;
             rj::summarize_entries(&entries_json, head.as_deref())
         }
         "build_safety_record" => {
+            only_keys(req, &["signerSeed", "params"])?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_safety_record(&signer_seed, &params_json)
         }
         "verify_safety_record" => {
+            only_keys(req, &["credential", "publicKey", "entries", "issuerDid"])?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let entries_json = opt_json_arg(req, "entries")?;
@@ -713,25 +843,30 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "hash_frame" => {
+            only_keys(req, &["frame"])?;
             let frame = bytes_arg(req, "frame")?;
             Ok(Value::String(rj::hash_frame(&frame)).to_string())
         }
         "perception_record_entry" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::perception_record_entry(&params_json)
         }
         "verify_perception_log" => {
+            only_keys(req, &["entries", "genesisPrevHash"])?;
             let entries_json = json_arg(req, "entries")?;
             let genesis_prev_hash = opt_str_arg(req, "genesisPrevHash")?;
             drop(req_value);
             rj::verify_perception_log_with(&entries_json, genesis_prev_hash.as_deref(), limits)
         }
         "build_perception_attestation" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_perception_attestation(&robot_seed, &params_json)
         }
         "verify_perception_attestation" => {
+            only_keys(req, &["credential", "publicKey", "frameMb", "issuerDid"])?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let frame_mb = opt_str_arg(req, "frameMb")?;
@@ -745,17 +880,29 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "verify_perception_segment" => {
+            only_keys(req, &["params", "publicKey", "issuerDid"])?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             rj::verify_perception_segment(&params_json, &public_key, issuer_did.as_deref(), &now)
         }
         "build_delegation_lease" => {
+            only_keys(req, &["signerSeed", "params"])?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_delegation_lease(&signer_seed, &params_json)
         }
         "verify_delegation_lease" => {
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "publicKey",
+                    "parentScope",
+                    "issuerDid",
+                    "expectedRobot",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let parent_scope_json = opt_json_arg(req, "parentScope")?;
@@ -771,28 +918,34 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "verify_lease_chain" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_lease_chain(&params_json, &now)
         }
         "lease_permits" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             Ok(Value::Bool(rj::lease_permits(&params_json, &now)?).to_string())
         }
         "build_action_approval" => {
+            only_keys(req, &["approverSeed", "params"])?;
             let approver_seed = bytes_arg(req, "approverSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_action_approval(&approver_seed, &params_json)
         }
         "verify_action_authorization" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_action_authorization(&params_json, &now)
         }
         "build_ownership_transfer" => {
+            only_keys(req, &["currentOwnerSeed", "params"])?;
             let current_owner_seed = bytes_arg(req, "currentOwnerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_ownership_transfer(&current_owner_seed, &params_json)
         }
         "verify_ownership_transfer" => {
+            only_keys(req, &["credential", "publicKey", "issuerDid", "robotDid"])?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
@@ -806,20 +959,24 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "verify_custody_chain" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_custody_chain(&params_json, &now)
         }
         "build_custody_head" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_custody_head(&robot_seed, &params_json, &now)
         }
         "build_key_rotation" => {
+            only_keys(req, &["oldKeySeed", "params"])?;
             let old_key_seed = bytes_arg(req, "oldKeySeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_key_rotation(&old_key_seed, &params_json)
         }
         "verify_key_rotation" => {
+            only_keys(req, &["credential", "oldPublicKey", "robotDid"])?;
             let credential_json = json_arg(req, "credential")?;
             let old_public_key = bytes_arg(req, "oldPublicKey")?;
             let robot_did = opt_str_arg(req, "robotDid")?;
@@ -831,15 +988,21 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "verify_key_history" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_key_history(&params_json, &now)
         }
         "build_decommission" => {
+            only_keys(req, &["signerSeed", "params"])?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_decommission(&signer_seed, &params_json)
         }
         "verify_decommission" => {
+            only_keys(
+                req,
+                &["credential", "publicKey", "trustedAuthorities", "issuerDid"],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let trusted_authorities_json = opt_json_arg(req, "trustedAuthorities")?;
@@ -853,20 +1016,24 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "check_conformance" => {
+            only_keys(req, &["credentials", "profileId"])?;
             let credentials_json = json_arg(req, "credentials")?;
             let profile_id = str_arg(req, "profileId")?;
             rj::check_conformance(&credentials_json, &profile_id)
         }
         "report_digest" => {
+            only_keys(req, &["report"])?;
             let report_json = json_arg(req, "report")?;
             Ok(Value::String(rj::report_digest(&report_json)?).to_string())
         }
         "build_conformance_attestation" => {
+            only_keys(req, &["signerSeed", "params"])?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_conformance_attestation(&signer_seed, &params_json)
         }
         "verify_conformance_attestation" => {
+            only_keys(req, &["credential", "publicKey", "issuerDid"])?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
@@ -878,6 +1045,16 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "sign_pq" => {
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "ed25519Seed",
+                    "mldsaSecret",
+                    "mldsaPublic",
+                    "created",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let ed25519_seed = bytes_arg(req, "ed25519Seed")?;
             let mldsa_secret = bytes_arg(req, "mldsaSecret")?;
@@ -892,10 +1069,12 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "is_pq" => {
+            only_keys(req, &["credential"])?;
             let credential_json = json_arg(req, "credential")?;
             Ok(Value::Bool(rj::is_pq(&credential_json)?).to_string())
         }
         "verify_pq" => {
+            only_keys(req, &["credential", "ed25519Public", "mldsa44Public"])?;
             let credential_json = json_arg(req, "credential")?;
             let ed25519_public = bytes_arg(req, "ed25519Public")?;
             let mldsa44_public = bytes_arg(req, "mldsa44Public")?;
@@ -907,6 +1086,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             .to_string())
         }
         "verify_robot_credential" => {
+            only_keys(
+                req,
+                &["credential", "ed25519Public", "mldsa44Public", "issuerDid"],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let ed25519_public = bytes_arg(req, "ed25519Public")?;
             let mldsa44_public = opt_bytes_arg(req, "mldsa44Public")?;
@@ -921,6 +1104,16 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             .to_string())
         }
         "migrate_to_pq" => {
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "ed25519Seed",
+                    "mldsaSecret",
+                    "mldsaPublic",
+                    "created",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let ed25519_seed = bytes_arg(req, "ed25519Seed")?;
             let mldsa_secret = bytes_arg(req, "mldsaSecret")?;
@@ -935,11 +1128,13 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "build_embodiment" => {
+            only_keys(req, &["agentSeed", "params"])?;
             let agent_seed = bytes_arg(req, "agentSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_embodiment(&agent_seed, &params_json)
         }
         "verify_embodiment" => {
+            only_keys(req, &["credential", "agentPublicKey", "issuerDid"])?;
             let credential_json = json_arg(req, "credential")?;
             let agent_public_key = bytes_arg(req, "agentPublicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
@@ -951,26 +1146,31 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "verify_continuity_chain" => {
+            only_keys(req, &["params", "agentPublicKey"])?;
             let params_json = json_arg(req, "params")?;
             let agent_public_key = bytes_arg(req, "agentPublicKey")?;
             rj::verify_continuity_chain(&params_json, &agent_public_key, &now)
         }
         "check_no_fork" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             drop(req_value);
             rj::check_no_fork_with(&params_json, limits)
         }
         "build_handoff" => {
+            only_keys(req, &["receiverSeed", "params"])?;
             let receiver_seed = bytes_arg(req, "receiverSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_handoff(&receiver_seed, &params_json)
         }
         "build_release" => {
+            only_keys(req, &["releaserSeed", "params"])?;
             let releaser_seed = bytes_arg(req, "releaserSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_release(&releaser_seed, &params_json)
         }
         "verify_handoff" => {
+            only_keys(req, &["credential", "receiverPublicKey", "issuerDid"])?;
             let credential_json = json_arg(req, "credential")?;
             let receiver_public_key = bytes_arg(req, "receiverPublicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
@@ -982,56 +1182,71 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "verify_handoff_chain" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_handoff_chain(&params_json, &now)
         }
         "holder_at" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::holder_at(&params_json)
         }
         "locate_condition_change" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::locate_condition_change(&params_json)
         }
         "build_access_grant" => {
+            only_keys(req, &["operatorSeed", "params"])?;
             let operator_seed = bytes_arg(req, "operatorSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_access_grant(&operator_seed, &params_json)
         }
         "verify_access_grant" => {
+            only_keys(req, &["credential", "operatorPublicKey"])?;
             let credential_json = json_arg(req, "credential")?;
             let operator_public_key = bytes_arg(req, "operatorPublicKey")?;
             rj::verify_access_grant(&credential_json, &operator_public_key, &now)
         }
         "build_access_request" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_access_request(&robot_seed, &params_json)
         }
         "authorize_access" => {
+            only_keys(req, &["params", "operatorPublicKey", "robotPublicKey"])?;
             let params_json = json_arg(req, "params")?;
             let operator_public_key = bytes_arg(req, "operatorPublicKey")?;
             let robot_public_key = bytes_arg(req, "robotPublicKey")?;
             rj::authorize_access(&params_json, &operator_public_key, &robot_public_key, &now)
         }
         "attenuates_grant" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::attenuates_grant(&params_json)
         }
         "fusion_inputs_digest" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             Ok(Value::String(rj::fusion_inputs_digest(&params_json)?).to_string())
         }
         "hash_fused_output" => {
+            only_keys(req, &["output"])?;
             let output = bytes_arg(req, "output")?;
             Ok(Value::String(rj::hash_fused_output(&output)).to_string())
         }
         "build_fused_attestation" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_fused_attestation(&robot_seed, &params_json)
         }
         "verify_fused_attestation" => {
+            only_keys(
+                req,
+                &["credential", "publicKey", "fusedOutputMb", "issuerDid"],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let fused_output_mb = opt_str_arg(req, "fusedOutputMb")?;
@@ -1045,583 +1260,730 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "verify_fusion_inputs" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_fusion_inputs(&params_json)
         }
         "build_wear_attestation" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_wear_attestation(&robot_seed, &params_json)
         }
         "verify_wear_attestation" => {
+            only_keys(req, &["credential", "publicKey", "issuerDid"])?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             rj::verify_wear_attestation(&credential_json, &public_key, issuer_did.as_deref(), &now)
         }
         "verify_wear_chain" => {
+            only_keys(req, &["params", "publicKey"])?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             rj::verify_wear_chain(&params_json, &public_key, &now)
         }
         "attenuate_for_wear" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::attenuate_for_wear(&params_json)
         }
         "hash_capture" => {
+            only_keys(req, &["capture"])?;
             let capture = bytes_arg(req, "capture")?;
             Ok(Value::String(rj::hash_capture(&capture)).to_string())
         }
         "build_consent_token" => {
+            only_keys(req, &["bystanderSeed", "params"])?;
             let bystander_seed = bytes_arg(req, "bystanderSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_consent_token(&bystander_seed, &params_json)
         }
         "verify_consent_token" => {
+            only_keys(req, &["params", "bystanderPublicKey"])?;
             let params_json = json_arg(req, "params")?;
             let bystander_public_key = bytes_arg(req, "bystanderPublicKey")?;
             rj::verify_consent_token(&params_json, &bystander_public_key, &now)
         }
         "build_consent_evidence" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_consent_evidence(&robot_seed, &params_json)
         }
         "verify_consent_evidence" => {
+            only_keys(req, &["params", "robotPublicKey"])?;
             let params_json = json_arg(req, "params")?;
             let robot_public_key = bytes_arg(req, "robotPublicKey")?;
             rj::verify_consent_evidence(&params_json, &robot_public_key, &now)
         }
         "build_odd_credential" => {
+            only_keys(req, &["operatorSeed", "params"])?;
             let operator_seed = bytes_arg(req, "operatorSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_odd_credential(&operator_seed, &params_json)
         }
         "verify_odd_credential" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_odd_credential(&params_json, &now)
         }
         "check_in_domain" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::check_in_domain(&params_json)
         }
         "build_odd_conformance" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_odd_conformance(&robot_seed, &params_json)
         }
         "verify_odd_conformance" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_odd_conformance(&params_json, &now)
         }
         "build_human_handover" => {
+            only_keys(req, &["robotSeed", "params"])?;
             let robot_seed = bytes_arg(req, "robotSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_human_handover(&robot_seed, &params_json)
         }
         "verify_human_handover" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_human_handover(&params_json, &now)
         }
         "build_handover_ack" => {
+            only_keys(req, &["recipientSeed", "params"])?;
             let recipient_seed = bytes_arg(req, "recipientSeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_handover_ack(&recipient_seed, &params_json)
         }
         "verify_handover_ack" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_handover_ack(&params_json, &now)
         }
         "build_validity_root" => {
+            only_keys(req, &["authoritySeed", "params"])?;
             let authority_seed = bytes_arg(req, "authoritySeed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_validity_root(&authority_seed, &params_json)
         }
         "build_validity_witness" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::build_validity_witness(&params_json)
         }
         "verify_validity_witness" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_validity_witness(&params_json, &now)
         }
         "evaluate_snapshot_freshness" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::evaluate_snapshot_freshness(&params_json, &now)
         }
         "check_credential_status_signed" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::check_credential_status_signed(&params_json, &now)
         }
         "verify_passport_summary" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_passport_summary(&params_json, &now)
         }
         "build_swarm_membership" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_swarm_membership(&seed, &params_json)
         }
         "verify_swarm_membership" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_swarm_membership(&params_json, &now)
         }
         "build_collective_action" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_collective_action(&seed, &params_json)
         }
         "verify_collective_action" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_collective_action(&params_json, &now)
         }
         "build_control_handoff" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_control_handoff(&seed, &params_json)
         }
         "verify_control_handoff" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_control_handoff(&params_json, &now)
         }
         "verify_control_chain" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_control_chain(&params_json, &now)
         }
         "controller_at" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::controller_at(&params_json)
         }
         "check_control_continuity" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::check_control_continuity(&params_json)
         }
         "sparse_merkle_root" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::sparse_merkle_root(&params_json, &now)
         }
         "build_non_revocation_proof" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::build_non_revocation_proof(&params_json, &now)
         }
         "verify_non_revocation_proof" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_non_revocation_proof(&params_json, &now)
         }
         "build_revocation_accumulator_root" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_revocation_accumulator_root(&seed, &params_json, &now)
         }
         "build_conditional_revocation" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_conditional_revocation(&seed, &params_json, &now)
         }
         "build_revocation_renewal" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_revocation_renewal(&seed, &params_json, &now)
         }
         "verify_conditional_revocation" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_conditional_revocation(&params_json, &now)
         }
         "conditional_revocation_active" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::conditional_revocation_active(&params_json, &now)
         }
         "verify_non_revocation" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_non_revocation(&params_json, &now)
         }
         "bind_credential_to_bundle" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::bind_credential_to_bundle(&seed, &params_json, &now)
         }
         "build_custody_transfer" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_custody_transfer(&seed, &params_json, &now)
         }
         "verify_bundle_trust" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_bundle_trust(&params_json, &now)
         }
         "verify_custody_transfer" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_custody_transfer(&params_json, &now)
         }
         "custody_chain_ok" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::custody_chain_ok(&params_json, &now)
         }
         "build_time_quality_attestation" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_time_quality_attestation(&seed, &params_json, &now)
         }
         "verify_time_quality_attestation" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_time_quality_attestation(&params_json, &now)
         }
         "time_quality_permits" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::time_quality_permits(&params_json, &now)
         }
         "schedule_problem" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::schedule_problem(&params_json, &now)
         }
         "build_autonomy_schedule" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_autonomy_schedule(&seed, &params_json, &now)
         }
         "verify_autonomy_schedule" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_autonomy_schedule(&params_json, &now)
         }
         "select_envelope" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::select_envelope(&params_json, &now)
         }
         "autonomy_permits" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::autonomy_permits(&params_json, &now)
         }
         "integrity_attestation_hash" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::integrity_attestation_hash(&params_json, &now)
         }
         "build_integrity_risk_attestation" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_integrity_risk_attestation(&seed, &params_json, &now)
         }
         "verify_integrity_risk_attestation" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_integrity_risk_attestation(&params_json, &now)
         }
         "verify_integrity_chain" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_integrity_chain(&params_json, &now)
         }
         "integrity_authority_level" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::integrity_authority_level(&params_json, &now)
         }
         "build_freshness_token" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_freshness_token(&seed, &params_json, &now)
         }
         "verify_freshness_token" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_freshness_token(&params_json, &now)
         }
         "epoch_gap_budget" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::epoch_gap_budget(&params_json, &now)
         }
         "epoch_acceptable" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::epoch_acceptable(&params_json, &now)
         }
         "nonce_acceptable" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::nonce_acceptable(&params_json, &now)
         }
         "decay_weight" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::decay_weight(&params_json, &now)
         }
         "decay_permits" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::decay_permits(&params_json, &now)
         }
         "region_contains" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::region_contains(&params_json, &now)
         }
         "region_attenuates" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::region_attenuates(&params_json, &now)
         }
         "build_geoscoped_grant" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_geoscoped_grant(&seed, &params_json, &now)
         }
         "verify_geoscoped_grant" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_geoscoped_grant(&params_json, &now)
         }
+        "verify_geoscoped_sub_grant" => {
+            only_keys(req, &["params"])?;
+            let params_json = json_arg(req, "params")?;
+            rj::verify_geoscoped_sub_grant(&params_json, &now)
+        }
         "geoscope_permits" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::geoscope_permits(&params_json, &now)
         }
         "build_range_observation" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_range_observation(&seed, &params_json, &now)
         }
         "verify_range_observation" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_range_observation(&params_json, &now)
         }
         "count_consistent" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::count_consistent(&params_json, &now)
         }
         "location_confirmed" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::location_confirmed(&params_json, &now)
         }
         "build_proof_of_location" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_proof_of_location(&seed, &params_json, &now)
         }
         "kinematically_reachable" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::kinematically_reachable(&params_json, &now)
         }
         "within_beam" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::within_beam(&params_json, &now)
         }
         "build_beam_presence" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_beam_presence(&seed, &params_json, &now)
         }
         "verify_beam_presence" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_beam_presence(&params_json, &now)
         }
         "propagate_two_body" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::propagate_two_body(&params_json, &now)
         }
         "reachable_two_body" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::reachable_two_body(&params_json, &now)
         }
         "build_perception_claim" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_perception_claim(&seed, &params_json, &now)
         }
         "verify_perception_claim" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_perception_claim(&params_json, &now)
         }
         "cross_check_perception" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::cross_check_perception(&params_json, &now)
         }
         "build_interaction_attestation" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_interaction_attestation(&seed, &params_json, &now)
         }
         "verify_interaction_attestation" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_interaction_attestation(&params_json, &now)
         }
         "node_standing" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::node_standing(&params_json, &now)
         }
         "expected_range_m" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::expected_range_m(&params_json, &now)
         }
         "radial_velocity_mps" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::radial_velocity_mps(&params_json, &now)
         }
         "expected_doppler_hz" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::expected_doppler_hz(&params_json, &now)
         }
         "check_presence" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::check_presence(&params_json, &now)
         }
         "build_presence_attestation" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_presence_attestation(&seed, &params_json, &now)
         }
         "verify_presence_attestation" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_presence_attestation(&params_json, &now)
         }
         "provenance_attestation_id" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::provenance_attestation_id(&params_json, &now)
         }
         "verify_provenance_chain" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_provenance_chain(&params_json, &now)
         }
         "build_distress_attestation" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_distress_attestation(&seed, &params_json, &now)
         }
         "verify_distress_attestation" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_distress_attestation(&params_json, &now)
         }
         "is_quarantined" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::is_quarantined(&params_json, &now)
         }
         "build_trust_state_update" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_trust_state_update(&seed, &params_json, &now)
         }
         "verify_trust_state_update" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_trust_state_update(&params_json, &now)
         }
         "accept_trust_state_update" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::accept_trust_state_update(&params_json, &now)
         }
         "build_key_continuity_predelegation" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_key_continuity_predelegation(&seed, &params_json, &now)
         }
         "build_continuity_approval" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_continuity_approval(&seed, &params_json, &now)
         }
         "verify_key_continuity" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_key_continuity(&params_json, &now)
         }
         "preserves_or_narrows" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::preserves_or_narrows(&params_json, &now)
         }
         "build_robot_identity" => {
+            only_keys(req, &["seed", "params"])?;
             let seed = bytes_arg(req, "seed")?;
             let params_json = json_arg(req, "params")?;
             rj::build_robot_identity(&seed, &params_json, &now)
         }
         "verify_robot_identity_chain" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::verify_robot_identity_chain(&params_json, &now)
         }
         "verify_chain_against_head" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             drop(req_value);
             rj::verify_chain_against_head_with(&params_json, &now, limits)
         }
         "validate_safety_summary" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::validate_safety_summary(&params_json, &now)
         }
         "verify_robotics_credential" => {
+            only_keys(req, &["params", "publicKey"])?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             rj::verify_robotics_credential(&params_json, &public_key, &now)
         }
         "collect_verified" => {
+            only_keys(req, &["params", "publicKey"])?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             rj::collect_verified(&params_json, &public_key, &now)
         }
         "verify_safety_record_params" => {
+            only_keys(req, &["params", "publicKey"])?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             rj::verify_safety_record_params(&params_json, &public_key, &now)
         }
         "verify_conformance_attestation_params" => {
+            only_keys(req, &["params", "publicKey"])?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             rj::verify_conformance_attestation_params(&params_json, &public_key, &now)
         }
         "verify_delegation_lease_params" => {
+            only_keys(req, &["params", "publicKey"])?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             rj::verify_delegation_lease_params(&params_json, &public_key, &now)
         }
         "verify_decommission_params" => {
+            only_keys(req, &["params", "publicKey"])?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             rj::verify_decommission_params(&params_json, &public_key, &now)
         }
         "verify_embodiment_params" => {
+            only_keys(req, &["params", "publicKey"])?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             rj::verify_embodiment_params(&params_json, &public_key, &now)
         }
         "verify_handoff_params" => {
+            only_keys(req, &["params", "publicKey"])?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             rj::verify_handoff_params(&params_json, &public_key, &now)
         }
         "verify_accept_params" => {
+            only_keys(req, &["params", "acceptPublicKey"])?;
             let params_json = json_arg(req, "params")?;
             let accept_public_key = bytes_arg(req, "acceptPublicKey")?;
             rj::verify_accept_params(&params_json, &accept_public_key, &now)
         }
         "trust_policy_is_trusted" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             Ok(Value::Bool(rj::trust_policy_is_trusted(&params_json)?).to_string())
         }
         "is_live_params" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             Ok(Value::Bool(rj::is_live_params(&params_json, &now)?).to_string())
         }
         "motion_digest_problem" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::motion_digest_problem(&params_json)
         }
         "blackbox_append" => {
+            only_keys(req, &["key", "nonce", "params"])?;
             let key = bytes_arg(req, "key")?;
             let nonce = opt_bytes_arg(req, "nonce")?;
             let params_json = json_arg(req, "params")?;
             rj::blackbox_append(&key, nonce.as_deref().map(|b| &b[..]), &params_json)
         }
         "scope_problems" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::scope_problems(&params_json)
         }
         "parse_hm" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::parse_hm(&params_json)
         }
         "handover_in_envelope" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             Ok(Value::Bool(rj::handover_in_envelope(&params_json)?).to_string())
         }
         "tier_defaults" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::tier_defaults(&params_json)
         }
         "evaluate_freshness" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::evaluate_freshness(&params_json, &now)
         }
         "verify_status_list_signature" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             Ok(Value::Bool(rj::verify_status_list_signature(&params_json, &now)?).to_string())
         }
         "conformance_profile" => {
+            only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
             rj::conformance_profile(&params_json)
         }
         "verify_log_segment" => {
+            only_keys(
+                req,
+                &[
+                    "entries",
+                    "state",
+                    "genesisPrevHash",
+                    "stateKey",
+                    "historyId",
+                ],
+            )?;
             let entries_json = json_arg(req, "entries")?;
             let state_json = opt_json_arg(req, "state")?;
             let genesis_prev_hash = opt_str_arg(req, "genesisPrevHash")?;
@@ -1638,6 +2000,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "finish_log_segments" => {
+            only_keys(req, &["state", "head", "count", "stateKey", "historyId"])?;
             let state_json = json_arg(req, "state")?;
             let head_json = opt_json_arg(req, "head")?;
             let count_json = opt_json_arg(req, "count")?;
@@ -1654,6 +2017,17 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "finish_log_segments_head" => {
+            only_keys(
+                req,
+                &[
+                    "state",
+                    "head",
+                    "robotPub",
+                    "issuerDid",
+                    "stateKey",
+                    "historyId",
+                ],
+            )?;
             let state_json = json_arg(req, "state")?;
             let head_json = json_arg(req, "head")?;
             let robot_pub = bytes_arg(req, "robotPub")?;
@@ -1673,6 +2047,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             )
         }
         "check_no_fork_segment" => {
+            only_keys(req, &["embodiments", "state", "stateKey", "historyId"])?;
             let embodiments_json = json_arg(req, "embodiments")?;
             let state_json = opt_json_arg(req, "state")?;
             let state_key = opt_bytes_arg(req, "stateKey")?;

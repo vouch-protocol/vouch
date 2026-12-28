@@ -4,7 +4,9 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Guard, requireGuard } from '../index';
 
 import {
   PolicyError,
@@ -72,16 +74,16 @@ describe('valid files', () => {
   it('reads worked example B with its meaning', () => {
     const p = loadPolicy(EXAMPLE_B, { env: {} });
     expect(p.trust.keys.get('did:web:agents.example.org:payer')?.mldsa44).toBeDefined();
-    expect(p.heartbeat.validator?.interval).toBe(30);
-    expect(p.heartbeat.validator?.voucherValidity).toBe(45);
-    expect(p.heartbeat.validator?.requireAudience).toBe(true);
-    expect(p.network.allowedHosts).toEqual(['validator.example.org']);
+    expect(p.heartbeat.vitalsService?.interval).toBe(30);
+    expect(p.heartbeat.vitalsService?.livePassValidity).toBe(45);
+    expect(p.heartbeat.vitalsService?.requireAudience).toBe(true);
+    expect(p.network.allowedHosts).toEqual(['vitals.example.org']);
   });
 
   it('fills defaults for the smallest policy', () => {
     const p = policyFromObject({ version: 1 }, { env: {} });
     expect(p.signing).toEqual({ defaultValidity: 300, maxValidity: 3600, hybrid: false, consent: 'never', allowAnyAction: false, allowGrants: false });
-    expect(p.heartbeat.validator).toBeUndefined();
+    expect(p.heartbeat.vitalsService).toBeUndefined();
     expect(Object.isFrozen(p)).toBe(true);
   });
 
@@ -107,7 +109,9 @@ describe('the search order', () => {
   it('refuses a missing VOUCH_POLICY file instead of falling through', () => {
     process.chdir(dir);
     write('vouch-policy.json', JSON.stringify(base()));
-    expect(() => loadPolicy(undefined, { env: { VOUCH_POLICY: path.join(dir, 'typo.json') } })).toThrow(/cannot read the policy file \(ENOENT\)/);
+    expect(() => loadPolicy(undefined, { env: { VOUCH_POLICY: path.join(dir, 'typo.json') } })).toThrow(
+      /typo\.json: there is no such file\. To make it: pip install vouch-protocol, then vouch policy init '?[^ ]*typo\.json'? --root yourcompany\.com/,
+    );
   });
 
   it('names every place when there is no policy, and only the CLI reads $VOUCH_DIR', () => {
@@ -119,6 +123,38 @@ describe('the search order', () => {
     expect(() => loadPolicy(undefined, { env: { VOUCH_DIR: home } })).toThrow(/no policy file/);
     expect(loadPolicy(undefined, { env: { VOUCH_DIR: home }, cli: true }).target).toBe('personal');
     expect(cliPolicyPath({ VOUCH_DIR: home })).toBe(path.join(home, 'policy.json'));
+  });
+
+  it('says which line of the file is not JSON or YAML', () => {
+    const at = (name: string, text: string) => {
+      try {
+        loadPolicy(write(name, text), { env: {} });
+      } catch (error) {
+        return /not valid (\w+ \(near line \d+\))$/.exec((error as Error).message)?.[1];
+      }
+      return 'loaded';
+    };
+    expect(at('a.json', '{\n  "version": 1,\n  "target" "a"\n}')).toBe('JSON (near line 3)');
+    expect(at('b.json', '{\n  "version": 1\n')).toBe('JSON (near line 3)');
+    expect(at('c.yaml', 'version: 1\ntarget: [a\nrules: }\n')).toMatch(/^YAML \(near line [23]\)$/);
+  });
+
+  it('a Guard finds the policy file by itself', () => {
+    process.chdir(dir);
+    vi.stubEnv('VOUCH_POLICY', '');
+    expect(() => new Guard()).toThrow(/no policy file.*pip install vouch-protocol, then vouch policy init --root/);
+    write('vouch-policy.json', JSON.stringify(base()));
+    expect(new Guard().policy.target).toBe('t');
+    expect(new Guard(path.join(dir, 'vouch-policy.json')).policy.target).toBe('t');
+    expect(new Guard(base()).policy.target).toBe('t');
+    for (const wrong of [null, 5, true]) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect(() => new Guard(wrong as any)).toThrow(PolicyError);
+    }
+    const rules = [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }];
+    const noTarget = new Guard({ version: 1, trust: { roots: ['did:web:a.example'] }, rules });
+    expect(() => requireGuard(noTarget, () => 1)).toThrow(/\(the name of your service\) to it$/);
+    vi.unstubAllEnvs();
   });
 
   it('resolves a Policy, a path or a document', () => {
@@ -137,7 +173,10 @@ describe('reading the file', () => {
 
   it.skipIf(process.platform === 'win32')('refuses a file other users can change', () => {
     const file = write('p.json', JSON.stringify(base()), 0o666);
-    expect(() => loadPolicy(file, { env: {} })).toThrow(/can be changed by other users/);
+    expect(() => loadPolicy(file, { env: {} })).toThrow(`can be changed by other users (to fix it, run: chmod go-w ${file})`);
+    const odd = write("my server's policy.json", JSON.stringify(base()));
+    fs.chmodSync(odd, 0o606);
+    expect(() => loadPolicy(odd, { env: {} })).toThrow(`chmod go-w '${odd.replace("'", `'"'"'`)}'`);
   });
 
   it('refuses a directory', () => {
@@ -157,14 +196,14 @@ describe('reading the file', () => {
   });
 
   it('names duplicate keys and infinite numbers by pointer', () => {
-    const body = '{"version": 1, "trust": {"issuers": [], "issuers": []}, "heartbeat": {"validator": {"initialTrust": 1e999}}}';
+    const body = '{"version": 1, "trust": {"issuers": [], "issuers": []}, "heartbeat": {"vitalsService": {"initialTrust": 1e999}}}';
     try {
       loadPolicy(write('p.json', body), { env: {} });
       throw new Error('expected a PolicyError');
     } catch (error) {
       const text = (error as Error).message;
       expect(text).toContain(': /trust: duplicate key "issuers"');
-      expect(text).toContain(': /heartbeat/validator/initialTrust: NaN and Infinity are not allowed');
+      expect(text).toContain(': /heartbeat/vitalsService/initialTrust: NaN and Infinity are not allowed');
     }
   });
 
@@ -192,7 +231,7 @@ describe('the document', () => {
       lines = (error as Error).message.split('\n');
     }
     expect(lines).toContain('vouch-policy.json: /version: unsupported version 2; this loader reads version 1');
-    expect(lines).toContain('vouch-policy.json: : unknown key "resourse"');
+    expect(lines).toContain('vouch-policy.json: unknown key "resourse"');
     expect(lines).toContain('vouch-policy.json: /trust/issuers/0: is not a DID');
     expect(lines).toContain('vouch-policy.json: /rules/0/did: must be a DID or "*"');
     expect(lines).toContain('vouch-policy.json: /rules/0/allow/0: unknown key "resourse"');
@@ -208,21 +247,36 @@ describe('the document', () => {
     [{ network: { fetchHosts: ['https://a.example'] } }, '/network/fetchHosts/0: is not a host name'],
     [{ network: { allowedOrigins: ['app.example.com'] } }, '/network/allowedOrigins/0: is not an origin'],
     [{ freshness: { tiers: { routine: { trustThreshold: 1.5 } } } }, '/freshness/tiers/routine/trustThreshold: must be between 0 and 1'],
-    [{ heartbeat: { validator: { decayLambda: 0 } } }, '/heartbeat/validator/decayLambda: must be between more than 0 and 10'],
-    [{ heartbeat: { client: { validator: 'ftp://v' } } }, '/heartbeat/client/validator: must be an http:// or https:// URL'],
+    [{ heartbeat: { vitalsService: { decayLambda: 0 } } }, '/heartbeat/vitalsService/decayLambda: must be between more than 0 and 10'],
+    [{ heartbeat: { client: { vitals: 'ftp://v' } } }, '/heartbeat/client/vitals: must be an http:// or https:// URL'],
     [{ signing: { consent: 'sometimes' } }, '/signing/consent: must be "never", "first-use" or "always"'],
     [{ signing: { maxValidity: '13h' } }, '/signing/maxValidity: must be between 1s and 12h'],
     [{ trust: { issuers: [AGENT, AGENT] } }, `/trust/issuers/1: "${AGENT}" is listed twice`],
     [{ checks: { chain: 'required' } }, '/checks/chain: a chain is required but trust.roots is empty'],
     [{ trust: { issuers: [AGENT], acceptDelegates: true } }, '/trust/acceptDelegates: accepting delegates needs trust.roots'],
-    [{ heartbeat: { quorum: 2 } }, '/heartbeat/quorum: quorum is larger than the number of trusted validators'],
-    [{ heartbeat: { validator: { interval: '60s', voucherValidity: '30s' } } }, '/heartbeat/validator/voucherValidity: a voucher must last at least one interval'],
-    [{ heartbeat: { validator: { quorumMembers: ['did:web:v.example'] } } }, '/heartbeat/validator/quorumMembers: must name no validators, or 2 to 16'],
+    [{ heartbeat: { quorum: 2 } }, '/heartbeat/quorum: quorum is larger than the number of trusted vitals services'],
+    [{ heartbeat: { vitalsService: { interval: '60s', livePassValidity: '30s' } } }, '/heartbeat/vitalsService/livePassValidity: a live pass must last at least one interval'],
+    [{ heartbeat: { vitalsService: { quorumMembers: ['did:web:v.example'] } } }, '/heartbeat/vitalsService/quorumMembers: must name no vitals services, or 2 to 16'],
     [{ signing: { defaultValidity: '2h', maxValidity: '1h' } }, '/signing/defaultValidity: default validity is longer than the maximum'],
-    [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'a/../b' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern'],
+    [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'a/../b' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a "." or ".." part'],
+    [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'https://h:x/**' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not a number'],
     [{ rules: [{ did: '*', allow: [{ action: 'a', resource: Array(65).fill('x').join('/') }] }] }, '/rules/0/allow/0/resource: pattern has more than 64 segments'],
     [{ trust: { keys: { [AGENT]: '{"kty": "OKP"}' } } }, `/trust/keys/${AGENT}: is not an Ed25519 Multikey`],
   ])('enforces each rule (%#)', (sections, expected) => {
+    const lines = errorsOf(base(sections as Record<string, unknown>));
+    expect(lines.some((line) => line.startsWith(`<memory>: ${expected}`))).toBe(true);
+  });
+
+  // A policy built in code can hold numbers a file cannot. Each is refused
+  // where a number goes, as in Python and Go.
+  it.each([
+    [{ freshness: { tiers: { sensitive: { trustThreshold: NaN } } } }, '/freshness/tiers/sensitive/trustThreshold: must be a number'],
+    [{ freshness: { tiers: { sensitive: { trustThreshold: Infinity } } } }, '/freshness/tiers/sensitive/trustThreshold: must be between'],
+    [{ heartbeat: { vitalsService: { initialTrust: NaN } } }, '/heartbeat/vitalsService/initialTrust: must be a number'],
+    [{ heartbeat: { vitalsService: { decayLambda: NaN } } }, '/heartbeat/vitalsService/decayLambda: must be a number'],
+    [{ heartbeat: { vitalsService: { maxMissed: NaN } } }, '/heartbeat/vitalsService/maxMissed: must be an integer'],
+    [{ credential: { maxBytes: Infinity } }, '/credential/maxBytes: must be an integer'],
+  ])('refuses a number a file cannot hold in a policy built in code (%#)', (sections, expected) => {
     const lines = errorsOf(base(sections as Record<string, unknown>));
     expect(lines.some((line) => line.startsWith(`<memory>: ${expected}`))).toBe(true);
   });
@@ -234,9 +288,9 @@ describe('the document', () => {
   });
 
   it('agrees with the Python loader on the effective defaults', () => {
-    const p = policyFromObject(base({ heartbeat: { validator: {} } }), { env: {} });
-    expect(p.heartbeat.validator).toMatchObject({ interval: 60, voucherValidity: 120, maxMissed: 2, requireAudience: true, scope: ['agent_actions'] });
-    expect(p.freshness.tiers.get('sensitive')?.intentSealMaxAge).toBe(300);
+    const p = policyFromObject(base({ heartbeat: { vitalsService: {} } }), { env: {} });
+    expect(p.heartbeat.vitalsService).toMatchObject({ interval: 60, livePassValidity: 120, maxMissed: 2, requireAudience: true, scope: ['agent_actions'] });
+    expect(p.freshness.tiers.get('sensitive')?.intentSealMaxAge).toBeUndefined();
   });
 });
 
@@ -271,7 +325,15 @@ describe('component checks', () => {
       /the signer has no rules for its own DID did:web:s.example/,
     );
     checkSigner(policyFromObject({ version: 1, signing: { allowAnyAction: true } }, { env: {} }), 'did:web:s.example');
-    checkSigner(policyFromObject(base(), { env: {} }), 'did:web:anyone.example');
+  });
+
+  it('does not count a "*" rule for a signer that "trust" does not accept as a caller', () => {
+    const policy = policyFromObject(base(), { env: {} });
+    expect(() => checkSigner(policy, 'did:web:anyone.example')).toThrow(
+      /the signer has no rules for its own DID did:web:anyone\.example \(a "\*" rule is for the callers in "trust".*"did": "did:web:anyone\.example"/,
+    );
+    const trusted = base({ trust: { issuers: ['did:web:anyone.example'] } });
+    checkSigner(policyFromObject(trusted, { env: {} }), 'did:web:anyone.example');
   });
 });
 

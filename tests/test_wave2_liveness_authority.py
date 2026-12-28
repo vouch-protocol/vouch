@@ -189,7 +189,15 @@ def test_an_authority_state_epoch_above_the_safe_range_is_refused(authority, epo
     signer, state = authority
     bad = copy.deepcopy(state)
     bad["credentialSubject"]["authorityEpoch"] = epoch
-    bad = _resigned(signer, bad)
+    if epoch >= 2**64:
+        # A whole number past 64 bits cannot be signed. Put it into a signed
+        # state afterwards: the check still refuses it, without an exception.
+        with pytest.raises(ValueError, match="outside the 64-bit range"):
+            _resigned(signer, bad)
+        bad = _resigned(signer, copy.deepcopy(state))
+        bad["credentialSubject"]["authorityEpoch"] = epoch
+    else:
+        bad = _resigned(signer, bad)
     assert verify_authority_state(bad, signer.get_public_key_multikey(), at_time=AT) == (
         False,
         None,
@@ -218,17 +226,19 @@ def test_an_authority_state_above_the_safe_range_cannot_be_built(authority):
 @pytest.mark.parametrize("tier", ["routine", "sensitive", "critical"])
 def test_freshness_refuses_epochs_out_of_range(bad, tier):
     with pytest.raises(ValueError):
-        evaluate_authority_freshness(tier=tier, voucher_epoch=bad, last_seen_epoch=5)
+        evaluate_authority_freshness(tier=tier, live_pass_epoch=bad, last_seen_epoch=5)
     with pytest.raises(ValueError):
-        evaluate_authority_freshness(tier=tier, voucher_epoch=5, last_seen_epoch=bad)
+        evaluate_authority_freshness(tier=tier, live_pass_epoch=5, last_seen_epoch=bad)
 
 
 def test_freshness_comparison_is_unchanged_inside_the_range():
     top = MAX_AUTHORITY_EPOCH
     assert evaluate_authority_freshness(
-        tier="sensitive", voucher_epoch=top, last_seen_epoch=top
+        tier="sensitive", live_pass_epoch=top, last_seen_epoch=top
     ).allow
-    stale = evaluate_authority_freshness(tier="sensitive", voucher_epoch=0, last_seen_epoch=top)
+    stale = evaluate_authority_freshness(tier="sensitive", live_pass_epoch=0, last_seen_epoch=top)
     assert stale.allow is False and stale.reason.startswith("authority_epoch_stale")
-    unknown = evaluate_authority_freshness(tier="sensitive", voucher_epoch=None, last_seen_epoch=3)
-    assert unknown.reason == "authority_epoch_unknown:voucher=?,seen=3"
+    unknown = evaluate_authority_freshness(
+        tier="sensitive", live_pass_epoch=None, last_seen_epoch=3
+    )
+    assert unknown.reason == "authority_epoch_unknown:live_pass=?,seen=3"

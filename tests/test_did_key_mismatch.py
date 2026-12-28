@@ -23,7 +23,7 @@ import site
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import pytest
 
@@ -107,27 +107,24 @@ def test_identity_problem_says_when_nothing_is_saved(keystore):
 # ---------------------------------------------------------------------------
 
 
-def _console_entry() -> Optional[str]:
+def _console_entry() -> List[str]:
+    """The ``vouch`` command of this Python: the script installed beside it,
+    else ``python -m vouch.cli``. Never another ``vouch`` that happens to be
+    first on PATH, which may run another Python."""
     here = Path(sys.executable).parent
     for name in ("vouch", "vouch.exe"):
         candidate = here / name
         if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return shutil.which("vouch")
+            return [str(candidate)]
+    return [sys.executable, "-m", "vouch.cli"]
 
 
 @pytest.fixture(scope="module")
-def vouch_command() -> str:
-    command = _console_entry()
-    if command is None:
-        message = "the vouch console script is not installed (pip install -e .)"
-        if os.environ.get("CI"):
-            pytest.fail(message)
-        pytest.skip(message)
-    return command
+def vouch_command() -> List[str]:
+    return _console_entry()
 
 
-def _run(command: str, home: Path, *args: str, env: Optional[Dict[str, str]] = None):
+def _run(command: List[str], home: Path, *args: str, env: Optional[Dict[str, str]] = None):
     full = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
     full.update(HOME=str(home), USERPROFILE=str(home))
     full["PYTHONPATH"] = os.pathsep.join(
@@ -136,7 +133,7 @@ def _run(command: str, home: Path, *args: str, env: Optional[Dict[str, str]] = N
     full.setdefault("PYTHONUSERBASE", site.getuserbase())
     full.update(env or {})
     return subprocess.run(
-        [command, *args],
+        [*command, *args],
         env=full,
         capture_output=True,
         text=True,
@@ -154,17 +151,21 @@ def test_cli_sign_and_delegate_refuse_a_did_key_of_another_key(tmp_path, vouch_c
     from_env = {"VOUCH_DID": mine.did, "VOUCH_KEY": other.private_key_jwk}
     signed = _run(vouch_command, home, "sign", "--json", json.dumps(INTENT), env=from_env)
     assert signed.returncode == 1 and signed.stdout == ""
-    assert signed.stderr.strip() == (
+    # The refusal is unchanged; a fixed "What to do:" line follows it.
+    refusal, _, advice = signed.stderr.strip().partition("\nWhat to do: ")
+    assert refusal == (
         f"Error: VOUCH_DID {mine.did} is the did:key of a different key; the key in "
         f"VOUCH_KEY has the did:key {other.did}. A did:key names its own key, so "
         "everything signed with another key fails to verify."
     )
+    assert advice and "\n" not in advice
     granted = _run(vouch_command, home, "delegate", *delegate, env=from_env)
     assert granted.returncode == 1 and granted.stdout == ""
     assert f"VOUCH_DID {mine.did} is the did:key of a different key" in granted.stderr
 
     other_key = home / "other.jwk"
     other_key.write_text(other.private_key_jwk)
+    os.chmod(other_key, 0o600)
     flags = ["--did", mine.did, "--key", str(other_key)]
     signed = _run(vouch_command, home, "sign", *flags, "--json", json.dumps(INTENT))
     assert signed.returncode == 1

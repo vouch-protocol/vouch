@@ -469,7 +469,7 @@ def test_expired_records_are_dropped_without_letting_an_older_one_back():
 
     with pytest.raises(RendezvousFullError):
         registry.announce(third)  # full while the short record lives
-    time.sleep(2.2)
+    time.sleep(3.1)  # a record for 2 seconds lasts until the second after that
     assert registry.resolve(did_a) is None
     assert len(registry) == 1  # the expired record was dropped on read
     registry.announce(third)

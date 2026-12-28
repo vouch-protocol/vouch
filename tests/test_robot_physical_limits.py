@@ -189,7 +189,7 @@ class TestLiveness:
     def test_self_declared_huge_cadence_is_capped(self):
         _, s = dk()
         c = MotionCollector(scope=SCOPE)
-        c.record(force_n=1.0, zone="a")
+        c.record(force_n=1.0, speed_mps=0.1, zone="a")
         hb = self._hb(s, c.digest(), interval_seconds=10**9)
         assert is_live(hb, now=NOW + timedelta(days=30)) is False
         assert is_live(hb, now=NOW + timedelta(seconds=10)) is True
@@ -232,8 +232,11 @@ def test_odd_missing_observation_is_out_of_domain():
     att = build_odd_conformance(
         robot, robot_did=robot.did, domain={}, observed={"maxSpeedMps": 1.0}, interval_index=0
     )
-    assert att["credentialSubject"]["inDomain"] is True  # the robot judged against nothing
-    assert verify_odd_conformance(att, kp.public_key_jwk, domain=domain)[0] is False
+    # Judged against a domain that limits nothing, the robot is never in domain,
+    # and the verifier's own domain agrees.
+    assert att["credentialSubject"]["inDomain"] is False
+    ok, subject = verify_odd_conformance(att, kp.public_key_jwk, domain=domain)
+    assert ok is True and subject["inDomain"] is False
 
 
 # --------------------------------------------------------------------------- #
@@ -384,7 +387,7 @@ class TestLeases:
         child = self._child()
         sub = child["credentialSubject"]
         keys = {self.integrator.did: self.ikp.public_key_jwk}
-        act = PhysicalAction(force_n=1.0, zone="a")
+        act = PhysicalAction(force_n=1.0, speed_mps=0.1, zone="a")
         assert lease_permits(sub, act, child, public_key=keys) is True
         assert lease_permits(sub, act, public_key=keys) is False
         # a copy with a re-dated window is no longer the signed lease (L1)

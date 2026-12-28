@@ -22,6 +22,17 @@ exception is :class:`PayloadIntegrityError`: if an envelope fails its own seal
 check, the payload is corrupt and re-routing it would be dishonest, so the
 manager refuses to fall back and raises immediately.
 
+Any other error a transport raises (an unsafe address, a connection cut while
+the answer was read) is treated the same way: the next transport is tried, and
+the last failure ends up in the :class:`TransportError`.
+
+The same envelope can arrive twice. A timeout, or a connection cut while the
+answer was read, can come after the peer took the message, and the manager then
+sends it through the next transport. Both copies carry the same signed
+credential. So a receiver checks every message with one ``vouch.Verifier`` that
+has a replay store, shared by all its inboxes: the first copy passes and the
+second is refused as a replay.
+
 Payload preservation is structural: the *same* :class:`VouchEnvelope` instance
 is handed to whichever transport wins. The Vouch credential, its Data Integrity
 proof, the liability attestations, and the provenance metadata are never
@@ -155,6 +166,15 @@ class TransportManager:
                 logger.warning("transport %s errored for %s: %s", transport.name, did, exc)
                 last_error = exc
                 continue
+            except Exception as exc:
+                # Anything else, such as an unsafe address or a broken read,
+                # is this transport's failure too.
+                logger.warning(
+                    "transport %s failed for %s (%s)", transport.name, did, type(exc).__name__
+                )
+                last_error = TransportError(f"{transport.name}: {type(exc).__name__}: {exc}")
+                last_error.__cause__ = exc
+                continue
 
             logger.info(
                 "delivered envelope %s to %s via %s (attempts: %s)",
@@ -176,7 +196,7 @@ class TransportManager:
         detail = f": {last_error}" if last_error else ""
         raise TransportError(
             f"no transport could deliver to {did} (tried: {attempts or 'none'}){detail}"
-        )
+        ) from last_error
 
     async def close(self) -> None:
         """Close all underlying transports."""

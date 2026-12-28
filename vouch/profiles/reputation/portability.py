@@ -23,7 +23,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Union
 
 from vouch.crypto import data_integrity
+from vouch import timefmt
 from vouch.profiles.reputation.aggregate import ReputationScore
+from vouch.profiles.reputation.receipts import _in_force, _subject, _type_list
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -138,16 +140,37 @@ def verify_reputation_proof(
     *,
     require: Optional[List[Dict[str, Any]]] = None,
     audience: Optional[str] = None,
+    at: Optional[datetime] = None,
+    clock_skew_seconds: Union[int, float] = 30,
 ):
     """
-    Verify the issuer's signature and, optionally, that the required predicates are
-    present and satisfied and the audience matches. Returns (ok, assertions).
+    Verify the issuer's signature and the proof's dates and, optionally, that the
+    required predicates are present and satisfied and the audience matches.
+    Returns (ok, assertions).
+
+    A proof is refused before its ``validFrom`` and after its ``validUntil``. One
+    issued with no ``validUntil`` has no end, so give ``valid_seconds`` when you
+    build a proof.
+
+    Args:
+        proof: The signed ReputationThresholdProof.
+        public_key: The issuer's public key.
+        require: The predicates that must be in the proof and satisfied.
+        audience: The audience the proof must name.
+        at: The moment to check the dates at (aware datetime), default now.
+        clock_skew_seconds: How far the issuer's clock may differ from yours,
+            a whole number from 0 to 120. The default is 30, as elsewhere in
+            the SDK, so a fresh proof from another machine verifies at once.
+
+    Raises:
+        vouch.timefmt.ProtocolTimeError: ``at`` is a naive datetime, or the
+            clock skew is not allowed.
     """
     from vouch.verifier import _coerce_ed25519_public_key
 
-    t = proof.get("type") or []
-    types = [t] if isinstance(t, str) else list(t)
-    if REPUTATION_PROOF_TYPE not in types:
+    at = timefmt.resolve_now(at, "at")
+    skew = timefmt.check_clock_skew(clock_skew_seconds)
+    if not isinstance(proof, dict) or REPUTATION_PROOF_TYPE not in _type_list(proof):
         return False, None
 
     pub = _coerce_ed25519_public_key(public_key) if public_key is not None else None
@@ -159,13 +182,27 @@ def verify_reputation_proof(
     except ValueError:
         return False, None
 
-    subject = proof.get("credentialSubject") or {}
+    if not _in_force(proof, at, skew):
+        return False, None
+
+    if not isinstance(proof.get("credentialSubject"), dict):
+        return False, None  # a proof of the wrong shape shows nothing
+    subject = _subject(proof)
     if audience is not None and subject.get("audience") != audience:
         return False, None
 
     assertions = subject.get("assertions") or []
+    if not isinstance(assertions, list):
+        return False, None
     if require is not None:
-        index = {(a["path"], a["op"], str(a["value"])): bool(a["satisfied"]) for a in assertions}
+        index: Dict[Any, bool] = {}
+        for a in assertions:
+            try:
+                key = (a["path"], a["op"], str(a["value"]))
+                # Stated twice, a predicate holds only when both statements say so.
+                index[key] = index.get(key, True) and a["satisfied"] is True
+            except (KeyError, TypeError, IndexError):
+                continue  # not a statement, so it shows nothing
         for p in require:
             if not index.get((p["path"], p["op"], str(p["value"])), False):
                 return False, assertions

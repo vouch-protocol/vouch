@@ -298,6 +298,7 @@ def test_local_file_backend_reads_a_bare_jwk(tmp_path):
     keys = generate_identity()
     path = tmp_path / "agent.jwk"
     path.write_text(keys.private_key_jwk)
+    path.chmod(0o600)
     provider = RotatingKeyProvider(backend="local-file", key_id=str(path))
     credential = provider.get_signer().sign(action="read", target="t", resource="https://x/y")
     ok, passport = verify(credential, trusted_roots=[credential["issuer"]])
@@ -311,6 +312,7 @@ def test_local_file_with_mismatched_public_key_is_refused(tmp_path):
     data["x"] = other
     path = tmp_path / "agent.jwk"
     path.write_text(json.dumps(data))
+    path.chmod(0o600)
     with pytest.raises(ValueError, match="does not match"):
         RotatingKeyProvider(backend="local-file", key_id=str(path))
 
@@ -380,14 +382,17 @@ def test_private_jwk_without_x_is_read(tmp_path):
     data.pop("x")
     path = tmp_path / "agent.jwk"
     path.write_text(json.dumps(data))
+    path.chmod(0o600)
     provider = RotatingKeyProvider(backend="local-file", key_id=str(path))
     credential = provider.get_signer().sign(action="r", target="t", resource="https://x/y")
     assert verify(credential, trusted_roots=[credential["issuer"]])[0]
     path.write_text(json.dumps({**data, "d": "AAAA"}))
+    path.chmod(0o600)
     with pytest.raises(ValueError, match="32-byte"):
         RotatingKeyProvider(backend="local-file", key_id=str(path))
     other = json.loads(generate_identity().public_key_jwk)["x"]
     path.write_text(keys.private_key_jwk)
+    path.chmod(0o600)
     with pytest.raises(ValueError, match="different key"):
         RotatingKeyProvider(
             backend="local-file",

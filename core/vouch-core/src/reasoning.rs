@@ -6,10 +6,11 @@
 //! **evidence anchors**, each a claim tied to a real artifact by that artifact's
 //! hash). The justification is committed by digest, optionally deposited with a
 //! neutral **escrow** that timestamps it, and the executed action credential
-//! carries the commitment. Three properties then hold: no fabrication (each
+//! carries the commitment. Four properties then hold: no fabrication (each
 //! reason names an artifact a verifier re-resolves and hashes), no post-hoc
-//! rewrite (the credential carries the digest), and, with escrow, committed
-//! before execution (the deposit time is not after execution).
+//! rewrite (the credential carries the digest), no borrowed reason (the
+//! justification names the action in the credential), and, with escrow,
+//! committed before execution (the deposit time is not after execution).
 //!
 //! This is the canonical port of the Python reference `vouch/reasoning.py`. The
 //! digest algorithm and every stable reason string match byte for byte, so a
@@ -59,6 +60,8 @@ pub const REASON_JUSTIFICATION_DIGEST_MISMATCH: &str = "justification_digest_mis
 pub const REASON_EVIDENCE_UNRESOLVED: &str = "evidence_unresolved";
 pub const REASON_EVIDENCE_HASH_MISMATCH: &str = "evidence_hash_mismatch";
 pub const REASON_UNANCHORED_CLAIM: &str = "unanchored_claim";
+/// The justification names another action than the one it is given for.
+pub const REASON_JUSTIFICATION_INTENT_MISMATCH: &str = "justification_intent_mismatch";
 
 // Intent-recheck reasons (stable prefixes; carry a structured suffix).
 pub const REASON_INTENT_SEAL_STALE: &str = "intent_seal_stale";
@@ -228,6 +231,20 @@ pub fn justification_digest(justification: &Value) -> Result<String> {
         ));
     }
     Ok(mb64(&Sha256::digest(jcs::canonicalize(justification))))
+}
+
+/// Whether `justification` is for the action in `intent`: both are JSON objects
+/// and their canonical JSON is the same, so the action, target, resource and
+/// every other member agree. Anything else is another action.
+pub(crate) fn is_for_action(justification: &Value, intent: Option<&Value>) -> bool {
+    match (intent, justification.get("intent")) {
+        (Some(taken), Some(named)) => {
+            taken.is_object()
+                && named.is_object()
+                && jcs::canonicalize(taken) == jcs::canonicalize(named)
+        }
+        _ => false,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -412,7 +429,9 @@ impl SignReasonedActionOptions {
 }
 
 /// Issue a `ReasonedActionCredential`: the action bound to its justification.
-/// `valid_from` is the execution time and also the proof `created`.
+/// `valid_from` is the execution time and also the proof `created`. The
+/// justification's `intent` must be `intent`, or this is an error whose
+/// message names `justification_intent_mismatch`.
 #[allow(clippy::too_many_arguments)]
 pub fn sign_reasoned_action(
     seed: &[u8],
@@ -461,6 +480,12 @@ pub fn sign_reasoned_action_with(
         ));
     }
     let digest = justification_digest(justification)?;
+    if !is_for_action(justification, Some(intent)) {
+        return Err(CoreError::Json(format!(
+            "{REASON_JUSTIFICATION_INTENT_MISMATCH}: the justification is for another action; \
+             build it with the same intent that is signed"
+        )));
+    }
 
     let mut commitment = Map::new();
     commitment.insert(
@@ -725,8 +750,9 @@ pub fn verify_reasoned_action(
 }
 
 /// Check a revealed justification against a verified credential's commitment: the
-/// justification must recompute to the committed digest, and every anchor must
-/// resolve (via `resolver`) to an artifact whose hash matches. Returns
+/// justification must recompute to the committed digest, it must be for the
+/// action in the credential (`justification_intent_mismatch`), and every anchor
+/// must resolve (via `resolver`) to an artifact whose hash matches. Returns
 /// `(true, None)` on success, else `(false, Some(reason))`.
 pub fn verify_justification<F>(
     presented_justification: &Value,
@@ -750,6 +776,9 @@ where
     match justification_digest(presented_justification) {
         Ok(d) if d == committed => {}
         _ => return (false, Some(REASON_JUSTIFICATION_DIGEST_MISMATCH.into())),
+    }
+    if !is_for_action(presented_justification, credential_subject.get("intent")) {
+        return (false, Some(REASON_JUSTIFICATION_INTENT_MISMATCH.into()));
     }
 
     let anchors = presented_justification
@@ -852,11 +881,26 @@ pub const TIER_MEDIUM: i64 = 2;
 pub const TIER_HIGH: i64 = 3;
 pub const TIER_CRITICAL: i64 = 4;
 
-/// Reference intent-freshness policy: routine/low/medium tiers inherit the last
-/// pulse's assurance; high and critical tiers require a seal sealed after the
-/// last pulse boundary, within a tightening max age. Deployments substitute their
-/// own thresholds; these are reference values.
+/// The intent-freshness policy a verifier applies when its deployment sets
+/// none: routine/low/medium tiers inherit the last pulse's assurance; high and
+/// critical tiers require a seal made after the last pulse boundary. A max
+/// age is opt-in: none applies unless the deployment sets one (for example
+/// [`reference_requirement`], or the guard policy's `intentSealMaxAge`).
 pub fn default_requirement(tier: i64) -> FreshnessRequirement {
+    if tier >= TIER_HIGH {
+        FreshnessRequirement {
+            require_fresh_seal: true,
+            ..FreshnessRequirement::NONE
+        }
+    } else {
+        FreshnessRequirement::NONE
+    }
+}
+
+/// Reference max ages a deployment may choose explicitly (never applied
+/// unless asked for): high tier 300 seconds, critical tier 60 seconds, each
+/// with a seal made after the last pulse boundary; lower tiers none.
+pub fn reference_requirement(tier: i64) -> FreshnessRequirement {
     match tier {
         t if t >= TIER_CRITICAL => FreshnessRequirement {
             require_fresh_seal: true,
@@ -1205,6 +1249,27 @@ mod tests {
         json!({"action": "transfer_funds", "target": "account:9911", "resource": "https://bank.example/v1/xfer"})
     }
 
+    #[test]
+    fn a_justification_for_another_action_is_refused() {
+        let justification = sample_justification();
+        let digest = justification_digest(&justification).unwrap();
+        let subject = |intent: Value| json!({"intent": intent, "justification": {"commitment": {"digest": digest}}});
+        let artifact = json!({"text": "please move $500 to savings"});
+        let resolve = |_: &str| Some(artifact.clone());
+        assert_eq!(
+            verify_justification(&justification, &subject(sample_intent()), resolve),
+            (true, None)
+        );
+        let mut other = sample_intent();
+        other["target"] = json!("account:0001");
+        for taken in [other, json!(null), json!("transfer_funds")] {
+            assert_eq!(
+                verify_justification(&justification, &subject(taken), resolve),
+                (false, Some(REASON_JUSTIFICATION_INTENT_MISMATCH.into()))
+            );
+        }
+    }
+
     fn sample_justification() -> Value {
         let anchor = evidence_anchor(
             "user approved the transfer",
@@ -1215,6 +1280,22 @@ mod tests {
         )
         .unwrap();
         build_justification(&sample_intent(), &[anchor], Some(TIER_HIGH)).unwrap()
+    }
+
+    #[test]
+    fn a_seal_max_age_applies_only_when_asked_for() {
+        assert_eq!(
+            default_requirement(TIER_ROUTINE),
+            FreshnessRequirement::NONE
+        );
+        for tier in [TIER_HIGH, TIER_CRITICAL] {
+            let d = default_requirement(tier);
+            assert!(d.require_fresh_seal);
+            assert_eq!(d.max_age_seconds, i64::MAX);
+            assert!(d.max_age.is_none());
+        }
+        assert_eq!(reference_requirement(TIER_HIGH).max_age_seconds, 300);
+        assert_eq!(reference_requirement(TIER_CRITICAL).max_age_seconds, 60);
     }
 
     #[test]
@@ -1312,7 +1393,7 @@ mod tests {
             &cred,
             TIER_HIGH,
             "2026-08-02T10:00:00Z",
-            default_requirement(TIER_HIGH),
+            reference_requirement(TIER_HIGH),
             "2026-08-02T10:00:20Z",
             30,
             Some(&pubkey()),
@@ -1332,7 +1413,7 @@ mod tests {
             "2026-08-02T09:59:50Z",
             "2026-08-02T10:00:20Z",
             "2026-08-02T10:00:00Z",
-            default_requirement(TIER_HIGH),
+            reference_requirement(TIER_HIGH),
         )
         .unwrap();
         assert_eq!(
@@ -1347,7 +1428,7 @@ mod tests {
                 "2026-08-02T10:00:10Z",
                 "2026-08-02T10:00:20Z",
                 "2026-08-02T10:00:00Z",
-                default_requirement(TIER_HIGH),
+                reference_requirement(TIER_HIGH),
             )
             .unwrap(),
             None
@@ -1384,7 +1465,7 @@ mod tests {
             &cred,
             TIER_HIGH,
             "2026-08-02T10:05:00Z",
-            default_requirement(TIER_HIGH),
+            reference_requirement(TIER_HIGH),
         )
         .unwrap();
         assert_eq!(
@@ -1401,7 +1482,7 @@ mod tests {
             &cred,
             TIER_ROUTINE,
             "2026-08-02T10:00:00Z",
-            default_requirement(TIER_ROUTINE),
+            reference_requirement(TIER_ROUTINE),
         )
         .unwrap();
         assert_eq!(r, None);
@@ -1425,7 +1506,7 @@ mod tests {
             &cred,
             TIER_HIGH,
             "2026-08-02T10:00:00Z",
-            default_requirement(TIER_HIGH),
+            reference_requirement(TIER_HIGH),
         )
         .unwrap();
         assert_eq!(r, Some("intent_seal_missing:tier=3".into()));
@@ -1558,7 +1639,7 @@ mod tests {
             cred,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
-            default_requirement(TIER_CRITICAL),
+            reference_requirement(TIER_CRITICAL),
             now,
             30,
             Some(&escrow_pub()),
@@ -1609,7 +1690,7 @@ mod tests {
             &lying,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
-            default_requirement(TIER_CRITICAL),
+            reference_requirement(TIER_CRITICAL),
         )
         .unwrap();
         assert_eq!(old, Some(REASON_ESCROW_INVALID.into()));
@@ -1710,7 +1791,7 @@ mod tests {
             &good,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
-            default_requirement(TIER_CRITICAL),
+            reference_requirement(TIER_CRITICAL),
             "2026-04-26T10:03:00Z",
             30,
             Some(&pubkey()),
@@ -1721,7 +1802,7 @@ mod tests {
             &good,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
-            default_requirement(TIER_CRITICAL),
+            reference_requirement(TIER_CRITICAL),
             "2026-04-26T10:03:00Z",
             30,
             None,
@@ -1742,7 +1823,7 @@ mod tests {
             &good,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
-            default_requirement(TIER_CRITICAL),
+            reference_requirement(TIER_CRITICAL),
             "2026-04-26T10:03:00Z",
             121,
             Some(&escrow_pub()),

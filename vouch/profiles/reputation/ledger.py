@@ -20,13 +20,14 @@ import base64
 import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from vouch.crypto import data_integrity
 from vouch.crypto.jcs import canonicalize
 from vouch.crypto.merkle import MerkleTree
-from vouch.profiles.reputation.receipts import receipt_subject
+from vouch.profiles.reputation.receipts import _in_force, _type_list, receipt_subject
 from vouch.profiles.reputation.aggregate import ReputationScore, aggregate_receipts
+from vouch import timefmt
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -53,7 +54,7 @@ def _verify(credential: Dict[str, Any], public_key: Any) -> bool:
         return False
     try:
         return data_integrity.verify_proof(credential, pub)
-    except ValueError:
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return False
 
 
@@ -281,15 +282,52 @@ def build_reputation_credential(
     return _attach_proof(credential, signer)
 
 
-def verify_reputation_credential(credential: Dict[str, Any], public_key: Any):
-    """Verify a ReputationCredential snapshot. Returns (ok, subject)."""
-    t = credential.get("type") or []
-    types = [t] if isinstance(t, str) else list(t)
-    if REPUTATION_CREDENTIAL_TYPE not in types:
+def verify_reputation_credential(
+    credential: Dict[str, Any],
+    public_key: Any,
+    *,
+    at: Optional[datetime] = None,
+    clock_skew_seconds: Union[int, float] = 30,
+):
+    """
+    Verify a ReputationCredential snapshot. Returns (ok, subject).
+
+    A snapshot is refused outside its ``validFrom`` and ``validUntil``. One
+    issued with no ``validUntil`` has no end.
+
+    Args:
+        credential: The signed snapshot.
+        public_key: The issuer's public key.
+        at: The moment to check the dates at (aware datetime), default now.
+            Give a past moment to check a snapshot kept as a record.
+        clock_skew_seconds: How far the issuer's clock may differ from yours,
+            a whole number from 0 to 120. The default is 30, as elsewhere in
+            the SDK, so a fresh snapshot from another machine verifies at once.
+
+    Raises:
+        vouch.timefmt.ProtocolTimeError: ``at`` is a naive datetime, or the
+            clock skew is not allowed.
+    """
+    at = timefmt.resolve_now(at, "at")
+    skew = timefmt.check_clock_skew(clock_skew_seconds)
+    ok, subject = _signed_snapshot(credential, public_key)
+    if not ok or not _in_force(credential, at, skew):
+        return False, None
+    return True, subject
+
+
+def _signed_snapshot(credential: Any, public_key: Any):
+    """Check a snapshot's type and signature, and not its dates. Returns (ok, subject)."""
+    if not isinstance(credential, dict):
+        return False, None
+    if REPUTATION_CREDENTIAL_TYPE not in _type_list(credential):
         return False, None
     if not _verify(credential, public_key):
         return False, None
-    return True, credential.get("credentialSubject") or {}
+    subject = credential.get("credentialSubject") or {}
+    if not isinstance(subject, dict):
+        return False, None
+    return True, subject
 
 
 __all__ = [

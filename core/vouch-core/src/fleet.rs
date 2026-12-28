@@ -8,7 +8,11 @@
 //!
 //! 1. before any credential is verified or any key is looked up, from the
 //!    credentials' fields alone: every credential is a JSON object (else
-//!    `"credential {i} is not a JSON object"`), then the presented-chain
+//!    `"credential {i} is not a JSON object"`), then the verifier budget (the
+//!    credentials encoded together at most
+//!    [`crate::attenuation::MAX_CHAIN_BYTES`], and no more grants above the
+//!    leaf than `max_depth` when set; else `"verifier_budget_exceeded"` with
+//!    `limit` `"size"` or `"depth"`), then the presented-chain
 //!    binding rule ([`crate::grant_chain::presented_chain_problem`]: binding
 //!    fields of the right shape, credential 0 a root grant, and every later
 //!    credential that carries a digest or a non-empty `delegationChain` bound
@@ -23,8 +27,19 @@
 //!    effective capability so far (the same `capability_view` / `inherit` /
 //!    `non_expansion` rules as embedded chains, time left out), and the child's
 //!    window sits inside the parent's;
+//!    once every credential verified, no two different principals (the
+//!    issuers and the leaf's delegatee) hold the same Ed25519 key (else
+//!    `"credential {last}: delegation_cycle"`);
 //! 4. the leaf's intent meets the caller's exact `require_action`,
 //!    `require_target` and `require_resource`.
+//!
+//! Each refusal carries the code of the check that made it, set there and
+//! never read back from the reason text, so a long value inside the reason
+//! never hides it. The core verifies every credential before it walks the
+//! links, and the reference checks each link before it verifies the credential
+//! below it. So a chain with two faults, such as a leaf signed by a stranger
+//! that has also expired, can get a different reason and code here than in the
+//! reference. A chain with one fault gets the same in both.
 //!
 //! Refusal texts match the reference byte for byte. Three differences follow
 //! from the core being stateless and offline:
@@ -51,8 +66,10 @@ use serde_json::{json, Map, Value};
 
 use crate::attenuation;
 use crate::credentials;
+use crate::decision;
 use crate::delegation::{self, ChainOptions};
 use crate::grant_chain::{self, py_repr, py_repr_str, truthy};
+use crate::help;
 use crate::status_list;
 use crate::time::parse_protocol_time_ns;
 
@@ -84,6 +101,10 @@ pub struct FleetOptions<'a> {
     /// URL. `None` refuses any credential that carries a status entry while
     /// `check_status` is on.
     pub status_lists: Option<&'a Map<String, Value>>,
+    /// An explicit depth budget: the most grants the chain may hold before
+    /// its leaf. `None` means no depth limit (there is no default one). The
+    /// size budget ([`attenuation::MAX_CHAIN_BYTES`]) always holds.
+    pub max_depth: Option<usize>,
 }
 
 /// The outcome of verifying a fleet chain.
@@ -97,27 +118,59 @@ pub struct FleetResult {
     pub leaf: Option<Value>,
     /// The root issuer, on success.
     pub root_did: Option<String>,
+    /// The verifier budget limit reached ("size" or "depth"), when the
+    /// reason is `verifier_budget_exceeded`.
+    pub limit: Option<&'static str>,
+    /// One fixed word for the refusal ([`crate::help::REFUSAL_CODES`]), the
+    /// same in every language, such as `scope_exceeds_parent`. It can say more
+    /// than `reason` does, so it is for the server's own code and log. `None`
+    /// when the chain verified, or when the refusal has no code. Read `ok` to
+    /// decide, never the code.
+    pub code: Option<&'static str>,
 }
 
+const MALFORMED: Option<&str> = Some("malformed_delegation");
+const REVOKED: Option<&str> = Some("delegation_revoked");
+const WIDER: Option<&str> = Some("scope_exceeds_parent");
+
 impl FleetResult {
+    /// A refusal whose code is read from its reason: only for a reason that
+    /// holds no value from a credential, so the text stays short.
     fn fail(reason: String) -> Self {
+        let code = help::code_for(&reason, None);
+        Self::refused(reason, code)
+    }
+
+    /// A refusal with the code of the check that made it.
+    fn refused(reason: String, code: Option<&'static str>) -> Self {
         FleetResult {
             ok: false,
+            code,
             reason: Some(reason),
             leaf: None,
             root_did: None,
+            limit: None,
         }
     }
 
-    /// The result as JSON: `{"ok", "reason", "leaf", "rootDid"}`.
+    /// The result as JSON: `{"ok", "reason", "leaf", "rootDid"}`, `"limit"`
+    /// when a verifier budget was reached, and `"code"` on a refusal that has
+    /// one.
     pub fn to_json(&self) -> Value {
         crate::nesting::deep_guard!(Value::Null; self);
-        json!({
+        let mut out = json!({
             "ok": self.ok,
             "reason": self.reason,
             "leaf": self.leaf,
             "rootDid": self.root_did,
-        })
+        });
+        if let Some(limit) = self.limit {
+            out["limit"] = json!(limit);
+        }
+        if let (false, Some(code)) = (self.ok, self.code) {
+            out["code"] = json!(code);
+        }
+        out
     }
 }
 
@@ -194,6 +247,85 @@ fn status_ok(cred: &Value, cred_key: &[u8], opts: &FleetOptions) -> bool {
     true
 }
 
+/// The code of a credential of the chain that did not verify, read from the
+/// verifier's own reason for the same credential, keys, clock and settings
+/// ([`decision::decide`]). The refusal itself is already made: no answer from
+/// the verifier, or one that accepts, gives no code and changes nothing.
+fn verification_code(
+    cred: &Value,
+    given: Option<&Vec<u8>>,
+    role: credentials::SubjectRole,
+    opts: &FleetOptions,
+) -> Option<&'static str> {
+    let entry = |key: &Vec<u8>| decision::KeyEntry::Ed25519(key.clone());
+    let mut input = decision::DecisionInput::new(cred.clone(), opts.now_iso);
+    input.clock_skew_seconds = opts.clock_skew_seconds;
+    input.public_key = given.map(entry);
+    input.trusted_roots = Some(decision::TrustedRoots {
+        dids: opts.trusted_roots.keys().cloned().collect(),
+        keys: opts
+            .trusted_roots
+            .iter()
+            .map(|(did, key)| (did.clone(), entry(key)))
+            .collect(),
+    });
+    input.check_status = opts.check_status;
+    input.status_lists = opts.status_lists.cloned().unwrap_or_default();
+    input.max_depth = opts.max_depth;
+    input.credential_role = role;
+    let reason = decision::decide(&input).ok()?.reason?;
+    code_in_chain(&reason, role)
+}
+
+/// The code of `reason` for a credential of the chain: a grant above the leaf
+/// has a grant's code, the leaf a plain credential's.
+fn code_in_chain(reason: &str, role: credentials::SubjectRole) -> Option<&'static str> {
+    if role == credentials::SubjectRole::Grant {
+        help::grant_code_for(reason)
+    } else {
+        help::code_for(reason, None)
+    }
+}
+
+/// The refusal when the verified grant `parent` (link `i`, issued by
+/// `parent_issuer`) does not hand authority to `child_issuer`, or `None` when
+/// it does.
+fn link_problem(
+    i: usize,
+    parent: &Value,
+    parent_issuer: &str,
+    child_issuer: &str,
+    is_revoked: &dyn Fn(&str) -> bool,
+) -> Option<FleetResult> {
+    let delegatee = intent_of(parent).and_then(|it| it.get("delegatee"));
+    if !truthy(delegatee) {
+        return Some(FleetResult::refused(
+            format!(
+                "link {i} (grant by {}) names no delegatee",
+                py_repr_str(parent_issuer)
+            ),
+            MALFORMED,
+        ));
+    }
+    if delegatee.and_then(Value::as_str).is_some_and(is_revoked) {
+        return Some(FleetResult::refused(
+            format!("link {i}: delegatee {} is revoked", py_repr(delegatee)),
+            REVOKED,
+        ));
+    }
+    if delegatee.and_then(Value::as_str) != Some(child_issuer) {
+        return Some(FleetResult::refused(
+            format!(
+                "link {i}: child issuer {} is not the delegatee {} the parent authorized",
+                py_repr_str(child_issuer),
+                py_repr(delegatee)
+            ),
+            Some("subject_issuer_mismatch"),
+        ));
+    }
+    None
+}
+
 /// True if the child's validity window sits inside the parent's.
 fn window_within(child: &Value, parent: &Value) -> bool {
     let t = |c: &Value, k: &str| {
@@ -256,12 +388,42 @@ pub fn revocation_candidates(credentials: &[Value]) -> Vec<String> {
 pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> FleetResult {
     crate::nesting::deep_guard!(FleetResult::fail(crate::nesting::TOO_DEEP.into()); credentials, opts);
     if credentials.is_empty() {
-        return FleetResult::fail("empty chain".into());
+        return FleetResult::refused("empty chain".into(), MALFORMED);
     }
     for (index, cred) in credentials.iter().enumerate() {
         if !cred.is_object() {
-            return FleetResult::fail(format!("credential {index} is not a JSON object"));
+            return FleetResult::refused(
+                format!("credential {index} is not a JSON object"),
+                MALFORMED,
+            );
         }
+    }
+    // The verifier's budget, before anything else is checked: the chain's
+    // encoded size, and the depth budget when the caller set one (the grants
+    // above the leaf).
+    let grants = credentials.len() - 1;
+    let limit = if opts.max_depth.is_some_and(|max| grants > max) {
+        Some("depth")
+    } else if credentials
+        .iter()
+        .map(attenuation::encoded_size)
+        .try_fold(2usize, |total, size| {
+            let total = total.saturating_add(size).saturating_add(1);
+            (total <= attenuation::MAX_CHAIN_BYTES + 1).then_some(total)
+        })
+        .is_none()
+    {
+        Some("size")
+    } else {
+        None
+    };
+    if let Some(limit) = limit {
+        let mut out = FleetResult::refused(
+            crate::decision::REASON_BUDGET.into(),
+            Some("verifier_budget_exceeded"),
+        );
+        out.limit = Some(limit);
+        return out;
     }
     // Every credential is bound to the one above it: checked from the
     // credentials alone, before any key is looked up.
@@ -269,34 +431,53 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         return FleetResult::fail(format!("credential {index}: {code}"));
     }
     let is_revoked = |id: &str| opts.revoked.iter().any(|r| r == id);
+    let is_revoked: &dyn Fn(&str) -> bool = &is_revoked;
     let root_dids: Vec<String> = opts.trusted_roots.keys().cloned().collect();
     // The embedded delegation chain starts at the fleet's root, so the fleet's
     // trusted roots are the chain's trusted starting points.
     let chain_opts = ChainOptions {
         trusted_roots: Some(&root_dids),
         grant_keys: Some(opts.trusted_roots),
+        max_depth: opts.max_depth,
         ..Default::default()
     };
+    // Each issuer with the key its credential was checked with, and the
+    // leaf's delegatee: two different principals with one key are one
+    // signer under two names.
+    let mut principal_keys: Vec<(String, Option<Vec<u8>>)> = Vec::new();
 
     let mut issuers: Vec<String> = Vec::with_capacity(credentials.len());
     for (index, cred) in credentials.iter().enumerate() {
         let Some(issuer) = issuer_of(cred) else {
-            return FleetResult::fail(format!("credential {index} has no issuer"));
+            return FleetResult::refused(format!("credential {index} has no issuer"), MALFORMED);
         };
         // The root anchor must be explicitly trusted. Later links resolve
         // their key from the trusted roots if present, otherwise by DID.
         let given = opts.trusted_roots.get(&issuer);
         if index == 0 && given.is_none() {
-            return FleetResult::fail(format!(
-                "root issuer {} is not in trusted_roots",
-                py_repr_str(&issuer)
-            ));
+            return FleetResult::refused(
+                format!(
+                    "root issuer {} is not in trusted_roots",
+                    py_repr_str(&issuer)
+                ),
+                Some("untrusted_principal"),
+            );
         }
         let key = match given {
             Some(k) => Some(k.clone()),
             None => crate::keys::did_key_to_ed25519(&issuer).ok(),
         };
-        let failed = || FleetResult::fail(format!("credential {index} failed verification"));
+        // Every credential before the leaf is a grant the next one is
+        // checked against; the leaf is the credential presented to act on.
+        let role = if index + 1 < credentials.len() {
+            credentials::SubjectRole::Grant
+        } else {
+            credentials::SubjectRole::Leaf
+        };
+        let failed = || FleetResult {
+            code: verification_code(cred, given, role, opts),
+            ..FleetResult::fail(format!("credential {index} failed verification"))
+        };
         let Some(key) = key else {
             return failed();
         };
@@ -306,7 +487,10 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             None,
             opts.now_iso,
             opts.clock_skew_seconds,
-            &chain_opts,
+            &ChainOptions {
+                credential_role: role,
+                ..chain_opts
+            },
         );
         match verdict {
             Ok((r, _)) if r.is_valid() => {}
@@ -320,7 +504,10 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
                     && !r.proof_valid
                     && post_quantum_proof(cred)
                 {
-                    return FleetResult::fail(format!("credential {index} needs an ML-DSA-44 key"));
+                    return FleetResult {
+                        code: code_in_chain(decision::MISSING_MLDSA44_KEY, role),
+                        ..FleetResult::fail(format!("credential {index} needs an ML-DSA-44 key"))
+                    };
                 }
                 return failed();
             }
@@ -333,10 +520,13 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         // Revocation: a revoked issuer (device or root) or a revoked specific
         // credential breaks the chain.
         if is_revoked(&issuer) {
-            return FleetResult::fail(format!(
-                "credential {index} issuer {} is revoked",
-                py_repr_str(&issuer)
-            ));
+            return FleetResult::refused(
+                format!(
+                    "credential {index} issuer {} is revoked",
+                    py_repr_str(&issuer)
+                ),
+                REVOKED,
+            );
         }
         if let Some(id) = cred.get("id").filter(|v| truthy(Some(v))) {
             if id.as_str().is_some_and(is_revoked) {
@@ -344,10 +534,33 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
                     .as_str()
                     .map(String::from)
                     .unwrap_or_else(|| id.to_string());
-                return FleetResult::fail(format!("credential {index} ({shown}) is revoked"));
+                return FleetResult::refused(
+                    format!("credential {index} ({shown}) is revoked"),
+                    REVOKED,
+                );
             }
         }
+        principal_keys.push((issuer.clone(), Some(key.clone())));
         issuers.push(issuer);
+    }
+    if let Some(delegatee) = credentials
+        .last()
+        .and_then(grant_chain::delegatee_of)
+        .map(String::from)
+    {
+        let key = opts
+            .trusted_roots
+            .get(&delegatee)
+            .cloned()
+            .or_else(|| crate::keys::did_key_to_ed25519(&delegatee).ok());
+        principal_keys.push((delegatee, key));
+    }
+    if grant_chain::principals_share_key(&principal_keys) {
+        return FleetResult::fail(format!(
+            "credential {}: {}",
+            credentials.len() - 1,
+            grant_chain::REASON_DELEGATION_CYCLE
+        ));
     }
 
     // Walk parent -> child links, comparing each child against its parent's
@@ -356,25 +569,8 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
     for i in 0..credentials.len() - 1 {
         let (parent, child) = (&credentials[i], &credentials[i + 1]);
         let parent_intent = intent_of(parent);
-        let delegatee = parent_intent.and_then(|it| it.get("delegatee"));
-        if !truthy(delegatee) {
-            return FleetResult::fail(format!(
-                "link {i} (grant by {}) names no delegatee",
-                py_repr_str(&issuers[i])
-            ));
-        }
-        if delegatee.and_then(Value::as_str).is_some_and(is_revoked) {
-            return FleetResult::fail(format!(
-                "link {i}: delegatee {} is revoked",
-                py_repr(delegatee)
-            ));
-        }
-        if delegatee.and_then(Value::as_str) != Some(issuers[i + 1].as_str()) {
-            return FleetResult::fail(format!(
-                "link {i}: child issuer {} is not the delegatee {} the parent authorized",
-                py_repr_str(&issuers[i + 1]),
-                py_repr(delegatee)
-            ));
+        if let Some(refused) = link_problem(i, parent, &issuers[i], &issuers[i + 1], is_revoked) {
+            return refused;
         }
 
         let child_view = delegation::capability_view(child, false);
@@ -384,17 +580,21 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             let name = dim.as_str();
             let granted = parent_intent.and_then(|it| it.get(name));
             let asked = intent_of(child).and_then(|it| it.get(name));
-            return FleetResult::fail(format!(
-                "link {i}: {name} {} is not within the granted {}",
-                py_repr(asked),
-                py_repr(granted)
-            ));
+            return FleetResult::refused(
+                format!(
+                    "link {i}: {name} {} is not within the granted {}",
+                    py_repr(asked),
+                    py_repr(granted)
+                ),
+                WIDER,
+            );
         }
 
         if !window_within(child, parent) {
-            return FleetResult::fail(format!(
-                "link {i}: child validity is outside the grant window"
-            ));
+            return FleetResult::refused(
+                format!("link {i}: child validity is outside the grant window"),
+                WIDER,
+            );
         }
     }
 
@@ -412,10 +612,8 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             != Some(expected)
         {
             return FleetResult {
-                ok: false,
-                reason: Some(format!("leaf intent.{field} != {}", py_repr_str(expected))),
                 leaf: Some(leaf.clone()),
-                root_did: None,
+                ..FleetResult::fail(format!("leaf intent.{field} != {}", py_repr_str(expected)))
             };
         }
     }
@@ -425,6 +623,8 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         reason: None,
         leaf: Some(leaf.clone()),
         root_did: Some(issuers[0].clone()),
+        limit: None,
+        code: None,
     }
 }
 
@@ -533,6 +733,7 @@ mod tests {
                 require_resource: None,
                 check_status: true,
                 status_lists: None,
+                max_depth: None,
             },
         )
     }
@@ -1150,6 +1351,7 @@ mod tests {
                     require_resource: resource,
                     check_status: true,
                     status_lists: None,
+                    max_depth: None,
                 },
             )
         };
@@ -1210,6 +1412,7 @@ mod tests {
             require_resource: None,
             check_status: true,
             status_lists: None,
+            max_depth: None,
         };
         assert_eq!(
             verify_delegated_chain(&creds, &base).reason.as_deref(),

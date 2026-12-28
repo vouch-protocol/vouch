@@ -48,8 +48,12 @@ POST_QUANTUM_CRYPTOSUITE = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
 
 
 def _mldsa44_secret(signer: Any) -> bytes:
-    # public_key_mldsa44() lazily generates the ML-DSA-44 keypair if needed.
-    signer.public_key_mldsa44()
+    # public_key_mldsa44() makes the ML-DSA-44 key ready. An Agent's signer
+    # whose identity holds none says how to add one.
+    try:
+        signer.public_key_mldsa44()
+    except ValueError as exc:
+        raise RoboticsError(f"PQ signing requires a Signer with an ML-DSA-44 key: {exc}") from exc
     secret = getattr(signer, "_mldsa44_secret", None)
     if secret is None:
         raise RoboticsError("PQ signing requires a Signer with an ML-DSA-44 key")
@@ -239,6 +243,25 @@ def migrate_to_pq(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
     return sign_pq(credential, signer)
 
 
+# The names every Vouch Protocol SDK shares for a robot credential's
+# post-quantum signatures. Each is the same function under a second name:
+# both give the same answer. sign_robot_post_quantum always makes two
+# signatures (Ed25519 and ML-DSA-44) on a credential you already built. It is
+# a different call from Signer.sign_hybrid, which makes a new credential.
+
+#: :func:`sign_pq` by its shared name (``signRobotPostQuantum``).
+sign_robot_post_quantum = sign_pq
+
+#: :func:`verify_pq` by its shared name (``verifyRobotPostQuantum``).
+verify_robot_post_quantum = verify_pq
+
+#: :func:`is_pq` by its shared name (``isPostQuantum``).
+is_post_quantum = is_pq
+
+#: :func:`migrate_to_pq` by its shared name (``migrateToPostQuantum``).
+migrate_to_post_quantum = migrate_to_pq
+
+
 __all__ = [
     "CLASSICAL_CRYPTOSUITE",
     "POST_QUANTUM_CRYPTOSUITE",
@@ -247,4 +270,8 @@ __all__ = [
     "verify_pq",
     "verify_robot_credential",
     "migrate_to_pq",
+    "sign_robot_post_quantum",
+    "verify_robot_post_quantum",
+    "is_post_quantum",
+    "migrate_to_post_quantum",
 ]

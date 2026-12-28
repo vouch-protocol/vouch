@@ -5,7 +5,7 @@
 // The protocol's rules are written once, in Rust, and every SDK calls the
 // same code: the verifier's decision, issuance, delegation chains and grant
 // chains, the capability (attenuation) rules, trusted roots, authority state,
-// session vouchers, heartbeat lineage and JCS. Go keeps only the host's jobs:
+// live passes, heartbeat lineage and JCS. Go keeps only the host's jobs:
 // fetching, stores, keys held in this process, and the Go API.
 //
 // Building needs the static library and its header in go-sidecar/lib
@@ -32,6 +32,16 @@ typedef char *(*vouch_fn3)(const char *, const char *, const char *, char **);
 static char *vouch_call1(vouch_fn1 f, const char *a, char **err) { return f(a, err); }
 static char *vouch_call2(vouch_fn2 f, const char *a, const char *b, char **err) { return f(a, b, err); }
 static char *vouch_call3(vouch_fn3 f, const char *a, const char *b, const char *c, char **err) { return f(a, b, c, err); }
+
+// Writes through a volatile pointer so the compiler keeps the zeroing even
+// though the buffer is freed right after.
+static void vouch_wipe_free(void *p, size_t n) {
+	volatile unsigned char *v = (volatile unsigned char *)p;
+	while (n--) {
+		*v++ = 0;
+	}
+	free(p);
+}
 */
 import "C"
 
@@ -70,6 +80,9 @@ func cText(b []byte) (*C.char, error) {
 		return nil, ErrNUL
 	}
 	p := C.malloc(C.size_t(len(b) + 1))
+	if p == nil {
+		return nil, ErrNoMemory
+	}
 	if len(b) > 0 {
 		C.memcpy(p, unsafe.Pointer(&b[0]), C.size_t(len(b)))
 	}
@@ -77,10 +90,12 @@ func cText(b []byte) (*C.char, error) {
 	return (*C.char)(p), nil
 }
 
+// ErrNoMemory is returned when C memory for an argument cannot be allocated.
+var ErrNoMemory = errors.New("vouch core: out of memory")
+
 // wipeFree overwrites a C string's bytes, then frees it.
 func wipeFree(p *C.char, n int) {
-	C.memset(unsafe.Pointer(p), 0, C.size_t(n+1))
-	C.free(unsafe.Pointer(p))
+	C.vouch_wipe_free(unsafe.Pointer(p), C.size_t(n+1))
 }
 
 // take turns a core answer into Go bytes and frees both C strings.
@@ -303,6 +318,12 @@ func DelegationLinks(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_delegation_links), request)
 }
 
+// CheckParentGrants checks the proofs of a parent grant or grant chain with
+// the keys at hand (vouch_check_parent_grants).
+func CheckParentGrants(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_check_parent_grants), request)
+}
+
 // ---------------------------------------------------------------------------
 // Rules
 // ---------------------------------------------------------------------------
@@ -362,10 +383,10 @@ func AuthorityStateDigest(credentialText []byte) ([]byte, error) {
 	return call1raw(C.vouch_fn1(C.vouch_authority_state_digest), credentialText, false)
 }
 
-// VoucherAuthority reads a SessionVoucher's authority fields
-// (vouch_voucher_authority).
-func VoucherAuthority(voucherText []byte) ([]byte, error) {
-	return call1raw(C.vouch_fn1(C.vouch_voucher_authority), voucherText, false)
+// LivePassAuthority reads a LivePass's authority fields
+// (vouch_live_pass_authority).
+func LivePassAuthority(livePassText []byte) ([]byte, error) {
+	return call1raw(C.vouch_fn1(C.vouch_live_pass_authority), livePassText, false)
 }
 
 // CheckAttachedAuthorityState checks the AuthorityState attached to a call
@@ -397,13 +418,13 @@ func GuardAuthorityRefusal(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_guard_authority_refusal), request)
 }
 
-// VerifySessionVoucher verifies a SessionVoucher
-// (vouch_verify_session_voucher).
-func VerifySessionVoucher(request any) ([]byte, error) {
-	return call1(C.vouch_fn1(C.vouch_verify_session_voucher), request)
+// VerifyLivePass verifies a LivePass
+// (vouch_verify_live_pass).
+func VerifyLivePass(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_verify_live_pass), request)
 }
 
-// EvaluateTrust is a SessionVoucher's decayed trust against a threshold
+// EvaluateTrust is a LivePass's decayed trust against a threshold
 // (vouch_evaluate_trust).
 func EvaluateTrust(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_evaluate_trust), request)
@@ -677,4 +698,153 @@ func ParseDidWebvh(did string) ([]byte, error) {
 	var cerr *C.char
 	out := C.vouch_parse_did_webvh(a, &cerr)
 	return take(out, cerr)
+}
+
+// PolicyRules runs one policy rule (vouch_policy_rules): {"fn": "load" |
+// "allow" | "check", ...}. An error means refuse.
+func PolicyRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_policy_rules), request)
+}
+
+// RevokedListFile changes or reads a server's revoked list on disk
+// (vouch_revoked_list_file): {"fn": "revoke" | "unrevoke" | "revoked", ...}.
+// It takes the same locks as `vouch revoke`. A refusal is {"error": text}.
+func RevokedListFile(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_revoked_list_file), request)
+}
+
+// GuardAudit runs one rule of a guard's audit trail (vouch_guard_audit):
+// {"fn": "start" | "record" | "place" | "entry", ...}. "start" works out
+// where the trail is and checks it can be written; "record" writes one entry,
+// through the same lock as every other writer. An error means the request
+// was refused.
+func GuardAudit(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_guard_audit), request)
+}
+
+// GuardRules runs one guard rule (vouch_guard_rules): {"fn": "start" |
+// "reasons" | "toolCall" | "step", ...}. An error means refuse.
+func GuardRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_guard_rules), request)
+}
+
+// callWiped runs an entry whose request may hold a secret anywhere in it. Both
+// copies of the request text are wiped after the call, and the core wipes its
+// own. A Go string cannot be wiped, so a caller gives a seed as a
+// json.RawMessage (base64 in quotes) and clears it.
+func callWiped(f C.vouch_fn1, request any) ([]byte, error) {
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	return call1raw(f, b, true)
+}
+
+// AccountabilityRules runs one accountability rule
+// (vouch_accountability_rules): {"fn": "trailAppend" | "checkInclusion" |
+// "commitOutcome" | "history" | ...}. The request text is wiped after the call
+// (see callWiped). An error means no.
+func AccountabilityRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_accountability_rules), request)
+}
+
+// TrailFile runs one rule on an audit trail's file (vouch_trail_file): {"fn":
+// "open" | "append" | "read" | "truncateTornTail", ...}. An error means that
+// nothing was written.
+func TrailFile(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_trail_file), request)
+}
+
+// IdentityRules runs one identity rule (vouch_identity_rules): {"fn":
+// "openFile" | "sign" | "verifyStep" | "toolCall" | ...}. The request and
+// the answer may hold keys: the request text is wiped after the call (see
+// callWiped), and the caller clears the answer. An error means no.
+func IdentityRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_identity_rules), request)
+}
+
+// IdentityStore finds, opens and saves the identity (vouch_identity_store):
+// {"fn": "load" | "save" | "grant"}. The answer may hold keys: the request text
+// is wiped after the call, and the caller clears the answer.
+func IdentityStore(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_identity_store), request)
+}
+
+// Ed25519Sign signs loose bytes (vouch_ed25519_sign) and gives the signature in
+// base64. The C copy of the seed is wiped after the call.
+func Ed25519Sign(seed, message []byte) ([]byte, error) {
+	secret := make([]byte, base64.StdEncoding.EncodedLen(len(seed)))
+	defer clear(secret)
+	base64.StdEncoding.Encode(secret, seed)
+	a, err := cText(secret)
+	if err != nil {
+		return nil, err
+	}
+	defer wipeFree(a, len(secret))
+	b, err := cText([]byte(base64.StdEncoding.EncodeToString(message)))
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(b))
+	var cerr *C.char
+	out := C.vouch_ed25519_sign(a, b, &cerr)
+	return take(out, cerr)
+}
+
+// LimitsRules runs one rule of a limit (vouch_limits_rules): {"fn":
+// "budget.spend" | "governor.task" | "reputation.score" |
+// "pacing.pace.accept" | ...}. The request text is wiped after the call (see
+// callWiped). An error means no.
+func LimitsRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_limits_rules), request)
+}
+
+// MediaRules runs one media rule (vouch_media_rules): {"fn": "recordSign" |
+// "c2paStep" | "covenantCheck" | ...}. The request text is wiped after the
+// call (see callWiped). An error means no.
+func MediaRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_media_rules), request)
+}
+
+// TransportRules runs one transport rule (vouch_transport_rules): {"fn":
+// "envelopeSeal" | "routeAccept" | ...}. The request text is wiped after the
+// call (see callWiped). An error means no.
+func TransportRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_transport_rules), request)
+}
+
+// ToolRules runs one tool rule (vouch_tool_rules): {"fn": "toolCheck" |
+// "trifecta" | "scanText" | ...}. The request text is wiped after the call
+// (see callWiped). An error means no.
+func ToolRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_tool_rules), request)
+}
+
+// MediaBytes runs one media rule on a whole file or sound (vouch_media_bytes):
+// {"fn": "fileDigest" | "pixelDigest" | "manifestStore" | "watermarkEmbed" |
+// "watermarkDetect", ...}, with the raw bytes beside the request.
+// "watermarkEmbed" writes the marked sound over data, and only when the call
+// succeeds. An error means no.
+func MediaBytes(request any, data []byte) ([]byte, error) {
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	a, err := cText(b)
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(a))
+	var cerr *C.char
+	out := C.vouch_media_bytes(a, (*C.uint8_t)(unsafe.SliceData(data)), C.uintptr_t(len(data)), &cerr)
+	return take(out, cerr)
+}
+
+// HeartbeatRules runs one heartbeat rule (vouch_heartbeat_rules): {"fn":
+// "agentStart" | "agentStep" | "vitalsStart" | "vitalsStep" | "route"
+// | "journal" | "quorum" | "canary" | "digest" | "receipt", ...}. An error
+// means no.
+func HeartbeatRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_heartbeat_rules), request)
 }

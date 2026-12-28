@@ -1,0 +1,786 @@
+{
+  "description": "Grant epochs: a guard that knows each delegate's authority epoch accepts a delegated call only when the last grant records intent.delegateeEpoch equal to the epoch it knows for the caller, and every earlier grant that records one equals the epoch it knows for that grant's delegate (strict equality). A whole number from 0 to 2^53 - 1; 3.0 reads as 3. The last grant is checked first; a note for an earlier grant names it (link=<index>).",
+  "cases": [
+    {
+      "name": "equal",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": null
+    },
+    {
+      "name": "zero_equal",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 0
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 0
+      },
+      "source_fails": false,
+      "expected": null
+    },
+    {
+      "name": "largest_equal",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 9007199254740991
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 9007199254740991
+      },
+      "source_fails": false,
+      "expected": null
+    },
+    {
+      "name": "whole_number_written_with_a_point",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3.0
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": null
+    },
+    {
+      "name": "missing",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example"
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_missing"
+    },
+    {
+      "name": "stale",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 2
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_stale:grant=2,current=3"
+    },
+    {
+      "name": "ahead",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 4
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_ahead:grant=4,current=3"
+    },
+    {
+      "name": "delegate_unknown",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {},
+      "source_fails": false,
+      "expected": "authority_epoch_unknown"
+    },
+    {
+      "name": "source_fails",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": true,
+      "expected_code": "epoch_source_failed"
+    },
+    {
+      "name": "malformed_text",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": "3"
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_malformed"
+    },
+    {
+      "name": "malformed_bool",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": true
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_malformed"
+    },
+    {
+      "name": "malformed_negative",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": -1
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_malformed"
+    },
+    {
+      "name": "malformed_too_large",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 9007199254740992
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_malformed"
+    },
+    {
+      "name": "malformed_fraction",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3.5
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_malformed"
+    },
+    {
+      "name": "malformed_null",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": null
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_malformed"
+    },
+    {
+      "name": "malformed_list",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": [
+              3
+            ]
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_malformed"
+    },
+    {
+      "name": "malformed_object",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": {
+              "epoch": 3
+            }
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_malformed"
+    },
+    {
+      "name": "source_answer_text_is_unknown",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": "3"
+      },
+      "source_fails": false,
+      "expected": "authority_epoch_unknown"
+    },
+    {
+      "name": "source_answer_bool_is_unknown",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": true
+      },
+      "source_fails": false,
+      "expected": "authority_epoch_unknown"
+    },
+    {
+      "name": "source_answer_negative_is_unknown",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": -1
+      },
+      "source_fails": false,
+      "expected": "authority_epoch_unknown"
+    },
+    {
+      "name": "source_answer_fraction_is_unknown",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3.5
+      },
+      "source_fails": false,
+      "expected": "authority_epoch_unknown"
+    },
+    {
+      "name": "source_answer_too_large_is_unknown",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 9007199254740992
+      },
+      "source_fails": false,
+      "expected": "authority_epoch_unknown"
+    },
+    {
+      "name": "source_answer_with_a_point",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3.0
+      },
+      "source_fails": false,
+      "expected": null
+    },
+    {
+      "name": "intent_not_an_object",
+      "links": [
+        {
+          "subject": "did:web:a.example",
+          "intent": null
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_missing"
+    },
+    {
+      "name": "empty_subject",
+      "links": [
+        {
+          "subject": "",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "": 3
+      },
+      "source_fails": false,
+      "expected": "authority_epoch_unknown"
+    },
+    {
+      "name": "earlier_without_epoch",
+      "links": [
+        {
+          "subject": "did:web:b.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:b.example"
+          }
+        },
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": null
+    },
+    {
+      "name": "earlier_equal",
+      "links": [
+        {
+          "subject": "did:web:b.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:b.example",
+            "delegateeEpoch": 1
+          }
+        },
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3,
+        "did:web:b.example": 1
+      },
+      "source_fails": false,
+      "expected": null
+    },
+    {
+      "name": "earlier_stale",
+      "links": [
+        {
+          "subject": "did:web:b.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:b.example",
+            "delegateeEpoch": 1
+          }
+        },
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3,
+        "did:web:b.example": 2
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_stale:link=0,grant=1,current=2"
+    },
+    {
+      "name": "earlier_ahead",
+      "links": [
+        {
+          "subject": "did:web:b.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:b.example",
+            "delegateeEpoch": 2
+          }
+        },
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3,
+        "did:web:b.example": 1
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_ahead:link=0,grant=2,current=1"
+    },
+    {
+      "name": "earlier_unknown",
+      "links": [
+        {
+          "subject": "did:web:b.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:b.example",
+            "delegateeEpoch": 1
+          }
+        },
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3
+      },
+      "source_fails": false,
+      "expected": "authority_epoch_unknown:link=0"
+    },
+    {
+      "name": "earlier_malformed",
+      "links": [
+        {
+          "subject": "did:web:b.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:b.example",
+            "delegateeEpoch": "1"
+          }
+        },
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3,
+        "did:web:b.example": 1
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_malformed:link=0"
+    },
+    {
+      "name": "last_checked_first",
+      "links": [
+        {
+          "subject": "did:web:b.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:b.example",
+            "delegateeEpoch": 1
+          }
+        },
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 2
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3,
+        "did:web:b.example": 2
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_stale:grant=2,current=3"
+    },
+    {
+      "name": "middle_stale",
+      "links": [
+        {
+          "subject": "did:web:c.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:c.example",
+            "delegateeEpoch": 5
+          }
+        },
+        {
+          "subject": "did:web:b.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:b.example",
+            "delegateeEpoch": 1
+          }
+        },
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example",
+            "delegateeEpoch": 3
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3,
+        "did:web:b.example": 2,
+        "did:web:c.example": 5
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_stale:link=1,grant=1,current=2"
+    },
+    {
+      "name": "earlier_missing_last_missing",
+      "links": [
+        {
+          "subject": "did:web:b.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:b.example",
+            "delegateeEpoch": 1
+          }
+        },
+        {
+          "subject": "did:web:a.example",
+          "intent": {
+            "action": "pay",
+            "target": "t",
+            "resource": "r",
+            "delegatee": "did:web:a.example"
+          }
+        }
+      ],
+      "epochs": {
+        "did:web:a.example": 3,
+        "did:web:b.example": 1
+      },
+      "source_fails": false,
+      "expected": "grant_epoch_missing"
+    }
+  ]
+}

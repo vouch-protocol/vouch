@@ -32,6 +32,9 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
+                    <a class="variable" href="#logger">logger</a>
+            </li>
+            <li>
                     <a class="variable" href="#RECORDS_PATH">RECORDS_PATH</a>
             </li>
             <li>
@@ -178,6 +181,18 @@ property that lets identity-first routing run on a host you do not control.</p>
                 
                 
             </section>
+                <section id="logger">
+                    <div class="attr variable">
+            <span class="name">logger</span>        =
+<span class="default_value">&lt;Logger <a href="">vouch.profiles.transport.http_rendezvous</a> (WARNING)&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#logger"></a>
+    
+    
+
+                </section>
                 <section id="RECORDS_PATH">
                     <div class="attr variable">
             <span class="name">RECORDS_PATH</span>        =
@@ -415,7 +430,9 @@ sequence number for.</li>
             <div class="docstring"><p>Publish a signed route record. Verifies the record locally first, so a
 caller never ships an unsigned or expired record, then POSTs it. Raises
 <code>ValueError</code> if the record does not verify, or
-<code>httpx.HTTPStatusError</code> if the rendezvous rejects it.</p>
+<code>httpx.HTTPStatusError</code> if the rendezvous rejects it. At most
+<code><a href="#MAX_RESPONSE_BYTES">MAX_RESPONSE_BYTES</a></code> of its answer are read, and only the status
+counts.</p>
 </div>
 
 
@@ -542,7 +559,12 @@ Leave on in production; tests against an in-process app turn it off.</li>
     </div>
     <a class="headerlink" href="#HttpRendezvousChannel.exchange"></a>
     
-    
+            <div class="docstring"><p>POST a frame to the endpoint the DID announced, and return the answer.
+At most 1 MiB of it is read, uncompressed.
+The answer to a frame that was taken is empty when it is larger, or
+still not whole after 30 seconds.</p>
+</div>
+
 
                             </div>
                             <div id="HttpRendezvousChannel.close" class="classattr">

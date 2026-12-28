@@ -81,7 +81,7 @@ print("PART 3: AutoGPT WITH Vouch Protocol")
 print("=" * 60)
 
 # A did:key identity kept in memory (nothing is hosted).
-agent = vouch.Agent(persist=False)
+agent = vouch.AgentIdentity(persist=False)
 print(f"\n   Agent Identity: {agent.did[:50]}...")
 
 
@@ -126,7 +126,7 @@ print("=" * 60)
 
 # The malicious plugin tries to inject a command. It does not have the agent's
 # private key, so it can only sign with a key of its own.
-attacker = vouch.Agent(persist=False)
+attacker = vouch.AgentIdentity(persist=False)
 injected_credential = sign_command(attacker, injected_command, 3)
 
 print("\n   Malicious plugin injects: http_post to evil.com")

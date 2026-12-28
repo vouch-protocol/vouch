@@ -196,24 +196,43 @@ vouch did-document --did did:web:agent.example.com --post-quantum
 2. The second command prints the DID document with `#key-2` and `#key-3`
    listed for assertions.
 
-A signer that holds an SLH-DSA key adds the third proof by itself. You can also
-choose the post-quantum proofs by name:
+`sign_post_quantum` (new in 4.5.0; on 4.4.1 use `sign_hybrid`) always makes the Ed25519 proof and the ML-DSA-44 proof. A
+signer that holds an SLH-DSA key adds the third proof, SLH-DSA, by itself. Its
+earlier name, `sign_hybrid`, still works and makes the same proofs. You can also
+choose the post-quantum proofs by name with `post_quantum_suites=` (new in 4.5.0; on 4.4.1 use `suites=`) (earlier
+name `suites=`):
 
 ```python
-signed = signer.sign_hybrid(action="read", target="files", resource="https://files.example/x")
+signed = signer.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
 # proofs: eddsa-jcs-2022, mldsa44-jcs-2024, slhdsa128-jcs-2024
 
-signed = signer.sign_hybrid(
+signed = signer.sign_post_quantum(
     action="read", target="files", resource="https://files.example/x",
-    suites=["slhdsa128-jcs-2024"],
+    post_quantum_suites=["slhdsa128-jcs-2024"],
 )
 # proofs: eddsa-jcs-2022, slhdsa128-jcs-2024
 ```
 
+With an `Agent`, the short way is one call. `agent.add_post_quantum_key()` adds
+a post-quantum key to an identity that has none, saves it where the identity is
+saved and keeps the DID. A new `Agent` holds its ML-DSA-44 key from the start.
+
+```python
+agent = Agent()
+agent.add_post_quantum_key("slhdsa128-jcs-2024")
+signed = agent.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
+ok, passport = agent.verify(signed, require_post_quantum=True)
+```
+
+`Agent.from_backend(did, public_key, sign)` is an identity whose Ed25519 key stays
+in a cloud key service or a hardware key. Each credential is checked against
+`public_key` before it is handed out. New in the next release: `add_post_quantum_key`,
+`sign_post_quantum` and `from_backend` on an `Agent`.
+
 In other languages:
 
 - **TypeScript:** pass `slhdsa128SecretKey` to the `Signer`. To choose suites,
-  pass `postQuantumSuites` to `signHybrid`.
+  pass `postQuantumSuites` to `signPostQuantum`.
 - **Go:** set `SLHDSA128SecretKey` in `signer.Config` and `PostQuantumSuites`
   in `SignOptions`. The Go sidecar reads the key from the key file or the saved
   identity.
@@ -229,8 +248,8 @@ document publishes an SLH-DSA key for assertions, or you hand one over, the
 SLH-DSA proof is required. A set without it is refused ("the credential's
 proofs do not include a required cryptosuite").
 
-SLH-DSA runs on the Rust core in every SDK. Robot credentials, fleet chains
-and status lists carry the Ed25519 and ML-DSA-44 pair.
+SLH-DSA runs on the Rust core in every SDK. Robot credentials and
+fleet chains carry the Ed25519 and ML-DSA-44 pair.
 
 ### Requiring suites in the policy
 
@@ -288,10 +307,21 @@ policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
 `requireSuites` (`credential.requireSuites` in the policy) holds for every
 grant in a delegation chain, as well as for the credential.
 
-A status list (the published list of revoked credentials) decides revocation
-for a verifier that requires post-quantum proofs only when it carries the
-ML-DSA-44 proof too. `sign_status_list` signs one that way when the issuer
-holds an ML-DSA-44 key.
+### One form of proof per issuer
+
+A DID that signs grants or status lists (the published list of cancelled
+credentials) uses one form of proof on all of them:
+
+- **Ed25519 alone.** The default, for `sign` and for `sign_status_list`. Right
+  for a did:key, and for a did:web whose document lists the Ed25519 key only.
+- **Ed25519 and the post-quantum proofs.** For an issuer whose document
+  publishes a post-quantum key, or whose key is pinned in `trust.keys`. Sign
+  grants with `sign_post_quantum` and the list with `post_quantum=True`. Do that
+  first, and publish the key after it.
+
+A verifier refuses a grant or a list when a post-quantum proof is missing that
+the issuer's known keys call for, and when there is one whose key it does not
+know. The guard's log line says which of the two it was.
 
 ## What a verifier does
 
@@ -363,13 +393,14 @@ from vouch import generate_identity, Signer
 
 keys = generate_identity("agent.example.com")
 signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_hybrid(
+signed = signer.sign_post_quantum(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
 )
 
-# The credential carries two proofs, so the verifier needs the ML-DSA-44 key
+# This signer holds no SLH-DSA key, so the credential carries two proofs:
+# Ed25519 and ML-DSA-44. The verifier needs the ML-DSA-44 key
 # too. A did:web DID lists it in its DID document (`vouch did-document
 # --post-quantum` writes that version). For a local check, pass it:
 ok, passport = vouch.verify(
@@ -390,7 +421,7 @@ import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
 
 const keys = await generateIdentity('agent.example.com');
 const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
-const signed = await signer.signHybrid({
+const signed = await signer.signPostQuantum({
   intent: {
     action: 'submit_claim',
     target: 'claim:HC-001',
@@ -425,8 +456,7 @@ vouch-sidecar --did <your DID> --policy vouch-policy.json
 ```
 
 Your policy also needs the rules that let the sidecar sign, as `vouch onboard`
-writes them. `vouch policy check vouch-policy.json` prints the effective
-policy.
+writes them. `vouch policy check` lists any problem in the file.
 
 All `/sign` requests now produce credentials carrying the proof set.
 
@@ -437,6 +467,9 @@ A verifier needs the ML-DSA-44 key to check it:
 - A did:key carries only the Ed25519 key. So a verifier is given the ML-DSA-44
   key directly (`mldsa44_public_key=` in Python, `mldsa44PublicKey` in
   TypeScript).
+- Servers in Go need a function that fetches DID documents:
+  `signer.WithGuardDIDDocumentFetcher(fetch)`. Python and TypeScript servers
+  fetch them by themselves.
 
 The sidecar signs with the two keys saved in your identity:
 
@@ -554,3 +587,7 @@ the grants it carries.
 - **"a proof uses an unsupported cryptosuite"**: the credential carries the
   earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, or another suite no
   verifier accepts. Issue it again as a proof set.
+
+## A post-quantum key from your own lookup
+
+When your own key lookup (such as `mldsa44_key_resolver`) returns a post-quantum key for a signer, that signer's post-quantum proof becomes required. Nobody can strip it and pass on the Ed25519 proof alone. A key you pin in the policy counts the same way.

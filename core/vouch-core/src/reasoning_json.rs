@@ -109,14 +109,20 @@ fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
 ///   signing (the host clock), unless the request gives "created";
 /// - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
 ///   intent, justification, validFrom, credentialId, includeReasoning?,
-///   sealedAt?, escrowReceipt?} to the credential;
+///   sealedAt?, escrowReceipt?} to the credential (the justification's
+///   "intent" must be this intent, else an error whose message names
+///   "justification_intent_mismatch");
 /// - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
 ///   requireEscrow, now?, clockSkewSeconds?, credentialUnreadable?} to
 ///   {reason} ("credentialUnreadable": the host's credential had no JSON
 ///   form; it is answered without a signature check);
 /// - "pulseWindow" {lastPulse, intervalSeconds, execTime} to {inWindow,
 ///   inGap, secondsIntoWindow};
-/// - "defaultRequirement" {tier} to {requireFreshSeal, maxAgeSeconds};
+/// - "defaultRequirement" {tier} to {requireFreshSeal, maxAgeSeconds}: a fresh
+///   seal for the high and critical tiers, no max age (maxAgeSeconds is
+///   i64::MAX, no limit) unless the deployment sets one;
+/// - "referenceRequirement" {tier} to the same shape: the reference max ages
+///   (300 seconds high, 60 seconds critical), for a deployment that opts in;
 /// - "verifyIntentFreshness" {credential, tier, lastPulse} to {reason};
 /// - "recheckIntentFreshness" {credential, tier, lastPulse, now,
 ///   clockSkewSeconds, escrowPublicKey?, receiptUnreadable?} to {reason}
@@ -132,7 +138,9 @@ fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
 ///   rules, `created` as documented on each builder);
 /// - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
 ///   commitmentLevel?, now, credentialId, includeReasoning?} to the
-///   credential.
+///   credential;
+/// - with `std`: the justification, deliberation and capability rules. Their
+///   one list is `REASONING_RULES` in `accountability_json.rs`.
 #[cfg(feature = "std")]
 pub fn rules(request: &serde_json::Value) -> Result<serde_json::Value, String> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep().to_string()); request);
@@ -280,6 +288,12 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
                 json!({"requireFreshSeal": req.require_fresh_seal, "maxAgeSeconds": req.max_age_seconds}),
             )
         }
+        "referenceRequirement" => {
+            let req = r::reference_requirement(req_int(request, "tier")?);
+            Ok(
+                json!({"requireFreshSeal": req.require_fresh_seal, "maxAgeSeconds": req.max_age_seconds}),
+            )
+        }
         "verifyIntentFreshness" => {
             let tier = req_int(request, "tier")?;
             Ok(json!({"reason": r::verify_intent_freshness(
@@ -334,8 +348,20 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
             )
             .map_err(e)?}))
         }
-        other => Err(format!("unknown reasoning function {other:?}")),
+        #[cfg(feature = "std")]
+        other => crate::accountability_json::reasoning_rule(request)
+            .unwrap_or_else(|| Err(unknown_function(other))),
+        #[cfg(not(feature = "std"))]
+        other => Err(unknown_function(other)),
     }
+}
+
+/// The refusal for a name that is no reasoning function. The name came from
+/// outside, so only its first 40 characters are shown.
+fn unknown_function(name: &str) -> String {
+    let shown: String = name.chars().take(40).collect();
+    let more = if shown.len() < name.len() { "..." } else { "" };
+    format!("unknown reasoning function {shown:?}{more}")
 }
 
 /// A true-or-false member, false when absent.
@@ -438,6 +464,13 @@ pub fn rules_json_text_at(
     // Read as deep as the reference canonicalizes: a receipt or credential
     // nested a few hundred levels is checked like any other.
     let mut value = crate::jcs::parse_deep(&request)?;
+    // The accountability rules read their requests strictly: a name given
+    // twice, or a whole number outside 64 bits, is refused.
+    #[cfg(feature = "std")]
+    if crate::accountability_json::reads_strictly(&value) {
+        crate::jcs::wipe_strings(&mut value);
+        value = crate::rule_request::read_json_text(&request)?;
+    }
     // A refusal that is already a core error's text keeps one kind prefix.
     let out = rules_at(&value, host_now).map_err(|text| {
         crate::error::CoreError::Json(

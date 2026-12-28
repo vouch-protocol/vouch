@@ -1,8 +1,8 @@
 """Session state that must hold: a listed agent's lapse or broken canary
 chain is never forgotten by time and is cleared only by an operator's reset;
-a resend is answered once; an open validator shares its room fairly without
-ever letting go of a listed agent's latch; GET /sessions and GET /vouchers
-treat a broken chain like a lapse; and the agent names its validator once it
+a resend is answered once; an open vitals service shares its room fairly without
+ever letting go of a listed agent's latch; GET /sessions and GET /live-passes
+treat a broken chain like a lapse; and the agent names its vitals service once it
 knows it."""
 
 from __future__ import annotations
@@ -20,13 +20,13 @@ from fastapi.testclient import TestClient as _TestClient  # noqa: E402
 
 from vouch import Signer, generate_identity
 from vouch.crypto import multikey
-from vouch.servers.validator import server as validator_server
+from vouch.servers.vitals import server as vitals_server
 from vouch.heartbeat.scheduler import HeartbeatScheduler
 from vouch.heartbeat.session import HeartbeatSession, SessionLimitError
-from vouch.heartbeat.validator import HeartbeatValidator, MemoryHeartbeatStore
+from vouch.heartbeat.vitals import HeartbeatVitals, MemoryHeartbeatStore
 from vouch.keys import KeyManager  # noqa: E402
 
-VALIDATOR_DID = "did:web:validator.example.com"
+VITALS_DID = "did:web:vitals.example.com"
 TOKEN = "test-only-operator-token"  # test value, not a secret
 T0 = datetime(2026, 12, 2, 6, 0, 0, tzinfo=timezone.utc)
 
@@ -63,31 +63,31 @@ def keystore(tmp_path, monkeypatch):
         "VOUCH_PRIVATE_KEY",
         "VOUCH_KEY_PASSPHRASE",
         "VOUCH_DID",
-        validator_server.VALIDATOR_REVOKE_TOKEN_ENV,
-        validator_server.VALIDATOR_HOST_ENV,
-        validator_server.VALIDATOR_DATA_DIR_ENV,
+        vitals_server.VITALS_REVOKE_TOKEN_ENV,
+        vitals_server.VITALS_HOST_ENV,
+        vitals_server.VITALS_DATA_DIR_ENV,
     ):
         monkeypatch.delenv(name, raising=False)
     return keys
 
 
 def parse(*argv):
-    from _validator_args import parse_validator_args
+    from _vitals_args import parse_vitals_args
 
-    return parse_validator_args(validator_server.add_arguments, list(argv))
+    return parse_vitals_args(vitals_server.add_arguments, list(argv))
 
 
 def server(*flags, token=None, monkeypatch=None):
     if token is not None:
-        monkeypatch.setenv(validator_server.VALIDATOR_REVOKE_TOKEN_ENV, token)
-    app, did = validator_server.build_validator(parse("--dev", "--did", VALIDATOR_DID, *flags))
+        monkeypatch.setenv(vitals_server.VITALS_REVOKE_TOKEN_ENV, token)
+    app, did = vitals_server.build_vitals(parse("--dev", "--did", VITALS_DID, *flags))
     clock = Clock()
     app.state.coordinator.clock = clock
     return _TestClient(app, base_url="http://127.0.0.1:8088"), app, clock
 
 
-# A validator whose DID is the did:key of a known seed (test value only).
-KEYED_VALIDATOR_SEED = "5a" * 32
+# A vitals service whose DID is the did:key of a known seed (test value only).
+KEYED_VITALS_SEED = "5a" * 32
 
 
 def _did_key_of_seed(seed_hex: str) -> str:
@@ -102,7 +102,7 @@ def _did_key_of_seed(seed_hex: str) -> str:
     return "did:key:" + multikey.encode_ed25519_public(raw)
 
 
-KEYED_VALIDATOR_DID = _did_key_of_seed(KEYED_VALIDATOR_SEED)
+KEYED_VITALS_DID = _did_key_of_seed(KEYED_VITALS_SEED)
 
 
 def _seed_key(seed_hex):
@@ -113,11 +113,11 @@ def _seed_key(seed_hex):
 
 
 def keyed_server(monkeypatch, *flags):
-    """A validator service signing with a did:key identity, so an agent can
-    check its vouchers from its DID alone."""
-    monkeypatch.setenv("VOUCH_KEY", _seed_key(KEYED_VALIDATOR_SEED))
-    app, did = validator_server.build_validator(parse("--did", KEYED_VALIDATOR_DID, *flags))
-    assert did == KEYED_VALIDATOR_DID
+    """A vitals service signing with a did:key identity, so an agent can
+    check its live passes from its DID alone."""
+    monkeypatch.setenv("VOUCH_KEY", _seed_key(KEYED_VITALS_SEED))
+    app, did = vitals_server.build_vitals(parse("--did", KEYED_VITALS_DID, *flags))
+    assert did == KEYED_VITALS_DID
     clock = Clock()
     app.state.coordinator.clock = clock
     return _TestClient(app, base_url="http://127.0.0.1:8088"), app, clock
@@ -136,7 +136,7 @@ def submit_with(client):
 def other_chain(session: HeartbeatSession, agent: Signer) -> HeartbeatSession:
     """A session with the same id and its own canary secrets, at the same
     interval as `session`: its next heartbeat does not open the commitment
-    `session` sent last, so it breaks the chain at the validator."""
+    `session` sent last, so it breaks the chain at the vitals service."""
     other = HeartbeatSession(
         subject_did=agent.did,
         signer=agent,
@@ -152,7 +152,7 @@ def other_chain(session: HeartbeatSession, agent: Signer) -> HeartbeatSession:
 
 
 def beat(scheduler):
-    """One scheduler tick: the voucher, or the refusal text."""
+    """One scheduler tick: the live pass, or the refusal text."""
     try:
         return asyncio.run(scheduler.beat_once())
     except Exception as e:  # noqa: BLE001 - the test reads the refusal
@@ -164,10 +164,10 @@ def beat(scheduler):
 # ---------------------------------------------------------------------------
 
 
-def test_broken_chain_is_never_forgotten_by_the_validator_service(keystore):
+def test_broken_chain_is_never_forgotten_by_the_vitals_service(keystore):
     agent = did_key_signer()
     client, app, clock = server("--agent", agent.did)
-    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VALIDATOR_DID)
+    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VITALS_DID)
     sched = HeartbeatScheduler(
         session=session, interval_seconds=60, submit_callback=submit_with(client), clock=clock
     )
@@ -187,13 +187,13 @@ def test_broken_chain_is_never_forgotten_by_the_validator_service(keystore):
         assert "canary_chain_broken" in beat(sched)
     clock.advance(7 * 24 * 3600)
     assert "canary_chain_broken" in beat(sched)
-    assert sched.latest_voucher is not None  # only the vouchers from before the break
+    assert sched.latest_live_pass is not None  # only the live_passes from before the break
 
 
-def test_lapse_is_never_forgotten_by_the_validator_service(keystore):
+def test_lapse_is_never_forgotten_by_the_vitals_service(keystore):
     agent = did_key_signer()
     client, app, clock = server("--agent", agent.did)
-    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VALIDATOR_DID)
+    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VITALS_DID)
     sched = HeartbeatScheduler(
         session=session, interval_seconds=60, submit_callback=submit_with(client), clock=clock
     )
@@ -205,29 +205,29 @@ def test_lapse_is_never_forgotten_by_the_validator_service(keystore):
         assert "session_lapsed" in beat(sched)
 
 
-def test_library_validator_keeps_the_latch_past_its_idle_time():
+def test_library_vitals_keeps_the_latch_past_its_idle_time():
     agent = did_key_signer()
     clock = Clock()
     # A listed agent's latch is never let go by time.
     store = MemoryHeartbeatStore(exempt=[agent.did])
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock, store=store)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock, store=store)
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     twin = other_chain(session, agent)
     clock.advance(60)
-    broken = validator.validate(twin.build_request(now=clock()).to_dict())
+    broken = vitals.validate(twin.build_request(now=clock()).to_dict())
     assert broken.reasons == ["canary_chain_broken"]
     session.build_request(now=clock())
     for step in (300, 300, 3600, 86400):
         clock.advance(step)
-        result = validator.validate(session.retry_request(now=clock()).to_dict())
+        result = vitals.validate(session.retry_request(now=clock()).to_dict())
         assert not result.ok and result.reasons == ["canary_chain_broken"]
 
 
 def test_only_an_operator_reset_clears_a_latch_over_http(keystore, monkeypatch):
     agent = did_key_signer()
     client, app, clock = server("--agent", agent.did, token=TOKEN, monkeypatch=monkeypatch)
-    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VALIDATOR_DID)
+    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VITALS_DID)
     assert client.post("/heartbeat", json=session.build_request(now=clock()).to_dict()).json()["ok"]
     clock.advance(300)
     late = client.post("/heartbeat", json=session.build_request(now=clock()).to_dict())
@@ -269,42 +269,42 @@ def test_reset_refuses_bad_bodies(keystore, monkeypatch):
 def test_other_agents_traffic_never_clears_a_latch():
     clock = Clock()
     store = MemoryHeartbeatStore(max_sessions=5, evict_idle_seconds=60, clock=clock)
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock, store=store)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock, store=store)
     victim = did_key_signer()
     session = HeartbeatSession(subject_did=victim.did, signer=victim)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     clock.advance(300)
-    assert not validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert not vitals.validate(session.build_request(now=clock()).to_dict()).ok
     # Four other agents fill the store, go quiet, and are pushed out by more.
     for _ in range(12):
         other = did_key_signer()
         HeartbeatSession(subject_did=other.did, signer=other)
-        validator.validate(
+        vitals.validate(
             HeartbeatSession(subject_did=other.did, signer=other)
             .build_request(now=clock())
             .to_dict()
         )
         clock.advance(120)
-    result = validator.validate(session.retry_request(now=clock()).to_dict())
+    result = vitals.validate(session.retry_request(now=clock()).to_dict())
     assert result.reasons == ["session_lapsed"]
 
 
 def test_an_agents_own_latches_are_capped_per_agent():
     clock = Clock()
     store = MemoryHeartbeatStore(max_sessions_per_agent=3, clock=clock)
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock, store=store)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock, store=store)
     agent = did_key_signer()
     sessions = []
     for _ in range(5):
         s = HeartbeatSession(subject_did=agent.did, signer=agent)
-        assert validator.validate(s.build_request(now=clock()).to_dict()).ok
+        assert vitals.validate(s.build_request(now=clock()).to_dict()).ok
         clock.advance(300)
-        assert not validator.validate(s.build_request(now=clock()).to_dict()).ok
+        assert not vitals.validate(s.build_request(now=clock()).to_dict()).ok
         sessions.append(s)
     # The agent itself pushed out its own oldest latches; it is never locked out.
     assert len(store.latched_sessions()) == 3
     fresh = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(fresh.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(fresh.build_request(now=clock()).to_dict()).ok
 
 
 # ---------------------------------------------------------------------------
@@ -312,10 +312,10 @@ def test_an_agents_own_latches_are_capped_per_agent():
 # ---------------------------------------------------------------------------
 
 
-def test_exact_copies_of_a_resend_mint_no_more_vouchers(keystore):
+def test_exact_copies_of_a_resend_mint_no_more_live_passes(keystore):
     agent = did_key_signer()
     client, app, clock = server("--agent", agent.did)
-    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VALIDATOR_DID)
+    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VITALS_DID)
     first = session.build_request(now=clock()).to_dict()
     assert client.post("/heartbeat", json=first).status_code == 200
     clock.advance(5)
@@ -331,33 +331,30 @@ def test_exact_copies_of_a_resend_mint_no_more_vouchers(keystore):
     clock.advance(1)
     later = client.post("/heartbeat", json=session.retry_request(now=clock()).to_dict())
     assert later.status_code == 200
-    assert (
-        later.json()["session_voucher"]["validFrom"]
-        == answered.json()["session_voucher"]["validFrom"]
-    )
+    assert later.json()["live_pass"]["validFrom"] == answered.json()["live_pass"]["validFrom"]
 
 
 def test_library_answers_each_resend_once():
     agent = did_key_signer()
     clock = Clock()
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     clock.advance(3)
     resend = session.retry_request(now=clock()).to_dict()
-    assert validator.validate(resend).ok
-    assert not validator.validate(resend).ok
+    assert vitals.validate(resend).ok
+    assert not vitals.validate(resend).ok
     # The chain is intact: the next heartbeat goes through.
     clock.advance(60)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
 
 
 # ---------------------------------------------------------------------------
-# N10: fair share on an open validator
+# N10: fair share on an open vitals service
 # ---------------------------------------------------------------------------
 
 
-def test_open_validator_gives_unlisted_agents_a_smaller_cap(keystore):
+def test_open_vitals_gives_unlisted_agents_a_smaller_cap(keystore):
     listed = did_key_signer()
     client, app, clock = server("--agent", listed.did, "--accept-any-did-key")
     stranger = did_key_signer()
@@ -380,29 +377,27 @@ def test_open_validator_gives_unlisted_agents_a_smaller_cap(keystore):
         assert client.post("/heartbeat", json=s.build_request(now=clock()).to_dict()).json()["ok"]
 
 
-def test_open_validator_flood_ends_once_the_flood_goes_quiet(keystore, monkeypatch):
-    monkeypatch.setattr(validator_server, "_MAX_SESSIONS", 30)
+def test_open_vitals_flood_ends_once_the_flood_goes_quiet(keystore, monkeypatch):
+    monkeypatch.setattr(vitals_server, "_MAX_SESSIONS", 30)
     listed = did_key_signer()
     client, app, clock = server("--agent", listed.did, "--accept-any-did-key")
-    validator = app.state.coordinator
+    vitals = app.state.coordinator
     for _ in range(3):
         flooder = did_key_signer()
         for _ in range(10):
             s = HeartbeatSession(subject_did=flooder.did, signer=flooder)
-            assert validator.validate(s.build_request(now=clock()).to_dict()).ok
+            assert vitals.validate(s.build_request(now=clock()).to_dict()).ok
     honest = did_key_signer()
     s = HeartbeatSession(subject_did=honest.did, signer=honest)
-    assert validator.validate(s.build_request(now=clock()).to_dict()).reasons == [
-        "too_many_sessions"
-    ]
-    assert validator.validate(
+    assert vitals.validate(s.build_request(now=clock()).to_dict()).reasons == ["too_many_sessions"]
+    assert vitals.validate(
         HeartbeatSession(subject_did=listed.did, signer=listed).build_request(now=clock()).to_dict()
     ).ok
     # Once the flood's sessions are quiet past a lapse (4 intervals with the
     # defaults), a new one takes a place, long before the 10-minute idle time.
     clock.advance(240)
     s2 = HeartbeatSession(subject_did=honest.did, signer=honest)
-    assert validator.validate(s2.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(s2.build_request(now=clock()).to_dict()).ok
 
 
 def test_full_store_of_latched_sessions_refuses_rather_than_forgets():
@@ -411,18 +406,18 @@ def test_full_store_of_latched_sessions_refuses_rather_than_forgets():
     store = MemoryHeartbeatStore(
         max_sessions=3, evict_idle_seconds=60, clock=clock, exempt=[a.did for a in listed]
     )
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock, store=store)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock, store=store)
     latched = []
     for a in listed:
         s = HeartbeatSession(subject_did=a.did, signer=a)
-        assert validator.validate(s.build_request(now=clock()).to_dict()).ok
+        assert vitals.validate(s.build_request(now=clock()).to_dict()).ok
         latched.append(s)
     clock.advance(300)
     for s in latched:
-        assert not validator.validate(s.build_request(now=clock()).to_dict()).ok
+        assert not vitals.validate(s.build_request(now=clock()).to_dict()).ok
     clock.advance(3600)
     newcomer = did_key_signer()
-    result = validator.validate(
+    result = vitals.validate(
         HeartbeatSession(subject_did=newcomer.did, signer=newcomer)
         .build_request(now=clock())
         .to_dict()
@@ -434,49 +429,49 @@ def test_full_store_of_latched_sessions_refuses_rather_than_forgets():
 
 
 # ---------------------------------------------------------------------------
-# N11: a broken chain reads like a lapse over HTTP, and its voucher goes
+# N11: a broken chain reads like a lapse over HTTP, and its live pass goes
 # ---------------------------------------------------------------------------
 
 
-def test_broken_chain_has_no_active_voucher_and_no_served_voucher(keystore):
+def test_broken_chain_has_no_active_live_pass_and_no_served_live_pass(keystore):
     agent = did_key_signer()
     client, app, clock = server("--agent", agent.did)
-    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VALIDATOR_DID)
+    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VITALS_DID)
     assert client.post("/heartbeat", json=session.build_request(now=clock()).to_dict()).json()["ok"]
     path = f"{agent.did}/{session.session_id}"
-    assert client.get(f"/vouchers/{path}").status_code == 200
+    assert client.get(f"/live-passes/{path}").status_code == 200
     twin = other_chain(session, agent)
     clock.advance(60)
     refused = client.post("/heartbeat", json=twin.build_request(now=clock()).to_dict())
     assert refused.json()["reasons"] == ["canary_chain_broken"]
     status = client.get(f"/sessions/{path}").json()
-    assert status["has_active_voucher"] is False
+    assert status["has_active_live_pass"] is False
     assert status["canary_broken"] is True
-    gone = client.get(f"/vouchers/{path}")
+    gone = client.get(f"/live-passes/{path}")
     assert gone.status_code == 404 and gone.json()["error"] == "canary_chain_broken"
-    assert app.state.voucher_store.get(agent.did, session.session_id, now=clock()) is None
+    assert app.state.live_pass_store.get(agent.did, session.session_id, now=clock()) is None
 
 
-def test_lapsed_session_drops_its_cached_voucher(keystore):
+def test_lapsed_session_drops_its_cached_live_pass(keystore):
     agent = did_key_signer()
-    client, app, clock = server("--agent", agent.did, "--voucher-validity", "10m")
-    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VALIDATOR_DID)
+    client, app, clock = server("--agent", agent.did, "--live-pass-validity", "10m")
+    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=VITALS_DID)
     assert client.post("/heartbeat", json=session.build_request(now=clock()).to_dict()).json()["ok"]
     clock.advance(300)
     client.post("/heartbeat", json=session.build_request(now=clock()).to_dict())
-    assert app.state.voucher_store.get(agent.did, session.session_id, now=clock()) is None
+    assert app.state.live_pass_store.get(agent.did, session.session_id, now=clock()) is None
     status = client.get(f"/sessions/{agent.did}/{session.session_id}").json()
-    assert status["lapsed"] is True and status["has_active_voucher"] is False
+    assert status["lapsed"] is True and status["has_active_live_pass"] is False
 
 
 # ---------------------------------------------------------------------------
-# L2: the agent names its validator once it knows it
+# L2: the agent names its vitals service once it knows it
 # ---------------------------------------------------------------------------
 
 
-def test_scheduler_names_the_validator_after_its_first_answer(keystore, monkeypatch):
+def test_scheduler_names_the_vitals_after_its_first_answer(keystore, monkeypatch):
     agent = did_key_signer()
-    # A did:key validator: the scheduler checks its voucher under the DID's key.
+    # A did:key vitals service: the scheduler checks its live pass under the DID's key.
     client, app, clock = keyed_server(monkeypatch, "--agent", agent.did)
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     sent = []
@@ -494,17 +489,15 @@ def test_scheduler_names_the_validator_after_its_first_answer(keystore, monkeypa
     assert "audience" not in sent[0]
     clock.advance(60)
     assert isinstance(beat(sched), dict)
-    assert sent[1]["audience"] == KEYED_VALIDATOR_DID
-    # A copy of that heartbeat buys nothing from another validator.
-    other = HeartbeatValidator(validator_did="did:web:other.example", clock=clock)
+    assert sent[1]["audience"] == KEYED_VITALS_DID
+    # A copy of that heartbeat buys nothing from another vitals service.
+    other = HeartbeatVitals(vitals_did="did:web:other.example", clock=clock)
     assert other.validate(sent[1]).reasons == ["audience_mismatch"]
-    # And a validator that requires an audience accepts this agent from now on.
-    strict = HeartbeatValidator(
-        validator_did=KEYED_VALIDATOR_DID, clock=clock, require_audience=True
-    )
+    # And a vitals service that requires an audience accepts this agent from now on.
+    strict = HeartbeatVitals(vitals_did=KEYED_VITALS_DID, clock=clock, require_audience=True)
     clock.advance(60)
     fresh = HeartbeatSession(subject_did=agent.did, signer=agent)
-    fresh.adopt_audience(KEYED_VALIDATOR_DID)
+    fresh.adopt_audience(KEYED_VITALS_DID)
     assert strict.validate(fresh.build_request(now=clock()).to_dict()).ok
 
 
@@ -522,10 +515,10 @@ def test_scheduler_keeps_an_audience_it_was_given_and_can_be_told_not_to_learn(k
     assert isinstance(beat(sched), dict)
     assert quiet.audience is None
     named = HeartbeatSession(
-        subject_did=agent.did, signer=agent, audience=[VALIDATOR_DID, "did:web:b.example"]
+        subject_did=agent.did, signer=agent, audience=[VITALS_DID, "did:web:b.example"]
     )
     sched2 = HeartbeatScheduler(
         session=named, interval_seconds=60, submit_callback=submit_with(client), clock=clock
     )
     assert isinstance(beat(sched2), dict)
-    assert named.audience == [VALIDATOR_DID, "did:web:b.example"]
+    assert named.audience == [VITALS_DID, "did:web:b.example"]

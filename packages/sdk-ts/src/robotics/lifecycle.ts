@@ -255,6 +255,23 @@ export function verifyCustodyChain(
   }
 }
 
+// The names every Vouch Protocol SDK shares for who owns a robot. "Custody"
+// also names who holds a task (custody.ts) and which relay carries a data
+// bundle (dtn.ts), so these say "ownership". Each is the same function under
+// a second name: both give the same answer.
+
+/** {@link buildCustodyHead} by its shared name: the robot signs who owns it now. */
+export const buildOwnershipHead = buildCustodyHead;
+
+/** Options for {@link buildOwnershipHead}: the same type as {@link BuildCustodyHeadOptions}. */
+export type BuildOwnershipHeadOptions = BuildCustodyHeadOptions;
+
+/** {@link verifyCustodyChain} by its shared name: who owns the robot now, and the sales before. */
+export const verifyOwnershipChain = verifyCustodyChain;
+
+/** Options for {@link verifyOwnershipChain}: the same type as {@link VerifyCustodyChainOptions}. */
+export type VerifyOwnershipChainOptions = VerifyCustodyChainOptions;
+
 // ---------------------------------------------------------------------------
 // Key rotation (key history)
 // ---------------------------------------------------------------------------

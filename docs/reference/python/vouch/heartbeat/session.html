@@ -291,10 +291,10 @@
                         <div class="docstring"><p>Heartbeat Protocol orchestration for Vouch Protocol.</p>
 
 <p>Implements the renewal protocol described in Specification §11. A
-long-running agent submits a heartbeat request to a validator (or
-validator quorum) at regular intervals; the validator confirms the
-request and issues a fresh SessionVoucher VC valid for the next
-interval. If the agent stops heartbeating, the SessionVoucher expires
+long-running agent submits a heartbeat request to a vitals service (or
+vitals service quorum) at regular intervals; the vitals service confirms the
+request and issues a fresh LivePass VC valid for the next
+interval. If the agent stops heartbeating, the LivePass expires
 naturally and downstream verifiers stop accepting actions.</p>
 
 <p>The protocol assembles three primitives from sibling modules:</p>
@@ -305,7 +305,7 @@ cryptographically detectable.</li>
 <li>behavioral_attestation.py: per-interval signal collection
 (api calls, tokens, resources, intent drift).</li>
 <li>merkle.py: actionMerkleRoot over the agent's actions in the interval.</li>
-<li>trust.py and voucher.py: decay parameters and voucher checks for verifiers.</li>
+<li>trust.py and live_pass.py: decay parameters and live_pass checks for verifiers.</li>
 </ul>
 
 <p>Wire format (Specification §11.3):</p>
@@ -319,43 +319,46 @@ cryptographically detectable.</li>
    "issued_at": "<ISO-8601 UTC>",
    "actionMerkleRoot": "u<multibase>",
    "canaryCommitment": "u<multibase>",
-   "canaryReveal": "u<multibase>" (optional on first heartbeat),
+   "canaryReveal": "u<multibase>" (not on a session's first heartbeat),
    "canaryEarlierReveals": ["u<multibase>", ...] (optional),
    "behavioralDigest": { ... per §11.3 ... },
    "actionLeafHashes": ["u<multibase>", ...],
-   "audience": "<validator DID>" or ["<validator DID>", ...] (optional),
+   "audience": "<vitals DID>" or ["<vitals DID>", ...] (optional),
    "proof": { eddsa-jcs-2022 Data Integrity proof by subject_did }
   }</p>
 
 <p>Integers (<code>interval_index</code>, <code>authorityEpoch</code>, the digest counters) are whole
 numbers from 0 to 2^53 - 1, never booleans, so every JSON reader agrees on
 them. Canary values are exactly "u" and 43 base64url characters (32 bytes).
-<code>audience</code> names the validator (or validators) the heartbeat is meant for;
+<code>audience</code> names the vitals service (or vitals services) the heartbeat is meant for;
 it sits inside the signed body, so a copy cannot be taken to another
-validator. <code>canaryEarlierReveals</code> repeats the reveals of the heartbeats just
-before this one (1 to 16 of them, oldest first), so a validator that missed
+vitals service. <code>canaryEarlierReveals</code> repeats the reveals of the heartbeats just
+before this one (1 to 16 of them, oldest first), so a vitals service that missed
 some of them can still check the canary chain.</p>
 
 <p><code>actionLeafHashes</code> carries the per-action leaf hashes (never the actions), so
-the validator recomputes <code>actionMerkleRoot</code> itself. The <code>proof</code> is made by the
-agent's own key (<code>HeartbeatSession(signer=...)</code>); the validator requires it by
+the vitals service recomputes <code>actionMerkleRoot</code> itself. The <code>proof</code> is made by the
+agent's own key (<code>HeartbeatSession(signer=...)</code>); the vitals service requires it by
 default.</p>
 
-<p>Validator policy (HeartbeatValidator):</p>
+<p>Vitals service policy (HeartbeatVitals):</p>
 
 <ul>
 <li><code>subject_did</code> must be a DID (DID syntax), and the request must be signed
-by it;</li>
-<li><code>issued_at</code> must be within <code>max_request_age_seconds</code> of the validator's clock
+by it, under a name its key is published by (for a did:key agent
+<code>did:key:&lt;key&gt;#&lt;key&gt;</code> or <code>did:key:&lt;key&gt;#key-1</code>);</li>
+<li>a session's first heartbeat (<code>interval_index</code> 0) reveals no canary, and only
+that one names a <code>predecessor</code>;</li>
+<li><code>issued_at</code> must be within <code>max_request_age_seconds</code> of the vitals service's clock
 and no more than <code>max_clock_skew_seconds</code> ahead of it (in quorum mode, no
 more than 15 seconds behind it and no more than 2 seconds ahead);</li>
 <li><code>actionMerkleRoot</code> must equal the root of <code>actionLeafHashes</code>;</li>
-<li><code>audience</code>, when present, must name this validator (<code>require_audience</code>
+<li><code>audience</code>, when present, must name this vitals service (<code>require_audience</code>
 also refuses a heartbeat without one);</li>
 <li><code>interval_index</code> must be strictly greater than the last accepted one, with
 one exception: the agent resending the very heartbeat that was last
 accepted (same content, re-signed with a later <code>issued_at</code>, with or
-without its audience) gets an answer again, with a voucher dated from the
+without its audience) gets an answer again, with a live pass dated from the
 first acceptance, so a lost answer can be retried. An exact copy (same
 <code>issued_at</code>) is a replay and is refused. An older heartbeat is told only
 that it is out of order (<code>stale_interval_index</code>): its canary is not
@@ -370,73 +373,79 @@ for a broken session carries <code>evidence</code>: the signed heartbeats that b
 it (the one accepted last and the one that conflicted with it, each kept
 only when it is at most MAX_EVIDENCE_BYTES long), so the agent can check
 that its key really signed a heartbeat it never sent. When the
-validator missed heartbeats (a later <code>interval_index</code> than the next one),
+vitals service missed heartbeats (a later <code>interval_index</code> than the next one),
 the secret it saw committed last must be opened by the matching entry of
 <code>canaryEarlierReveals</code>; the skipped intervals count as missed beats. A
 heartbeat that carries fewer earlier reveals than the intervals skipped
 cannot be checked, and lapses the session (<code>missed_heartbeats_unverifiable</code>);</li>
 <li>missed beats: if more than <code>max_missed_intervals</code> intervals pass (by the
-validator's clock or by <code>interval_index</code>) since the last accepted beat, the
-session lapses. No voucher is issued, so the agent's trust decays out, and
+vitals service's clock or by <code>interval_index</code>) since the last accepted beat, the
+session lapses. No live pass is issued, so the agent's trust decays out, and
 every later beat is refused until <code>reset_session</code> is called.</li>
 </ul>
 
-<p>A lapse is caught only while the validator still keeps the session. A session
+<p>A lapse is caught only while the vitals service still keeps the session. A session
 that stays quiet past the idle time (<code>session_idle_seconds</code>, 10 intervals with
 the defaults) is dropped instead: it ends, and the agent's next heartbeat
 starts a new session with a fresh chain. A session that lapsed or broke while
 kept stays refused until an operator calls <code>reset_session</code> (<code>POST /reset</code> on
-<code>vouch validator</code>). The reference store keeps the latch of an agent on the
+<code>vouch vitals</code>). The reference store keeps the latch of an agent on the
 operator's list (<code>exempt</code>) for as long as it takes. The latches of other
 agents share a quarter of the store's room, oldest let go first, and each
 is let go a day after it latched. Each agent keeps at most its per-agent
 session cap of latches; past that, latching one more session lets go of that
-same agent's oldest one.</p>
+same agent's oldest one. A vitals service with <code>lapse_requires_reset</code> in enforce
+mode does not depend on the store for this: a session quiet past its lapse
+time, or one it holds nothing for, counts as lapsed until a reset.</p>
 
 <p>Agent side: when a send fails or its answer is lost, resend the same
 heartbeat with <code><a href="#HeartbeatSession.retry_request">HeartbeatSession.retry_request()</a></code> at the next tick instead of
 building a new one (not in a tight loop: each resend is dated a second later).
-<code>HeartbeatScheduler</code> does this on its own. A resend is answered once: an
+<code>HeartbeatScheduler</code> does this on its own. A heartbeat carries at most
+10,000 actions, and the rest go into the next one. A session belongs to the
+process that made it: a forked copy of that process makes a session of its
+own. A resend is answered once: an
 exact copy of it is a replay and is refused. A new heartbeat is never dated
 before the one sent last. The session remembers the heartbeats it signed, so
-the scheduler can tell a validator's evidence of a broken chain (a heartbeat
+the scheduler can tell a vitals service's evidence of a broken chain (a heartbeat
 signed with its key that it never signed) from its own heartbeats. The scheduler also names the
-validator in later heartbeats once a validator has answered with a voucher
+vitals service in later heartbeats once a vitals service has answered with a live pass
 that names the agent and verifies under the issuer's key: a did:key
-validator from its first answer, any other validator only when the scheduler
-is given its key (<code>voucher_key_resolver</code>). Otherwise set <code>audience</code> yourself,
+vitals service from its first answer, any other vitals service only when the scheduler
+is given its key (<code>live_pass_key_resolver</code>). Otherwise set <code>audience</code> yourself,
 and always for a quorum.</p>
 
-<p>Quorum mode (several validators run apart, each by its own operator): give
-every validator the same <code>quorum_members</code> (the validator DIDs of the quorum)
-and the same trust settings. Each one then builds the very same voucher body
+<p>Quorum mode (several vitals services run apart, each by its own operator): give
+every vitals service the same <code>quorum_members</code> (the vitals service DIDs of the quorum)
+and the same trust settings. Each one then builds the very same live pass body
 on its own: its <code>id</code> is derived from the heartbeat's content digest and the
-validator set, its <code>validFrom</code> is the accepted heartbeat's <code>issued_at</code>, its
+vitals service set, its <code>validFrom</code> is the accepted heartbeat's <code>issued_at</code>, its
 <code>issuer</code> is the whole set, and its trust fields come from the shared settings.
-Each validator signs its copy with its own key, and the verifier combines the
-copies with <code><a href="voucher.html#verify_session_voucher_quorum">vouch.heartbeat.voucher.verify_session_voucher_quorum</a></code> (or a guard whose policy
-names them in <code>heartbeat.trustedValidators</code>). No validator needs another's
+Each vitals service signs its copy with its own key, and the verifier combines the
+copies with <code><a href="live_pass.html#verify_live_pass_quorum">vouch.heartbeat.live_pass.verify_live_pass_quorum</a></code> (or a guard whose policy
+names them in <code>heartbeat.vitals</code>). No vitals service needs another's
 key and nothing is sent between them. A heartbeat dated more than 2 seconds
 after a member's clock, or more than 15 seconds before it, is refused there.</p>
 
 <p>The agent sends the same heartbeat (naming all of them in <code>audience</code>) to each
-validator; <code>HeartbeatScheduler</code> does this when its callback returns one answer
-per validator. It moves on to a new heartbeat when at least one member
+vitals service; <code>HeartbeatScheduler</code> does this when its callback returns one answer
+per vitals service. It moves on to a new heartbeat when at least one member
 accepted, resends only when none did, and raises when fewer than its
 <code>quorum_threshold</code> accepted. A member that missed a heartbeat
 (it was down, or the send to it failed) takes the next one: it checks the
 canary chain with the earlier reveals the heartbeat carries, and counts the
 skipped intervals as missed, so missing more than <code>max_missed_intervals</code>
-still lapses the session there. When a member answers that the session
-lapsed, the scheduler starts a new session, and its next heartbeat opens it
-at every member. A broken chain is reported instead: it means a second copy
+still lapses the session there. When a vitals service answers that the session
+lapsed (one vitals service, or any member of a quorum), the scheduler starts a new
+session, and its next heartbeat opens it. So an agent recovers by itself
+after its computer slept. A broken chain is reported instead: it means a second copy
 of the agent's key is sending heartbeats in the session. It raises
 HeartbeatChainBroken when the member's evidence holds a heartbeat signed
 with the agent's key that the agent never signed, and a plain HeartbeatError
 naming the member when the claim cannot be checked. A member that keeps
 answering <code>stale_interval_index</code> holds a later heartbeat of the session than
 the agent's, and is reported the same way. Copies differ, and the quorum check
-refuses them, when the validators were set up differently or did not accept
+refuses them, when the vitals services were set up differently or did not accept
 the same send of a heartbeat (one saw the first send and another only a
 resend); the next interval agrees again.</p>
 </div>
@@ -494,33 +503,33 @@ resend); the next interval agrees again.</p>
     </div>
     <a class="headerlink" href="#HeartbeatChainBroken"></a>
     
-            <div class="docstring"><p>A validator holds this session's canary chain broken, and showed a
+            <div class="docstring"><p>A vitals service holds this session's canary chain broken, and showed a
 heartbeat signed with this agent's key that this agent never signed.</p>
 
 <p>Each heartbeat reveals the secret the one before it committed to, and an
 agent resends a heartbeat with the same content (at most without its
 audience), and never dates a heartbeat before one it sent earlier. So a
-validator knows that two different chains are being sent in one session
+vitals service knows that two different chains are being sent in one session
 when it sees a reveal that does not open the last commitment it accepted,
 a second heartbeat with other content for the interval it accepted last,
 or a heartbeat for an older interval dated after the newest one it
 accepted. Then a second copy of the agent's key (a restored snapshot, a
 second replica, or someone who took the key) is sending heartbeats. The
-validator answers with the heartbeats that broke the chain, and
+vitals service answers with the heartbeats that broke the chain, and
 <code>HeartbeatScheduler</code> raises this error only when one of them verifies
 under the agent's own key and is not one the agent signed. It reports it
 (this error, and <code>on_failure</code>) instead of starting a new session on its
 own, so the copy is noticed. Find out which copy is genuine before
 starting a new session. A broken-chain answer that the scheduler cannot
-check this way raises a plain HeartbeatError that names the validator.</p>
+check this way raises a plain HeartbeatError that names the vitals service.</p>
 
 <h6 id="attributes">Attributes:</h6>
 
 <ul>
 <li><strong>session_id:</strong>  The session whose chain is broken.</li>
 <li><strong>members:</strong>  For a quorum, the indexes (in the callback's answer list) of
-the validators that answered <code>canary_chain_broken</code> with such a
-heartbeat; empty for a single validator.</li>
+the vitals services that answered <code>canary_chain_broken</code> with such a
+heartbeat; empty for a single vitals service.</li>
 </ul>
 </div>
 
@@ -585,17 +594,17 @@ heartbeat; empty for a single validator.</li>
     </div>
     <a class="headerlink" href="#HeartbeatKeyCopySuspected"></a>
     
-            <div class="docstring"><p>A validator could not place this agent's session in its chain, and
+            <div class="docstring"><p>A vitals service could not place this agent's session in its chain, and
 the chain head it showed is an opening signed with this agent's key that
 this agent never signed: another holder of the key reached that
-validator first. <code>HeartbeatScheduler</code> reports it (this error, and
+vitals service first. <code>HeartbeatScheduler</code> reports it (this error, and
 <code>on_failure</code>) and keeps resending: rotate the key, and ask the
-validator's operator for a reset that names the new key.</p>
+vitals service's operator for a reset that names the new key.</p>
 
 <h6 id="attributes">Attributes:</h6>
 
 <ul>
-<li><strong>opening:</strong>  The head's opening the validator showed.</li>
+<li><strong>opening:</strong>  The head's opening the vitals service showed.</li>
 <li><strong>members:</strong>  For a quorum, the answer-list indexes that showed it.</li>
 </ul>
 </div>
@@ -674,7 +683,7 @@ validator's operator for a reset that names the new key.</p>
     </div>
     <a class="headerlink" href="#HeartbeatRequest"></a>
     
-            <div class="docstring"><p>The §11.3 wire-format object an agent submits to a validator.</p>
+            <div class="docstring"><p>The §11.3 wire-format object an agent submits to a vitals service.</p>
 </div>
 
 
@@ -989,7 +998,7 @@ behavioral collector, and an action tracker for the current interval.</p>
   <p>session = HeartbeatSession(
       subject_did="did:web:agent.example.com",
       signer=signer,
-      audience="did:key:z6Mk...validator",
+      audience="did:key:z6Mk...vitals",
   )</p>
   
   <h1 id="agent-records-actions-and-signals-as-it-runs">... agent records actions and signals as it runs ...</h1>
@@ -1001,47 +1010,52 @@ behavioral collector, and an action tracker for the current interval.</p>
   
   <p>req = session.build_request()</p>
   
-  <h1 id="submit-reqto_dict-to-the-validator-if-the-send-fails-or-the">Submit req.to_dict() to the validator. If the send fails or the</h1>
+  <h1 id="submit-reqto_dict-to-the-vitals-service-if-the-send-fails-or-the">Submit req.to_dict() to the vitals service. If the send fails or the</h1>
   
   <h1 id="answer-is-lost-send-sessionretry_request-instead-of-building-a">answer is lost, send session.retry_request() instead of building a</h1>
   
-  <h1 id="new-heartbeat-the-validator-answers-a-resent-heartbeat-again">new heartbeat: the validator answers a resent heartbeat again.</h1>
+  <h1 id="new-heartbeat-the-vitals-service-answers-a-resent-heartbeat-again">new heartbeat: the vitals service answers a resent heartbeat again.</h1>
 </blockquote>
+
+<p>Give the agent alone, <code>HeartbeatSession(agent)</code>: the session takes its
+DID and its signer from it. <code>Agent.heartbeat()</code> does this for you.</p>
 
 <h6 id="attributes">Attributes:</h6>
 
 <ul>
-<li><strong>subject_did:</strong>  The agent's DID.</li>
+<li><strong>subject_did:</strong>  The agent's DID, or the agent itself (an <code>Agent</code>, or
+anything with a <code>did</code> and a <code><a href="#HeartbeatSession.signer">signer</a></code>). A signer of another DID is
+refused, unless <code><a href="#HeartbeatSession.allow_foreign_signer">allow_foreign_signer</a></code> is set.</li>
 <li><strong>session_id:</strong>  A stable identifier for this run of the agent.</li>
 <li><strong>collector:</strong>  Behavioral signal collector (created if not supplied).</li>
 <li><strong>chain:</strong>  Canary commit/reveal chain (created if not supplied).</li>
-<li><strong>audience:</strong>  The validator DID (or, for a quorum, the list of validator
+<li><strong>audience:</strong>  The vitals service DID (or, for a quorum, the list of vitals service
 DIDs) the heartbeats are meant for. It is signed into every
-heartbeat, so a validator refuses a copy meant for another one. Set
-it whenever the validator is known (its /healthz names it).</li>
+heartbeat, so a vitals service refuses a copy meant for another one. Set
+it whenever the vitals service is known (its /healthz names it).</li>
 <li><strong>earlier_reveals:</strong>  How many earlier canary reveals each heartbeat
-carries (<code>canaryEarlierReveals</code>), 0 to 16. A validator that missed
+carries (<code>canaryEarlierReveals</code>), 0 to 16. A vitals service that missed
 up to that many heartbeats (a quorum member that was down, or a
 heartbeat that was built and never sent) checks the chain with
 them and counts the skipped intervals as missed. Each was already
 in an earlier heartbeat, so carrying it again gives nothing new
-away. Set it at least as high as the validators'
-<code>max_missed_intervals</code> (<code>--max-missed</code>, default 2; <code>vouch validator</code>
-shows it on <code>GET /healthz</code>): a validator that missed more heartbeats
+away. Set it at least as high as the vitals services'
+<code>max_missed_intervals</code> (<code>--max-missed</code>, default 2; <code>vouch vitals</code>
+shows it on <code>GET /healthz</code>): a vitals service that missed more heartbeats
 than the heartbeat carries reveals for cannot check the chain, and
 the session lapses there (<code>missed_heartbeats_unverifiable</code>).</li>
 <li><strong>authority_state:</strong>  The signed AuthorityState the agent's authority
 issued for it (its subject is this agent). Each heartbeat signs its
 digest (<code>authorityStateDigest</code>) and carries the state beside the
-signed body (<code>authorityState</code>); the validator verifies it and
-records it in the voucher. Replace it (<code><a href="#HeartbeatSession.set_authority_state">set_authority_state</a></code>) when
+signed body (<code>authorityState</code>); the vitals service verifies it and
+records it in the live pass. Replace it (<code><a href="#HeartbeatSession.set_authority_state">set_authority_state</a></code>) when
 the authority issues a newer one. <code><a href="#HeartbeatSession.authority_epoch">authority_epoch</a></code> is the agent's
-own claim: validators never put it in a voucher.</li>
+own claim: vitals services never put it in a live pass.</li>
 <li><strong>predecessor:</strong>  What the first heartbeat of this session names as the
 session it follows: "genesis" for the agent's first session, else
 {"session": "<previous session id>"}. <code><a href="#HeartbeatSession.start_new_session">start_new_session</a></code> sets it.
 None (the default) names nothing: the agent's history is not known
-here. A validator that keeps a chain head for the agent then answers
+here. A vitals service that keeps a chain head for the agent then answers
 <code>lineage_required</code> with that head (enforce mode), and
 <code>HeartbeatScheduler</code> starts a session that follows it.</li>
 <li><strong>lineage_store:</strong>  An <code><a href="lineage.html#AgentLineageStore">vouch.heartbeat.lineage.AgentLineageStore</a></code> for this DID. The
@@ -1052,16 +1066,21 @@ the DID's lineage lock, so a second process with the same key cannot
 run.</li>
 </ul>
 
+<p>A session belongs to the process that made it. In a forked copy of that
+process every call that uses it (record_action included) raises
+HeartbeatError: make a new session there, or record what the child
+process did in the first process, which reports it.</p>
+
 <h6 id="example">Example:</h6>
 
 <blockquote>
   <div class="pdoc-code codehilite">
-<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span><span class="p">,</span> <span class="n">HeartbeatSession</span>
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span><span class="p">,</span> <span class="n">HeartbeatSession</span>
 
-<span class="n">agent</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="n">session</span> <span class="o">=</span> <span class="n">HeartbeatSession</span><span class="p">(</span><span class="n">subject_did</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">signer</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
+<span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">session</span> <span class="o">=</span> <span class="n">HeartbeatSession</span><span class="p">(</span><span class="n">agent</span><span class="p">)</span>
 <span class="n">session</span><span class="o">.</span><span class="n">record_action</span><span class="p">(</span><span class="sa">b</span><span class="s2">"read:calendar"</span><span class="p">)</span>
-<span class="n">request</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">build_request</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>  <span class="c1"># send this to your validator</span>
+<span class="n">request</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">build_request</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>  <span class="c1"># send this to your vitals service</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">request</span><span class="p">[</span><span class="s2">"subject_did"</span><span class="p">]</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>  <span class="c1"># True</span>
 </code></pre>
   </div>
@@ -1072,7 +1091,7 @@ run.</li>
                             <div id="HeartbeatSession.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatSession</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">collector</span><span class="p">:</span> <span class="n"><a href="behavioral.html#BehavioralCollector">vouch.heartbeat.behavioral.BehavioralCollector</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n"><a href="canary.html#CanaryChain">vouch.heartbeat.canary.CanaryChain</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">authority_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_foreign_signer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">audience</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">earlier_reveals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">authority_state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">predecessor</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">lineage_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">HeartbeatSession</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">collector</span><span class="p">:</span> <span class="n"><a href="behavioral.html#BehavioralCollector">vouch.heartbeat.behavioral.BehavioralCollector</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n"><a href="canary.html#CanaryChain">vouch.heartbeat.canary.CanaryChain</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">authority_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_foreign_signer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">audience</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">earlier_reveals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">authority_state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">predecessor</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">lineage_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1083,7 +1102,7 @@ run.</li>
                             </div>
                             <div id="HeartbeatSession.subject_did" class="classattr">
                                 <div class="attr variable">
-            <span class="name">subject_did</span><span class="annotation">: str</span>
+            <span class="name">subject_did</span><span class="annotation">: Any</span>
 
         
     </div>
@@ -1249,7 +1268,8 @@ run.</li>
 
 <ul>
 <li><strong>HeartbeatError:</strong>  it is not an AuthorityState about this agent, or
-larger than 8 KiB.</li>
+larger than 8 KiB, or this is a forked copy of the session's
+process.</li>
 </ul>
 </div>
 
@@ -1266,7 +1286,7 @@ larger than 8 KiB.</li>
     <a class="headerlink" href="#HeartbeatSession.follow"></a>
     
             <div class="docstring"><p>Name <code><a href="#HeartbeatSession.session_id">session_id</a></code> as the session this one follows (a cold start
-from a validator's <code>GET /lineage/{did}</code>, when the lineage file was
+from a vitals service's <code>GET /lineage/{did}</code>, when the lineage file was
 lost). Only before the session's first heartbeat.</p>
 
 <h6 id="raises">Raises:</h6>
@@ -1304,7 +1324,7 @@ signed again with a fresh time, once (None when there is none).</p>
     </div>
     <a class="headerlink" href="#HeartbeatSession.confirm_opening"></a>
     
-            <div class="docstring"><p>A validator accepted a heartbeat of <code><a href="#HeartbeatSession.session_id">session_id</a></code>: its opening is
+            <div class="docstring"><p>A vitals service accepted a heartbeat of <code><a href="#HeartbeatSession.session_id">session_id</a></code>: its opening is
 confirmed in the lineage store.</p>
 </div>
 
@@ -1351,12 +1371,12 @@ interval 0. The next heartbeat built is the first of the new session.
 What the agent recorded since the last heartbeat goes into it. The
 audience and the signer stay. Returns the new session id.</p>
 
-<p>A validator keeps a lapsed or broken session refused; the agent goes
+<p>A vitals service keeps a lapsed or broken session refused; the agent goes
 on in a new session instead (<code>HeartbeatScheduler</code> does this when a
-quorum member answers that the session lapsed).</p>
+vitals service answers that the session lapsed).</p>
 
 <p><code><a href="#HeartbeatSession.follow">follow</a></code> names another session as the one the new session follows
-(the chain head a validator showed to an agent that does not know
+(the chain head a vitals service showed to an agent that does not know
 its own history); by default it follows this session.</p>
 </div>
 
@@ -1400,7 +1420,7 @@ keeps what it was signed with. Returns True when it was set.</p>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>HeartbeatError:</strong>  <code><a href="#HeartbeatSession.audience">audience</a></code> is not a validator DID or a list of them.</li>
+<li><strong>HeartbeatError:</strong>  <code><a href="#HeartbeatSession.audience">audience</a></code> is not a vitals service DID or a list of them.</li>
 </ul>
 </div>
 
@@ -1433,7 +1453,20 @@ keeps what it was signed with. Returns True when it was set.</p>
 
 <p>The action is hashed into the actionMerkleRoot when the heartbeat
 is built. Callers serialize each action to a deterministic byte
-string (typically JCS canonical bytes of the action payload).</p>
+string (typically JCS canonical bytes of the action payload).
+Only its leaf hash is kept (32 bytes). A heartbeat reports at most
+10,000 actions, the oldest first, and the rest wait for the next
+one. Every action is kept until a heartbeat reports it. When more
+than 40,000 wait (four heartbeats' worth), a warning is logged once:
+record fewer actions, or send heartbeats more often (a shorter
+<code>interval_seconds</code>).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>HeartbeatError:</strong>  <code>action_bytes</code> is not bytes, or this is a forked
+copy of the session's process.</li>
+</ul>
 </div>
 
 
@@ -1455,17 +1488,18 @@ string (typically JCS canonical bytes of the action payload).</p>
 <ul>
 <li>The canary chain advances (a fresh secret is generated, the
 previous one is revealed).</li>
-<li>The behavioral collector and action list are reset, ready for
-the next interval.</li>
+<li>The behavioral collector is reset, ready for the next interval.
+The heartbeat takes the oldest 10,000 waiting actions; the rest
+stay for the next one.</li>
 <li><code><a href="#HeartbeatSession.interval_index">interval_index</a></code> is incremented.</li>
 </ul>
 
 <p>Send each built request before building the next one. When a send
 fails, or it may have arrived but the answer was lost, send
 <code><a href="#HeartbeatSession.retry_request">retry_request()</a></code> instead. A new build after an unsent one skips an
-interval: the validator counts it as missed, and checks the chain
+interval: the vitals service counts it as missed, and checks the chain
 with the earlier reveals the new heartbeat carries
-(<code><a href="#HeartbeatSession.earlier_reveals">earlier_reveals</a></code>). With fewer than it skipped, the validator cannot
+(<code><a href="#HeartbeatSession.earlier_reveals">earlier_reveals</a></code>). With fewer than it skipped, the vitals service cannot
 check the chain and the session lapses there.</p>
 
 <p>If building or signing fails (a remote signer that times out, say),
@@ -1473,7 +1507,7 @@ nothing moves: the canary chain, the interval and the recorded
 actions stay as they were, so the next build is the same interval.</p>
 
 <p>A heartbeat is never dated before the one sent last (its resends
-included), counting whole seconds: a validator that sees a heartbeat
+included), counting whole seconds: a vitals service that sees a heartbeat
 for an older interval dated after the newest one it accepted holds
 the chain broken.</p>
 </div>
@@ -1495,10 +1529,10 @@ the chain broken.</p>
 <p>Everything it reports stays the same: the interval index, the canary
 commitment and reveal, the actions and the behavioral digest; it is
 dated at least a second after the last send. Use it after a failed
-send or a lost answer. If the validator never got the
+send or a lost answer. If the vitals service never got the
 first send, this is simply its first delivery. If it did, the
-validator recognises the same heartbeat and answers again, with a
-voucher dated from the first acceptance. Either way the chain stays
+vitals service recognises the same heartbeat and answers again, with a
+live pass dated from the first acceptance. Either way the chain stays
 intact. Nothing the agent records meanwhile is lost: it goes into the
 next heartbeat.</p>
 
@@ -1512,7 +1546,8 @@ next tick.</p>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>HeartbeatError:</strong>  no heartbeat has been built yet.</li>
+<li><strong>HeartbeatError:</strong>  no heartbeat has been built yet, or this is a
+forked copy of the session's process.</li>
 </ul>
 </div>
 

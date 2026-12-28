@@ -4,7 +4,7 @@ import Link from 'next/link';
 export const metadata: Metadata = {
   title: 'Support',
   description:
-    'How to get help with Vouch Protocol: the Vouch Assistant chat, the FAQ and guides for self-serve answers, GitHub Issues for bugs, Discord for community discussion, and the public-credentials mailing list for specification questions.',
+    'How to get help with Vouch Protocol: the Vouch Protocol AI Assistant chat, the FAQ and guides for self-serve answers, GitHub Issues for bugs, Discord for community discussion, and the public-credentials mailing list for specification questions.',
 };
 
 type Channel = {
@@ -15,12 +15,12 @@ type Channel = {
   secondary?: { label: string; href: string };
 };
 
-// Start here: the three self-serve surfaces, Assistant first.
+// Start here: the three self-serve surfaces, AI assistant first.
 const PRIMARY: Channel[] = [
   {
     eyebrow: 'For quick answers',
-    title: 'Vouch Assistant',
-    body: 'A retrieval-grounded assistant that knows the specification, the SDKs, the conformance levels, and the compliance mappings. Every reply is itself signed by a real Vouch Protocol credential. Use the web chat for the fastest path, or email if you prefer.',
+    title: 'Vouch Protocol AI Assistant',
+    body: 'A retrieval-grounded AI assistant that knows the specification, the SDKs, the conformance levels, and the compliance mappings. Every reply is itself signed by a real Vouch Protocol credential. Use the web chat for the fastest path, or email if you prefer.',
     cta: { label: 'Open the chat', href: '/ask/' },
     secondary: { label: 'ask@vouch-protocol.com', href: 'mailto:ask@vouch-protocol.com' },
   },
@@ -68,7 +68,7 @@ const CHANNELS: Channel[] = [
 ];
 
 const QUICK_LINKS = [
-  { label: 'Specification', href: 'https://github.com/vouch-protocol/vouch/blob/main/docs/specs/cg-report-executive-summary.md', external: true, body: 'Executive summary of the specification.' },
+  { label: 'Specification', href: '/specs/', body: 'The full report, a dated copy you can cite, and a short summary.' },
   { label: 'CHANGELOG', href: 'https://github.com/vouch-protocol/vouch/blob/main/CHANGELOG.md', external: true, body: 'Every version, every shipped feature.' },
   { label: 'Test vectors', href: 'https://github.com/vouch-protocol/vouch/tree/main/test-vectors', external: true, body: 'Cross-language vectors to check your implementation against.' },
   { label: 'GitHub repository', href: 'https://github.com/vouch-protocol/vouch', external: true, body: 'Source, SDKs, and reference implementations.' },
@@ -121,7 +121,7 @@ export default function SupportPage() {
             How to get help.
           </h1>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose">
-            Start with the Assistant, the FAQ, or the guides. They answer most questions in seconds.
+            Start with the Vouch Protocol AI Assistant, the FAQ, or the guides. They answer most questions in seconds.
             For everything else there is the issue tracker, Discord, and the specification mailing list.
           </p>
         </div>
@@ -196,12 +196,12 @@ export default function SupportPage() {
         </div>
       </section>
 
-      {/* AI-tool packages: same answers inside the visitor's own assistant */}
+      {/* AI-tool packages: same answers inside the visitor's own AI assistant */}
       <section className="border-b border-rule">
         <div className="container-wide py-16">
           <div className="section-heading mb-6">
             <span className="num">§ III</span>
-            <h2>Run it within your own favourite vibe-coding assistant</h2>
+            <h2>Run it within your own favourite AI assistant</h2>
           </div>
           <p className="text-ink-soft leading-relaxed max-w-prose mb-6">
             The same canonical Vouch knowledge that powers{' '}
@@ -209,7 +209,7 @@ export default function SupportPage() {
               the web chat
             </Link>{' '}
             is also packaged for three other AI tools, so you can ask Vouch questions inside the
-            vibe-coding assistant you already use. These run on{' '}<em>your</em>{' '}plan, not ours.
+            AI assistant you already use. These run on{' '}<em>your</em>{' '}plan, not ours.
           </p>
           <div className="grid md:grid-cols-3 gap-6 max-w-prose-wide">
             <a
@@ -265,7 +265,7 @@ export default function SupportPage() {
           <ol className="list-decimal list-outside ml-6 space-y-3 text-ink-soft max-w-prose-wide">
             <li>
               <strong>Check the CHANGELOG.</strong> The feature may already have shipped (or been deprecated) in a version
-              you do not have. Current release is 4.3.0. The last number of a version is bug fixes only, the middle number brings something new
+              you do not have. Current release is 4.4.0. The last number of a version is bug fixes only, the middle number brings something new
               and can tighten a security check on purpose, and the first number changes how you sign or verify. See{' '}
               <Link href="/help/#versions-and-upgrades" className="underline decoration-1 underline-offset-2 hover:text-burgundy">Versions and upgrades</Link>.
             </li>
@@ -301,8 +301,8 @@ export default function SupportPage() {
               <a
                 key={link.label}
                 href={link.href}
-                target="_blank"
-                rel="noopener noreferrer"
+                target={link.external ? '_blank' : undefined}
+                rel={link.external ? 'noopener noreferrer' : undefined}
                 className="block border border-rule p-5 hover:border-burgundy transition-colors no-underline"
               >
                 <h3 className="font-serif font-semibold text-[1.1rem] mb-2">{link.label}</h3>

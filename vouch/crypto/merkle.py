@@ -29,6 +29,9 @@ Inclusion proofs:
  the leaf up to the root, plus a left/right bit per level.
 - The verifier reconstructs the root from the leaf and proof; equality
  with the published root confirms inclusion.
+- The sides must be the ones a leaf at the proof's index has. Pass
+ ``tree_size`` whenever you know it: with it, the check settles exactly which
+ leaf of that tree the proof is for.
 """
 
 from __future__ import annotations
@@ -36,7 +39,9 @@ from __future__ import annotations
 import base64
 import hashlib
 from dataclasses import dataclass, field
-from typing import List, Sequence
+from typing import Any, List, Optional, Sequence
+
+from vouch._limits import is_whole
 
 
 # Domain separation tags per RFC 6962 §2.1.
@@ -72,16 +77,20 @@ def _encode_multibase(b: bytes) -> str:
 
 
 def _decode_multibase(s: str) -> bytes:
-    if not s.startswith(MULTIBASE_BASE64URL_PREFIX):
-        raise MerkleError(
-            f"expected multibase prefix {MULTIBASE_BASE64URL_PREFIX!r}, got {s[:1]!r}"
-        )
+    """The bytes of a multibase base64url value, read strictly: exactly the
+    text :func:`_encode_multibase` writes for them, so one value has one form."""
+    if not isinstance(s, str) or not s.startswith(MULTIBASE_BASE64URL_PREFIX):
+        got = s[:1] if isinstance(s, str) else type(s).__name__
+        raise MerkleError(f"expected multibase prefix {MULTIBASE_BASE64URL_PREFIX!r}, got {got!r}")
     payload = s[1:]
     padding = (-len(payload)) % 4
     try:
-        return base64.urlsafe_b64decode(payload + ("=" * padding))
+        raw = base64.urlsafe_b64decode(payload + ("=" * padding))
     except Exception as exc:
         raise MerkleError(f"failed to decode: {exc}") from exc
+    if _encode_multibase(raw) != s:
+        raise MerkleError("failed to decode: not canonical base64url")
+    return raw
 
 
 @dataclass(frozen=True)
@@ -99,10 +108,14 @@ class ProofStep:
 
     @classmethod
     def from_dict(cls, d: dict) -> "ProofStep":
-        return cls(
-            sibling=_decode_multibase(d["sibling"]),
-            is_right=bool(d["is_right"]),
-        )
+        """Read one step. Raises MerkleError unless ``sibling`` is a 32-byte
+        hash and ``is_right`` is true or false."""
+        if not isinstance(d, dict) or not isinstance(d.get("is_right"), bool):
+            raise MerkleError("a proof step needs a sibling hash and a true or false is_right")
+        sibling = _decode_multibase(d.get("sibling"))
+        if len(sibling) != 32:
+            raise MerkleError("a sibling hash must be 32 bytes (SHA-256)")
+        return cls(sibling=sibling, is_right=d["is_right"])
 
 
 @dataclass
@@ -120,10 +133,15 @@ class InclusionProof:
 
     @classmethod
     def from_dict(cls, d: dict) -> "InclusionProof":
-        return cls(
-            leaf_index=int(d["leaf_index"]),
-            steps=[ProofStep.from_dict(s) for s in d.get("steps", [])],
-        )
+        """Read a proof. Raises MerkleError unless ``leaf_index`` is a whole
+        number of zero or more and ``steps`` is a list of steps."""
+        index = d.get("leaf_index") if isinstance(d, dict) else None
+        if not is_whole(index) or index < 0:
+            raise MerkleError("leaf_index must be a whole number of zero or more")
+        steps = d.get("steps", [])
+        if not isinstance(steps, list):
+            raise MerkleError("steps must be a list")
+        return cls(leaf_index=index, steps=[ProofStep.from_dict(s) for s in steps])
 
 
 @dataclass
@@ -187,22 +205,79 @@ class MerkleTree:
         return InclusionProof(leaf_index=leaf_index, steps=steps)
 
 
+def _sides_fit(index: int, steps: Sequence[ProofStep], tree_size: Optional[int]) -> bool:
+    """True when ``steps`` sit on the sides a leaf at ``index`` has.
+
+    At each level an odd node has its sibling on the left and an even one on
+    its right, except the last node of a level with an odd number of nodes,
+    which moves up with no step. ``tree_size`` says where that happens.
+    Without it, a node may be the last one of its level, and then it is the
+    last one of every level above too, so it never has a sibling on its right
+    again.
+    """
+    sides = [step.is_right for step in steps]
+    if tree_size is not None:
+        if index >= tree_size:
+            return False
+        want, last = [], tree_size - 1
+        while last:
+            if index % 2:
+                want.append(False)
+            elif index < last:
+                want.append(True)
+            index, last = index // 2, last // 2
+        return sides == want
+    is_last = False
+    for is_right in sides:
+        if is_right:
+            if index % 2 or is_last:
+                return False
+        else:
+            while index and index % 2 == 0:
+                index, is_last = index // 2, True
+            if not index:
+                return False
+        index //= 2
+    return index == 0
+
+
 def verify_inclusion(
     *,
     leaf: bytes,
     proof: InclusionProof,
     root: bytes,
+    tree_size: Optional[int] = None,
 ) -> bool:
     """
     Verify that `leaf` is included in the tree with root `root` at
     position `proof.leaf_index` using the supplied proof steps.
 
-    Returns True if the proof reconstructs to the root, False otherwise.
+    Returns True if the proof reconstructs to the root and its steps sit on
+    the sides a leaf at that position has, False otherwise.
+
+    Args:
+        leaf: The leaf's bytes.
+        proof: The proof, with the position it is for.
+        root: The tree's 32-byte root.
+        tree_size: How many leaves the tree has. Pass it whenever you know
+            it: with it, the check settles exactly which leaf of that tree the
+            proof is for.
+
+    Raises:
+        MerkleError: ``leaf`` or ``root`` is not bytes of the right size,
+            ``tree_size`` is not a whole number, or a step holds no 32-byte
+            hash.
     """
     if not isinstance(leaf, (bytes, bytearray)):
         raise MerkleError("leaf must be bytes")
     if not isinstance(root, (bytes, bytearray)) or len(root) != 32:
         raise MerkleError("root must be 32 bytes (SHA-256)")
+    if tree_size is not None and not is_whole(tree_size):
+        raise MerkleError("tree_size must be a whole number")
+    if not is_whole(proof.leaf_index) or proof.leaf_index < 0:
+        return False
+    if not _sides_fit(proof.leaf_index, proof.steps, tree_size):
+        return False
 
     current = hash_leaf(bytes(leaf))
     for step in proof.steps:

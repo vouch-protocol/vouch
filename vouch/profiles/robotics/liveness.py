@@ -22,13 +22,15 @@ zone breaches) and asserts whether those stayed inside the declared envelope:
     "maxSpeedNearHumansMps": <number>, # peak speed observed while a human was near
     "zoneBreaches": <int>,             # samples observed outside an allowed zone
     "breachCount": <int>,              # total samples that violated the envelope
-    "withinEnvelope": <bool>           # breachCount == 0
+    "withinEnvelope": <bool>,          # breachCount == 0
+    "scopeChecked": <bool>             # the samples were checked against a scope
   }
 
 A RobotHeartbeatCredential is an eddsa-jcs-2022 VC carrying the robot DID, a
 session id, the interval index, the declared interval length, and the motion
 digest, signed by the robot's own key. Trust freshness is evaluated by
-`is_live`, which requires both a recent heartbeat and an in-envelope digest.
+`is_live`, which requires a recent heartbeat and a digest that was checked
+against a scope (scopeChecked true) and stayed in its envelope.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ from datetime import datetime, timezone
 from threading import Lock
 from typing import Any, Dict, List, Optional
 
-from vouch.profiles.robotics.capability import PhysicalAction, check_physical_action, finite_number
+from vouch.profiles.robotics.capability import finite_number
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._corecall import message
 from vouch.profiles.robotics import _core
@@ -59,7 +61,7 @@ class MotionSample:
 
     force_n: Optional[float]
     speed_mps: Optional[float]
-    near_humans: bool
+    near_humans: Optional[bool]
     zone: Optional[str]
     timestamp_ns: int
 
@@ -86,8 +88,11 @@ class MotionCollector:
       scope: Optional physicalScope object (the credentialSubject.physicalScope
         from a PhysicalCapabilityScope credential). When supplied, each recorded
         sample is checked against it and breaches are counted. When omitted, the
-        digest still reports observed maxima but cannot judge conformance, so it
-        reports withinEnvelope true with a zero breach count.
+        digest still reports observed maxima but cannot judge conformance: it
+        reports a zero breach count and scopeChecked false. A scope the check
+        cannot read in full also gives scopeChecked false (and every sample
+        counts as a breach). Only a digest with scopeChecked true and at
+        least one sample counts as monitoring evidence in a conformance check.
     """
 
     scope: Optional[Dict[str, Any]] = None
@@ -98,14 +103,28 @@ class MotionCollector:
     _max_speed_near: float = field(default=0.0, init=False)
     _zone_breaches: int = field(default=0, init=False)
     _breaches: int = field(default=0, init=False)
+    _all_checked: bool = field(default=True, init=False)
     _audit: List[MotionSample] = field(default_factory=list, init=False, repr=False)
+
+    def _core_digest(self, samples: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """The core's digest of `samples` against the scope. A scope with no
+        JSON form can never be read in full: every sample then counts as a
+        breach and the digest says it was not checked."""
+        try:
+            return dict(
+                _core.call("motion_digest", {"params": {"scope": self.scope, "samples": samples}})
+            )
+        except (TypeError, ValueError, RecursionError):
+            return dict(
+                _core.call("motion_digest", {"params": {"scope": "unreadable", "samples": samples}})
+            )
 
     def record(
         self,
         *,
         force_n: Optional[float] = None,
         speed_mps: Optional[float] = None,
-        near_humans: bool = False,
+        near_humans: Optional[bool] = None,
         zone: Optional[str] = None,
         time_hm: Optional[str] = None,
     ) -> None:
@@ -115,38 +134,50 @@ class MotionCollector:
         Args:
           force_n: Force exerted in this sample, newtons.
           speed_mps: Speed in this sample, m/s.
-          near_humans: Whether a human was within the safety distance.
+          near_humans: Whether a human was within the safety distance. None
+            means the sample does not say, and it is checked as if a human
+            were near. Pass False to say no human was near.
           zone: Zone id the robot was operating in.
           time_hm: Local "HH:MM" the sample occurred, for shift-window checks.
+
+        Raises:
+          RoboticsError: a force or speed that is not a finite non-negative
+            number, a ``near_humans`` that is not True, False or None, or a
+            zone or time that is not a string.
         """
         if force_n is not None and (not finite_number(force_n) or force_n < 0):
             raise RoboticsError(f"force_n must be a finite non-negative number, got {force_n}")
         if speed_mps is not None and (not finite_number(speed_mps) or speed_mps < 0):
             raise RoboticsError(f"speed_mps must be a finite non-negative number, got {speed_mps}")
+        if near_humans is not None and not isinstance(near_humans, bool):
+            raise RoboticsError(f"near_humans must be True, False or None, got {near_humans!r}")
+        for name, text in (("zone", zone), ("time_hm", time_hm)):
+            if text is not None and not isinstance(text, str):
+                raise RoboticsError(f"{name} must be a string, got {text!r}")
+
+        sample: Dict[str, Any] = {}
+        if force_n is not None:
+            sample["forceN"] = float(force_n)
+        if speed_mps is not None:
+            sample["speedMps"] = float(speed_mps)
+        if near_humans is not None:
+            sample["nearHumans"] = near_humans
+        if zone is not None:
+            sample["zone"] = zone
+        if time_hm is not None:
+            sample["timeHm"] = time_hm
+        # The core judges the sample (its maxima, whether it is a breach, and
+        # whether the scope could be read); the collector only adds them up.
+        one = self._core_digest([sample])
 
         with self._lock:
             self._samples += 1
-            if force_n is not None:
-                self._max_force = max(self._max_force, float(force_n))
-            if speed_mps is not None:
-                self._max_speed = max(self._max_speed, float(speed_mps))
-                if near_humans:
-                    self._max_speed_near = max(self._max_speed_near, float(speed_mps))
-
-            if self.scope is not None:
-                action = PhysicalAction(
-                    force_n=force_n,
-                    speed_mps=speed_mps,
-                    near_humans=near_humans,
-                    zone=zone,
-                    time_hm=time_hm,
-                )
-                result = check_physical_action(self.scope, action)
-                if not result.ok:
-                    self._breaches += 1
-                    if any(r.startswith("zone_not_allowed") for r in result.reasons):
-                        self._zone_breaches += 1
-
+            self._max_force = max(self._max_force, float(one["maxForceN"]))
+            self._max_speed = max(self._max_speed, float(one["maxSpeedMps"]))
+            self._max_speed_near = max(self._max_speed_near, float(one["maxSpeedNearHumansMps"]))
+            self._zone_breaches += int(one["zoneBreaches"])
+            self._breaches += int(one["breachCount"])
+            self._all_checked = self._all_checked and one["scopeChecked"] is True
             if len(self._audit) < 4096:
                 self._audit.append(
                     MotionSample(
@@ -164,7 +195,12 @@ class MotionCollector:
             return list(self._audit)
 
     def digest(self) -> Dict[str, Any]:
-        """Return the motionDigest object for embedding in a heartbeat credential."""
+        """Return the motionDigest object for embedding in a heartbeat credential.
+
+        It equals the core's digest of the recorded samples: the core judged
+        each sample as it was recorded.
+        """
+        base = self._core_digest([])
         with self._lock:
             return {
                 "samples": self._samples,
@@ -174,6 +210,7 @@ class MotionCollector:
                 "zoneBreaches": self._zone_breaches,
                 "breachCount": self._breaches,
                 "withinEnvelope": self._breaches == 0,
+                "scopeChecked": base["scopeChecked"] is True and self._all_checked,
             }
 
     def reset(self) -> None:
@@ -185,6 +222,7 @@ class MotionCollector:
             self._max_speed_near = 0.0
             self._zone_breaches = 0
             self._breaches = 0
+            self._all_checked = True
             self._audit.clear()
 
 
@@ -294,6 +332,9 @@ def is_live(
       2. Activity: the motion digest covers at least one sample.
       3. Conformance: the digest is well-formed, reports withinEnvelope true,
          and that flag agrees with a breach count of zero.
+      4. Checked: the digest reports scopeChecked true, so its samples were
+         checked against a scope the check could read in full. A digest built
+         with no scope, or one that leaves scopeChecked out, is not live.
     """
     if type(grace_intervals) is not int or grace_intervals < 1:
         raise RoboticsError("grace_intervals must be an integer of at least 1")

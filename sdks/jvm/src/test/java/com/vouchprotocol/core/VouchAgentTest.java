@@ -45,6 +45,29 @@ class VouchAgentTest {
     }
 
     @Test
+    void aCredentialThatEndsWhileItIsCheckedIsRefusedAndNotKept() throws InterruptedException {
+        VouchAgent agent = VouchAgent.create(null);
+        String signed = agent.sign("read", "t", "https://x/y");
+        java.util.function.DoubleSupplier real = agent.markClock;
+        // The mark reads a clock past the end: 300 s of life and 30 s of skew.
+        agent.markClock = () -> java.time.Instant.now().getEpochSecond() + 400;
+        assertFalse(agent.verify(signed), "a credential that ended at the mark is refused");
+        agent.markClock = real;
+        assertTrue(agent.verify(signed), "it was not kept as used");
+        assertFalse(agent.verify(signed), "a short-lived credential is accepted once");
+        // The mark clock reads the part of a second, as the other languages do.
+        boolean part = false;
+        for (int i = 0; i < 5 && !part; i++) {
+            double t = real.getAsDouble();
+            part = t != Math.floor(t);
+            if (!part) {
+                Thread.sleep(3);
+            }
+        }
+        assertTrue(part, "the mark clock reads the part of a second");
+    }
+
+    @Test
     void verifyRefusesForgedTamperedAndExpired() {
         VouchAgent a = VouchAgent.create(null);
         VouchAgent b = VouchAgent.create("b.example");

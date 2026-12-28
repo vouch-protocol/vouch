@@ -61,10 +61,28 @@ def sign_tool(signer: Any, tool: Dict[str, Any]) -> Dict[str, Any]:
     return signed
 
 
+def _publisher_key(key: Any) -> Any:
+    """A publisher's Ed25519 public key from any form it is written in: a key
+    object, a JWK (as text or as an object), a Multikey (``z6Mk...``) or a
+    ``did:key``. None when it is none of these, or not a key to trust."""
+    from vouch.verifier import _coerce_any_public_key, _resolve_did_key
+
+    if isinstance(key, str) and key.startswith("did:"):
+        return _resolve_did_key(key)
+    return _coerce_any_public_key(key)
+
+
 def verify_tool(signed_tool: Dict[str, Any], public_key) -> bool:
-    """Verify a signed tool's publisher signature over its signable view."""
+    """Verify a signed tool's publisher signature over its signable view.
+
+    ``public_key`` is an ``Ed25519PublicKey``, a JWK (text or object), a
+    Multikey or a ``did:key``. Any other key answers False.
+    """
     proof = signed_tool.get("proof")
     if not isinstance(proof, dict):
+        return False
+    public_key = _publisher_key(public_key)
+    if public_key is None:
         return False
     view = signable_view(signed_tool)
     view["proof"] = proof
@@ -95,6 +113,10 @@ class ToolGate:
          (rug-pull detection).
 
     `approve` records the current digest of a verified tool as the baseline.
+
+    A publisher's key can be a JWK (text or object), a Multikey, a `did:key` or
+    an `Ed25519PublicKey`. A key that is none of these refuses the tool with the
+    reason `unusable_publisher_key:<did>`.
     """
 
     def __init__(
@@ -116,9 +138,12 @@ class ToolGate:
                 reasons.append("unsigned")
             return not self.require_signed
         publisher = signed_tool.get("publisher")
-        key = self._publishers.get(publisher)
+        key = self._publishers.get(publisher) if isinstance(publisher, str) else None
         if key is None:
             reasons.append(f"untrusted_publisher:{publisher}")
+            return False
+        if _publisher_key(key) is None:
+            reasons.append(f"unusable_publisher_key:{publisher}")
             return False
         if not verify_tool(signed_tool, key):
             reasons.append("invalid_signature")
@@ -130,6 +155,8 @@ class ToolGate:
         reasons: List[str] = []
         if not self._verify_signature(signed_tool, reasons):
             return ToolVerdict(allowed=False, reasons=reasons)
+        if not isinstance(signed_tool.get("name"), str):
+            return ToolVerdict(allowed=False, reasons=["no_name"])
         self._approved[signed_tool["name"]] = tool_digest(signed_tool)
         return ToolVerdict(allowed=True)
 
@@ -142,7 +169,7 @@ class ToolGate:
         signed_ok = self._verify_signature(signed_tool, reasons)
 
         name = signed_tool.get("name")
-        approved_digest = self._approved.get(name)
+        approved_digest = self._approved.get(name) if isinstance(name, str) else None
         if approved_digest is not None and tool_digest(signed_tool) != approved_digest:
             reasons.append("description_changed_since_approval")
 

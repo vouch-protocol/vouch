@@ -1,7 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import ShareBlock from '@/components/ShareBlock';
 import ConceptBody from '../ConceptBody';
+import ConceptMap from '../ConceptMap';
+import FlowDiagram, { inline } from '../FlowDiagram';
+import JobCardView from '../JobCardView';
+import ReplicaPicture from '../ReplicaPicture';
 import { CONCEPTS, getConcept } from '../concepts-data';
 
 export const dynamicParams = false;
@@ -37,9 +42,41 @@ export default function ConceptPage({ params }: { params: { concept: string } })
           <h1 className="font-serif font-semibold text-ink leading-[1.1] tracking-tight mb-5 text-[clamp(2rem,4.2vw,3rem)] max-w-[880px]">
             {concept.question}
           </h1>
-          <p className="text-ink-soft text-[1.1rem] leading-relaxed max-w-prose">{concept.intro}</p>
+          <p className="text-ink-soft text-[1.1rem] leading-relaxed max-w-prose">{inline(concept.intro)}</p>
         </div>
       </section>
+
+      <section className="border-b border-rule">
+        <div className="container-wide py-10 md:py-12">
+          <ConceptMap highlight={concept.id} />
+        </div>
+      </section>
+
+      {concept.flow && (
+        <section className="border-b border-rule">
+          <div className="container-wide py-10 md:py-12">
+            <FlowDiagram steps={concept.flow} title="How it flows, step by step" id={`flow-${concept.id}`} />
+          </div>
+        </section>
+      )}
+
+      {concept.picture === 'replicas' && (
+        <section className="border-b border-rule">
+          <div className="container-wide py-10 md:py-12">
+            <ReplicaPicture />
+          </div>
+        </section>
+      )}
+
+      {concept.card && (
+        <section className="border-b border-rule">
+          <div className="container-wide py-10 md:py-12">
+            <div className="max-w-prose">
+              <JobCardView card={concept.card} />
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="border-b border-rule">
         <div className="container-wide py-10 md:py-12">
@@ -112,6 +149,8 @@ export default function ConceptPage({ params }: { params: { concept: string } })
           </nav>
         </div>
       </section>
+
+      <ShareBlock title={concept.question} path={`/concepts/${concept.id}/`} />
     </>
   );
 }

@@ -193,15 +193,15 @@ func xlangRun(op string, in map[string]any) map[string]xlangOutcome {
 		out["go_core"] = xlangJSON(core.VerifyInputsNeeded(in))
 	case "structure_only":
 		out["go_core"] = xlangJSON(core.CheckStructureOnly(in))
-	case "session_voucher":
-		out["go_core"] = xlangJSON(core.VerifySessionVoucher(in))
+	case "live_pass":
+		out["go_core"] = xlangJSON(core.VerifyLivePass(in))
 	case "evaluate_trust":
 		if _, isNum := in["threshold"].(float64); isNum {
 			out["go_core"] = xlangJSON(core.EvaluateTrust(in))
 		} else {
 			// A threshold that is not a finite number cannot be written as
 			// JSON: the Go side refuses it before the core.
-			req := map[string]any{"voucher": in["voucher"], "now": in["now"]}
+			req := map[string]any{"livePass": in["livePass"], "now": in["now"]}
 			switch in["threshold"] {
 			case "NaN":
 				req["threshold"] = math.NaN()
@@ -250,9 +250,9 @@ func xlangRun(op string, in map[string]any) map[string]xlangOutcome {
 		out["go_core"] = xlangJSON(core.GuardSessionRefusal(in))
 	case "guard_authority_refusal":
 		out["go_core"] = xlangJSON(core.GuardAuthorityRefusal(in))
-	case "voucher_authority":
-		text, _ := json.Marshal(in["voucher"])
-		got := xlangJSON(core.VoucherAuthority(text))
+	case "live_pass_authority":
+		text, _ := json.Marshal(in["livePass"])
+		got := xlangJSON(core.LivePassAuthority(text))
 		if _, bad := got["error"]; bad {
 			out["go_core"] = got
 		} else {

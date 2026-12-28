@@ -12,13 +12,16 @@ plus a set of **evidence anchors**, each a claim tied to a real artifact (a
 delegation link, a user message, a retrieved document) by that artifact's hash.
 The justification is committed by digest, optionally deposited with a neutral
 **escrow** that timestamps it, and the executed action credential carries the
-commitment. Three properties then hold:
+commitment. Four properties then hold:
 
   - No fabrication. Each reason names an artifact; a verifier re-resolves the
     artifact and checks its hash. "The user told me to" fails if no such message
     exists or its hash does not match.
   - No post-hoc rewrite. The action credential carries the justification digest.
     A justification presented later must recompute to that same digest.
+  - No borrowed reason. The justification names the action it is for, and that
+    must be the action in the credential, down to the last member. This is
+    checked when signing and when the justification is opened.
   - Committed before execution. When escrow is used, the receipt's deposit time
     must not be after the action's execution time, so reasoning cannot be
     invented after seeing the outcome.
@@ -61,6 +64,8 @@ REASON_EVIDENCE_HASH_MISMATCH = "evidence_hash_mismatch"
 REASON_UNANCHORED_CLAIM = "unanchored_claim"
 REASON_SEAL_AFTER_EXECUTION = "seal_after_execution"
 REASON_SEAL_IN_FUTURE = "seal_in_future"
+# The justification names another action than the one it is given for.
+REASON_JUSTIFICATION_INTENT_MISMATCH = "justification_intent_mismatch"
 
 
 from vouch.heartbeat.intent import (  # noqa: E402  (the core owns the error class and escrow-receipt checks)
@@ -304,7 +309,8 @@ def sign_reasoned_action(
 
     Args:
         signer: The acting agent's ``Signer``.
-        intent: The action taken. Should match ``justification["intent"]``.
+        intent: The action taken. It must be ``justification["intent"]``: the
+            same members with the same values.
         justification: The object from :func:`build_justification`.
         escrow_receipt: A receipt from :func:`build_escrow_receipt`, proving the
             commitment was fixed before this action. Recommended for consequential
@@ -319,6 +325,11 @@ def sign_reasoned_action(
             When escrow is used this SHOULD equal the receipt's ``depositedAt``.
             Omitted by default, so existing callers are unaffected.
         credential_id: Optional credential id (defaults to a ``urn:uuid``).
+
+    Raises:
+        ReasonedActionError: the input is not usable, or the justification is
+            for another action (the message starts with
+            ``justification_intent_mismatch``).
     """
     if not isinstance(intent, dict) or not intent.get("action") or not intent.get("target"):
         raise ReasonedActionError("intent must be a dict with at least action and target")
@@ -379,8 +390,9 @@ def check_reasoned_action(
     malformed (``escrow_receipt_invalid``), never "no receipt". A credential
     nested too deeply to canonicalize is ``invalid_proof``.
 
-    This does not resolve evidence anchors; that needs the artifacts and is done by
-    :func:`verify_justification` with a resolver.
+    This does not open the justification. Whether it is for this action, and
+    whether its evidence is real, is checked by :func:`verify_justification`,
+    which needs the justification and a resolver for the artifacts.
 
     Raises:
         vouch.timefmt.ProtocolTimeError: ``now`` is naive or the skew is outside
@@ -441,6 +453,23 @@ def verify_reasoned_action(
     return True, credential.get("credentialSubject") or {}
 
 
+def _same_action(taken: Any, named: Any) -> bool:
+    """True when both are JSON objects for the same action.
+
+    Uses the one rule for "the same action" in this package: the deliberation
+    module's action digest, so a justification check and an execution check
+    always agree.
+    """
+    from vouch.profiles.reasoning.deliberation import DeliberationError, _is_action, action_digest
+
+    if not isinstance(named, dict):
+        return False
+    try:
+        return _is_action(taken, action_digest(named))
+    except (DeliberationError, TypeError, ValueError, RecursionError):
+        return False
+
+
 def verify_justification(
     presented_justification: Dict[str, Any],
     credential_subject: Dict[str, Any],
@@ -450,9 +479,15 @@ def verify_justification(
     """
     Check a revealed justification against a verified credential's commitment.
 
-    Confirms (1) the presented justification recomputes to the committed digest
-    (no post-hoc rewrite) and (2) every evidence anchor resolves via ``resolver``
-    and its artifact hashes to the recorded value (no fabricated evidence).
+    Confirms, in this order:
+
+    1. the presented justification recomputes to the committed digest (no
+       post-hoc rewrite) -> ``justification_digest_mismatch``;
+    2. it is for the action in the credential: its ``intent`` is the
+       credential's ``intent``, down to the last member (no borrowed reason)
+       -> ``justification_intent_mismatch``;
+    3. every evidence anchor resolves via ``resolver`` and its artifact hashes
+       to the recorded value (no fabricated evidence).
 
     Args:
         presented_justification: The full justification the agent now discloses.
@@ -471,6 +506,8 @@ def verify_justification(
 
     if justification_digest(presented_justification) != committed:
         return False, REASON_JUSTIFICATION_DIGEST_MISMATCH
+    if not _same_action(credential_subject.get("intent"), presented_justification.get("intent")):
+        return False, REASON_JUSTIFICATION_INTENT_MISMATCH
 
     anchors = presented_justification.get("evidenceAnchors") or []
     if not anchors:
@@ -549,6 +586,7 @@ __all__ = [
     "REASON_SEAL_AFTER_EXECUTION",
     "REASON_SEAL_IN_FUTURE",
     "REASON_MALFORMED_TIME",
+    "REASON_JUSTIFICATION_INTENT_MISMATCH",
     "REASONED_ACTION_TYPE",
     "ESCROW_RECEIPT_TYPE",
     "JUSTIFICATION_ALGORITHM",

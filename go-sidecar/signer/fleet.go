@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
@@ -58,12 +59,36 @@ type FleetResult struct {
 	Leaf    *CredentialPassport
 	RootDID string
 	Reason  string
+	// Limit is the budget a ReasonBudgetExceeded refusal reached
+	// (LimitSize or LimitDepth); "" otherwise.
+	Limit string
+	// Code is one fixed word for a refusal, spelled the same in every
+	// language, such as "scope_exceeds_parent" (help.RefusalCodes lists them).
+	// "" when the chain was accepted, or when the refusal has no code. It can
+	// say more than Reason does, so it is for your own code and your log. Read
+	// OK to decide, never the code.
+	Code string
 }
+
+// fleetRefusal is a refusal with the code its reason has.
+func fleetRefusal(reason string) FleetResult {
+	code, _ := help.CodeFor(reason, "")
+	return FleetResult{OK: false, Reason: reason, Code: code}
+}
+
+// reasonFleetRootTwice refuses a chain check that names the trusted root
+// under both spellings.
+const reasonFleetRootTwice = "name the trusted root once, as TrustedRoot or TrustedRoots, not both"
 
 // VerifyDelegatedChainOptions configures VerifyDelegatedChain.
 type VerifyDelegatedChainOptions struct {
-	// TrustedRoots maps an accepted root issuer DID to its public key. The
-	// first credential's issuer MUST appear here.
+	// TrustedRoots is TrustedRoot (the last field) under its first name. It
+	// does the same thing and keeps working: it maps an accepted root issuer
+	// DID to its Ed25519 public key, and the first credential's issuer MUST
+	// appear here. Its credential is checked with this key. To check a root
+	// with every key its DID document lists, verify an action that carries
+	// its chain with VerifyWith and WithDIDDocumentFetcher. Set one of the
+	// two; a call that sets both is refused.
 	TrustedRoots map[string][]byte
 
 	// ClockSkewSeconds tolerates clock drift when checking validity windows
@@ -112,6 +137,25 @@ type VerifyDelegatedChainOptions struct {
 
 	// WithoutReplay turns replay protection off for this call.
 	WithoutReplay bool
+
+	// MaxDepth, when set, is the most grants the chain may hold (every
+	// credential but the leaf). A longer chain is refused with
+	// ReasonBudgetExceeded and Limit LimitDepth before anything is verified.
+	// The encoded-size guard (MaxEncodedChainBytes, Limit LimitSize) always
+	// applies. A negative value refuses every chain.
+	MaxDepth *int
+
+	// TrustedRoot names who may issue the first credential of the chain, with
+	// their keys: a map from an accepted root issuer DID to its Ed25519
+	// public key. This is the name every Vouch Protocol SDK uses (trustedRoot,
+	// trusted_root). It is a map because this package fetches nothing: the
+	// first credential's issuer must be in it, and it also gives the keys of
+	// later issuers. Nil or empty trusts nobody, so no chain passes.
+	//
+	// TrustedRoots is the same field under its first name. Set one of the
+	// two. When both are set (not nil), the chain is refused before anything
+	// is read: OK is false and Reason says to name the trusted root once.
+	TrustedRoot map[string][]byte
 }
 
 // VerifyDelegatedChain verifies a delegation chain from a trusted root down to
@@ -121,6 +165,10 @@ type VerifyDelegatedChainOptions struct {
 // and validity window are checked, each step must be authorized by the step
 // before it (the child's issuer is the parent's delegatee), no step may be
 // broader than the one before it, and the validity windows must nest.
+//
+// Before anything else, the chain must fit the verifier's budget: its
+// encoding at most MaxEncodedChainBytes, and with MaxDepth set, at most that
+// many grants (ReasonBudgetExceeded, with Limit naming the limit reached).
 //
 // Before any credential is verified, every credential must be a JSON object
 // ("credential {i} is not a JSON object") bound to the credential before it
@@ -137,30 +185,54 @@ func VerifyDelegatedChain(
 	credentials []map[string]any,
 	opts VerifyDelegatedChainOptions,
 ) FleetResult {
+	// One name for the trusted root in a call, checked before a credential
+	// is read.
+	trustedRoot := opts.TrustedRoots
+	if opts.TrustedRoot != nil {
+		if opts.TrustedRoots != nil {
+			return fleetRefusal(reasonFleetRootTwice)
+		}
+		trustedRoot = opts.TrustedRoot
+	}
 	if len(credentials) == 0 {
-		return FleetResult{OK: false, Reason: "empty chain"}
+		return fleetRefusal("empty chain")
 	}
 	texts := make([]string, len(credentials))
 	for index, cred := range credentials {
 		if cred == nil {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d is not a JSON object", index)}
+			return fleetRefusal(fmt.Sprintf("credential %d is not a JSON object", index))
 		}
 		b, err := core.Marshal(cred)
-		if err != nil || checkUTF8(cred) != nil {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d: %s", index, ReasonMalformedDelegation)}
+		if err != nil || core.CheckExactJSON(cred) != nil {
+			return fleetRefusal(fmt.Sprintf("credential %d: %s", index, ReasonMalformedDelegation))
 		}
 		texts[index] = string(b)
 	}
+	// The budget comes first: nothing is checked, asked or fetched for a
+	// chain over it.
+	if opts.MaxDepth != nil && (*opts.MaxDepth < 0 || len(credentials)-1 > *opts.MaxDepth) {
+		refused := fleetRefusal(ReasonBudgetExceeded)
+		refused.Limit = LimitDepth
+		return refused
+	}
+	size := 2 + len(texts) - 1 // the brackets and the commas of the list
+	for _, text := range texts {
+		size += len(text)
+	}
+	if size > MaxEncodedChainBytes {
+		refused := fleetRefusal(ReasonBudgetExceeded)
+		refused.Limit = LimitSize
+		return refused
+	}
 	credentialsJSON, err := core.Marshal(texts)
 	if err != nil {
-		return FleetResult{OK: false, Reason: err.Error()}
+		return fleetRefusal(err.Error())
 	}
-	nowTime := time.Now().UTC()
 
 	// Every credential is bound to the one above it: checked from the
 	// credentials alone, before the revocation callback is asked anything.
 	if index, code := presentedChainProblem(credentials); index >= 0 {
-		return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d: %s", index, code)}
+		return fleetRefusal(fmt.Sprintf("credential %d: %s", index, code))
 	}
 
 	skew := opts.ClockSkewSeconds
@@ -168,7 +240,7 @@ func VerifyDelegatedChain(
 		skew = 30
 	}
 	if CheckClockSkew(skew) != nil {
-		return FleetResult{OK: false, Reason: "clock skew must be between 0 and 120 seconds"}
+		return fleetRefusal("clock skew must be between 0 and 120 seconds")
 	}
 
 	// Revocation: the host's callback answers for each identifier the core
@@ -186,25 +258,28 @@ func VerifyDelegatedChain(
 			}
 		}
 	}
-	roots := make(map[string]string, len(opts.TrustedRoots))
-	for did, key := range opts.TrustedRoots {
+	roots := make(map[string]string, len(trustedRoot))
+	for did, key := range trustedRoot {
 		roots[did] = base64.StdEncoding.EncodeToString(key)
 	}
 	options := map[string]any{
-		"nowIso":           formatProtocolTime(nowTime),
 		"clockSkewSeconds": skew,
 		"revoked":          revoked,
 		"checkStatus":      !opts.WithoutStatusCheck,
 	}
+	if opts.MaxDepth != nil {
+		options["maxDepth"] = *opts.MaxDepth
+	}
+	lists := map[string]any{}
 	if !opts.WithoutStatusCheck {
-		lists := map[string]any{}
 		if opts.StatusFetcher != nil {
 			for _, cred := range credentials {
 				for _, url := range statusListURLs(cred) {
 					if _, done := lists[url]; done {
 						continue
 					}
-					if list, err := opts.StatusFetcher(url); err == nil && list != nil {
+					// A list with no exact reading counts as not fetched.
+					if list, err := opts.StatusFetcher(url); err == nil && list != nil && core.CheckExactJSON(list) == nil {
 						lists[url] = list
 					}
 				}
@@ -221,18 +296,22 @@ func VerifyDelegatedChain(
 			options[name] = value
 		}
 	}
+	// Read once everything above was asked and fetched, since that takes time.
+	options["nowIso"] = formatProtocolTime(wallClock())
 	answer, err := core.FleetVerify(credentialsJSON, roots, options)
 	if err != nil {
-		return FleetResult{OK: false, Reason: coreText(err.Error())}
+		return fleetRefusal(coreText(err.Error()))
 	}
 	var result struct {
 		OK      bool           `json:"ok"`
 		Reason  *string        `json:"reason"`
 		Leaf    map[string]any `json:"leaf"`
 		RootDID *string        `json:"rootDid"`
+		Limit   string         `json:"limit"`
+		Code    string         `json:"code"`
 	}
 	if err := json.Unmarshal(answer, &result); err != nil {
-		return FleetResult{OK: false, Reason: err.Error()}
+		return fleetRefusal(err.Error())
 	}
 	var leaf *CredentialPassport
 	if result.Leaf != nil {
@@ -243,15 +322,42 @@ func VerifyDelegatedChain(
 		if result.Reason != nil {
 			reason = *result.Reason
 		}
-		return FleetResult{OK: false, Leaf: leaf, Reason: reason}
+		limit := ""
+		if reason == ReasonBudgetExceeded {
+			limit = result.Limit
+		}
+		// The core's own code, which can say why a credential did not verify.
+		refused := fleetRefusal(reason)
+		refused.Leaf, refused.Limit = leaf, limit
+		if result.Code != "" {
+			refused.Code = result.Code
+		}
+		return refused
 	}
 
 	if !opts.WithoutReplay {
-		if reason := rememberOnce(leaf, opts.ReplayStore, skew, nowTime); reason != "" {
+		if reason := rememberOnce(leaf, opts.ReplayStore, skew, wallClock); reason != "" {
 			if reason == "validity window is malformed" || reason == "no proof value to track" {
 				reason = "leaf " + reason
 			}
-			return FleetResult{OK: false, Leaf: leaf, Reason: reason}
+			refused := fleetRefusal(reason)
+			refused.Leaf = leaf
+			return refused
+		}
+		// The store takes time too: a grant above the leaf that ended while
+		// it answered no longer counts, and neither does a status list the
+		// chain was checked with (what checking it now would say).
+		now := wallClock().UTC()
+		for _, credential := range credentials {
+			if hasEnded(credential, skew, now) {
+				return FleetResult{OK: false, Leaf: leaf, Reason: reasonExpired}
+			}
+		}
+		ends := statusEnds(lists, skew)
+		for index, credential := range credentials {
+			if listEnded(statusListURLs(credential), ends, now) {
+				return FleetResult{OK: false, Leaf: leaf, Reason: fmt.Sprintf("credential %d failed verification", index)}
+			}
 		}
 	}
 	root := ""
@@ -376,4 +482,15 @@ func (r *DeviceRegistry) ActiveDevices() []string {
 		}
 	}
 	return out
+}
+
+// listEnded reports whether one of urls names a status list in ends (url ->
+// last moment it counts) that no longer counts at now.
+func listEnded(urls []string, ends map[string]time.Time, now time.Time) bool {
+	for _, url := range urls {
+		if end, there := ends[url]; there && now.After(end) {
+			return true
+		}
+	}
+	return false
 }

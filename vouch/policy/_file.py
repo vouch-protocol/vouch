@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import shlex
 import stat
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -74,15 +75,19 @@ def find_policy_file(
 def no_policy_message(*, cli: bool = False) -> str:
     places = "pass one in code (or --policy), set VOUCH_POLICY, or put vouch-policy.json in the working directory"
     if cli:
-        places += ", or save one at $VOUCH_DIR/policy.json (vouch policy init)"
-    return f"no policy file: {places}"
+        places += ", or save one at $VOUCH_DIR/policy.json"
+    return f"no policy file: {places}. To write one: vouch policy init --root yourcompany.com"
+
+
+def _owned_by_another(st: os.stat_result) -> bool:
+    return os.name == "posix" and st.st_uid not in (0, os.geteuid())
 
 
 def _others_can_write(st: os.stat_result) -> bool:
     """True when a user other than the file's owner (and root) can change it."""
     if os.name != "posix":
         return False
-    if st.st_uid not in (0, os.geteuid()):
+    if _owned_by_another(st):
         return True
     mode = st.st_mode
     if mode & stat.S_IWOTH:
@@ -119,20 +124,44 @@ def read_policy_bytes(file: str) -> bytes:
       PolicyError: the file cannot be read, is not a regular file, is larger
         than 1 MiB, or other users can change it.
     """
+    try:
+        return read_own_file(file, "policy file")
+    except FileNotFoundError:
+        raise PolicyError(
+            f"{file}: there is no such file. To make it: vouch policy init {shlex.quote(file)} "
+            "--root yourcompany.com"
+        ) from None
+
+
+def read_own_file(file: str, kind: str) -> bytes:
+    """Read a file only this user (or root) can change, under the policy
+    file's rules. ``kind`` names it in the errors.
+
+    Raises:
+      FileNotFoundError: there is no such file.
+      PolicyError: as :func:`read_policy_bytes`.
+    """
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
     flags |= getattr(os, "O_NOCTTY", 0) | getattr(os, "O_BINARY", 0)
     try:
         fd = os.open(file, flags)
+    except FileNotFoundError:
+        raise
     except OSError as exc:
-        raise PolicyError(f"{file}: cannot read the policy file ({type(exc).__name__})") from None
+        raise PolicyError(f"{file}: cannot read the {kind} ({type(exc).__name__})") from None
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            raise PolicyError(f"{file}: cannot read the policy file (not a regular file)")
+            raise PolicyError(f"{file}: cannot read the {kind} (not a regular file)")
         if _others_can_write(st):
-            raise PolicyError(f"{file}: policy file can be changed by other users")
+            fix = (
+                "it belongs to another user"
+                if _owned_by_another(st)
+                else f"to fix it, run: chmod go-w {shlex.quote(file)}"
+            )
+            raise PolicyError(f"{file}: {kind} can be changed by other users ({fix})")
         if st.st_size > MAX_POLICY_BYTES:
-            raise PolicyError(f"{file}: policy file is larger than 1 MiB")
+            raise PolicyError(f"{file}: {kind} is larger than 1 MiB")
         chunks: List[bytes] = []
         total = 0
         while total <= MAX_POLICY_BYTES:
@@ -140,7 +169,7 @@ def read_policy_bytes(file: str) -> bytes:
                 chunk = os.read(fd, MAX_POLICY_BYTES + 1 - total)
             except OSError as exc:
                 raise PolicyError(
-                    f"{file}: cannot read the policy file ({type(exc).__name__})"
+                    f"{file}: cannot read the {kind} ({type(exc).__name__})"
                 ) from None
             if not chunk:
                 break
@@ -150,7 +179,7 @@ def read_policy_bytes(file: str) -> bytes:
     finally:
         os.close(fd)
     if len(raw) > MAX_POLICY_BYTES:
-        raise PolicyError(f"{file}: policy file is larger than 1 MiB")
+        raise PolicyError(f"{file}: {kind} is larger than 1 MiB")
     return raw
 
 
@@ -334,8 +363,13 @@ def parse_policy_text(
             f'{source}: not valid YAML (reading YAML needs PyYAML: pip install "vouch-protocol[yaml]", '
             "or write the policy as JSON)"
         ) from None
-    except Exception:  # noqa: BLE001 - any parser problem is one plain error
-        raise PolicyError(f"{source}: not valid {kind}") from None
+    except Exception as exc:  # noqa: BLE001 - any parser problem is one plain error
+        mark = getattr(exc, "problem_mark", None)  # PyYAML's, counted from 0
+        line = mark.line + 1 if mark is not None else getattr(exc, "lineno", None)
+        near = f" (near line {line})" if isinstance(line, int) else ""
+        if yaml and ("anchor" in str(exc) or "merge key" in str(exc)):
+            near = " (anchors, aliases and merge keys are not allowed)"
+        raise PolicyError(f"{source}: not valid {kind}{near}") from None
     problems: List[Tuple[str, str]] = []
     try:
         plain = _walk(document, "", 1, problems)
@@ -422,6 +456,7 @@ __all__ = [
     "no_policy_message",
     "parse_policy_text",
     "pointer_token",
+    "read_own_file",
     "read_policy_bytes",
     "read_policy_document",
     "schema_path",

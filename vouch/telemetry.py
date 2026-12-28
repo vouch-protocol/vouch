@@ -2,7 +2,7 @@
 OpenTelemetry spans for Vouch Protocol operations. Off by default.
 
 Call :func:`enable` once and every sign, verify, delegate, guard decision,
-heartbeat and session voucher check in this process becomes a span::
+heartbeat and live pass check in this process becomes a span::
 
     import vouch.telemetry
     vouch.telemetry.enable()  # the global tracer provider
@@ -17,7 +17,9 @@ action name that is not plain printable text of at most 160 characters is
 replaced with ``<action>``, so a caller cannot write lines or megabytes into
 the trace.
 
-A refused issuer's DID is never recorded, because a refused credential's
+A refused call puts no text the caller chose on its span: its action is
+always ``<action>``, and its session and credential ids are left off. A
+refused issuer's DID is never recorded, because a refused credential's
 issuer is only what the credential claims. An operator who wants to see
 refusals from known partners can name them: ``enable(...,
 record_refused_issuers=[...])`` records the claimed issuer as
@@ -35,6 +37,7 @@ Without :func:`enable`, nothing is imported and each operation pays one
 
 from __future__ import annotations
 
+import hashlib
 import re
 from contextlib import contextmanager
 from typing import Any, Dict, Iterable, Iterator, Optional
@@ -64,10 +67,10 @@ __all__ = [
     "ATTR_TIER",
     "ATTR_SESSION_ID",
     "ATTR_INTERVAL",
-    "ATTR_VALIDATOR",
+    "ATTR_VITALS",
     "EVENT_DECISION",
     "EVENT_EQUIVOCATION",
-    "EVENT_VOUCHER_ISSUED",
+    "EVENT_LIVE_PASS_ISSUED",
 ]
 
 #: The tracer's instrumentation scope name.
@@ -90,11 +93,11 @@ ATTR_RULE_ID = "vouch.guard.rule_id"
 ATTR_TIER = "vouch.guard.tier"
 ATTR_SESSION_ID = "vouch.heartbeat.session_id"
 ATTR_INTERVAL = "vouch.heartbeat.interval_index"
-ATTR_VALIDATOR = "vouch.heartbeat.validator"
+ATTR_VITALS = "vouch.heartbeat.vitals"
 
 EVENT_DECISION = "vouch.decision"
 EVENT_EQUIVOCATION = "vouch.heartbeat.equivocation"
-EVENT_VOUCHER_ISSUED = "vouch.voucher.issued"
+EVENT_LIVE_PASS_ISSUED = "vouch.live_pass.issued"
 
 ALLOW = "allow"
 REFUSE = "refuse"
@@ -174,8 +177,25 @@ def enabled() -> bool:
 
 # -- what may go on a span ----------------------------------------------------
 
-_DID = re.compile(r"did:[^\s`'\"()]+")
+# Upper or lower case, as the core reads a DID (span.rs names_a_did).
+_DID = re.compile(r"did:[^\s`'\"()]+", re.IGNORECASE)
 _SHOWABLE = re.compile(r"[ -~]{1,160}")
+
+
+def log_digest(value: Any) -> str:
+    """Text a caller chose, as a log line shows it for a refused call:
+    ``sha256:`` and the first 16 hex digits of the SHA-256 of its UTF-8
+    bytes. The same text always gives the same digest, so repeated tries
+    can be matched up, and the text itself never reaches the log. ``-``
+    when there is no text.
+
+    A lone surrogate (half of a UTF-16 pair, which JSON can carry) counts as
+    U+FFFD, as TypeScript and Go read it, so every language writes the same
+    digest for the same text."""
+    if not isinstance(value, str) or not value:
+        return "-"
+    data = value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace").encode("utf-8")
+    return "sha256:" + hashlib.sha256(data).hexdigest()[:16]
 
 
 def fixed_reason(reason: Any) -> str:
@@ -188,7 +208,7 @@ def fixed_reason(reason: Any) -> str:
     text = _DID.sub("<did>", reason)
     text = text.split(" (", 1)[0]
     head, sep, _rest = text.partition(":")
-    # A reason code with details after it ("voucher_unverified:<why>",
+    # A reason code with details after it ("live_pass_unverified:<why>",
     # "schema_invalid:<message>") keeps only the code.
     if sep and re.fullmatch(r"[a-z0-9_]+", head):
         text = head

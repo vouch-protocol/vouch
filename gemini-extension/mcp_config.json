@@ -12,7 +12,7 @@
         {
           "name": "VOUCH_POLICY",
           "title": "Policy file",
-          "description": "Full path to vouch-policy.json, the rules for what this agent may sign. `vouch policy init` writes one.",
+          "description": "Full path to vouch-policy.json, the rules for what this agent may sign. `vouch policy init --signer --action ACTION` writes one.",
           "link": "https://github.com/vouch-protocol/vouch/tree/main/packages/vouch-mcp-signer"
         },
         {

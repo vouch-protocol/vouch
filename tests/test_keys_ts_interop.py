@@ -39,6 +39,7 @@ def _load(tmp_path, name, which, locked):
     identity = expected[which]
     km = KeyManager(str(tmp_path))
     shutil.copy(os.path.join(FIXTURES, name), km._get_filename(identity["did"]))
+    os.chmod(km._get_filename(identity["did"]), 0o600)
     keys = km.load_identity(identity["did"], expected["passphrase"] if locked else None)
     return keys, identity
 
@@ -74,6 +75,7 @@ def test_a_typescript_locked_file_needs_its_passphrase(tmp_path):
     identity = _expected()["main"]
     km = KeyManager(str(tmp_path))
     shutil.copy(os.path.join(FIXTURES, "ts-locked.json"), km._get_filename(identity["did"]))
+    os.chmod(km._get_filename(identity["did"]), 0o600)
     with pytest.raises(IdentityLockedError):
         km.load_identity(identity["did"])
     with pytest.raises(WrongPasswordError):

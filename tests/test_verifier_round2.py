@@ -289,22 +289,23 @@ def test_fleet_exposes_status_and_roots_and_a_guard_checks_status():
 
 def test_a_personal_policy_owned_by_someone_else_is_not_used(_home, monkeypatch):
     from vouch.exceptions import PolicyError
-    from vouch.policy.personal import add_personal_root, personal_roots
+    from vouch.policy import load_policy
+    from vouch.policy._edit import change_root
 
-    add_personal_root("yourcompany.com")
-    assert personal_roots() == ["did:web:yourcompany.com"]
+    path = change_root("yourcompany.com", add=True).path
+    assert load_policy(path, env={}).trust.roots == ("did:web:yourcompany.com",)
     if os.name == "posix":
         real_uid = os.geteuid()
         monkeypatch.setattr(os, "geteuid", lambda: real_uid + 1)
         with pytest.raises(PolicyError, match="can be changed by other users"):
-            personal_roots()
+            load_policy(path, env={})
 
 
 def test_vouch_trust_never_rewrites_a_personal_policy_that_does_not_load(_home, capsys):
     from vouch import cli
-    from vouch.policy.personal import add_personal_root
+    from vouch.policy._edit import change_root
 
-    add_personal_root("yourcompany.com")
+    change_root("yourcompany.com", add=True)
     path = _home / ".vouch" / "policy.json"
     if os.name != "posix":
         pytest.skip("POSIX permissions")
@@ -519,11 +520,15 @@ def test_a_grant_issuer_that_is_an_array_is_refused():
     assert verify_delegation_chain(leaf, trusted_roots=[root.did]) != None  # noqa: E711
 
 
-def test_a_delegatee_that_is_not_a_string_has_no_delegatee():
+def test_a_delegatee_that_is_not_a_did_string_makes_the_grant_malformed():
     root, agent = _did_key_signer(), _did_key_signer()
-    grant = root.sign(intent=dict(INTENT, delegatee=[agent.did]), valid_seconds=3600)
+    with pytest.raises(ValueError):
+        root.sign(intent=dict(INTENT, delegatee=[agent.did]), valid_seconds=3600)
+    grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
+    grant["credentialSubject"]["intent"]["delegatee"] = [agent.did]
+    grant = _resign(root, grant)
     leaf = agent.sign(intent=INTENT, delegation_chain=[_link(grant, agent.did)])
-    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "delegation_no_delegatee"
+    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "malformed_delegation"
 
 
 def test_a_valid_composite_grant_is_refused_even_when_its_mldsa_key_is_known():

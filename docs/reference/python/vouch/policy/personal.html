@@ -32,13 +32,10 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
-                    <a class="function" href="#add_personal_root">add_personal_root</a>
+                    <a class="function" href="#check_grants_with_pinned_keys">check_grants_with_pinned_keys</a>
             </li>
             <li>
-                    <a class="function" href="#personal_roots">personal_roots</a>
-            </li>
-            <li>
-                    <a class="function" href="#remove_personal_root">remove_personal_root</a>
+                    <a class="function" href="#signing_policy_path">signing_policy_path</a>
             </li>
     </ul>
 
@@ -59,9 +56,8 @@
 
                         <div class="docstring"><p>The command-line tools' personal policy: <code>$VOUCH_DIR/policy.json</code>.</p>
 
-<p><code>vouch trust acme.com</code> adds <code>did:web:acme.com</code> to <code>trust.roots</code> in this
-file, creating it (mode 0600) when it is missing, and <code>vouch untrust</code>
-removes it. <code>vouch verify</code> and <code>vouch agent verify</code> read it through the
+<p><code>vouch trust yourcompany.com</code> makes it (mode 0600) when no other policy is in
+use. <code>vouch verify</code> and <code>vouch agent verify</code> read it through the
 command-line search order (<code>--policy</code>, <code>VOUCH_POLICY</code>,
 <code>./vouch-policy.json</code>, then this file). Guards and servers never read it.</p>
 </div>
@@ -70,68 +66,37 @@ command-line search order (<code>--policy</code>, <code>VOUCH_POLICY</code>,
                 
                 
             </section>
-                <section id="add_personal_root">
+                <section id="check_grants_with_pinned_keys">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">add_personal_root</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">value</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+        <span class="name">check_grants_with_pinned_keys</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#add_personal_root"></a>
+    <a class="headerlink" href="#check_grants_with_pinned_keys"></a>
     
-            <div class="docstring"><p>Add a trusted root to <code>$VOUCH_DIR/policy.json</code>. Returns the DID.</p>
-
-<h6 id="raises">Raises:</h6>
-
-<ul>
-<li><strong>PolicyError:</strong>  <code>value</code> is not a DID or domain name, or the file does
-not load (it is left as it is).</li>
-</ul>
+            <div class="docstring"><p>Let <code>signer</code> check the grants it signs under with the keys the policy
+pins (<code>trust.keys</code>). Returns the problem when that policy is there and
+does not load, else None.</p>
 </div>
 
 
                 </section>
-                <section id="personal_roots">
+                <section id="signing_policy_path">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">personal_roots</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">signing_policy_path</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#personal_roots"></a>
+    <a class="headerlink" href="#signing_policy_path"></a>
     
-            <div class="docstring"><p>The roots in <code>$VOUCH_DIR/policy.json</code>, or an empty list.</p>
-
-<h6 id="raises">Raises:</h6>
-
-<ul>
-<li><strong>PolicyError:</strong>  the file exists but does not load.</li>
-</ul>
-</div>
-
-
-                </section>
-                <section id="remove_personal_root">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">remove_personal_root</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">value</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#remove_personal_root"></a>
-    
-            <div class="docstring"><p>Remove a trusted root from <code>$VOUCH_DIR/policy.json</code>. Returns
-whether it was there.</p>
-
-<h6 id="raises">Raises:</h6>
-
-<ul>
-<li><strong>PolicyError:</strong>  <code>value</code> is not a DID or domain name, or the file does
-not load.</li>
-</ul>
+            <div class="docstring"><p>The policy whose pinned keys check a grant before something is signed
+under it: <code>VOUCH_POLICY</code>, else <code>$VOUCH_DIR/policy.json</code>. Never
+<code>./vouch-policy.json</code>, which an opened workspace or a cloned repository
+controls.</p>
 </div>
 
 

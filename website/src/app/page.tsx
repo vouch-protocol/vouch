@@ -3,94 +3,71 @@ import CodeBlock from '@/components/CodeBlock';
 import LangCodeBlock from '@/components/LangCodeBlock';
 import PathChooser from '@/components/PathChooser';
 import SignFirstAction from '@/components/SignFirstAction';
+import ShareBlock from '@/components/ShareBlock';
 
-const FEATURES: Array<{ num: string; title: string; body: string; spec: string; href?: string }> = [
+type Benefit = {
+  problem: string;
+  title: string;
+  body: string;
+  seeHow: string;
+  tryIt?: string;
+};
+
+const BENEFITS: Benefit[] = [
   {
-    num: 'i.',
-    title: 'Cryptographic Agent Identity',
-    body: 'Every agent holds a Decentralized Identifier (did:web or did:key) backed by an Ed25519 keypair. No API keys, no shared secrets, no bearer tokens.',
-    spec: '§6 Identity Model',
+    problem: 'Something goes wrong. Which agent did it?',
+    title: 'Know which agent, or sub-agent, did it.',
+    body: 'Every action carries the signature of the agent that took it, and the chain back to the person who allowed it.',
+    seeHow: '/concepts/signing/',
+    tryIt: '/demos/first-run/',
   },
   {
-    num: 'ii.',
-    title: 'Intent-bound Credentials',
-    body: 'Every action is signed as a Verifiable Credential with Data Integrity proofs. The credential binds identity, action, target, and resource so nothing replays elsewhere.',
-    spec: '§5 Credential Format',
+    problem: 'An agent gets full access for a small job.',
+    title: 'Give just enough permission for the job.',
+    body: 'An agent gets part of what you can do, for one task and one hour. A helper it hands work to gets even less, never more.',
+    seeHow: '/concepts/delegation/',
+    tryIt: '/demos/delegation/',
   },
   {
-    num: 'iii.',
-    title: 'Resource-scoped Delegation',
-    body: 'Multi-agent systems gain verifiable principal-to-sub-agent chains. Each link narrows the resource scope. No more "the agent did it" black boxes.',
-    spec: '§9 Delegation Chains',
+    problem: 'An agent spends money without permission.',
+    title: 'Stop a harmful action before it happens.',
+    body: "A call outside the agent's permission is refused before your tool does anything, with a plain reason.",
+    seeHow: '/concepts/guards/',
+    tryIt: '/demos/envelope/',
   },
   {
-    num: 'iv.',
-    title: 'Identity Sidecar Pattern',
-    body: 'Private keys never enter the LLM context window. A separate Go binary (vouch-sidecar) signs on behalf of the agent over a local IPC channel.',
-    spec: '§10 Identity Sidecar',
+    problem: 'An agent goes beyond its limits.',
+    title: "Take back an agent's permission the moment it goes too far.",
+    body: 'Cancel it once, and every service that checks it says no from then on.',
+    seeHow: '/concepts/revocation/',
+    tryIt: '/demos/stop-an-agent/',
   },
   {
-    num: 'v.',
-    title: 'Continuous Trust via Heartbeat',
-    body: 'Long-running agents renew SessionVoucher credentials on a periodic schedule. The trust model inverts from "trusted until revoked" to "untrusted until renewed."',
-    spec: '§11 Heartbeat Protocol',
+    problem: "A tricked prompt leaks the agent's key.",
+    title: "Keep keys out of the AI's reach, and still let it sign.",
+    body: 'A small helper beside the agent holds the key and signs for it. The model never sees the key.',
+    seeHow: '/concepts/keys/',
+    tryIt: '/demos/identity/',
   },
   {
-    num: 'vi.',
-    title: 'Authority Freshness',
-    body: 'Freshness is elapsed time, authority state, and consequence together. An authority publishes a signed state credential carrying a counter that only goes up, and any transition bumps it. A verifier that has seen the newer counter refuses a session voucher minted under the older one for a high-consequence action, even while its time-decay trust still passes. The comparison is local, so a disconnected verifier keeps working; the highest tier adds a live M-of-N co-sign read at the moment of the action.',
-    spec: 'Authority Freshness',
+    problem: 'An agent stops, and something else keeps using its name.',
+    title: "Agents stay trusted only while they keep proving they're alive and still allowed.",
+    body: 'The agent checks in every minute. If it goes quiet, its trust runs out on its own. If it is suspended, checks refuse it.',
+    seeHow: '/concepts/heartbeats/',
+    tryIt: '/demos/authority-freshness/',
   },
   {
-    num: 'vii.',
-    title: 'Post-Quantum Ready',
-    body: 'Attach separate Data Integrity proofs to a credential, one Ed25519 and one ML-DSA-44, with an optional hash-based SLH-DSA proof, all signing the same JCS bytes. A verifier can require the proofs it wants, and no bespoke composite cryptosuite is needed.',
-    spec: '§13 Crypto-Agility',
+    problem: 'No one can prove what the agent did, or who allowed it.',
+    title: "A record of every action and permission that can't be faked or quietly changed.",
+    body: 'Each entry is signed and linked to the one before it. Edit or delete one, and anyone who checks can see it.',
+    seeHow: '/concepts/audit/',
+    tryIt: '/demos/transparency-log/',
   },
   {
-    num: 'viii.',
-    title: 'Robots & Embodied Agents',
-    body: 'A robot identity rooted in a TPM or secure element, physical limits enforced as cryptographic capability, and a kill-switch only an attested authority can trigger. One accountable identity carries across robot bodies, custody hands off cleanly between human and robot actors, and access to doors and chargers stays bounded and revocable, all in a tamper-evident record and post-quantum by default for a decade-long service life.',
-    spec: 'Twenty-one robotics capabilities',
-    href: '/robotics/',
-  },
-  {
-    num: 'ix.',
-    title: 'Agent Security & Accountability',
-    body: 'A lethal-trifecta linter that refuses a capability set holding private data, untrusted input, and an exfiltration vector at once; signed tool descriptors with rug-pull detection; a tamper-evident audit trail; and a budget credential that checks a payment against an AP2 mandate or x402 challenge.',
-    spec: 'Guards & Accountability',
-  },
-  {
-    num: 'x.',
-    title: 'Outcome Evidence',
-    body: 'A verdict, prediction, or recommendation committed and signed before its outcome is known, then settled by a separate attestation that binds the real result back to it. A salted commitment keeps the call private until settlement, and verification rejects a backdated settlement, so an agent track record cannot be cherry-picked or rewritten after the fact.',
-    spec: 'Outcome Evidence',
-  },
-  {
-    num: 'xi.',
-    title: 'Evidence-Backed Reputation',
-    body: 'Reputation as a verifiable aggregate of signed receipts, the relying party attesting an action, a settled outcome, an authority recording a penalty, computed by a public deterministic function and keyed to the agent DID. A consumer recomputes the score from the receipts rather than trusting a server, with multi-dimensional scores, decay, threshold proofs that reveal nothing but the threshold, and disputes that exclude bad receipts.',
-    spec: 'Reputation',
-  },
-  {
-    num: 'xii.',
-    title: 'Reach AI Agents by Identity',
-    body: 'Agents move across hosts and clouds and rarely hold a stable domain or IP, but they always hold a key. Vouch reaches a peer by its identity, not its location. It prefers identity-first routing over UDNA (Universal DID-Native Addressing) and falls back to standard DNS and HTTPS when a peer is not on the overlay. The signed credential, liability attestations, and provenance cross the switch unchanged, so the trust properties hold whichever path the bytes take. Optional and aligned with the W3C UDNA Community Group.',
-    spec: 'Hybrid Transport',
-  },
-  {
-    num: 'xiii.',
-    title: 'Drops Into Your Agent Framework',
-    body: "One install extra per framework, so it signs each tool call in the stack you already use. pip install \"vouch-protocol[langchain]\" and [langgraph] sign tool calls and graph nodes, [crewai] adds supervisor-to-worker delegation that can only narrow authority, [a2a] binds an A2A Agent Card to a Vouch identity, and [goose] registers the Vouch MCP signer as an extension for Block's Goose agent. The receiving side runs one guard engine and one policy file, vouch-policy.json.",
-    spec: 'Framework integrations',
-    href: '/tools/',
-  },
-  {
-    num: 'xiv.',
-    title: 'One Guard, One Policy File',
-    body: 'Every check on the receiving side runs one guard engine: MCP servers, FastAPI routes, Hasura webhooks, OpenAI tool calls and A2A agent cards all apply the same rules. One file, vouch-policy.json, says who may sign, what each caller may do and how fresh its trust must be, and it is read by the guards, the MCP signer, the validator, the sidecar and the media server. vouch policy check validates it before anything runs.',
-    spec: 'Guards & policy',
-    href: '/faq/#shield',
+    problem: 'Adding security means rewriting your agent.',
+    title: 'Works with what you already use.',
+    body: 'LangChain, CrewAI, MCP, OpenAI tools and SDKs in eight languages. Add it without rewriting your agent.',
+    seeHow: '/tools/',
   },
 ];
 
@@ -111,31 +88,37 @@ const LANGUAGE_TILES = [
     name: 'Go',
     install: 'docker run ghcr.io/vouch-protocol/sidecar:latest',
     repoPath: 'go-sidecar/',
-    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file. Its rules run on the Rust core, linked in through cgo. Ready-made binaries for Linux, macOS and Windows are on the sidecar-v* GitHub releases.',
+    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file. Its rules run on the Rust core, linked in through cgo. Ready-made binaries for Linux, macOS and Windows are on the sidecar-v* GitHub releases. The Go signer package is a full SDK too. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Swift (iOS / macOS)',
     install: 'https://github.com/vouch-protocol/vouch-swift',
     repoPath: 'sdks/swift/',
-    note: 'Add via Swift Package Manager. Over the core via UniFFI, packaged as an XCFramework.',
+    note: 'Add via Swift Package Manager. Over the core via UniFFI, packaged as an XCFramework. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: 'JVM (Java / Kotlin)',
     install: 'io.github.vouch-protocol:vouch-core',
     repoPath: 'sdks/jvm/',
-    note: 'Gradle module. A plain Java class, plus the generated Kotlin binding.',
+    note: 'Gradle module. Plain Java classes, plus the generated Kotlin binding. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: '.NET',
     install: 'dotnet add package VouchProtocol.Core',
     repoPath: 'sdks/dotnet/',
-    note: 'Over the C ABI via P/Invoke. NuGet package.',
+    note: 'Over the C ABI via P/Invoke. NuGet package. New in the next release: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: 'C / C++',
     install: 'header + prebuilt library',
     repoPath: 'sdks/cpp/',
-    note: 'The C bindings shipped with the core, with a Makefile and CMake example.',
+    note: 'The C bindings shipped with the core, with a Makefile and CMake example. New in the next release: in C++, vouch::AgentIdentity and vouch::Guard, with policy rules, guarded MCP calls and audit trails.',
+  },
+  {
+    name: 'Rust',
+    install: 'cargo add vouch-core --features sdk',
+    repoPath: 'core/vouch-core/',
+    note: 'The shared core every SDK runs on. The sdk feature (new in the next release) adds AgentIdentity, a guard with policy rules, guarded MCP calls and audit trails.',
   },
   {
     name: 'Microcontrollers (Rust)',
@@ -148,7 +131,7 @@ const LANGUAGE_TILES = [
 const AI_ASSISTANTS = [
   {
     name: 'Claude Skill',
-    note: 'A retrieval-grounded assistant that knows the specification, the SDKs, the conformance levels, and the compliance mappings. Runs on your own Claude subscription.',
+    note: 'A retrieval-grounded AI assistant that knows the specification, the SDKs, the conformance levels, and the compliance mappings. Runs on your own Claude subscription.',
   },
   {
     name: 'OpenAI Custom GPT',
@@ -199,7 +182,7 @@ export default function HomePage() {
           <div>
             <div className="eyebrow mb-6">SDKs on every platform &middot; standards-aligned</div>
             <h1 className="font-serif font-semibold text-ink leading-[1.05] tracking-tight mb-6 max-w-[920px] text-[clamp(2.5rem,5.2vw,4rem)]">
-              Cryptographic identity &amp; accountability for autonomous AI agents and robots.
+              Know which AI agent did what, and who allowed it.
             </h1>
             <p className="drop-cap text-[1.2rem] leading-snug text-ink-soft max-w-prose mb-8">
               Vouch Protocol gives every AI agent and robot an identity it can prove, and signs what it
@@ -223,41 +206,51 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* What it does for you */}
+      <section className="border-b border-rule">
+        <div className="container-wide py-20">
+          <div className="section-heading">
+            <span className="num">&sect; I</span>
+            <h2>What it does for you</h2>
+          </div>
+          <p className="text-ink-soft max-w-prose mb-12 leading-relaxed">
+            Start with the problem you know. Each one links to a short explainer, and most to a demo
+            you can try in your browser.
+          </p>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-x-10 gap-y-12">
+            {BENEFITS.map((b) => (
+              <div key={b.title} className="border-t border-rule pt-5 flex flex-col">
+                <p className="font-serif italic text-ink-soft text-[1rem] leading-snug mb-3">{b.problem}</p>
+                <h3 className="font-serif font-semibold text-[1.2rem] leading-snug mb-3 tracking-tight">{b.title}</h3>
+                <p className="text-ink-soft text-[0.95rem] leading-relaxed mb-4">{b.body}</p>
+                <div className="mt-auto flex flex-wrap gap-x-5 gap-y-2 text-[0.9rem]">
+                  <Link href={b.seeHow} className="text-burgundy no-underline border-b border-burgundy">
+                    See how
+                  </Link>
+                  {b.tryIt ? (
+                    <Link href={b.tryIt} className="text-burgundy no-underline border-b border-burgundy">
+                      Try it
+                    </Link>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-14 flex flex-wrap gap-x-8 gap-y-3 text-[0.95rem]">
+            <Link href="/robotics/" className="text-burgundy no-underline border-b border-burgundy">
+              The same, for robots &rarr;
+            </Link>
+            <Link href="/capabilities/" className="text-burgundy no-underline border-b border-burgundy">
+              For engineers: every capability in detail &rarr;
+            </Link>
+          </div>
+        </div>
+      </section>
+
       {/* What brings you here? */}
       <section className="border-b border-rule">
         <div className="container-wide py-14">
           <PathChooser />
-        </div>
-      </section>
-
-      {/* What the protocol provides */}
-      <section className="border-b border-rule">
-        <div className="container-wide py-20">
-          <div className="section-heading">
-            <span className="num">§ I</span>
-            <h2>What the protocol provides</h2>
-          </div>
-          <p className="text-ink-soft max-w-prose mb-12 leading-relaxed">
-            Capabilities that traditional API keys, OAuth tokens, and bearer credentials cannot provide
-            for autonomous AI agents operating in regulated environments, now reaching from software
-            agents to robots.
-          </p>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-10">
-            {FEATURES.map((feature) => (
-              <div key={feature.title} className="feature-card">
-                <div className="eyebrow-faint mb-2">{feature.num}</div>
-                <h3 className="font-serif font-semibold text-[1.25rem] mb-3 tracking-tight">{feature.title}</h3>
-                <p className="text-ink-soft text-[0.95rem] leading-relaxed mb-3">{feature.body}</p>
-                {feature.href ? (
-                  <Link href={feature.href} className="font-mono text-burgundy text-[0.7rem] tracking-wider no-underline hover:underline">
-                    {feature.spec} &rarr;
-                  </Link>
-                ) : (
-                  <span className="font-mono text-burgundy text-[0.7rem] tracking-wider">{feature.spec}</span>
-                )}
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 
@@ -342,11 +335,11 @@ export default function HomePage() {
 
           <div className="section-heading mt-20">
             <span className="num">§ III.b</span>
-            <h2>An assistant that knows the protocol</h2>
+            <h2>An AI assistant that knows the protocol</h2>
           </div>
           <p className="text-ink-soft max-w-prose mb-12 leading-relaxed">
             The same specification, SDKs, and compliance mappings, packaged as a retrieval-grounded
-            assistant for the tool you already use. It answers from the actual docs, not a guess.
+            AI assistant for the tool you already use. It answers from the actual docs, not a guess.
           </p>
           <div className="grid md:grid-cols-3 gap-6">
             {AI_ASSISTANTS.map((a) => (
@@ -450,7 +443,7 @@ console.log(signed.proof.proofValue); // z-base58-encoded Ed25519 signature
                 code: `// The Go sidecar holds the key and signs over localhost HTTP,
 // so the signing key never enters your agent's process.
 // Start it with: VOUCH_KEY=ephemeral vouch-sidecar --did did:web:agent.example.com --policy vouch-policy.json --port 8877
-// (the policy's rules say which actions this DID may sign: vouch policy init writes a starter)
+// (the policy's rules say which actions this DID may sign: vouch policy init --signer writes one)
 package main
 
 import (
@@ -595,6 +588,8 @@ const ok = core.verifyProof(signed, kp.public_b64);   // true
           </div>
         </div>
       </section>
+
+      <ShareBlock title="Vouch Protocol: identity and accountability for AI agents" path="/" />
     </>
   );
 }

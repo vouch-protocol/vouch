@@ -21,7 +21,7 @@ import { coreMessage } from '../core';
 
 import type { Signer } from '../signer';
 
-import type { PhysicalAction } from './capability';
+import { type PhysicalAction, scopeProblems } from './capability';
 import {
   defined,
   isoSeconds,
@@ -411,6 +411,10 @@ export async function buildGeoscopedGrant(
   if (!Number.isInteger(opts.validSeconds) || opts.validSeconds <= 0) {
     throw new RoboticsError('validSeconds must be a positive whole number of seconds');
   }
+  if (opts.physicalScope !== undefined) {
+    const problems = scopeProblems(opts.physicalScope);
+    if (problems.length > 0) throw new RoboticsError(problems.join('; '));
+  }
   return dbuild('build_geoscoped_grant', signer, {
     issuerDid: signer.getDid(),
     holderDid: opts.holderDid,
@@ -423,15 +427,82 @@ export async function buildGeoscopedGrant(
   });
 }
 
-/** Verify an ephemeris-scoped grant (a grant with no validUntil is refused; and, with `parentRegion`, that its region narrows it). The rules run in the core. */
+/**
+ * Verify an ephemeris-scoped grant: its proof, a validUntil (a grant with none
+ * is refused), a credentialSubject with no member besides id, grantId, region,
+ * physicalScope and parentGrantId, and, with `parentRegion`, a region inside
+ * it. The rules run in the core.
+ */
 export function verifyGeoscopedGrant(credential: Obj, keys: Keys, parentRegion?: Obj, now?: Date | string): Obj | undefined {
   return dverify('geoscoped_grant', credential, keys, { parentRegion }, now);
+}
+
+/**
+ * Verify a geoscoped sub-grant against its parent grant credential `parent`
+ * (the signed parent grant).
+ *
+ * Two key sources, for two different jobs. `rootKeys` holds the parties you
+ * trust to issue a root grant: the parent must verify under it and must be a
+ * root grant itself (no parentGrantId of its own). Only the parent's issuer is
+ * looked up in it. `holderKeys` (optional) holds the key of the party the
+ * parent grants to (its credentialSubject.id); a did:key holder needs no
+ * entry. A holder key is never used to check a root grant.
+ *
+ * The sub-grant must be signed by the parent's issuer or by the parent's
+ * holder. It must name the parent's grantId as its parentGrantId (with a
+ * grantId of its own), end no later than the parent, sit inside the parent's
+ * region, and, when the parent carries a physicalScope, carry one of its own
+ * that is no broader. The rules run in the core.
+ *
+ * @example
+ * ```ts
+ * import { Signer, buildGeoscopedGrant, generateDidKeyIdentity, verifyGeoscopedSubGrant } from '@vouch-protocol-official/sdk';
+ *
+ * const site = await generateDidKeyIdentity();
+ * const owner = Signer.fromKeypair(site);
+ * const arm = await generateDidKeyIdentity();
+ * const yard = await buildGeoscopedGrant(owner, {
+ *   holderDid: arm.did,
+ *   grantId: 'yard',
+ *   region: { type: 'sphere', centerM: [0, 0, 0], radiusM: 50 },
+ *   physicalScope: { maxForceN: 10 },
+ *   validSeconds: 600,
+ * });
+ * const bay = await buildGeoscopedGrant(owner, {
+ *   holderDid: arm.did,
+ *   grantId: 'bay-3',
+ *   region: { type: 'sphere', centerM: [0, 0, 0], radiusM: 10 },
+ *   physicalScope: { maxForceN: 5 },
+ *   parentGrantId: 'yard',
+ *   validSeconds: 300,
+ * });
+ * // The yard grant must come from a party you trust to issue root grants.
+ * const ok = verifyGeoscopedSubGrant(bay, yard, { rootKeys: { [site.did]: site.publicKeyMultikey } });
+ * console.log(ok?.grantId); // 'bay-3'
+ * ```
+ */
+export function verifyGeoscopedSubGrant(
+  credential: Obj,
+  parent: Obj,
+  opts: { rootKeys: Keys; holderKeys?: Keys; now?: Date | string }
+): Obj | undefined {
+  if (!parent || typeof parent !== 'object' || Array.isArray(parent)) return undefined;
+  if (!opts || typeof opts !== 'object') return undefined;
+  return rverify('verify_geoscoped_sub_grant', {
+    params: defined({
+      credential,
+      parent,
+      rootKeys: keyMap(opts.rootKeys, [parent]),
+      holderKeys: opts.holderKeys === undefined ? undefined : keyMap(opts.holderKeys, [credential]),
+      now: nowArg(opts.now),
+    }),
+  });
 }
 
 /** True when a verified grant's region contains `position`. Decided by the core. */
 export function geoscopePermits(subject: Obj, position: Vec3): boolean {
   try {
-    return rcall<boolean>('geoscope_permits', { params: { subject, position } });
+    return rcall<boolean>('geoscope_permits', { params: { subject: subject ?? null, position } });
   } catch {
     return false;
   }
@@ -1037,10 +1108,10 @@ export function verifyKeyContinuity(opts: {
 /**
  * True when `reissued` grants nothing `original` did not: the issuer is the
  * original's (or `authorityDid`, the authority that pre-delegated the
- * re-issuance); the same subject party and the same types; every field of the
- * reissued subject exists in the original and is no broader (a physicalScope
- * must attenuate the original's, a list must be a subset, anything else must
- * be equal); credentialStatus is kept unchanged (so the credential stays
+ * re-issuance); the same subject party and the same types; the reissued
+ * subject has exactly the original's fields (a dropped field could be a
+ * dropped limit), each no broader (a physicalScope must attenuate the
+ * original's, a list must be a subset, anything else must be equal); credentialStatus is kept unchanged (so the credential stays
  * revocable); when the original has a validFrom the reissued one has one too,
  * no earlier; when the original has a validUntil the reissued one has one
  * too, no later; and no other top-level field is added or changed. Decided by
@@ -1468,6 +1539,20 @@ export function custodyChainOk(
     return false;
   }
 }
+
+// The names every Vouch Protocol SDK shares for a data bundle's custody.
+// "Custody" also names who holds a task (custody.ts) and who owns a robot
+// (lifecycle.ts), so these say "bundle". Each is the same function under a
+// second name: both give the same answer.
+
+/** {@link buildCustodyTransfer} by its shared name: a relay signs that it holds a bundle now. */
+export const buildBundleCustodyTransfer = buildCustodyTransfer;
+
+/** {@link verifyCustodyTransfer} by its shared name. */
+export const verifyBundleCustodyTransfer = verifyCustodyTransfer;
+
+/** {@link custodyChainOk} by its shared name: the bundle's relays form one unbroken chain. */
+export const bundleCustodyChainOk = custodyChainOk;
 
 // PAD-120: carried proof of validity (Merkle valid-set witness) -----------------
 export const VALIDITY_ROOT_TYPE = 'ValiditySetRootCredential';

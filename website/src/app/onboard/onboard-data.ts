@@ -176,7 +176,8 @@ def vouch_headers(
     }
     if valid_seconds is not None:
         request["validSeconds"] = valid_seconds
-    response = httpx.post(SIDECAR_URL, json=request, timeout=2.0)
+    # Straight to the sidecar: trust_env=False uses no proxy from the environment.
+    response = httpx.post(SIDECAR_URL, json=request, timeout=2.0, trust_env=False)
     response.raise_for_status()
     credential = response.json()
     if credential.get("issuer") != ISSUER_DID:
@@ -231,21 +232,41 @@ ISSUER_DID = "did:web:agent.acme.example"
 # The issuer's public key. Only credentials signed with its private half pass.
 ISSUER_PUBLIC_KEY = '{"kty":"OKP","crv":"Ed25519","x":"<base64url public key>"}'
 POLICY = json.loads(Path("vouch-policy.json").read_text())
-# The actions the policy's rules allow this issuer (or every issuer, "*").
-ALLOWED_ACTIONS = {
-    entry["action"]
-    for block in POLICY["rules"]
-    if block["did"] in (ISSUER_DID, "*")
-    for entry in block["allow"]
-}
+# This gate checks the action alone. A rule that says more than an action on
+# any target and resource needs vouch.Guard, which checks all of it. So does an
+# except in any block, as it can hold for this issuer through a grant.
+ALLOWED_ACTIONS = set()
+for block in POLICY["rules"]:
+    # The policy's rules for this issuer (or every issuer, "*").
+    mine = block["did"] in (ISSUER_DID, "*")
+    for entry in block["allow"]:
+        if set(entry) - {"id", "action", "target", "resource"} or (
+            mine
+            and (
+                not isinstance(entry.get("action"), str)
+                or entry["action"] in ("", "*")
+                or (entry.get("target"), entry.get("resource")) != ("*", "**")
+            )
+        ):
+            raise SystemExit(
+                "This starter gate checks the action alone, and a rule in the policy says more: "
+                'an action that is empty or "*", a target other than "*", a resource other than '
+                '"**", or another key. '
+                "Check calls with vouch.Guard, which reads all of the policy"
+            )
+        if mine:
+            ALLOWED_ACTIONS.add(entry["action"])
 MAX_TOKEN_BYTES = 256 * 1024
 
 
 async def require_vouch(request: Request):
     """Verify the Vouch-Credential header, then check the policy allows its action."""
-    token = request.headers.get("Vouch-Credential")
-    if not token:
+    tokens = request.headers.getlist("Vouch-Credential")
+    if not any(tokens):
         raise HTTPException(401, "Missing Vouch-Credential")
+    if len(tokens) > 1:
+        raise HTTPException(401, "Send the Vouch-Credential header once")
+    token = tokens[0]
     if len(token) > MAX_TOKEN_BYTES:
         raise HTTPException(413, "Vouch-Credential too large")
     ok, passport = vouch.verify(token, public_key=ISSUER_PUBLIC_KEY, allow_did_resolution=False)
@@ -268,23 +289,23 @@ async def example(passport=Depends(require_vouch)):
     id: 'heartbeat',
     num: 6,
     short: 'Heartbeat',
-    title: 'Deploy a heartbeat validator',
+    title: 'Deploy a heartbeat vitals service',
     blurb:
-      'Long-running agents need a continuous trust signal. At every interval the agent sends a signed heartbeat to its validator, and the validator answers with a short-lived, signed SessionVoucher. When the heartbeats stop, the vouchers run out and trust decays away. A single validator is enough for most workloads. The Regulated tier runs three, each with its own key, which the wizard sets automatically. Each of the three returns its own voucher, so a verifier can require vouchers from at least two of them. Short-lived agents can skip this step.\n\nTRY IT LOCALLY FIRST: save {"version": 1, "heartbeat": {"validator": {"acceptAnyDidKey": true}}} as trial-policy.json, then run vouch validator --create-identity --policy trial-policy.json. That starts one validator on your laptop that takes heartbeats from any did:key agent, which needs no DID document. Give your dev agent a did:key identity for the trial and point it at http://localhost:8088/heartbeat. For production, name your agent under heartbeat.validator.agents in the policy file. The Kubernetes YAML below is applied with kubectl apply -f.',
+      'Long-running agents need a continuous trust signal. At every interval the agent sends a signed heartbeat to its vitals service, and the vitals service answers with a short-lived, signed live pass (a LivePass). When the heartbeats stop, the live passes run out and trust decays away. A single vitals service is enough for most workloads. The Regulated tier runs three, each with its own key, which the wizard sets automatically. Each of the three returns its own live pass, so a verifier can require live passes from at least two of them. Short-lived agents can skip this step.\n\nTRY IT LOCALLY FIRST: save {"version": 1, "heartbeat": {"vitalsService": {"acceptAnyDidKey": true}}} as trial-policy.json, then run vouch vitals --create-identity --policy trial-policy.json. That starts one vitals service on your laptop that takes heartbeats from any did:key agent, which needs no DID document. Give your dev agent a did:key identity for the trial and point it at http://localhost:8088/heartbeat. For production, name your agent under heartbeat.vitalsService.agents in the policy file. The Kubernetes YAML below is applied with kubectl apply -f.',
     command: 'vouch onboard --resume',
     artifact: 'vouch-heartbeat.yaml',
     previewLanguage: 'yaml',
-    preview: `# Vouch Protocol heartbeat validators for agent did:web:agent.acme.example.
+    preview: `# Vouch Protocol heartbeat vitals services for agent did:web:agent.acme.example.
 #
-# Runs 1 validator(s). Each has its own signing key, made on its first
+# Runs 1 vitals service(s). Each has its own signing key, made on its first
 # start and kept on its own volume, and its own address:
 #   vouch-heartbeat-0.vouch-heartbeat:8088 (and -1, -2, ... for more)
-# At every interval the agent sends a signed heartbeat to each validator
-# (POST /heartbeat). A validator that accepts it answers with a short-lived,
-# signed SessionVoucher. When the heartbeats stop, the vouchers run out and
+# At every interval the agent sends a signed heartbeat to each vitals service
+# (POST /heartbeat). A vitals service that accepts it answers with a short-lived,
+# signed LivePass. When the heartbeats stop, the live passes run out and
 # the agent's trust decays away.
 #
-# Each validator reads what it accepts from the heartbeat.validator section of
+# Each vitals service reads what it accepts from the heartbeat.vitalsService section of
 # its policy file (the ConfigMap below): it takes heartbeats only from the
 # agents named there.
 apiVersion: v1
@@ -293,7 +314,7 @@ metadata:
   name: vouch-heartbeat-policy
 data:
   vouch-policy.json: |
-    {"version":1,"heartbeat":{"validator":{"agents":["did:web:agent.acme.example"]}}}
+    {"version":1,"heartbeat":{"vitalsService":{"agents":["did:web:agent.acme.example"]}}}
 ---
 apiVersion: v1
 kind: Service
@@ -323,10 +344,11 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile: { type: RuntimeDefault }
       containers:
-        - name: validator
-          image: ghcr.io/vouch-protocol/heartbeat:4.2.0
+        - name: vitals service
+          image: ghcr.io/vouch-protocol/heartbeat:4.4.0
           args: ["--host", "0.0.0.0", "--create-identity", "--policy", "/etc/vouch/vouch-policy.json"]
           ports:
             - containerPort: 8088

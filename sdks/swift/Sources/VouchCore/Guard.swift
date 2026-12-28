@@ -1,0 +1,889 @@
+import Foundation
+
+/// One call, as the guard sees it.
+public struct Call: Sendable {
+    /// The tool or action, such as `"read_customer"`.
+    public var action: String
+    /// What it acts on, such as `"customers/7"`. The credential must name the
+    /// same action and the same resource.
+    public var resource: String
+    /// The target the credential must name, when it is not the policy's own.
+    public var target: String?
+    /// `"routine"`, `"sensitive"` or `"critical"`, when the policy's rule should
+    /// not say.
+    public var tier: String?
+    /// What the call really spends. The credential must state the same amount.
+    public var amount: Double?
+    /// The live pass that came with the call, or a list of them, as JSON.
+    public var livePass: String?
+    /// Whether the credential works once. Leave it true for every call. False is
+    /// for a published document that many may read.
+    public var consume: Bool
+    /// The caller's workload, as your server read it from its mTLS certificate. A
+    /// guard with no ``SpiffeBindings`` refuses a call that has one.
+    public var peerSpiffeId: String?
+    /// A `VouchSpiffeBinding` that came with the call, as JSON.
+    public var spiffeBinding: String?
+
+    public init(
+        _ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
+        livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil
+    ) {
+        self.action = action
+        self.resource = resource
+        self.target = target
+        self.tier = tier
+        self.amount = amount
+        self.livePass = livePass
+        self.consume = consume
+        self.peerSpiffeId = peerSpiffeId
+        self.spiffeBinding = spiffeBinding
+    }
+}
+
+/// The guard's answer for one call.
+public struct Decision: Sendable {
+    /// Whether the call may run. This is the whole answer.
+    public let allowed: Bool
+    /// Why not, as one of the texts in ``GuardReason``. Nil when it may run.
+    public let reason: String?
+    /// More about the reason, when there is more to say.
+    public let detail: String?
+    /// What to do next, in one or two plain sentences. It never repeats what
+    /// the caller sent.
+    public let help: String?
+    /// A fixed code for the reason, for programs.
+    public let code: String?
+    /// For your own log. Do not send it to the caller.
+    public let note: String?
+    /// The DID the credential names as its issuer. It is proven only when the
+    /// call may run.
+    public let issuer: String?
+    /// The `id` of the rule that allowed the call.
+    public let ruleId: String?
+    /// How serious the call is: `"routine"`, `"sensitive"` or `"critical"`.
+    public let tier: String?
+    /// What the credential says, once verified, as JSON.
+    public let passport: String?
+    /// The arguments that were checked, as JSON, without the credential. Only
+    /// ``Guard/checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)`` gives them, and
+    /// only when the call may run. Run your tool with these.
+    public fileprivate(set) var arguments: String?
+
+    /// The one place where a call becomes allowed: a `true` in the core's own
+    /// answer, at a point where a yes may stand. Anything else throws or refuses.
+    fileprivate init(_ answer: Json?, yesMayStand: Bool) throws {
+        guard let answer = answer, case .bool(let allowed)? = answer["allowed"], !allowed || yesMayStand else {
+            throw GuardFailure.badAnswer
+        }
+        func text(_ name: String) throws -> String? {
+            switch answer[name] {
+            case nil, .null?: return nil
+            case .string(let text)?: return text
+            default: throw GuardFailure.badAnswer
+            }
+        }
+        reason = try text("reason")
+        guard allowed || reason != nil else { throw GuardFailure.badAnswer }
+        detail = try text("detail")
+        help = try text("help")
+        code = try text("code")
+        note = try text("note")
+        issuer = try text("issuer")
+        ruleId = try text("ruleId")
+        tier = try text("tier")
+        passport = answer["passport"].flatMap { $0.isNull ? nil : $0.text }
+        self.allowed = allowed
+    }
+
+    /// A refusal because something went wrong on the way to an answer.
+    fileprivate init(failure: Error) {
+        allowed = false
+        reason = GuardReason.didNotVerify
+        detail = "signature, issuer binding, or validity window failed"
+        help = Vouch.help(forReason: GuardReason.didNotVerify, detail: detail)
+        code = nil
+        switch failure {
+        case let failure as GuardFailure: note = failure.rawValue
+        case CoreError.Core(let message): note = Decision.oneLine(message)
+        // Only the kind of any other error: its text may hold anything.
+        default: note = String(describing: type(of: failure))
+        }
+        issuer = nil
+        ruleId = nil
+        tier = nil
+        passport = nil
+    }
+
+    /// The refusal when the policy requires an entry in the audit trail and it
+    /// could not be written.
+    fileprivate init(auditNotWrittenAfter was: Decision) {
+        allowed = false
+        reason = GuardReason.auditNotWritten
+        detail = nil
+        help = Vouch.help(forReason: GuardReason.auditNotWritten, detail: nil)
+        code = nil
+        note = "audit_not_written"
+        issuer = was.issuer
+        ruleId = nil
+        tier = was.tier
+        passport = nil
+    }
+
+    /// A text that is safe in a log: one short line, or a stand-in for it.
+    private static func oneLine(_ text: String) -> String {
+        let plain = text.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value < 0x7F }
+        return plain && text.utf8.count <= 160 ? text : "<unprintable>"
+    }
+}
+
+/// What stopped the guard from reaching an answer. For the log only.
+private enum GuardFailure: String, Error {
+    case badAnswer = "the core gave no usable answer"
+    case tooManyRounds = "the core asked too many times"
+    case badTime = "the clock gave no usable time"
+    case ended = "the credential ended while it was checked"
+    case oldLog = "a newer version of a DID's log was seen meanwhile"
+    case badAmount = "the call's amount is not a finite number"
+}
+
+/// A guarded function was not run, because its call was refused.
+public struct RefusedError: Error, LocalizedError, CustomStringConvertible {
+    /// Why, as one of the texts in ``GuardReason``.
+    public let reason: String
+    /// What the caller can do next.
+    public let help: String?
+    /// A fixed code for the reason, for programs.
+    public let code: String?
+
+    public var description: String { help.map { "\(reason). \($0)" } ?? reason }
+    public var errorDescription: String? { description }
+}
+
+/// Every reason a guard can give.
+public enum GuardReason {
+    public static let noCredential = "no credential"
+    public static let notReadable = "credential not readable"
+    public static let bodyTooLarge = "request body too large"
+    public static let untrustedIssuer = "untrusted issuer"
+    public static let didNotVerify = "credential did not verify"
+    public static let mismatch = "credential does not match request"
+    public static let alreadyUsed = "credential already used"
+    public static let revoked = "credential revoked"
+    public static let suspended = "credential suspended"
+    public static let statusUnavailable = "revocation status unavailable"
+    public static let grantRevoked = "grant revoked"
+    public static let grantSuspended = "grant suspended"
+    public static let grantStatusUnavailable = "grant status unavailable"
+    public static let notProtected = "tool is not protected"
+    public static let busy = "too many credential checks in progress"
+    public static let busyIssuer = "too many credential checks in progress for this issuer"
+    public static let noSession = "no live session"
+    public static let lowTrust = "trust below threshold"
+    public static let authority = "authority not fresh"
+    public static let intent = "intent not fresh"
+    public static let unknownDid = "unknown did"
+    public static let noMatchingRule = "no matching rule"
+    public static let outsideScope = "resource outside scope"
+    public static let invalidResource = "invalid resource"
+    public static let malformedRules = "malformed rules"
+    /// The policy requires an entry in the audit trail for every call, and this
+    /// one could not be written.
+    public static let auditNotWritten = "audit not written"
+
+    public static let all = [
+        noCredential, notReadable, bodyTooLarge, untrustedIssuer, didNotVerify, mismatch, alreadyUsed, revoked,
+        suspended, statusUnavailable, grantRevoked, grantSuspended, grantStatusUnavailable, notProtected, busy,
+        busyIssuer, noSession, lowTrust, authority, intent, unknownDid, noMatchingRule, outsideScope,
+        invalidResource, malformedRules, auditNotWritten,
+    ]
+}
+
+/// Decides whether a call may run: who signed it, for what, whether the policy
+/// allows it, and whether its credential was used before.
+///
+/// `guard` is a word of the Swift language, so name yours `gate`:
+///
+/// ```swift
+/// let gate = try Guard(Policy.load())
+/// let row = try gate.run(credential, Call("read_customer", "customers/7")) {
+///     try readCustomer(7)
+/// }
+/// ```
+///
+/// The Rust core decides, the same as in every Vouch Protocol SDK. This class
+/// hands it the time, the revoked list and what your functions fetch, and marks
+/// the credential used. When anything goes wrong on the way, the call is refused.
+///
+/// One guard serves every thread. The functions you give it are called from any
+/// of them.
+public final class Guard: @unchecked Sendable {
+    /// Fetches one thing by its DID or its address. Throw, or give nil, when there
+    /// is none: a call that needs it is refused. Use `https` only, stay within a
+    /// time and a size limit, and follow no redirect.
+    public typealias Fetch = (String) throws -> String?
+
+    /// One kind of thing this server can be asked for, by the core's name for it.
+    /// `find` is given the DID or the address, and the live pass of the call.
+    typealias Source = (kind: String, find: (_ name: String, _ livePass: String?) throws -> Json)
+
+    /// The policy it decides by.
+    public let policy: Policy
+
+    private static let mostRounds = 64
+
+    private let store: ReplayStore
+    private let sources: [Source]
+    private let escrowKey: String?
+    private let clock: () throws -> Date
+    private let log: (String) throws -> Void
+    let core: GuardCore
+    private let spiffe: SpiffeBindings?
+    private let onSpan: ((String) throws -> Void)?
+    private let partners: [String]
+    private let versions: SeenVersions
+    private let listLock = NSLock()
+    private var listProblem: String?
+    private let recording: Recording?
+    private let say: (_ level: String, _ text: String) -> Void
+
+    /// Where a guard records: the file, whether an entry is required, the
+    /// policy's id, and whether the file could be written at the start.
+    private struct Recording {
+        let path: String
+        let required: Bool
+        let policyId: String
+        let on: Bool
+    }
+
+    /// The file this guard records each decision in (new in 4.5.0). Nil when
+    /// recording is off.
+    public var auditPath: String? { recording?.path }
+
+    /// - Parameters:
+    ///   - policy: what it decides by, a ``Policy`` or ``Rules``.
+    ///   - replayStore: where used credentials are kept. The default is one store
+    ///     in memory that every guard in this process shares. More than one server
+    ///     needs a store they share.
+    ///   - fetchDocument: gives the DID document of a DID, as JSON.
+    ///   - fetchDidLog: gives the `did.jsonl` log of a did:webvh DID.
+    ///   - fetchStatusList: gives the status list at an address, as JSON.
+    ///   - authoritySource: gives what you know about the authority of a DID, as one
+    ///     JSON object, for a tier that checks it. It is given the DID, and the
+    ///     live pass that came with the call or nil. Say who gave an epoch:
+    ///     `{"lastSeenEpoch":{"by":{"did:web:authority.example":3}}}`.
+    ///   - lastPulse: gives the time of a DID's last heartbeat, or nil when there
+    ///     was none.
+    ///   - epochs: gives the authority epochs of a DID: the DID of each authority,
+    ///     and the highest epoch it gave. A grant from another epoch is refused.
+    ///   - escrowKey: the Ed25519 key, as Multikey text, of the escrow that seals
+    ///     intents, for a tier that sets `intentSealMaxAge`.
+    ///   - revocationRegistry: says whether a DID is on a revocation registry, such as
+    ///     ``RevocationRegistry/isRevoked(_:)``. The guard asks about the signer, and
+    ///     about who gave and who got each grant. Nil or an error refuses the call.
+    ///   - authorityEpochs: the epochs each grant of a chain is checked against.
+    ///   - spiffe: the SPIFFE bindings that say which workload may call.
+    ///   - onSpan: takes one span for each decision, as JSON: `{"name", "attributes",
+    ///     "events"}`. An error from it changes no decision.
+    ///   - spanPartners: the DIDs whose refusals a span may name.
+    ///   - clock: the time, for tests.
+    ///   - log: gets one safe line for each decision. The default writes it to
+    ///     standard error.
+    ///   - audit: where the guard records each decision (new in 4.5.0): `.off`,
+    ///     `.file("logs/audit.jsonl")`, `.file(..., required: true)` or `.required`.
+    ///     Leave it out for the policy's `"audit"`, and without that for
+    ///     `vouch-audit.jsonl` next to the policy file. Where it records, and when
+    ///     it cannot, goes to standard error.
+    /// - Throws: ``PolicyError`` when this policy cannot guard anything, or when a
+    ///   file named for the audit trail cannot be written.
+    public convenience init(
+        _ policy: PolicySource, replayStore: ReplayStore? = nil, fetchDocument: Fetch? = nil,
+        fetchDidLog: Fetch? = nil, fetchStatusList: Fetch? = nil,
+        authoritySource: ((_ did: String, _ livePass: String?) throws -> String?)? = nil,
+        lastPulse: ((String) throws -> Date?)? = nil, epochs: ((String) throws -> [String: Int]?)? = nil,
+        escrowKey: String? = nil, revocationRegistry: ((String) throws -> Bool?)? = nil,
+        authorityEpochs: AuthorityEpochs? = nil, spiffe: SpiffeBindings? = nil,
+        onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
+        clock: @escaping () throws -> Date = { Date() },
+        log: @escaping (String) throws -> Void = { fputs($0 + "\n", stderr) }, audit: Audit? = nil
+    ) throws {
+        var sources = Guard.sources(
+            fetchDocument, fetchDidLog, fetchStatusList, authoritySource, lastPulse, epochs, .shared)
+        if let ask = revocationRegistry {
+            sources.append(("registry", { did, _ in try ask(did).map(Json.bool) ?? .null }))
+        }
+        if let kept = authorityEpochs {
+            sources.removeAll { $0.kind == "epochs" }
+            sources.append(("epochs", { did, _ in
+                let by = kept.said(did).map { Json.Member($0.key, .number(String($0.value))) }
+                return .object([Json.Member("by", .object(by))])
+            }))
+        }
+        try self.init(
+            policy: policy.policy(), core: .native, replayStore: replayStore, sources: sources,
+            escrowKey: escrowKey, spiffe: spiffe, onSpan: onSpan, spanPartners: spanPartners, clock: clock, log: log,
+            audit: audit)
+    }
+
+    /// The functions a developer gave, each with the form its answers take. A text
+    /// that was fetched goes to the core as text, and the core reads it.
+    static func sources(
+        _ fetchDocument: Fetch? = nil, _ fetchDidLog: Fetch? = nil, _ fetchStatusList: Fetch? = nil,
+        _ authoritySource: ((String, String?) throws -> String?)? = nil, _ lastPulse: ((String) throws -> Date?)? = nil,
+        _ epochs: ((String) throws -> [String: Int]?)? = nil, _ versions: SeenVersions = .shared
+    ) -> [Source] {
+        var sources: [Source] = []
+        if let fetch = fetchDocument { sources.append(("documents", { did, _ in .text(try fetch(did)) })) }
+        if let fetch = fetchDidLog {
+            sources.append(("logs", { did, _ in
+                guard let log = try fetch(did) else { return .null }
+                let seen = Json.text(versions.version(of: did))
+                return .object([Json.Member("text", .string(log)), Json.Member("seen", seen)])
+            }))
+        }
+        if let fetch = fetchStatusList { sources.append(("statusLists", { url, _ in .text(try fetch(url)) })) }
+        if let facts = authoritySource {
+            sources.append(("authority", { did, livePass in try facts(did, livePass).map(JsonReader.read) ?? .null }))
+        }
+        if let pulse = lastPulse {
+            sources.append(("lastPulse", { did, _ in
+                .object([Json.Member("at", .text(try pulse(did).map(Guard.exactTime)))])
+            }))
+        }
+        if let epochs = epochs {
+            sources.append(("epochs", { did, _ in
+                let given = try epochs(did) ?? [:]
+                let by = given.map { Json.Member($0.key, .number(String($0.value))) }
+                return .object([Json.Member("by", .object(by))])
+            }))
+        }
+        return sources
+    }
+
+    init(
+        policy: Policy, core: GuardCore, replayStore: ReplayStore? = nil, sources: [Source] = [],
+        versions: SeenVersions = .shared, escrowKey: String? = nil, spiffe: SpiffeBindings? = nil,
+        onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
+        clock: @escaping () throws -> Date = { Date() }, log: @escaping (String) throws -> Void = { _ in },
+        audit: Audit? = nil, say: @escaping (_ level: String, _ text: String) -> Void = Guard.toStandardError
+    ) throws {
+        guard replayStore != nil || policy.replayStore == "memory" else {
+            throw PolicyError(
+                "\(policy.source): /network/replayStore: it names a store that servers share. Give the guard "
+                    + "that store: Guard(policy, replayStore: ...)")
+        }
+        self.policy = policy
+        self.core = core
+        self.store = replayStore ?? MemoryReplayStore.shared
+        self.sources = sources
+        self.versions = versions
+        self.escrowKey = escrowKey
+        self.spiffe = spiffe
+        self.onSpan = onSpan
+        self.partners = spanPartners
+        self.clock = clock
+        self.log = log
+        self.say = say
+        recording = core.guardAudit == nil ? nil : try Guard.startRecording(core, policy, audit, say)
+        versions.neverForget(policy.trusted)
+
+        let list = try policy.revokedList?.read()
+        let answer = try Policy.asked(policy.source) {
+            try core.askGuard([
+                Json.Member("fn", .string("start")), Json.Member("policy", .string(policy.text)),
+                Json.Member("revokedList", .text(list)), Json.Member("can", can),
+                Json.Member("workspace", spiffe?.json ?? .null),
+            ])
+        }
+        guard answer["errors"] != nil else {
+            throw PolicyError("\(policy.source): the core gave no usable answer about this policy")
+        }
+    }
+
+    // MARK: The audit trail
+
+    /// A note from the guard itself, such as where it records: to standard
+    /// error, apart from the log of decisions, which keeps one line for each.
+    static func toStandardError(_ level: String, _ text: String) {
+        FileHandle.standardError.write(Data((text + "\n").utf8))
+    }
+
+    /// Where this guard records, from the setting in code or the policy. A file
+    /// named on purpose that cannot be written stops the start.
+    private static func startRecording(
+        _ core: GuardCore, _ policy: Policy, _ audit: Audit?, _ say: (String, String) -> Void
+    ) throws -> Recording? {
+        let answer = try Policy.asked(policy.source) {
+            try core.askAudit([
+                Json.Member("fn", .string("start")), Json.Member("policy", .string(policy.text)),
+                Json.Member("policyFile", .text(policy.file)),
+                Json.Member("folder", .text(OwnFile.workingFolder())),
+                Json.Member("given", audit?.given ?? .null),
+            ])
+        }
+        if let error = answer["error"]?.string { throw PolicyError(error) }
+        if let text = answer["say"]?["text"]?.string { say(answer["say"]?["level"]?.string ?? "info", text) }
+        guard let path = answer["path"]?.string else { return nil }
+        return Recording(
+            path: path, required: isTrue(answer["required"]), policyId: answer["policyId"]?.string ?? "",
+            on: isTrue(answer["ok"]))
+    }
+
+    private static func isTrue(_ value: Json?) -> Bool {
+        if case .bool(true)? = value { return true }
+        return false
+    }
+
+    /// Write the decision to the audit trail, before it goes back. When the
+    /// policy requires an entry and it could not be written, gives the refusal
+    /// to answer instead. A clock or a writer that fails is an entry not written.
+    private func recorded(_ call: [Json.Member], _ decision: Decision) -> Decision? {
+        guard let recording = recording, recording.on || recording.required else { return nil }
+        var written = false
+        do {
+            let answer = try core.askAudit([
+                Json.Member("fn", .string("record")), Json.Member("path", .string(recording.path)),
+                Json.Member("now", .string(Guard.exactTime(try time()))),
+                Json.Member("policyId", .string(recording.policyId)), Json.Member("call", .object(call)),
+                Json.Member(
+                    "decision",
+                    .object([
+                        Json.Member("allowed", .bool(decision.allowed)), Json.Member("reason", .text(decision.reason)),
+                        Json.Member("code", .text(decision.code)), Json.Member("issuer", .text(decision.issuer)),
+                        Json.Member("ruleId", .text(decision.ruleId)),
+                        Json.Member("passport", try decision.passport.map(JsonReader.read) ?? .null),
+                    ])),
+            ])
+            written = Guard.isTrue(answer["written"])
+            if let text = answer["say"]?["text"]?.string { say(answer["say"]?["level"]?.string ?? "info", text) }
+        } catch {
+            // Not written.
+        }
+        if written || !recording.required { return nil }
+        return Decision(auditNotWrittenAfter: decision)
+    }
+
+    private var can: Json { .array(sources.map { .string($0.kind) }) }
+
+    // MARK: Asking
+
+    /// Decide one call. It never throws: an error of any kind is a refusal.
+    ///
+    /// `credential` is the text the caller sent, unchanged, or nil when the caller
+    /// sent none. After a yes the credential is used up.
+    public func check(_ credential: String?, _ call: Call) -> Decision {
+        checked(credential, call, amount: nil)
+    }
+
+    /// The same as `check`, for a call whose amount only your tool can say.
+    /// `amount` is asked once every other check passed, so a refused call asks for
+    /// nothing. Nil refuses the call, and ``Call/amount`` is not used.
+    public func checkWithAmount(_ credential: String?, _ call: Call, amount: () -> Double?) -> Decision {
+        withoutActuallyEscaping(amount) { checked(credential, call, amount: $0) }
+    }
+
+    /// Whether an A2A Agent Card's credential is good for the card. `card` is the
+    /// text you received. A card is shown to many, so its credential is not used
+    /// up, unless `singleUse` is true.
+    public func checkAgentCard(_ card: String, singleUse: Bool = false) -> Decision {
+        let call = Json.object([Json.Member("action", .string("a2a.agent_card"))])
+        return spanned("a2a", call) {
+            settled({ Guard.shown(call) }) {
+                try decide(
+                    input: [Json.Member("card", .string(card)), Json.Member("singleUse", .bool(singleUse))],
+                    consume: singleUse, livePass: nil, amount: nil)
+            }
+        }
+    }
+
+    /// Whether a tool call an OpenAI model asked for may run. `toolCall` is the
+    /// call as JSON text, and `credential` came beside it. `resource` and `amount`
+    /// are as in ``checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)``.
+    /// Run the function with ``Decision/arguments``.
+    public func checkOpenAIToolCall(
+        _ toolCall: String, credential: String?, resource: String? = nil, amount: String? = nil
+    ) -> Decision {
+        // The call as the trail shows it: never its arguments. The core sets its logResource.
+        var seen = Guard.shown(nil)
+        return spanned("openai", .null) {
+            settled({ seen }) {
+                let read = try core.askGuard([
+                    Json.Member("fn", .string("openaiCall")), Json.Member("toolCall", .string(toolCall)),
+                    Json.Member("resource", .text(resource)), Json.Member("amount", .text(amount)),
+                ])
+                guard let call = read["call"], call.members != nil, let arguments = read["arguments"] else {
+                    throw GuardFailure.badAnswer
+                }
+                seen = Guard.shown(tool: call)
+                var (decision, line) = try decide(credential, call)
+                if decision.allowed { decision.arguments = arguments.text }
+                return (decision, line)
+            }
+        }
+    }
+
+    private func checked(_ credential: String?, _ call: Call, amount: (() -> Double?)?) -> Decision {
+        var sent = Json.null
+        let seen = [Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource))]
+        let decision = settled({ seen }) {
+            guard call.amount?.isFinite != false || amount != nil else { throw GuardFailure.badAmount }
+            var members = [
+                Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource)),
+            ]
+            for (name, value) in [("target", call.target), ("tier", call.tier), ("peerSpiffeId", call.peerSpiffeId)] {
+                if let value = value { members.append(Json.Member(name, .string(value))) }
+            }
+            if amount == nil, let spent = call.amount { members.append(Json.Member("amount", .number(String(spent)))) }
+            for (name, value) in [("livePass", call.livePass), ("spiffeBinding", call.spiffeBinding)] {
+                if let value = value { members.append(Json.Member(name, try JsonReader.read(value))) }
+            }
+            members.append(Json.Member("consume", .bool(call.consume)))
+            sent = .object(members)
+            return try decide(credential, sent, amount: amount)
+        }
+        return spanned("function", sent) { decision }
+    }
+
+    /// Puts the decision on a span. A span never changes a decision.
+    func spanned(_ transport: String, _ call: Json, _ decide: () -> Decision) -> Decision {
+        let decision = decide()
+        guard let onSpan = onSpan else { return decision }
+        do {
+            let passport = try decision.passport.map(JsonReader.read) ?? .null
+            let span = try core.askGuard([
+                Json.Member("fn", .string("span")), Json.Member("kind", .string("guard")),
+                Json.Member("transport", .string(transport)),
+                Json.Member("recordRefusedIssuers", .array(partners.map(Json.string))),
+                Json.Member(
+                    "call",
+                    .object([Json.Member("action", call["action"] ?? .null), Json.Member("tier", call["tier"] ?? .null)])),
+                Json.Member(
+                    "decision",
+                    .object([
+                        Json.Member("allowed", .bool(decision.allowed)), Json.Member("reason", .text(decision.reason)),
+                        Json.Member("detail", .text(decision.detail)), Json.Member("issuer", .text(decision.issuer)),
+                        Json.Member("ruleId", .text(decision.ruleId)), Json.Member("tier", .text(decision.tier)),
+                        Json.Member("passport", passport),
+                    ])),
+            ])
+            try onSpan(span.text)
+        } catch {
+            // No span. The decision stands.
+        }
+        return decision
+    }
+
+    /// Decide an MCP `tools/call`, from its `params` as JSON. The credential is read
+    /// from `_meta`, or from the `credential` argument.
+    ///
+    /// Run your tool only when ``Decision/allowed`` is true, and with
+    /// ``Decision/arguments``: those are what was checked.
+    ///
+    /// - Parameters:
+    ///   - resource: what the call acts on, such as `"customers/{id}"`, filled in
+    ///     from the arguments. Without it a credential is for exactly these arguments.
+    ///   - amount: the name of the argument that holds what the call spends.
+    ///   - inputSchema: the tool's input schema, as JSON. Give it, so that the guard
+    ///     knows which arguments the tool reads, and what it fills in for one that
+    ///     the caller left out.
+    ///   - schemaDefaults: for a tool without a schema, the values it fills in, as
+    ///     one JSON object. Give one of the two.
+    public func checkToolCall(
+        _ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil,
+        schemaDefaults: String? = nil
+    ) -> Decision {
+        // The call as the trail shows it: never its arguments.
+        var seen = Guard.shown(nil)
+        return spanned("mcp", .null) {
+            settled({ seen }) {
+            let read = try core.askGuard([
+                Json.Member("fn", .string("toolCall")), Json.Member("params", try JsonReader.read(paramsJson)),
+                Json.Member("resource", .text(resource)), Json.Member("amount", .text(amount)),
+                Json.Member("inputSchema", try inputSchema.map(JsonReader.read) ?? .null),
+                Json.Member("schemaDefaults", try schemaDefaults.map(JsonReader.read) ?? .null),
+            ])
+            guard let credential = read["credential"], credential.isNull || credential.string != nil,
+                let call = read["call"], call.members != nil,
+                let arguments = read["arguments"], arguments.members != nil
+            else { throw GuardFailure.badAnswer }
+            seen = Guard.shown(tool: call)
+            var (decision, line) = try decide(credential.string, call)
+            if decision.allowed { decision.arguments = arguments.text }
+            return (decision, line)
+            }
+        }
+    }
+
+    /// Run `body` only when the call may run, and give back what it gives.
+    /// Otherwise throw ``RefusedError``, and `body` never runs.
+    public func run<T>(_ credential: String?, _ call: Call, _ body: () throws -> T) throws -> T {
+        try Guard.pass(check(credential, call))
+        return try body()
+    }
+
+    /// The same for an `async` function.
+    public func run<T>(_ credential: String?, _ call: Call, _ body: () async throws -> T) async throws -> T {
+        try Guard.pass(await check(credential, call))
+        return try await body()
+    }
+
+    /// The same check for `async` code. The work, and any wait in your fetch
+    /// functions, happens on another thread.
+    public func check(_ credential: String?, _ call: Call) async -> Decision {
+        await Guard.elsewhere { self.check(credential, call) }
+    }
+
+    /// The same check of an MCP `tools/call`, for `async` code.
+    public func checkToolCall(
+        _ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil,
+        schemaDefaults: String? = nil
+    ) async -> Decision {
+        await Guard.elsewhere {
+            self.checkToolCall(
+                paramsJson, resource: resource, amount: amount, inputSchema: inputSchema,
+                schemaDefaults: schemaDefaults)
+        }
+    }
+
+    private static func pass(_ decision: Decision) throws {
+        guard decision.allowed else {
+            throw RefusedError(
+                reason: decision.reason ?? GuardReason.didNotVerify, help: decision.help, code: decision.code)
+        }
+    }
+
+    private static func elsewhere(_ work: @escaping () -> Decision) async -> Decision {
+        await withCheckedContinuation { done in
+            DispatchQueue.global().async { done.resume(returning: work()) }
+        }
+    }
+
+    // MARK: Deciding
+
+    /// The decision `work` reaches, recorded in the audit trail and then logged
+    /// as one line. `seen` gives the call as the trail shows it, once the work is
+    /// done. Anything thrown on the way, by the log too, is a refusal.
+    func settled(
+        _ seen: () -> [Json.Member] = { Guard.shown(nil) }, _ work: () throws -> (Decision, line: String)
+    ) -> Decision {
+        var decision: Decision
+        var line: String
+        do {
+            (decision, line) = try work()
+        } catch {
+            decision = Decision(failure: error)
+            line = Guard.failureLine(decision)
+        }
+        // Recorded first, then logged once: a refusal for the trail is the one line.
+        if let refused = recorded(seen(), decision) {
+            decision = refused
+            line = Guard.failureLine(refused)
+        }
+        do {
+            try log(line)
+        } catch where !decision.allowed {
+            // It was refused already. The caller still hears why.
+        } catch {
+            decision = Decision(failure: error)
+            try? log(Guard.failureLine(decision))
+        }
+        return decision
+    }
+
+    /// The log line of a refusal of this SDK's own.
+    private static func failureLine(_ refusal: Decision) -> String {
+        "DENY   -  -  -  \(refusal.reason ?? "") [\(refusal.note ?? "")]"
+    }
+
+    /// What the audit trail shows of a call: its action, and the resource a tool
+    /// call's template made (`logResource`, never its arguments) or else the
+    /// resource. A call not read yet shows neither.
+    static func shown(_ call: Json?) -> [Json.Member] {
+        guard let call = call, call.members != nil else {
+            return [Json.Member("action", .null), Json.Member("logResource", .null)]
+        }
+        if call["logResource"] != nil { return shown(tool: call) }
+        return [
+            Json.Member("action", .text(call["action"]?.string)), Json.Member("resource", .text(call["resource"]?.string)),
+        ]
+    }
+
+    /// A tool call as the audit trail shows it: never its arguments, only the
+    /// resource its template made, or null.
+    static func shown(tool call: Json) -> [Json.Member] {
+        [Json.Member("action", .text(call["action"]?.string)), Json.Member("logResource", .text(call["logResource"]?.string))]
+    }
+
+    /// Ask the core, fetch what it wants, and ask again, until it is done. `call` is
+    /// handed over as it is.
+    func decide(_ credential: String?, _ call: Json, amount: (() -> Double?)? = nil) throws -> (Decision, line: String) {
+        var usedOnce = true
+        if case .bool(false)? = call["consume"] { usedOnce = false }
+        return try decide(
+            input: [Json.Member("credential", .text(credential)), Json.Member("call", call)], consume: usedOnce,
+            livePass: call["livePass"]?.text, amount: amount)
+    }
+
+    /// `input` says which call this is: `credential` and `call`, or `card` and
+    /// `singleUse`. `consume`: the credential is used up.
+    private func decide(
+        input: [Json.Member], consume usedOnce: Bool, livePass: String?, amount: (() -> Double?)?
+    ) throws -> (Decision, line: String) {
+        let list = try revokedText()
+        let fetchUntil = ProcessInfo.processInfo.systemUptime + policy.fetchBudget
+        var answers = sources.map { (kind: $0.kind, held: [Json.Member]()) }
+        let workspace = spiffe?.json
+        var can = sources.map { Json.string($0.kind) }
+        if amount != nil { can.append(.string("amount")) }
+        var now = Date.distantPast
+        for _ in 0..<Guard.mostRounds {
+            // The time of each round, which never goes back within one check.
+            now = max(now, try time())
+            var question = [
+                Json.Member("fn", .string("step")), Json.Member("policy", .string(policy.text)),
+                Json.Member("now", .string(Guard.protocolTime(now))), Json.Member("revokedList", .text(list)),
+                Json.Member("can", .array(can)),
+                Json.Member("answers", .object(answers.map { Json.Member($0.kind, .object($0.held)) })),
+            ]
+            question += input
+            if let workspace = workspace { question.append(Json.Member("workspace", workspace)) }
+            if let escrowKey = escrowKey { question.append(Json.Member("escrowKey", .string(escrowKey))) }
+            let answer = try core.askGuard(question)
+            let next = answer["next"]?.string
+            if next == "done" || next == "mark" { try keepVersions(answer["seen"]) }
+            switch next {
+            case "done":
+                // A yes for a credential that works once comes through the store only.
+                return try finished(answer["decision"], yesMayStand: !usedOnce)
+            case "mark":
+                return try mark(answer, now: now)
+            case "fetch":
+                try fetch(answer["fetch"], livePass: livePass, amount: amount, into: &answers, until: fetchUntil)
+            default:
+                throw GuardFailure.badAnswer
+            }
+        }
+        throw GuardFailure.tooManyRounds
+    }
+
+    private func finished(_ answer: Json?, yesMayStand: Bool) throws -> (Decision, line: String) {
+        let decision = try Decision(answer, yesMayStand: yesMayStand)
+        guard let line = answer?["log"]?.string else { throw GuardFailure.badAnswer }
+        return (decision, line)
+    }
+
+    /// Mark the credential used, and give the answer the core has ready for what
+    /// the store says. Only "first use" may be a yes.
+    ///
+    /// A store may forget a credential once it has ended. So the clock is read again
+    /// before the store is asked and after it answered, and a credential that has
+    /// ended by then is refused.
+    private func mark(_ answer: Json, now: Date) throws -> (Decision, line: String) {
+        guard let key = answer["replay"]?["key"]?.string, !key.isEmpty,
+            case .number(let seconds)? = answer["replay"]?["expiresAt"], let expiry = Double(seconds),
+            expiry.isFinite
+        else { throw GuardFailure.badAnswer }
+        func timeNow() throws -> Date {
+            let later = max(now, try time())
+            guard later.timeIntervalSince1970 <= expiry else { throw GuardFailure.ended }
+            return later
+        }
+        let asked = try timeNow()
+        let firstUse: Bool
+        do {
+            firstUse = try store.checkAndMark(key: key, expiresAt: Date(timeIntervalSince1970: expiry), now: asked)
+        } catch {
+            return try finished(answer["ifFailed"], yesMayStand: false)
+        }
+        guard firstUse else { return try finished(answer["ifUsed"], yesMayStand: false) }
+        let after = try timeNow()
+        // A binding may end while the store is asked.
+        if let bound = answer["bindingUntil"] {
+            guard case .number(let digits) = bound, let until = Double(digits) else { throw GuardFailure.badAnswer }
+            if after.timeIntervalSince1970 > until {
+                return try finished(answer["ifBindingEnded"], yesMayStand: false)
+            }
+        }
+        return try finished(answer["ifFirst"], yesMayStand: true)
+    }
+
+    /// Fetch what the core asks for. What cannot be fetched is null, never left
+    /// out.
+    private func fetch(
+        _ wanted: Json?, livePass: String?, amount: (() -> Double?)?, into answers: inout [(kind: String, held: [Json.Member])],
+        until end: TimeInterval
+    ) throws {
+        guard let wanted = wanted?.members, !wanted.isEmpty else { throw GuardFailure.badAnswer }
+        for member in wanted {
+            if let amount = amount, member.name == "amount" {
+                guard !answers.contains(where: { $0.kind == "amount" }) else { throw GuardFailure.badAnswer }
+                let said = amount().flatMap { $0.isFinite ? Json.number(String($0)) : nil }
+                answers.append((kind: "amount", held: [Json.Member("call", said ?? .null)]))
+                continue
+            }
+            guard let names = member.value.strings, !names.isEmpty,
+                let index = sources.firstIndex(where: { $0.kind == member.name })
+            else { throw GuardFailure.badAnswer }
+            for name in names {
+                // Asked twice: it would go round in circles.
+                guard Json.object(answers[index].held)[name] == nil else { throw GuardFailure.badAnswer }
+                var found: Json?
+                if ProcessInfo.processInfo.systemUptime < end { found = try? sources[index].find(name, livePass) }
+                answers[index].held.append(Json.Member(name, found ?? .null))
+            }
+        }
+    }
+
+    /// Remember the version of each did:webvh log the core has verified. When a newer
+    /// one was seen while this call was on its way, the call is refused.
+    private func keepVersions(_ seen: Json?) throws {
+        guard let seen = seen?.members else { throw GuardFailure.badAnswer }
+        for member in seen {
+            guard let version = member.value.string else { throw GuardFailure.badAnswer }
+            guard versions.see(version, of: member.name) else { throw GuardFailure.oldLog }
+        }
+    }
+
+    /// The server's own revoked list, read once for a call. The empty text, which
+    /// refuses the call, stands for one that cannot be read; the log says why, once.
+    private func revokedText() throws -> String? {
+        var text: String?
+        var problem: String?
+        do {
+            text = try policy.revokedList?.read()
+        } catch {
+            text = ""
+            problem = String(describing: error)
+        }
+        listLock.lock()
+        let news = problem != listProblem
+        listProblem = problem
+        listLock.unlock()
+        if news, let problem = problem { try log("Vouch Protocol: \(problem)") }
+        return text
+    }
+
+    private func time() throws -> Date {
+        let time = try clock()
+        guard (0..<253_402_300_800).contains(time.timeIntervalSince1970) else { throw GuardFailure.badTime }
+        return time
+    }
+
+    /// A time as the protocol writes it, in whole seconds. This writer always uses
+    /// the same calendar, whatever the language and calendar of the device.
+    static func protocolTime(_ time: Date) -> String {
+        ISO8601DateFormatter.string(
+            from: Date(timeIntervalSince1970: time.timeIntervalSince1970.rounded(.down)),
+            timeZone: TimeZone(secondsFromGMT: 0)!, formatOptions: .withInternetDateTime)
+    }
+
+    /// A time to the microsecond, never earlier than it is.
+    private static func exactTime(_ time: Date) throws -> String {
+        let micros = (time.timeIntervalSince1970 * 1_000_000).rounded(.up)
+        guard micros >= 0, micros < 253_402_300_800_000_000 else { throw GuardFailure.badTime }
+        let (seconds, rest) = Int64(micros).quotientAndRemainder(dividingBy: 1_000_000)
+        let whole = protocolTime(Date(timeIntervalSince1970: TimeInterval(seconds)))
+        let part = String(1_000_000 + rest).dropFirst()
+        return "\(whole.dropLast()).\(part)Z"
+    }
+}

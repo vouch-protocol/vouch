@@ -2,6 +2,7 @@
 a lost root comes back from shares, and custodians sign together without
 anyone holding the whole key."""
 
+# (new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
 import vouch
 from vouch import Signer
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
@@ -30,7 +31,7 @@ def check(label, device, resource, expect):
         assert not expect, e
         return print(f"{label}: refused (the device's signer will not sign outside its grant)")
     result = verify_delegated_chain(
-        [grant, action], trusted_roots={root.did: root.public_key_jwk}, revoked=registry.is_revoked
+        [grant, action], trusted_root={root.did: root.public_key_jwk}, revoked=registry.is_revoked
     )
     assert result.ok == expect, result.reason
     print(f"{label}: {'accepted' if result.ok else 'refused (' + str(result.reason) + ')'}")

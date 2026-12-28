@@ -11,6 +11,12 @@ refusal into what their framework expects:
 - ``vouch.guard.a2a``: A2A agent cards (``check_agent_card``);
 - ``vouch.guard.openai``: OpenAI tool calls (``check_tool_call``).
 
+Every refusal also carries ``help`` (``Decision.help``, ``Refused.help``, the
+last key of the MCP and HTTP refusal JSON): what the caller can do next, in one
+or two plain sentences. A refused chain of grants, or a credential used again,
+also carries ``code``: one fixed word a program can match on, the same in every
+language.
+
 Importing this package loads no framework; each adapter imports its own when
 it is first imported.
 """
@@ -21,12 +27,13 @@ from vouch.exceptions import PolicyError, Refused
 from vouch.policy import Policy, load_policy
 
 from vouch.guard._engine import REASONS, Call, Decision, Guard
+from vouch.guard._epochs import GRANT_EPOCH_KEY
 from vouch.guard._freshness import AuthorityFacts, AuthoritySource
 from vouch.guard._resource import (
     BODY_BOUND_METHODS,
     CREDENTIAL_ARG,
     CREDENTIAL_META_KEY,
-    SESSION_VOUCHER_META_KEY,
+    LIVE_PASS_META_KEY,
     call_resource,
     http_resource,
 )
@@ -41,6 +48,7 @@ __all__ = [
     "Refused",
     "AuthorityFacts",
     "AuthoritySource",
+    "GRANT_EPOCH_KEY",
     "load_policy",
     "require",
     "require_all",
@@ -50,7 +58,7 @@ __all__ = [
     "http_resource",
     "CREDENTIAL_ARG",
     "CREDENTIAL_META_KEY",
-    "SESSION_VOUCHER_META_KEY",
+    "LIVE_PASS_META_KEY",
     "BODY_BOUND_METHODS",
     "REASONS",
 ]

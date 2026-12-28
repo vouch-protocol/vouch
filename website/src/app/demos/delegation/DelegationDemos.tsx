@@ -3,15 +3,17 @@
 import React, { useEffect, useState } from 'react';
 
 import styles from './DelegationDemos.module.css';
+import CheckGrants from './CheckGrants';
 import { tamperLastGrant, verifyAction, type Core, type Verdict } from './chain';
 import fixtures from './fixtures.json';
 
 /**
  * Interactive demo for delegation chains and the non-expansion rule. The
  * credentials come from fixtures.json (written by generate_fixtures.py with
- * fresh throwaway keys). Every verdict on the page is computed live in the
- * browser by the Vouch Protocol core compiled to WebAssembly: grant signatures,
- * did:key resolution, the non-expansion rule, and the holder's own proof.
+ * fresh throwaway keys). Every verdict on the page is the Vouch Protocol core's
+ * own, computed live in the browser by the core compiled to WebAssembly, and a
+ * credential is allowed only when the step-by-step mirror of the core's chain
+ * rules agrees.
  * Burgundy doubles as refuse, a parchment-harmonized green marks allow, and
  * both read on either theme.
  */
@@ -43,7 +45,7 @@ type Fixture = (typeof fixtures)['cases'][number];
 
 const NAMES: Record<string, string> = {
   [fixtures.parties.alice]: 'Alice',
-  [fixtures.parties.assistant]: 'assistant',
+  [fixtures.parties.assistant]: 'AI assistant',
   [fixtures.parties.subAgent]: 'sub-agent',
   [fixtures.parties.grandchild]: 'grandchild',
   [fixtures.parties.mallory]: 'Mallory',
@@ -55,7 +57,7 @@ const short = (did: string) => `${did.slice(0, 16)}…${did.slice(-6)}`;
 const GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'The sub-agent acts', ids: ['a', 'b', 'c', 'd'] },
   { title: 'The sub-agent re-delegates', ids: ['e1', 'e2'] },
-  { title: 'Chains the verifier refuses', ids: ['f', 'g', 'h'] },
+  { title: 'Chains the verifier refuses', ids: ['f', 'g', 'h', 'i'] },
 ];
 
 const REASONS: Record<string, string> = {
@@ -63,25 +65,53 @@ const REASONS: Record<string, string> = {
   'scope_exceeds_parent:policy': 'scope_exceeds_parent:policy, the spend is above the cap in the grant above it',
   delegation_signature_invalid: 'delegation_signature_invalid, a parent grant was not signed by the key it names',
   delegation_parent_mismatch: 'delegation_parent_mismatch, a grant does not name the exact grant above it',
+  delegation_cycle: 'delegation_cycle, the chain hands authority back to someone already in it',
+  delegation_link_tampered: 'delegation_link_tampered, a link does not carry the signature of the grant it names',
+  verifier_budget_exceeded: 'verifier_budget_exceeded, the chain is larger than this verifier reads',
   malformed_delegation: 'malformed_delegation, a grant’s link to its parent is not written the way the protocol asks',
 };
 
 type Step = { label: string; state: 'ok' | 'fail' | 'skipped' };
 
+/** The step a chain reason belongs to, or -1 when no step on the list covers it. */
+function stepOf(reason: string): number {
+  if (reason.startsWith('scope_exceeds_parent')) return 4;
+  if (reason === 'untrusted_principal') return 1;
+  if (reason === 'delegation_parent_mismatch') return 2;
+  if (
+    reason === 'malformed_delegation' ||
+    reason === 'delegation_cycle' ||
+    reason === 'verifier_budget_exceeded' ||
+    reason.includes('subject') ||
+    reason.includes('issuer_mismatch')
+  ) {
+    return 0;
+  }
+  if (reason.startsWith('delegation_')) return 3;
+  return -1;
+}
+
+/**
+ * Which step to mark. When the core and the mirror refuse for the same reason,
+ * or only the mirror refuses (an older core), the mirror's step is marked. When
+ * the core refuses and the mirror does not, or they name different reasons, no
+ * step is marked and the page shows the core's reason.
+ */
 function stepsFor(v: Verdict): Step[] {
-  const r = v.chainReason;
   let failAt = -1;
-  if (r) {
-    if (r.startsWith('scope_exceeds_parent')) failAt = 4;
-    else if (r === 'untrusted_principal') failAt = 1;
-    else if (r === 'delegation_parent_mismatch') failAt = 2;
-    else if (r === 'malformed_delegation' || r.includes('subject') || r.includes('issuer_mismatch')) failAt = 0;
-    else failAt = 3;
-  } else if (!v.holderValid || !v.coreAccepts) {
-    failAt = 5;
+  let unknown = false;
+  if (!v.allowed) {
+    if (v.chainReason && (v.coreAccepts || v.coreReason === v.chainReason)) {
+      failAt = stepOf(v.chainReason);
+      unknown = failAt === -1;
+    } else if (!v.chainReason && !v.coreReason && !v.holderValid) {
+      failAt = 5;
+    } else {
+      unknown = true;
+    }
   }
   const labels = [
-    'each grant names the next holder, and the chain ends at the sender',
+    'each grant names the next holder, nobody appears twice, and the chain ends at the sender',
     'the chain starts at Alice, the only root this verifier trusts',
     'every grant sits under the exact grant above it (its digest matches)',
     'every grant is signed by the key it names',
@@ -90,8 +120,17 @@ function stepsFor(v: Verdict): Step[] {
   ];
   return labels.map((label, i) => ({
     label,
-    state: failAt === -1 || i < failAt ? 'ok' : i === failAt ? 'fail' : 'skipped',
+    state: unknown ? 'skipped' : failAt === -1 || i < failAt ? 'ok' : i === failAt ? 'fail' : 'skipped',
   }));
+}
+
+/** What the page says about the verdict. */
+function verdictText(v: Verdict): string {
+  if (v.allowed) return 'the whole chain verifies back to Alice';
+  if (v.coreAccepts && v.chainReason) return REASONS[v.chainReason] ?? v.chainReason;
+  if (v.coreReason) return REASONS[v.coreReason] ?? v.coreReason;
+  if (!v.holderValid) return 'the sender’s own signature or window failed';
+  return 'the core refused it';
 }
 
 function describeIntent(intent: Record<string, unknown>): string {
@@ -135,7 +174,7 @@ function Delegation() {
     if (!core) return;
     let active = true;
     setOutcome(null);
-    // Case f edits the assistant's grant here, live, after it was signed.
+    // Case f edits the AI assistant's grant here, live, after it was signed.
     const credential = current.tamper
       ? tamperLastGrant(current.credential, current.tamper.action)
       : current.credential;
@@ -161,19 +200,13 @@ function Delegation() {
     intent: l.parentCredential?.credentialSubject?.intent ?? {},
   }));
   const verdict = outcome?.verdict;
-  const reasonText = verdict
-    ? verdict.allowed
-      ? 'the whole chain verifies back to Alice'
-      : verdict.chainReason
-        ? (REASONS[verdict.chainReason] ?? verdict.chainReason)
-        : 'the sender’s own signature or window failed'
-    : '';
+  const reasonText = verdict ? verdictText(verdict) : '';
 
   return (
     <div className={styles.demo}>
       <div>
         <p className="text-ink-soft leading-relaxed mb-5">
-          Alice gives her assistant read and update on her calendar with a $50 spend cap. The assistant passes read only,
+          Alice gives her AI assistant read and update on her calendar with a $50 spend cap. The AI assistant passes read only,
           with a $20 cap, to a sub-agent. A grant can only narrow as it moves down, and the verifier decides every case
           from the credential alone. The signatures below are real <code className="font-mono text-[0.85em]">eddsa-jcs-2022</code>{' '}
           proofs, and the Vouch Protocol core compiled to WebAssembly checks each one in your browser. The keys were
@@ -235,7 +268,7 @@ function Delegation() {
               <div className={styles.card}>
                 <div className={styles.cardLabel}>Edited just now in your browser</div>
                 <div className={styles.mono}>
-                  The assistant&apos;s grant now reads: {current.tamper.action.join(' + ')}
+                  The AI assistant&apos;s grant now reads: {current.tamper.action.join(' + ')}
                   <br />
                   Its signature was made over: read
                 </div>
@@ -246,7 +279,7 @@ function Delegation() {
               <div className={styles.card}>
                 <div className={styles.cardLabel}>What you just saw</div>
                 <div className={styles.mono}>
-                  The assistant’s grant is signed and valid, but it names a different grant above it than the one in this chain, so its digest does not match and the verifier refuses it.
+                  The AI assistant’s grant is signed and valid, but it names a different grant above it than the one in this chain, so its digest does not match and the verifier refuses it.
                 </div>
               </div>
             )}
@@ -308,7 +341,8 @@ function Delegation() {
 
 export default function DelegationDemos() {
   return (
-    <section id="delegation-chain" className="scroll-mt-24">
+    <>
+    <section id="delegation-chain" className="border-b border-rule scroll-mt-24">
       <div className="container-wide py-16">
         <div className="section-heading">
           <span className="num">§ I</span>
@@ -321,5 +355,16 @@ export default function DelegationDemos() {
         <Delegation />
       </div>
     </section>
+    <section id="check-before-signing" className="scroll-mt-24">
+      <div className="container-wide py-16">
+        <div className="section-heading">
+          <span className="num">§ II</span>
+          <h2>Check a chain before you sign under it</h2>
+        </div>
+        <p className="eyebrow mb-6">No private key, nothing signed · check_parent_grants</p>
+        <CheckGrants />
+      </div>
+    </section>
+    </>
   );
 }

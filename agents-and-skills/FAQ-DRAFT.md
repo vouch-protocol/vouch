@@ -24,7 +24,7 @@ deterministically in code.
 
 **Q: How do I verify on the receiving side?**
 A: `vouch.verify(credential)` in one line (it auto-resolves the issuer key), or
-for a FastAPI service put `RouteGuard(Guard(load_policy()))` in front of each
+for a FastAPI service put `RouteGuard()` in front of each
 route. The policy file names who may call (`trust.issuers`, `trust.keys` or
 `trust.roots`) and what each caller may do, and the guard rejects unsigned or
 wrong-intent callers before your handler runs.
@@ -85,14 +85,16 @@ A: Each sidecar signs as one DID, so run one per identity.
 **Q: Can the sidecar run in a container or a Kubernetes pod?**
 A: Yes. The container image holds the one binary and runs as a non-root user.
 In a pod where the agent shares localhost with the sidecar, leave `--host` and
-the token out. On any other address the sidecar needs `VOUCH_SIDECAR_TOKEN`.
+the token out. On any other address the sidecar needs `VOUCH_SIDECAR_TOKEN`. The
+SDK clients send that token over plain http only to a private address or a
+one-word service name such as `vouch-sidecar`, and over https anywhere else.
 
 ---
 
-## Vouch Agent (the chat assistant)
+## Vouch Agent (the Vouch Protocol AI Assistant)
 
 **Q: What is the Vouch Agent?**
-A: A chat assistant that lives on the Vouch website and inside the
+A: The Vouch Protocol AI Assistant, the chat that lives on the website and inside the
 mobile app. It answers questions about the protocol using the canonical
 docs and signs a Vouch credential for any action it takes on your
 behalf. The agent is open source under `website-agent/` in the
@@ -324,7 +326,7 @@ deduplicates by filename so the upload replaces in place.
 
 **Q: What is https://agent.vouch-protocol.com?**
 A: The hosted instance of the Vouch Agent. It powers the chat
-assistant on the website and exposes a small public API (`/chat`,
+AI assistant on the website and exposes a small public API (`/chat`,
 `/sign`, `/audit`, `/healthz`). The same code is open source under
 `website-agent/` so you can self-host.
 
@@ -368,9 +370,9 @@ investigate within five business days.
 
 ## Robotics worked flows (evidence pack and VLA loop)
 
-**Q: Can the assistants walk me through proving EU AI Act conformance
+**Q: Can the AI assistants walk me through proving EU AI Act conformance
 for a robot?**
-A: Yes. All four assistants carry the regulatory evidence pack: a robot
+A: Yes. All four AI assistants carry the regulatory evidence pack: a robot
 assembles its signed credentials (hardware-rooted identity, model
 provenance, physical capability scope, safety record, a heartbeat with
 a motion digest, and perception provenance) and `check_conformance`
@@ -383,7 +385,7 @@ Rust ports.
 
 **Q: What about keeping a VLA model accountable while it drives a
 robot?**
-A: Ask any of the assistants about the VLA accountability loop
+A: Ask any of the AI assistants about the VLA accountability loop
 (`examples/robotics_vla_accountability_loop.py`): verified model
 provenance on load (no verified weights and config, no autonomy), a
 pre-actuation `check_physical_action` gate that denies over-speed and

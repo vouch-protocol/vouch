@@ -250,21 +250,67 @@ fn grant_issuer_keys(
         .and_then(|m| m.get(issuer))
         .filter(|k| !k.is_empty())
         .cloned();
+    let has_document = issuer.starts_with("did:web:") || crate::did_webvh::is_did_webvh(issuer);
+    let fetched = opts
+        .grant_documents
+        .filter(|_| has_document)
+        .and_then(|docs| docs.get(issuer));
+    let methods = crate::credentials::proof_methods(grant);
     if let Some(ed25519) = resolve_chain_key(issuer, grant_keys) {
+        // A pinned Ed25519 key settles the Ed25519 key only. The post-quantum
+        // keys the issuer's DID document or log publishes are still read and
+        // their proofs still required, when the document or log is here.
+        let state = match fetched {
+            Some(document) => Some(document.clone()),
+            None if crate::did_webvh::is_did_webvh(issuer) => match opts.grant_logs {
+                Some(logs) => match logs.resolve(issuer) {
+                    None => None,
+                    Some(Ok(resolved)) => Some(resolved.document),
+                    // A log handed over that does not verify: the issuer's
+                    // keys cannot be read, so the grant is refused.
+                    Some(Err(_)) => return None,
+                },
+                None => None,
+            },
+            None => None,
+        };
+        let Some(state) = state else {
+            return Some(GrantIssuerKeys {
+                ed25519,
+                mldsa44: given_mldsa,
+                slhdsa128: given_slhdsa,
+                requires: given_requires,
+            });
+        };
+        // A document that is not the issuer's own says nothing about its
+        // keys: refused rather than read as publishing none.
+        if state.get("id").and_then(Value::as_str) != Some(issuer) {
+            return None;
+        }
+        let keys = crate::did_document::proof_keys_for(
+            &state,
+            issuer,
+            crate::did_document::ProofMethodRefs {
+                ed25519: None,
+                mldsa44: methods.mldsa44.as_deref(),
+                slhdsa128: methods.slhdsa128.as_deref(),
+            },
+        );
+        let published = keys.required();
         return Some(GrantIssuerKeys {
             ed25519,
-            mldsa44: given_mldsa,
-            slhdsa128: given_slhdsa,
-            requires: given_requires,
+            mldsa44: given_mldsa.or(keys.mldsa44),
+            slhdsa128: given_slhdsa.or(keys.slhdsa128),
+            requires: hybrid::Required {
+                post_quantum: false,
+                mldsa44: published.mldsa44 || given_requires.mldsa44,
+                slhdsa128: published.slhdsa128 || given_requires.slhdsa128,
+            },
         });
     }
     if grant_keys.contains_key(issuer) {
         return None;
     }
-    let fetched = opts
-        .grant_documents
-        .filter(|_| issuer.starts_with("did:web:") || crate::did_webvh::is_did_webvh(issuer))
-        .and_then(|docs| docs.get(issuer));
     let state = match fetched {
         Some(document) => document.clone(),
         None if crate::did_webvh::is_did_webvh(issuer) => {
@@ -272,7 +318,6 @@ fn grant_issuer_keys(
         }
         None => return None,
     };
-    let methods = crate::credentials::proof_methods(grant);
     let keys = crate::did_document::proof_keys_for(
         &state,
         issuer,
@@ -294,6 +339,17 @@ fn grant_issuer_keys(
         slhdsa128: given_slhdsa.or(keys.slhdsa128),
         requires,
     })
+}
+
+/// The Ed25519 key a grant's signature is checked with, as the chain check
+/// resolves it (see [`verify_delegation_chain_with`]), or None.
+pub(crate) fn grant_ed25519_key(
+    issuer: &str,
+    grant: &Value,
+    grant_keys: &BTreeMap<String, Vec<u8>>,
+    opts: &ChainOptions,
+) -> Option<Vec<u8>> {
+    grant_issuer_keys(issuer, grant, grant_keys, opts).map(|k| k.ed25519)
 }
 
 /// The proof value a link binds to its parent: the eddsa-jcs-2022 member of a
@@ -338,11 +394,11 @@ pub(crate) fn parent_proof_binding_value(grant: &Value) -> String {
 /// present) that has not passed. The shape is one `eddsa-jcs-2022` proof, or
 /// a set of exactly one `eddsa-jcs-2022` member and one member of each
 /// post-quantum suite it carries ([`hybrid::set_members`]). The earlier
-/// composite proof is refused. The Ed25519 proof always verifies with `key`;
-/// a post-quantum member is checked whenever its key is known, and when
-/// `required` asks for anything post-quantum a single classical proof fails,
-/// every suite it names must be in the set, and every post-quantum member
-/// needs its key.
+/// composite proof is refused. The Ed25519 proof always verifies with `key`,
+/// and every post-quantum member needs its key and must verify with it (a
+/// member whose key is not known fails the grant). When `required` asks for
+/// anything post-quantum, a single classical proof fails and every suite it
+/// names must be in the set.
 #[allow(clippy::too_many_arguments)]
 fn verify_grant_proof(
     grant: &Value,
@@ -368,14 +424,13 @@ fn verify_grant_proof(
             if !required.met_by(&members.suites()) {
                 return false;
             }
-            let verdict = if required.any() {
-                hybrid::verify_set(grant, key, mldsa_key, slhdsa_key)
-            } else {
-                // Only the members whose key is known can be checked: they
-                // must verify, the Ed25519 one always.
-                hybrid::verify_set_known_keys(grant, key, mldsa_key, slhdsa_key)
-            };
-            matches!(verdict, Ok(true))
+            // Every proof present names a key of the issuer's and verifies
+            // with it: a post-quantum proof whose key is not known fails the
+            // grant, required or not.
+            matches!(
+                hybrid::verify_set(grant, key, mldsa_key, slhdsa_key),
+                Ok(true)
+            )
         }
         _ => false,
     }
@@ -394,9 +449,10 @@ fn grant_proof_well_formed(grant: &Value, issuer: &str, now: i128, skew: i128) -
         other => vec![other],
     };
     if members.is_empty()
-        || !members
-            .iter()
-            .all(|m| crate::credentials::proof_member_ok(m, issuer, now, skew))
+        || !members.iter().all(|m| {
+            crate::credentials::proof_member_ok(m, issuer, now, skew)
+                && crate::credentials::proof_has_created(m)
+        })
     {
         return false;
     }
@@ -404,6 +460,139 @@ fn grant_proof_well_formed(grant: &Value, issuer: &str, now: i128, skew: i128) -
         Value::Object(_) => hybrid::Suite::of_proof(proof) == Some(hybrid::Suite::Eddsa),
         Value::Array(items) => hybrid::set_members(items).is_some(),
         _ => false,
+    }
+}
+
+/// What a signer holds to check the grants above it with: the keys and DID
+/// documents of their issuers, by DID. A did:key issuer needs none for its
+/// Ed25519 proof. Nothing here is looked up.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KnownGrantKeys {
+    /// Ed25519 keys (32 raw bytes; empty: the caller named something that is
+    /// not a usable key, so nothing that issuer signed is accepted).
+    pub ed25519: BTreeMap<String, Vec<u8>>,
+    /// ML-DSA-44 keys, with the same rule. A key here makes that proof
+    /// required on the issuer's grants, as it does for a verifier.
+    pub mldsa44: BTreeMap<String, Vec<u8>>,
+    /// SLH-DSA-SHA2-128s keys, with the same rules.
+    pub slhdsa128: BTreeMap<String, Vec<u8>>,
+    /// did:web and did:webvh DID documents.
+    pub documents: BTreeMap<String, Value>,
+}
+
+/// What a signer could not check on a grant, because the issuer's key is not
+/// at hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unchecked {
+    /// The issuer's Ed25519 key is not known, so its signature was not read.
+    Signature,
+    /// The Ed25519 proof verifies; a post-quantum proof has no key here.
+    PostQuantumProof,
+}
+
+impl Unchecked {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Unchecked::Signature => "signature",
+            Unchecked::PostQuantumProof => "post-quantum proof",
+        }
+    }
+}
+
+/// The part of the verifier's check of one grant that reads its envelope and
+/// its proofs ([`verify_delegation_chain_with`]), for a signer about to sign
+/// under it. The grant's window and status are left to the verifier: a grant
+/// may start later.
+///
+/// `Ok(None)`: every proof verifies. `Ok(Some(what))`: nothing at hand speaks
+/// against the grant, and `what` could not be checked. `Err(reason)`: the
+/// verifier would refuse it with this reason.
+pub fn check_grant_for_signing(
+    grant: &Value,
+    now: i128,
+    skew: i128,
+    known: &KnownGrantKeys,
+) -> core::result::Result<Option<Unchecked>, &'static str> {
+    crate::nesting::deep_guard!(Err(crate::nesting::TOO_DEEP); grant, known);
+    const INVALID: &str = "delegation_signature_invalid";
+    const UNRESOLVED: &str = "delegation_issuer_key_unresolved";
+    if crate::credentials::check_envelope_as(grant, crate::credentials::SubjectRole::Grant)
+        .and_then(|()| crate::credentials::check_vouch_version(grant))
+        .and_then(|()| crate::credentials::check_intent_resource(grant))
+        .is_err()
+    {
+        return Err(crate::grant_chain::REASON_MALFORMED);
+    }
+    let Some(issuer) = issuer_did(grant) else {
+        return Err(crate::grant_chain::REASON_MALFORMED);
+    };
+    let issuer = issuer.as_str();
+    if !grant_proof_well_formed(grant, issuer, now, skew) {
+        return Err(INVALID);
+    }
+    let carried = hybrid::proof_suites(grant);
+    // A post-quantum key held for the issuer makes its proof required, also
+    // when its Ed25519 key is not at hand.
+    let held = hybrid::Required {
+        post_quantum: false,
+        mldsa44: known.mldsa44.contains_key(issuer),
+        slhdsa128: known.slhdsa128.contains_key(issuer),
+    };
+    if !held.met_by(&carried) {
+        return Err(INVALID);
+    }
+    let opts = ChainOptions {
+        grant_keys: Some(&known.ed25519),
+        mldsa_keys: Some(&known.mldsa44),
+        slhdsa_keys: Some(&known.slhdsa128),
+        grant_documents: Some(&known.documents),
+        ..Default::default()
+    };
+    let has_document = known.documents.contains_key(issuer);
+    let Some(keys) = grant_issuer_keys(issuer, grant, &known.ed25519, &opts) else {
+        // A did:key carries its key, and a key or a document at hand was
+        // read: none of them has the key the proof names.
+        if issuer.starts_with("did:key:") || known.ed25519.contains_key(issuer) || has_document {
+            return Err(UNRESOLVED);
+        }
+        return Ok(Some(Unchecked::Signature));
+    };
+    let unkeyed = |suite, key: &Option<Vec<u8>>| carried.contains(&suite) && key.is_none();
+    // A post-quantum proof with no key: the issuer's document would list it,
+    // and a key held for the issuer that is not usable checks nothing.
+    if unkeyed(hybrid::Suite::Mldsa44, &keys.mldsa44)
+        || unkeyed(hybrid::Suite::Slhdsa128, &keys.slhdsa128)
+    {
+        if has_document
+            || held.mldsa44 && keys.mldsa44.is_none()
+            || held.slhdsa128 && keys.slhdsa128.is_none()
+            || !keys.requires.met_by(&carried)
+        {
+            return Err(INVALID);
+        }
+        return match hybrid::verify_set_known_keys(
+            grant,
+            &keys.ed25519,
+            keys.mldsa44.as_deref(),
+            keys.slhdsa128.as_deref(),
+        ) {
+            Ok(true) => Ok(Some(Unchecked::PostQuantumProof)),
+            _ => Err(INVALID),
+        };
+    }
+    if verify_grant_proof(
+        grant,
+        issuer,
+        &keys.ed25519,
+        keys.mldsa44.as_deref(),
+        keys.slhdsa128.as_deref(),
+        keys.requires,
+        now,
+        skew,
+    ) {
+        Ok(None)
+    } else {
+        Err(INVALID)
     }
 }
 
@@ -465,6 +654,13 @@ pub struct ChainOptions<'a> {
     /// giving it requires the SLH-DSA proof on that credential. The chain
     /// check does not read it.
     pub slhdsa128_key: Option<&'a [u8]>,
+    /// The role the credential itself is checked in, for
+    /// [`crate::credentials::verify_with_keys`]: the credential presented
+    /// ([`crate::credentials::SubjectRole::Leaf`], the default), or a grant
+    /// (a fleet chain's grants), which may leave `intent.target` out. The
+    /// chain check does not read it: every embedded grant is checked as a
+    /// grant.
+    pub credential_role: crate::credentials::SubjectRole,
     /// did:webvh logs of grant issuers, fetched by the caller. A did:webvh
     /// grant issuer with no key in `grant_keys` takes its keys from the
     /// latest verified state of its log here, with the rules of
@@ -500,6 +696,22 @@ pub struct ChainOptions<'a> {
     pub through_link: Option<usize>,
 }
 
+/// The specific verifier budget limit behind a `verifier_budget_exceeded`
+/// chain reason ("size" or "depth", Specification 9.4), or None for any other
+/// reason. Hosts report it next to the reason, as the attenuation verdict's
+/// `limit` does.
+pub fn budget_limit(
+    credential: &Value,
+    reason: Option<&str>,
+    opts: &ChainOptions,
+) -> Option<&'static str> {
+    crate::nesting::deep_guard!(None; credential, opts);
+    if reason != Some(REASON_BUDGET_EXCEEDED) {
+        return None;
+    }
+    crate::decision::budget_limit(credential, opts.max_depth)
+}
+
 /// Verify a credential's embedded `delegationChain`. Returns `None` when the
 /// chain is valid (or absent), otherwise the reason code.
 ///
@@ -524,11 +736,35 @@ pub fn verify_delegation_chain(
     verify_delegation_chain_with(credential, now_iso, clock_skew_seconds, &opts)
 }
 
+/// True when a delegation link carries its REQUIRED fields (Specification
+/// 9.2): `issuer` and `subject` as text, an `intent` object whose `resource`
+/// is a non-empty string, and `validFrom` and `validUntil` as protocol
+/// times. A verifier reads the scope from the signed grant, never from these
+/// fields, but a link without them is malformed.
+pub fn link_fields_ok(link: &Value) -> bool {
+    crate::nesting::deep_guard!(false; link);
+    let text = |k: &str| link.get(k).is_some_and(Value::is_string);
+    let time = |k: &str| {
+        link.get(k)
+            .and_then(Value::as_str)
+            .is_some_and(|t| parse_protocol_time_ns(t).is_ok())
+    };
+    let resource_ok = link
+        .get("intent")
+        .filter(|i| i.is_object())
+        .and_then(|i| i.get("resource"))
+        .and_then(Value::as_str)
+        .is_some_and(|r| !r.is_empty());
+    text("issuer") && text("subject") && resource_ok && time("validFrom") && time("validUntil")
+}
+
 /// The chain checks that need no key, in the reference's order: the
 /// credential's own binding fields, the size guard and any depth budget, the
-/// trusted roots, and the link fields alone (each link continues the one
-/// before it, the last names the credential's issuer, the chain starts at a
-/// trusted root, and every grant is bound to the grant before it). The
+/// trusted roots, and the link fields alone (every link carries its required
+/// fields, [`link_fields_ok`]; each link continues the one before it, the
+/// last names the credential's issuer, no principal comes twice
+/// ("delegation_cycle"), the chain starts at a trusted root, and every grant
+/// is bound to the grant before it). The
 /// reason to refuse, or None (also for a credential with no chain). A host
 /// runs this before it asks for any key or fetches any document.
 pub fn chain_links_problem(
@@ -572,12 +808,8 @@ pub fn chain_links_problem(
     }
 
     // Pre-filter from the link fields alone, before any key is resolved.
-    for link in chain {
-        let shape_ok = link.get("issuer").is_some_and(|v| v.is_string())
-            && link.get("subject").is_some_and(|v| v.is_string());
-        if !shape_ok {
-            return malformed();
-        }
+    if !chain.iter().all(link_fields_ok) {
+        return malformed();
     }
     for i in 1..chain.len() {
         if chain[i - 1].get("subject") != chain[i].get("issuer") {
@@ -589,6 +821,11 @@ pub fn chain_links_problem(
         .and_then(|v| v.as_str());
     if last_subject.map(String::from) != issuer_did(credential) {
         return Some("delegation_subject_issuer_mismatch".into());
+    }
+    if grant_chain::grants_to_itself(credential)
+        || grant_chain::chain_loops(chain, grant_chain::delegatee_of(credential))
+    {
+        return Some(grant_chain::REASON_DELEGATION_CYCLE.into());
     }
     let root = chain[0]
         .get("issuer")
@@ -627,8 +864,11 @@ pub fn chain_links_problem(
 /// here; its grant chain is checked apart. Then the size guard (1 MiB of JCS)
 /// and any explicit depth
 /// budget, the trusted roots, then a pre-filter from the link fields alone
-/// (each link's issuer is the previous link's subject, and the first issuer
-/// is a trusted root), all before any key is resolved or signature checked.
+/// (every link carries `issuer`, `subject`, an `intent` with a `resource`,
+/// `validFrom` and `validUntil`, else "malformed_delegation"; each link's
+/// issuer is the previous link's subject; no principal comes twice; and the
+/// first issuer is a trusted root), all before any key is resolved or
+/// signature checked.
 /// The pre-filter also checks that the last link's subject is the credential's
 /// issuer and, when every link carries its grant as an object, that every
 /// grant is bound to the grant before it
@@ -637,7 +877,9 @@ pub fn chain_links_problem(
 /// `parentGrantDigest`, or embeds a chain equal to the links before it;
 /// otherwise "delegation_parent_mismatch", or "malformed_delegation" for a
 /// binding field of the wrong type or both bindings on one grant). Then each
-/// link's signed grant: issuer, the proof's own fields and
+/// link's signed grant: issuer, the grant's own shape checked as a grant
+/// (envelope, vouchVersion, subject fields with `intent.target` optional,
+/// and `intent.resource`; else "malformed_delegation"), the proof's own fields and
 /// shape (before any key is looked up), the key, the signatures (post-quantum
 /// required with no ML-DSA-44 key known is "delegation_signature_invalid"),
 /// parent binding, delegatee and window; and non-expansion across every
@@ -647,6 +889,20 @@ pub fn verify_delegation_chain_with(
     now_iso: &str,
     clock_skew_seconds: i64,
     opts: &ChainOptions,
+) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential, opts);
+    verify_delegation_chain_noting(credential, now_iso, clock_skew_seconds, opts, &mut None)
+}
+
+/// [`verify_delegation_chain_with`], which also says in `cause` when a grant
+/// was refused over which proofs it carries ([`hybrid::CAUSE_KEY_NOT_KNOWN`],
+/// [`hybrid::CAUSE_PROOF_MISSING`]): for the host's log.
+pub fn verify_delegation_chain_noting(
+    credential: &Value,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &ChainOptions,
+    cause: &mut Option<&'static str>,
 ) -> Option<String> {
     crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential, opts);
     let malformed = || Some("malformed_delegation".to_string());
@@ -688,6 +944,16 @@ pub fn verify_delegation_chain_with(
         if grant_issuer.as_deref() != Some(link_issuer) {
             return Some("delegation_link_issuer_mismatch".into());
         }
+        // The grant is a Vouch Credential checked as a grant: its envelope,
+        // version, subject fields (it may leave intent.target out) and
+        // resource, before any key is looked up.
+        if crate::credentials::check_envelope_as(grant, crate::credentials::SubjectRole::Grant)
+            .and_then(|()| crate::credentials::check_vouch_version(grant))
+            .and_then(|()| crate::credentials::check_intent_resource(grant))
+            .is_err()
+        {
+            return malformed();
+        }
         // The proof's own fields and shape are checked before any key is
         // looked up, so a malformed proof reads the same in every language.
         if !grant_proof_well_formed(grant, link_issuer, now, skew) {
@@ -695,14 +961,27 @@ pub fn verify_delegation_chain_with(
         }
         // The verifier's requireSuites setting holds for every grant too:
         // the grants are where the authority comes from.
+        let carried = hybrid::proof_suites(grant);
         if !opts.require_suites.is_empty() {
-            let carried = hybrid::proof_suites(grant);
             if opts.require_suites.iter().any(|s| !carried.contains(s)) {
+                *cause = Some(hybrid::CAUSE_PROOF_MISSING);
                 return Some("delegation_signature_invalid".into());
             }
         }
         let Some(keys) = grant_issuer_keys(link_issuer, grant, grant_keys, opts) else {
+            *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
             return Some("delegation_issuer_key_unresolved".into());
+        };
+        let required = hybrid::Required {
+            post_quantum: opts.require_pq
+                || keys.requires.post_quantum
+                || opts
+                    .require_suites
+                    .iter()
+                    .any(|s| *s != hybrid::Suite::Eddsa),
+            mldsa44: keys.requires.mldsa44 || opts.require_suites.contains(&hybrid::Suite::Mldsa44),
+            slhdsa128: keys.requires.slhdsa128
+                || opts.require_suites.contains(&hybrid::Suite::Slhdsa128),
         };
         // With post-quantum required and a post-quantum member's key not
         // known, the grant's proof cannot meet it: verify_grant_proof refuses
@@ -713,31 +992,27 @@ pub fn verify_delegation_chain_with(
             &keys.ed25519,
             keys.mldsa44.as_deref(),
             keys.slhdsa128.as_deref(),
-            hybrid::Required {
-                post_quantum: opts.require_pq
-                    || keys.requires.post_quantum
-                    || opts
-                        .require_suites
-                        .iter()
-                        .any(|s| *s != hybrid::Suite::Eddsa),
-                mldsa44: keys.requires.mldsa44
-                    || opts.require_suites.contains(&hybrid::Suite::Mldsa44),
-                slhdsa128: keys.requires.slhdsa128
-                    || opts.require_suites.contains(&hybrid::Suite::Slhdsa128),
-            },
+            required,
             now,
             skew,
         ) {
+            let unkeyed = |suite, key: &Option<Vec<u8>>| carried.contains(&suite) && key.is_none();
+            if !required.met_by(&carried) {
+                *cause = Some(hybrid::CAUSE_PROOF_MISSING);
+            } else if unkeyed(hybrid::Suite::Mldsa44, &keys.mldsa44)
+                || unkeyed(hybrid::Suite::Slhdsa128, &keys.slhdsa128)
+            {
+                *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
+            }
             return Some("delegation_signature_invalid".into());
         }
-        if let Some(bound) = link.get("parentProofValue") {
-            // Present but null or not text is malformed, never "absent" (D29).
-            let Some(bound) = bound.as_str() else {
-                return malformed();
-            };
-            if bound != first_64(&parent_proof_binding_value(grant)) {
-                return Some("delegation_link_tampered".into());
-            }
+        // parentProofValue is REQUIRED on every link: absent, null or not
+        // text is malformed.
+        let Some(bound) = link.get("parentProofValue").and_then(Value::as_str) else {
+            return malformed();
+        };
+        if bound != first_64(&parent_proof_binding_value(grant)) {
+            return Some("delegation_link_tampered".into());
         }
         let delegatee = grant
             .get("credentialSubject")
@@ -791,6 +1066,7 @@ pub fn verify_delegation_chain_with(
 // What the no_std depth guard checks in the JSON these types carry.
 crate::nesting::nested_fields!(DelegationLinkInput; intent);
 crate::nesting::nested_fields!(ChainOptions<'_>; grant_documents);
+crate::nesting::nested_fields!(KnownGrantKeys; documents);
 
 #[cfg(test)]
 mod tests {
@@ -870,7 +1146,7 @@ mod tests {
 
     fn grant_body(from: &Party, to: &Party) -> Value {
         json!({
-            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
             "type": ["VerifiableCredential", "VouchCredential"],
             "issuer": from.did,
             "validFrom": "2026-04-26T09:00:00Z",
@@ -895,6 +1171,38 @@ mod tests {
 
     const NOW: &str = "2026-04-26T10:01:00Z";
 
+    /// An unsigned grant with every field a grant carries and a bare proof.
+    fn shaped_grant(iss: &str, sub: &str) -> Value {
+        json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
+            "type": ["VerifiableCredential", "VouchCredential"],
+            "issuer": iss,
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "credentialSubject": {"id": iss, "vouchVersion": "1.0", "intent": {
+                "action": "read", "resource": "https://x/a", "delegatee": sub}},
+            "proof": {"type": "DataIntegrityProof"}
+        })
+    }
+
+    /// A link for `grant`, with the link fields a signer writes.
+    fn link_of(grant: &Value) -> Value {
+        json!({"issuer": grant["issuer"],
+               "subject": grant["credentialSubject"]["intent"]["delegatee"],
+               "intent": grant["credentialSubject"]["intent"],
+               "validFrom": grant["validFrom"], "validUntil": grant["validUntil"],
+               "parentCredential": grant})
+    }
+
+    /// A link that carries its grant and the grant's parentProofValue.
+    fn bound_link(issuer: &str, subject: &str, grant: &Value) -> Value {
+        json!({"issuer": issuer, "subject": subject,
+               "intent": grant["credentialSubject"]["intent"],
+               "validFrom": grant["validFrom"], "validUntil": grant["validUntil"],
+               "parentProofValue": first_64(&parent_proof_binding_value(grant)),
+               "parentCredential": grant})
+    }
+
     fn opts_with<'a>(roots: &'a [String]) -> ChainOptions<'a> {
         ChainOptions {
             trusted_roots: Some(roots),
@@ -911,7 +1219,7 @@ mod tests {
             &data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z"),
         )
         .unwrap();
-        let link = json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant});
+        let link = bound_link(&root.did, &leaf.did, &grant);
         let cred = leaf_credential(&leaf, link.clone());
         let roots = vec![root.did.clone()];
         assert_eq!(
@@ -1002,12 +1310,8 @@ mod tests {
             require_pq: true,
             ..Default::default()
         };
-        let chain_of = |grant: &Value| {
-            leaf_credential(
-                &leaf,
-                json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
-            )
-        };
+        let chain_of =
+            |grant: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &grant));
         assert_eq!(
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &pq),
             None
@@ -1033,10 +1337,11 @@ mod tests {
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &none),
             Some("delegation_signature_invalid".into())
         );
-        // Without the requirement the classical member is what is checked.
+        // Without the requirement the ML-DSA member still needs its key: a
+        // member that cannot be checked fails the grant.
         assert_eq!(
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &opts_with(&roots)),
-            None
+            Some("delegation_signature_invalid".into())
         );
         // Every member must be the issuer's own: a member naming another DID fails.
         let mut foreign = dual.clone();
@@ -1051,10 +1356,7 @@ mod tests {
     fn chain_with_proof(root: &Party, leaf: &Party, proof: Value) -> Value {
         let mut grant = grant_body(root, leaf);
         grant["proof"] = proof;
-        leaf_credential(
-            leaf,
-            json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
-        )
+        leaf_credential(leaf, bound_link(&root.did, &leaf.did, &grant))
     }
 
     fn eddsa_proof(root: &Party, leaf: &Party, opts: data_integrity::BuildProofOptions) -> Value {
@@ -1115,10 +1417,7 @@ mod tests {
             &data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z"),
         )
         .unwrap();
-        let cred = leaf_credential(
-            &leaf,
-            json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
-        );
+        let cred = leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &grant));
         assert_eq!(
             verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&roots)),
             Some("delegation_link_issuer_mismatch".into())
@@ -1148,12 +1447,7 @@ mod tests {
             mldsa_keys: Some(&keys),
             ..Default::default()
         };
-        let link = |g: &Value| {
-            leaf_credential(
-                &leaf,
-                json!({"issuer": root.did, "subject": leaf.did, "parentCredential": g}),
-            )
-        };
+        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &g));
         assert_eq!(
             verify_delegation_chain_with(&link(&dual), NOW, 30, &known),
             None
@@ -1207,12 +1501,7 @@ mod tests {
         let roots = vec![root.did.clone()];
         let ml_keys = BTreeMap::from([(root.did.clone(), ml.public_key().to_vec())]);
         let slh_keys = BTreeMap::from([(root.did.clone(), slh.public_key().to_vec())]);
-        let link = |g: &Value| {
-            leaf_credential(
-                &leaf,
-                json!({"issuer": root.did, "subject": leaf.did, "parentCredential": g}),
-            )
-        };
+        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &g));
         let all = ChainOptions {
             trusted_roots: Some(&roots),
             mldsa_keys: Some(&ml_keys),
@@ -1282,10 +1571,7 @@ mod tests {
             &data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z"),
         )
         .unwrap();
-        let cred = leaf_credential(
-            &leaf,
-            json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
-        );
+        let cred = leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &grant));
         let roots = vec![root.did.clone()];
         let mut keys = BTreeMap::new();
         keys.insert(
@@ -1309,10 +1595,7 @@ mod tests {
     fn link_fields_are_checked_before_any_key() {
         // A chain from an untrusted start, or with a gap, is refused before the
         // (unresolvable) grant keys are looked at.
-        let link = |iss: &str, sub: &str| {
-            json!({"issuer": iss, "subject": sub,
-                   "parentCredential": {"issuer": iss, "proof": {"type": "DataIntegrityProof"}}})
-        };
+        let link = |iss: &str, sub: &str| link_of(&shaped_grant(iss, sub));
         let cred = |chain: Value| json!({"issuer": "did:web:c", "credentialSubject": {"delegationChain": chain}});
         let roots = vec!["did:web:root".to_string()];
         assert_eq!(
@@ -1379,17 +1662,13 @@ mod tests {
         // did:web grant issuers with no keys known: anything that reached a key
         // lookup would be delegation_signature_invalid or key_unresolved.
         let grant = |iss: &str, sub: &str, extra: Value| {
-            let mut g = json!({"issuer": iss, "proof": {"type": "DataIntegrityProof"},
-                "credentialSubject": {"intent": {"delegatee": sub}}});
+            let mut g = shaped_grant(iss, sub);
             for (k, v) in extra.as_object().unwrap() {
                 g["credentialSubject"][k] = v.clone();
             }
             g
         };
-        let link = |g: &Value| {
-            json!({"issuer": g["issuer"], "subject": g["credentialSubject"]["intent"]["delegatee"],
-                   "parentCredential": g})
-        };
+        let link = link_of;
         let cred = |chain: Vec<Value>| json!({"issuer": "did:web:c", "credentialSubject": {"delegationChain": chain}});
         let roots = vec!["did:web:root".to_string()];
         let check = |chain: Vec<Value>| {

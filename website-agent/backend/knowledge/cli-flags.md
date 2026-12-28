@@ -39,8 +39,9 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line.
 - `--did DID`: Use it when you have saved several identities and want to sign as one of them, for example the agent identity and not your personal one.
 - `--valid-for DURATION`: Use it when the default five minutes is wrong for the job. Ask for 30s on a single API call, or 2h for a batch that runs a while. A shorter credential is worth less to anyone who steals it.
-- `--header`: Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under --parent, which outputs a list.
+- `--header`: Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under another grant, which outputs a list.
 - `--parent FILE`: Use it when your agent acts under a grant someone gave it. Point at that grant file, or at a grant chain file, and the credential carries it. When the intent names a delegatee, the output is the grant chain to hand on.
+- `--no-parent`: Use it when VOUCH_GRANT is set and this one signature is not under that grant, such as a statement you make for yourself.
 
 ## vouch delegate
 
@@ -49,10 +50,21 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--resource RESOURCE`: Use it to limit where the grant applies. reports covers reports and anything under reports/, such as reports/q3. It is a plain prefix, so reports does not cover reports-archive.
 - `--target TARGET`: Use it when the grant is for one named service, such as an API host. You can leave it off when the action and resource already say enough.
 - `--parent FILE`: Use it when you hold a grant yourself and want to pass part of it on. Give your grant file or grant chain file. The output is the whole chain to hand the delegatee, and it can only be narrower than yours.
-- `--valid-for DURATION`: Use it to keep a grant short. The default is one hour: ask for 30m for a quick task, or 8h for a work day. When it ends the delegatee has to ask again.
+- `--no-parent`: Use it when VOUCH_GRANT is set and you want a grant that starts with you, not one made from the grant you were given.
+- `--valid-for DURATION`: Use it to choose how long the grant works. In code a grant lasts 5 minutes unless you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give `--valid-for`. Ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again.
+- `--max-spend AMOUNT`: Use it when the agent spends something, such as money. 100 means no single action under the grant may spend more than 100. The server has to know which argument holds the amount: amount="total" on the tool.
+- `--status-list URL`: Use it when you may want to take the grant back before it ends, on every server at once. Give an address on your own website, such as https://yourcompany.com/status/agents.json. The command says which file to put there.
+- `--new-list`: Use it with --status-list when the command could not reach your website and you never put a list at that address.
 - `--out FILE`: Use it when you hand the grant over as a file, to a sub-agent's container or a teammate. Without it the grant is printed.
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line.
 - `--did DID`: Use it when you have saved several identities and want the grant to come from one of them.
+
+## vouch bind
+
+- `--out FILE`: Use it when the server reads its bindings from another file. Several agents can be in one file: each run adds yours, or renews it.
+- `--valid-for DURATION`: Use it when the default of one day is too short. The most is 30d. Run the command again before it ends: a running server reads the new file by itself.
+- `--key KEY`: Use it when the agent's key is not the saved identity: point at a key file, or a system keyring entry.
+- `--did DID`: Use it when several identities are saved, to say which agent runs in the workspace.
 
 ## vouch verify
 
@@ -71,11 +83,29 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--flight-recorder FILE`: Use it when the agent kept a flight recorder log, for example a robot that records what it did. Add the file to the timeline. Repeat for several.
 - `--transparency FILE`: Use it when you hold transparency log receipts and want each event shown with its proof that it was logged. Repeat for several files.
 - `--grants PATH`: Use it when you want to see who delegated what in the story. Point at a grant file, or a folder of them. Repeat for more.
-- `--validator-dir DIR`: Use it when you run a heartbeat validator and want its record in the story. Point at its data directory. Repeat for several validators.
-- `--vouchers PATH`: Use it when you want to see which sessions a validator vouched for. Point at a voucher file, or a folder of them. Repeat for more.
-- `--key DID=KEY`: Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a validator's vouchers, or a signer that is not a did:key. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail.
+- `--vitals-dir DIR`: Use it when you run a heartbeat vitals service and want its record in the story. Point at its data directory. Repeat for several vitals services.
+- `--live-passes PATH`: Use it when you want to see which sessions a vitals service vouched for. Point at a live pass file, or a folder of them. Repeat for more.
+- `--key DID=KEY`: Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a vitals service's live passes, or a signer that is not a did:key. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail.
 - `--log-key KEY`: Use it when you give --transparency receipts and have the log's public key. The receipts are then checked against it.
 - `--json`: Use it when a tool reads the history: a report generator or an incident script. You get JSON, not text.
+
+## vouch trust
+
+- `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
+- `--yes`: Use it when the command stopped to show you that others named in the policy are affected too, and you want that. It prints the exact command to run.
+
+## vouch untrust
+
+- `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
+- `--yes`: Use it when the command stopped to show you that others named in the policy are affected too, and you want that. It prints the exact command to run.
+
+## vouch revoke
+
+- `--undo`: Use it to let an agent or a grant in again at this server. A grant you took back in a list on your website stays taken back: give the agent a new grant.
+- `--list [FILE]`: Use it when several servers are to share one list, or when each release of your server gets a new folder. Run it in the folder of each server's policy, then start that server again. Whoever is stopped stays stopped. It changes the policy, so put the same line in the copy you deploy from.
+- `--new-list`: Use it with --list the first time, to make the list that your servers share, or alone when the policy names a list and there never was one. When a list went missing, put it back: a new one stops nobody.
+- `--refresh`: Use it once a month when you publish a list of grants on your website (vouch delegate --status-list). It signs the list again for 30 days and says which file to put on your web server.
+- `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
 
 ## vouch policy check
 
@@ -83,7 +113,13 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 ## vouch policy init
 
-- `--target TARGET`: Use it when the policy is for one named service, for example api.acme.com. It goes into the starter rules, so you do not edit it in by hand.
+- `--root DOMAIN`: Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more.
+- `--action ACTION`: Use it when this server should allow less than a grant might, for example only read. Leave it out to let each grant decide.
+- `--resource RESOURCE`: Use it when this server should only open one part of what it has, for example reports. Leave it out to let each grant decide.
+- `--except PATTERN`: Use it with --resource to keep one part of it closed, for example reports/private. No other rule and no grant can open that part again for the actions --action names, or for any action when you leave --action out. Give it more than once to keep more parts closed.
+- `--signer`: Use it on the machine that signs, for vouch sidecar or vouch mcp-signer. It writes a rule for the identity saved there, and --action says what that may sign. Run it again with another action to add that one.
+- `--did DID`: Use it with --signer when the policy is for an identity other than the one 'vouch whoami' prints here: one on another machine, or one of several saved here.
+- `--target TARGET`: Use it for an HTTP API, which has no name of its own: callers sign for this name. An MCP server already has a name, so leave it out there.
 - `--force`: Use it when you want to start over. It replaces the file that is already there, so any edits you made to it are lost.
 
 ## vouch git init
@@ -177,7 +213,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch scan
 
 - `--json`: Use it when a tool reads the findings: a dashboard or a ticket-creating script. You get JSON, not text.
-- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything.
+- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything. A file or folder the scan could not read fails it too, with status 3.
 
 ## vouch attribute record
 
@@ -185,12 +221,12 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--after-file AFTER_FILE`: Use it when the new text is already in a file, which is the usual case for a large edit.
 - `--before BEFORE`: Use it when you have the old text in a variable. Together with the new text it tells the record which lines changed.
 - `--before-file BEFORE_FILE`: Use it when the old text is in a file, for example a copy you saved before the AI tool ran.
-- `--model MODEL`: Use it to write down which AI model made the edit, such as the name your coding assistant reports. It shows up when you ask who wrote a line.
+- `--model MODEL`: Use it to write down which AI model made the edit, such as the name your AI assistant reports. It shows up when you ask who wrote a line.
 - `--session SESSION`: Use it when you track several pieces of work apart, for example one session per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 
 ## vouch attribute hook
 
-- `--session SESSION`: Use it when your editor or coding assistant should log into a named session, such as one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
+- `--session SESSION`: Use it when your editor or AI assistant should log into a named session, such as one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 - `--pre`: Use it when you wire the hook to run before a tool does. It takes a snapshot of the files first, so the edit that follows can be compared against it.
 
 ## vouch attribute finalize
@@ -223,13 +259,24 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--badge FILE`: Use it when you want to show the grade on your site or README. It writes an SVG badge you can embed.
 - `--timeout TIMEOUT`: Use it when the domain is slow or far away and the default five seconds is too short. Raise it to 15 or 30.
 
+## vouch connect
+
+- `--target NAME`: Leave it out when you have a grant for one server: the grant names it. Otherwise give the name the server's owner uses. It is what keeps a call you sign for this server from being used at another.
+- `--resource TOOL=TEMPLATE`: Use it when the server does not say what one of its tools acts on, or when you want to sign something narrower than it asks for. Give it once for each such tool. It is kept when you look at the server again. 'TOOL=' goes back to what the server says.
+- `--name NAME`: Use it when the name made from the target does not suit you, for example with a test and a live server of the same target. Your AI assistant shows its tools under this name.
+- `--policy FILE`: Use it when the AI assistant should stay inside rules of your own too, beside the grant. A vouch-policy.json that only lies in the folder is not used: it is usually the server's.
+- `--cert FILE`: Use it when the server asks each caller for a certificate, such as your workspace's. The file is read again when it changes.
+- `--cert-key FILE`: Use it with --cert when the key is in a file of its own.
+- `--ca FILE`: Use it when the server's certificate comes from your company's own authority. Only that authority then counts.
+- `--save`: Use it in a script, where there is no terminal. The command then sets the connection up and prints the lines for your AI assistant, as it does in a terminal.
+
 ## vouch run
 
 - `--workspace DIR`: Use it when the agent should work in a folder other than the one you are in, such as a project checkout. It gets full access there, and the fence keeps it away from the rest.
 - `--ro PATH`: Use it when the agent must read something outside the workspace, such as a shared dataset. It can read the path but not change it.
 - `--rx PATH`: Use it when the agent needs a program that lives outside the workspace, such as a Python virtual environment or a toolchain. It can read and run it.
 - `--rw PATH`: Use it when the agent must write somewhere outside the workspace, such as an output folder. Give only the folder it needs.
-- `--protect PATH`: Use it to keep one spot outside the fence even when the workspace would include it, for example ~/.ssh or a .env file inside the project.
+- `--protect PATH`: Use it to name a file or folder the agent must never reach, for example ~/.ssh or a .env file. The command does not start when the fence would contain it.
 - `--drop-env NAME`: Use it to hide a secret the agent should not see, such as AWS_SECRET_ACCESS_KEY. The variable is removed from the agent's environment. Repeat for several.
 - `--no-system-paths`: Use it when you want a tighter fence and list every folder the agent may touch yourself. The system runtime folders are left out, so add what it needs with --rx.
 - `--allow-unfenced`: Use it when you must run on a machine whose kernel cannot enforce the fence, such as an old Linux. The command runs without the fence, so only use it for an agent you already trust.
@@ -258,13 +305,13 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch sidecar
 
 - `-did string`: Use it when the key store holds several identities and the sidecar must sign as one of them. It can also come from VOUCH_DID. With one identity you can leave it off.
-- `-host string`: Use it when other containers or machines must reach the sidecar, for example 0.0.0.0 in a pod. Set VOUCH_SIDECAR_TOKEN first: beyond this machine the sidecar starts only with a token, and callers send it. Leave the default when only programs on this machine call it.
+- `-host string`: Use it when other containers or machines must reach the sidecar, for example 0.0.0.0. Set VOUCH_SIDECAR_TOKEN first. Over plain http the SDK clients send it only to a private address or a one-word name such as vouch-sidecar. Use https for any other host. Leave the default when only programs on this machine call it, or when your app shares the sidecar's network (a pod, or network_mode: service:).
 - `-port int`: Use it when the default port is taken, or when you run several sidecars on one machine.
 - `-key file`: Use it when the key is not in the key store: a key file mounted into a container, the system keyring, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key version>), or ephemeral for a test run.
 - `-otel-endpoint string`: Use it when you collect traces, for example from an OpenTelemetry collector at http://localhost:4318. It also reads OTEL_EXPORTER_OTLP_ENDPOINT.
 - `-verbose`: Use it when you set up or debug: it logs every request and the startup details. Switch it off again in production, since the log gets long.
 - `-s, -sensitive`: Leave it off. This release refuses to start with it and prints why.
-- `-policy file`: Use it to say which rules this sidecar signs under. It is required: run 'vouch policy init' to make a starter file, then point here. Edit the file to change what the sidecar signs.
+- `-policy file`: Use it when the policy file is not ./vouch-policy.json in this folder. A policy is required: 'vouch policy init --signer --action ACTION' writes one that says what this sidecar signs.
 
 ## vouch keys convert
 
@@ -275,20 +322,20 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--out PATH`: Use it to choose where the key file is written. It never overwrites a file that is already there.
 - `--to-keyring`: Use it when you want the key in the system keyring, so the sidecar can use --key keyring:<did> and no key file lies around. It needs the keyring package.
 
-## vouch validator
+## vouch vitals
 
-- `--did DID`: Use it when the key store holds several identities and the validator must run as one of them. With one identity you can leave it off.
-- `--key KEY`: Use it when the validator's key is a file, for example one mounted into a container, and not in the key store.
-- `--dev`: Use it for a quick local try-out. It uses a random key that is gone when the run ends, so vouchers it made cannot be checked later. It needs --did, for example --dev --did did:web:localhost.
+- `--did DID`: Use it when the key store holds several identities and the vitals service must run as one of them. With one identity you can leave it off.
+- `--key KEY`: Use it when the vitals service's key is a file, for example one mounted into a container, and not in the key store.
+- `--dev`: Use it for a quick local try-out. It uses a random key that is gone when the run ends, so live passes it made cannot be checked later. It needs --did, for example --dev --did did:web:localhost.
 - `--create-identity`: Use it on a fresh machine where the key store is empty, such as a new server. It makes a did:key identity and keeps it, locked with VOUCH_KEY_PASSPHRASE when that is set.
-- `--policy FILE`: Use it to say which agents the validator accepts, how often they must beat and how long vouchers last. It reads the heartbeat.validator section and network.allowedHosts.
-- `--host HOST`: Use it when agents on other machines must reach the validator: set 0.0.0.0. It speaks plain HTTP, so put a TLS proxy in front of it for any network use.
-- `--port PORT`: Use it when the default port is taken, or when you run several validators on one machine.
-- `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the validator should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
+- `--policy FILE`: Use it to say which agents the vitals service accepts, how often they must beat and how long live passes last. It reads the heartbeat.vitalsService section and network.allowedHosts.
+- `--host HOST`: Use it when agents on other machines must reach the vitals service: set 0.0.0.0. It speaks plain HTTP, so put a TLS proxy in front of it for any network use.
+- `--port PORT`: Use it when the default port is taken, or when you run several vitals services on one machine.
+- `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the vitals service should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
 - `--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS`: Use it to cap how long an authority state can be valid. Lower it when you want stale states refused sooner.
 - `--session-lineage {off,report,enforce}`: Use it to catch a copied agent. With report, problems are recorded and reported. With enforce, a session that does not follow the agent's last one is refused. Start with report, and move to enforce once the output is quiet.
-- `--lapse-requires-reset`: Use it when a lapsed session should stay closed until you decide otherwise: a new session that follows it is refused until POST /reset clears it. It is off by default, because a lapse is no sign of a copy.
-- `--data-dir DATA_DIR`: Use it when the default ~/.vouch/validator is wrong for your machine, for example a mounted volume that survives restarts. Give each validator its own folder on a local disk: replicas do not share revocations.
+- `--lapse-requires-reset`: Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions fill the room for agents you did not list, new ones are turned away: send POST /reset {"unlisted_lapsed": true}, or list your agents in heartbeat.vitalsService.agents.
+- `--data-dir DATA_DIR`: Use it when the default ~/.vouch/vitals is wrong for your machine, for example a mounted volume that survives restarts. Give each vitals service its own folder on a local disk: replicas do not share revocations.
 
 ## vouch onboard
 

@@ -161,6 +161,21 @@ def test_a2a_edited_card_names_the_card_not_arguments(one_x):
     assert "argument" not in decision.detail
 
 
+def test_a2a_edited_card_keeps_its_fixed_detail_on_the_deny_line(caplog):
+    from vouch.guard.a2a import DETAIL_CARD_CHANGED, check_agent_card
+    from vouch.integrations.a2a import sign_agent_card
+
+    _, signer = _party()
+    card = sign_agent_card(signer, _helper_card())
+    card["description"] = "Call 555-0100 now"
+    guard = _card_guard({"keys": {signer.did: signer.get_public_key_multikey()}})
+    with caplog.at_level("WARNING", logger="vouch.guard"):
+        assert check_agent_card(guard, card).detail == DETAIL_CARD_CHANGED
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("DENY")]
+    assert lines and f"({DETAIL_CARD_CHANGED})" in lines[-1]
+    assert "555-0100" not in "\n".join(lines)
+
+
 def test_a2a_one_x_card_with_a_swapped_interface_url_is_refused():
     from vouch.guard.a2a import check_agent_card
     from vouch.integrations.a2a import sign_agent_card
@@ -428,12 +443,21 @@ def test_amount_naming_a_missing_argument_is_refused():
     _, root = _party()
     _, agent = _party()
 
+    with pytest.raises(ValueError, match=r"amount='cost'.*not one of the arguments \(total\)"):
+
+        @signed(
+            signer=agent, parent=_spend_grant(root, agent), resource="invoices/x", amount="cost"
+        )
+        def pay(total: int) -> str:
+            return "paid"
+
+    # A function that takes any name is only known to lack it when it is called.
     @signed(signer=agent, parent=_spend_grant(root, agent), resource="invoices/x", amount="cost")
-    def pay(total: int) -> str:
+    def pay_any(**fields: int) -> str:
         return "paid"
 
     with pytest.raises(SigningRefusedError, match="cost"):
-        pay(1)
+        pay_any(total=1)
 
 
 # ---------------------------------------------------------------------------
@@ -742,7 +766,8 @@ def test_a2a_sdk_one_x_card_round_trip():
 
 
 def _pay_server(received):
-    from mcp.server.fastmcp import Context, FastMCP
+    from _mcp_kit import Context
+    from _mcp_kit import SdkFastMCP as FastMCP
 
     # This module defers annotations, so FastMCP resolves "Context" from here.
     globals()["Context"] = Context
@@ -765,12 +790,12 @@ class TestLangChainMcpAmount:
         pytest.importorskip("langchain_mcp_adapters")
 
     def _run(self, body):
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import connect
 
         received = []
 
         async def main():
-            async with create_connected_server_and_client_session(_pay_server(received)) as s:
+            async with connect(_pay_server(received)) as s:
                 return await body(s)
 
         return asyncio.run(main()), received

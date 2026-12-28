@@ -4,27 +4,27 @@ Session lineage for the Heartbeat Protocol (Specification §11.10).
 An agent's heartbeat sessions form a chain. The first heartbeat of a session
 (its opening, `interval_index` 0) names the session it follows in its signed
 body: `"predecessor": {"session": "<previous session id>"}`, or
-`"predecessor": "genesis"` for the agent's first session. A validator keeps
+`"predecessor": "genesis"` for the agent's first session. A vitals service keeps
 one chain head per agent DID: the session it accepted an opening for last.
 
-- A validator that has never seen the DID takes any predecessor (first use)
+- A vitals service that has never seen the DID takes any predecessor (first use)
   and records it.
 - An opening for the head's own session is a resend, never a conflict.
 - An opening that names the head starts the next session. A live head is
   then superseded: its session is refused from now on (`session_superseded`).
   A lapsed head may be followed too (lapse is no evidence of a copy), unless
-  the validator asks for an operator's reset first (`lapse_requires_reset`).
+  the vitals service asks for an operator's reset first (`lapse_requires_reset`).
 - An opening that names anything else, "genesis" included, is refused
   (`predecessor_mismatch`), unless it carries the earlier openings
   (`lineage`, up to 4, outside the signed body: each is signed on its own)
-  that link the head to it. A validator that missed some sessions (it failed
+  that link the head to it. A vitals service that missed some sessions (it failed
   over, or lagged) catches up that way. The refusal carries the head and
   its signed opening (`lineage_head`), so an agent can tell its own head
   from another key holder's, and an agent that lost its lineage file can
   follow it.
 - Two openings with the same subject, the same key and the same predecessor
   session but different session ids prove the key is held twice. The
-  validator freezes the DID for that key (`agent_frozen`) and keeps both
+  vitals service freezes the DID for that key (`agent_frozen`) and keeps both
   openings as an equivocation proof that anyone can check with
   `verify_equivocation_proof`. Two openings that both name "genesis" are
   never a proof: an honest agent that starts again without its lineage file
@@ -42,11 +42,11 @@ refusing anything, and takes openings without a predecessor; `enforce`
 refuses as described and asks every new session for a predecessor
 (`lineage_required`).
 
-Limits: heads are per validator, so a copy that uses other validators is not
-seen here (vouchers carry `sessionId` so verifiers can spot overlapping
+Limits: heads are per vitals service, so a copy that uses other vitals services is not
+seen here (live_passes carry `sessionId` so verifiers can spot overlapping
 sessions). `GET /equivocations/{did}` publishes the signed heartbeats of the
 proof. Set `require_audience` so an opening cannot be replayed to another
-validator.
+vitals service.
 """
 
 from __future__ import annotations
@@ -58,6 +58,8 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from vouch import _forksafe
 
 GENESIS = "genesis"
 MAX_LINEAGE_LINKS = 4
@@ -90,7 +92,7 @@ SIDECAR_FIELDS = ("authorityState", "lineage")
 # DIDs are skipped first and never count).
 MAX_PROOFS_CHECKED = 16
 
-# Caps of the validator's lineage records.
+# Caps of the vitals service's lineage records.
 DEFAULT_MAX_HEADS = 20_000
 # Opening text kept for agents that are not listed, all together. Past it,
 # the least recently used unlisted heads are let go (a lineage reset for
@@ -236,7 +238,7 @@ def proof_applies_to(proofs: Any, did: str, public_key: Any) -> Optional[Dict[st
 
 
 # ---------------------------------------------------------------------------
-# Validator side
+# Vitals service side
 # ---------------------------------------------------------------------------
 
 
@@ -323,21 +325,26 @@ def _opening_bytes(record: Any) -> int:
 
 
 class LineageRegistry:
-    """A validator's lineage records: chain heads, successions, freezes with
+    """A vitals service's lineage records: chain heads, successions, freezes with
     their proofs, and the authority records of authority state by reference.
 
-    Memory only, or kept in a journal file (`path`, in the validator's data
-    directory) written and fsynced before the validator answers. A line torn
+    Memory only, or kept in a journal file (`path`, in the vitals service's data
+    directory) written and fsynced before the vitals service answers. A line torn
     by a crash at the end of the journal is cut off at the next start; a
-    damaged line anywhere else stops the validator from starting
+    damaged line anywhere else stops the vitals service from starting
     (`LineageError`), so no record is silently lost. Compaction writes a copy
     of the records to a new file off the request path and swaps it in.
 
-    Heads of agents in `exempt` (the validator's listed agents) are never let
+    Heads of agents in `exempt` (the vitals service's listed agents) are never let
     go; heads of other agents are kept in a least-recently-used set of at
     most `max_heads`, whose opening text takes at most `max_unlisted_bytes`
     in all, and letting one go is a lineage reset for that agent (its next
-    session is a first use). For an agent that is not listed, only the
+    session is a first use). A HeartbeatVitals with `lapse_requires_reset`
+    in enforce mode keeps every head it could still have to refuse a
+    successor for (`keep_heads_of`): only a head whose session is still
+    beating is let go. When none can go, `room_for` says so, and that
+    vitals service refuses a new agent that is not listed instead. For an agent
+    that is not listed, only the
     opening of its last succession keeps its text. Freezes never run out: a
     freeze holds for each key proven to be held twice; those of agents not in
     `exempt` share at most `max_unlisted_freezes` places (the oldest goes
@@ -372,8 +379,61 @@ class LineageRegistry:
         # which go into the new file too.
         self._compacting: Optional[List[str]] = None
         self._compactor: Optional[threading.Thread] = None
+        # Set by HeartbeatVitals that keep lapses until a reset: a head
+        # any of them keeps (`keep(did, head)` is true) is never let go.
+        self._keep_head: List[Callable[[str, Dict[str, Any]], bool]] = []
         if path is not None:
             self._load()
+
+    def keep_heads_of(self, keep: Callable[[str, Dict[str, Any]], bool]) -> None:
+        """Never let go of a head `keep(did, head)` is true for. Each call
+        adds one more rule, and a rule is never taken away, so vitals services
+        that share this registry keep every head any of them needs."""
+        with self._lock:
+            if keep not in self._keep_head:
+                self._keep_head.append(keep)
+
+    def _kept_locked(self, did: str) -> bool:
+        head = self._heads.get(did)
+        return head is not None and any(keep(did, dict(head)) for keep in self._keep_head)
+
+    def room_for(self, did: str, opening: Optional[Dict[str, Any]] = None) -> bool:
+        """Whether a head for `did` fits under the caps, letting go only of
+        heads no rule keeps. Always true for a listed agent or one with a
+        head already."""
+        with self._lock:
+            if did in self._exempt or did in self._heads:
+                return True
+            text = opening_text(opening) if opening is not None else None
+            return self._evict_plan(did, len(text or ""))[1]
+
+    def touch_head(self, did: str, session_id: str, seen: str) -> None:
+        """Record that `did`'s head session `session_id` was still beating at
+        `seen` (ISO text), so a restart knows it was alive then."""
+        with self._lock:
+            head = self._heads.get(did)
+            if head is None or head.get("session") != session_id:
+                return
+            self._write([{"op": "head", "did": did, "entry": dict(head, seen=seen)}])
+
+    def unlisted_heads(self) -> List[Tuple[str, Dict[str, Any]]]:
+        """The heads of agents not in `exempt`, as (did, head) pairs."""
+        with self._lock:
+            return [(d, dict(h)) for d, h in self._heads.items() if d not in self._exempt]
+
+    def lists(self, did: str) -> bool:
+        """Whether `did` is one of this registry's listed agents (`exempt`)."""
+        return did in self._exempt
+
+    def drop_head(self, did: str, session_id: str) -> bool:
+        """The operator's reset of `did`'s head when it is `session_id`: the
+        agent's next session is then a first use. Returns True when it was."""
+        with self._lock:
+            head = self._heads.get(did)
+            if head is None or head.get("session") != session_id:
+                return False
+            self._write([{"op": "drop_head", "did": did}])
+            return True
 
     # -- persistence -------------------------------------------------------
 
@@ -582,7 +642,7 @@ class LineageRegistry:
         head_state: Callable[[str], Optional[str]],
         lapse_requires_reset: bool = False,
     ) -> LineageDecision:
-        """The lineage verdict for the first heartbeat this validator sees of
+        """The lineage verdict for the first heartbeat this vitals service sees of
         session `session_id`. `opening` is the heartbeat when it is an opening
         (it carries `predecessor`), else None. `head_state(session)` says
         whether a session is "lapsed", "broken", "superseded" or live (None).
@@ -598,7 +658,7 @@ class LineageRegistry:
             head = self._heads.get(did)
             pk = predecessor_key(predecessor) if predecessor is not None else None
             if pk is None and links and key is not None:
-                # A later heartbeat of a session whose opening this validator
+                # A later heartbeat of a session whose opening this vitals service
                 # missed, sent with that opening beside it.
                 for link in links[: MAX_LINEAGE_LINKS + 1]:
                     parsed = _checked_link(link, did, key)
@@ -706,8 +766,11 @@ class LineageRegistry:
                 return path
         return None
 
-    def apply(self, did: str, key: Optional[str], decision: LineageDecision) -> None:
-        """Record an accepted decision (written before the answer)."""
+    def apply(
+        self, did: str, key: Optional[str], decision: LineageDecision, at: Optional[str] = None
+    ) -> None:
+        """Record an accepted decision (written before the answer). `at`, when
+        given, is kept with a new head as the time its session started."""
         with self._lock:
             entries: List[Dict[str, Any]] = []
             for pred, session, text in decision.successions:
@@ -721,32 +784,37 @@ class LineageRegistry:
                 )
             if decision.new_head is not None:
                 session, text = decision.new_head
-                entries.append(
-                    {
-                        "op": "head",
-                        "did": did,
-                        "entry": {"session": session, "key": key, "opening": text},
-                    }
-                )
+                record: Dict[str, Any] = {"session": session, "key": key, "opening": text}
+                if at is not None:
+                    record["at"] = at
+                entries.append({"op": "head", "did": did, "entry": record})
             adding = sum(len(e["entry"]["opening"] or "") for e in entries)
             entries.extend(self._evict_heads(did, adding))
             self._write(entries)
 
     def _evict_heads(self, adding: str, adding_bytes: int = 0) -> List[Dict[str, Any]]:
-        unlisted = [d for d in self._heads if d not in self._exempt and d != adding]
+        return self._evict_plan(adding, adding_bytes)[0]
+
+    def _evict_plan(self, adding: str, adding_bytes: int = 0) -> Tuple[List[Dict[str, Any]], bool]:
+        """The least recently used unlisted heads to let go while over a cap,
+        and whether that brings the heads under the caps. A head a
+        `keep_heads_of` rule keeps is skipped."""
         over = len([d for d in self._heads if d not in self._exempt]) + (
             0 if adding in self._heads or adding in self._exempt else 1
         )
         held = sum(self._bytes.values())
         if adding not in self._exempt:
             held += adding_bytes
-        out = []
-        while (over > self._max_heads or held > self._max_unlisted_bytes) and unlisted:
-            gone = unlisted.pop(0)
-            out.append({"op": "drop_head", "did": gone})
+        out: List[Dict[str, Any]] = []
+        for did in list(self._heads):
+            if not (over > self._max_heads or held > self._max_unlisted_bytes):
+                break
+            if did in self._exempt or did == adding or self._kept_locked(did):
+                continue
+            out.append({"op": "drop_head", "did": did})
             over -= 1
-            held -= self._bytes.get(gone, 0)
-        return out
+            held -= self._bytes.get(did, 0)
+        return out, not (over > self._max_heads or held > self._max_unlisted_bytes)
 
     def freeze(self, did: str, key: Optional[str], proof: Dict[str, Any]) -> None:
         """Freeze `did` for `key` with its proof. Never runs out. Another key
@@ -841,11 +909,16 @@ def _fsync_dir(path: str) -> None:
         os.close(dir_fd)
 
 
-def _checked_link(link: Any, did: str, key: str) -> Optional[Tuple[str, str, Optional[str]]]:
+def _checked_link(
+    link: Any, did: str, key: str, *, any_name: bool = False
+) -> Optional[Tuple[str, str, Optional[str]]]:
     """(predecessor key, session id, text) of a lineage link that is a
-    well-formed opening of `did` signed with `key`, else None."""
+    well-formed opening of `did` signed with `key`, else None. The proof names
+    the key the way it is published, as a vitals service asks of a heartbeat. With
+    `any_name`, any name under `did` will do: an agent reads what a vitals service
+    shows it that way, since only its key can have signed it."""
     from vouch.crypto import data_integrity
-    from vouch.heartbeat.session import HeartbeatError, HeartbeatRequest
+    from vouch.heartbeat.session import HeartbeatError, HeartbeatRequest, _first_heartbeat_problem
     from vouch.crypto.multikey import decode
 
     if not isinstance(link, dict):
@@ -861,8 +934,16 @@ def _checked_link(link: Any, did: str, key: str) -> Optional[Tuple[str, str, Opt
     if request.subject_did != did or request.predecessor is None:
         return None
     signature = signed.get("proof")
-    method = signature.get("verificationMethod") if isinstance(signature, dict) else None
-    if not isinstance(method, str) or method.split("#", 1)[0] != did:
+    if not isinstance(signature, dict):
+        return None
+    if any_name:
+        method = signature.get("verificationMethod")
+        if not isinstance(method, str) or method.split("#", 1)[0] != did:
+            return None
+    # The vitals service's own rule: a proof for assertionMethod naming the agent.
+    elif _first_heartbeat_problem(request) is not None or not data_integrity._proof_bound_to_issuer(
+        signature, did
+    ):
         return None
     try:
         from vouch.crypto.ed25519_check import public_key_from_bytes
@@ -891,7 +972,7 @@ class AgentLineageStore:
     """An agent's lineage on disk, one file per DID, held under a lock.
 
     The file keeps the agent's chain head (the session it opened last), the
-    opening it sent for it and whether a validator confirmed it, the last
+    opening it sent for it and whether a vitals service confirmed it, the last
     few openings (sent along as `lineage`), and the digests of the openings
     it signed (to tell its own openings in an equivocation proof from
     another key holder's). It is written and fsynced before an opening is
@@ -902,8 +983,11 @@ class AgentLineageStore:
     agent's key is made: the file then records that the agent starts at
     "genesis". Without it, a missing file means the agent's history is not
     known here (the file was lost, or never kept): its next session names no
-    predecessor, and the scheduler follows the chain head a validator
+    predecessor, and the scheduler follows the chain head a vitals service
     answers with.
+
+    A store belongs to the process that opened it. A forked copy of that
+    process holds no lock and cannot write: it opens a store of its own.
     """
 
     def __init__(self, did: str, directory: Optional[str] = None, *, create: bool = False) -> None:
@@ -912,6 +996,7 @@ class AgentLineageStore:
         from vouch.keys import _try_lock
 
         self.did = did
+        self._process = _forksafe.process_mark()
         self.directory = directory or default_lineage_dir()
         os.makedirs(self.directory, mode=0o700, exist_ok=True)
         name = hashlib.sha256(did.encode("utf-8")).hexdigest()[:32]
@@ -930,6 +1015,25 @@ class AgentLineageStore:
             # A new key: its first session follows "genesis".
             self.data["genesis"] = True
             self._save()
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
+        """In a forked copy: let go of the copied lock file, without the
+        unlock call that would also unlock it for the first process."""
+        fd, self._lock_fd = self._lock_fd, None  # type: ignore[assignment]
+        if fd is not None:
+            os.close(fd)
+
+    def _in_a_copy(self) -> bool:
+        return _forksafe.process_mark() != self._process
+
+    def _check_process(self) -> None:
+        if self._in_a_copy():
+            raise LineageError(
+                "this process is a copy (a fork) of the one that opened this lineage store, "
+                "and two processes cannot share one history. Open a new AgentLineageStore in "
+                "this process, once the first process has closed its own"
+            )
 
     def _read(self) -> Dict[str, Any]:
         try:
@@ -956,6 +1060,7 @@ class AgentLineageStore:
         return bool(self.data.get("genesis")) and self.data.get("head") is None
 
     def _save(self) -> None:
+        self._check_process()
         temp = self.path + ".tmp"
         data = {k: v for k, v in self.data.items() if k != "exists"}
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -973,7 +1078,7 @@ class AgentLineageStore:
 
     @property
     def pending(self) -> Optional[Dict[str, Any]]:
-        """The last opening sent, when no validator confirmed it yet."""
+        """The last opening sent, when no vitals service confirmed it yet."""
         pending = self.data.get("pending")
         return dict(pending) if isinstance(pending, dict) else None
 
@@ -987,6 +1092,7 @@ class AgentLineageStore:
 
     def record_opening(self, session_id: str, opening: Dict[str, Any], digest: str) -> None:
         """Write the new head and its opening (unconfirmed) before sending."""
+        self._check_process()
         stripped = strip_sidecars(opening)
         openings = [o for o in self.openings if o.get("session_id") != session_id]
         openings.append(stripped)
@@ -1000,9 +1106,10 @@ class AgentLineageStore:
         self._save()
 
     def confirm(self, session_id: str) -> None:
-        """A validator accepted the opening of `session_id`."""
+        """A vitals service accepted the opening of `session_id`."""
         pending = self.data.get("pending")
         if isinstance(pending, dict) and pending.get("session_id") == session_id:
+            self._check_process()
             self.data["pending"] = None
             self._save()
 
@@ -1011,7 +1118,8 @@ class AgentLineageStore:
 
         if self._lock_fd is not None:
             try:
-                _unlock(self._lock_fd)
+                if not self._in_a_copy():
+                    _unlock(self._lock_fd)
             finally:
                 os.close(self._lock_fd)
                 self._lock_fd = None  # type: ignore[assignment]
@@ -1052,7 +1160,7 @@ def freeze_verdict(proof: Any, did: str, public_key: Any, own_digests: List[str]
 
 
 def foreign_head_opening(head: Any, did: str, public_key: Any, own_digests: List[str]) -> bool:
-    """True when a validator's chain head (`{"session", "opening"}` from a
+    """True when a vitals service's chain head (`{"session", "opening"}` from a
     `predecessor_mismatch` answer) is an opening signed with this agent's key
     that this agent never signed: only another holder of the key can have
     made it. False when it cannot be shown (no opening, another key, or no
@@ -1063,7 +1171,7 @@ def foreign_head_opening(head: Any, did: str, public_key: Any, own_digests: List
     if not isinstance(opening, dict):
         return False
     key = key_fingerprint(_coerce_key(public_key))
-    if key is None or _checked_link(opening, did, key) is None:
+    if key is None or _checked_link(opening, did, key, any_name=True) is None:
         return False
     digest = opening_digest(opening)
     return digest is not None and digest not in set(own_digests)

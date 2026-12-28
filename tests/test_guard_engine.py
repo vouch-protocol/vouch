@@ -87,14 +87,14 @@ def test_a_tier_that_checks_authority_needs_an_authority_source():
         Guard(p)
 
 
-def test_a_tier_that_requires_a_session_needs_trusted_validators():
+def test_a_tier_that_requires_a_session_needs_trusted_vitals():
     did, _ = identity()
     p = policy(
         {"issuers": [did]},
         [allow_all()],
         freshness={"tiers": {"critical": {"requireSession": True}}},
     )
-    with pytest.raises(PolicyError, match="trustedValidators"):
+    with pytest.raises(PolicyError, match="vitals"):
         Guard(p)
 
 
@@ -130,14 +130,25 @@ def test_every_guard_shares_the_process_replay_store_by_default():
     [
         (None, ("no credential", None)),
         ("", ("no credential", None)),
-        ("not json", ("no credential", "not valid JSON")),
-        ("[1, 2]", ("no credential", "credential must be a JSON object")),
-        ("[" * 200 + "]" * 200, ("no credential", "nested too deeply")),
-        (0, ("no credential", "credential must be a JSON object")),
-        (False, ("no credential", "credential must be a JSON object")),
-        ([], ("no credential", "credential must be a JSON object")),
+        ("not json", ("credential not readable", "not valid JSON")),
+        ("[1, 2]", ("credential not readable", "credential must be a JSON object")),
+        ("[" * 200 + "]" * 200, ("credential not readable", "nested too deeply")),
+        (0, ("credential not readable", "credential must be a JSON object")),
+        (False, ("credential not readable", "credential must be a JSON object")),
+        ([], ("credential not readable", "credential must be a JSON object")),
         ({}, ("credential did not verify", "no issuer")),
         ('{"issuer": 7}', ("credential did not verify", "no issuer")),
+        ('{"issuer": ["did:key:z6Mk"]}', ("credential did not verify", "no issuer")),
+        # The same limits and the same words in Python, TypeScript and Go.
+        ('{"a":' * 64 + "1" + "}" * 64, ("credential did not verify", "no issuer")),
+        ('{"a":' * 65 + "1" + "}" * 65, ("credential not readable", "nested too deeply")),
+        ('{"issuer": NaN}', ("credential not readable", "not valid JSON")),
+        ('{"a": -Infinity}', ("credential not readable", "not valid JSON")),
+        ('{"a": 1e400}', ("credential not readable", "not valid JSON")),
+        ('{"a": 1' + "0" * 400 + "}", ("credential not readable", "not valid JSON")),
+        ('{"a": 1' + "0" * 5000 + "}", ("credential not readable", "not valid JSON")),
+        ({"a": float("inf")}, ("credential not readable", "credential must be a JSON object")),
+        ({"a": object()}, ("credential not readable", "credential must be a JSON object")),
     ],
 )
 def test_unreadable_credentials_get_fixed_details(raw, expected):
@@ -152,8 +163,12 @@ def test_a_credential_over_the_size_cap_is_refused_before_parsing():
     g = guard({"issuers": [did]}, credential={"maxBytes": 1024})
     padded = signer.sign({"action": "read_events", "target": TARGET, "resource": "calendar/work"})
     padded["padding"] = "x" * 2000
-    decision = g.check(json.dumps(padded), call())
-    assert (decision.reason, decision.detail) == ("no credential", "credential too large")
+    for sent in (json.dumps(padded), padded):  # as text, and as the object itself
+        decision = g.check(sent, call())
+        assert (decision.reason, decision.detail) == (
+            "credential not readable",
+            "credential too large",
+        )
 
 
 def test_deeply_nested_dict_credentials_are_refused_cleanly():
@@ -164,7 +179,7 @@ def test_deeply_nested_dict_credentials_are_refused_cleanly():
         node["a"] = {}
         node = node["a"]
     decision = guard({"issuers": [did]}).check(deep, call())
-    assert (decision.reason, decision.detail) == ("no credential", "nested too deeply")
+    assert (decision.reason, decision.detail) == ("credential not readable", "nested too deeply")
 
 
 # ---------------------------------------------------------------------------
@@ -177,7 +192,10 @@ def test_an_untrusted_issuer_is_refused_with_its_did_and_nothing_fetched():
     stranger_did, stranger = identity()
     g = w.guard()
     decision = g.check(signed(stranger), call())
-    assert (decision.reason, decision.detail) == ("untrusted issuer", stranger_did)
+    assert (decision.reason, decision.detail) == (
+        "untrusted issuer",
+        f"{stranger_did}, with no grant from a trusted root",
+    )
     assert w.fetches == 0
 
 
@@ -226,6 +244,8 @@ def test_a_pinned_did_web_is_never_fetched(monkeypatch):
 def test_allow_any_issuer_accepts_a_fresh_did_key():
     did, signer = identity()
     assert guard({"allowAnyIssuer": True}).check(signed(signer), call()).allowed
+    listed = guard({"allowAnyIssuer": True, "issuers": ["did:web:other.example"]})
+    assert listed.check(signed(signer), call()).allowed
 
 
 # ---------------------------------------------------------------------------
@@ -595,6 +615,265 @@ def test_fetch_hosts_refuse_a_did_web_elsewhere_before_fetching(monkeypatch):
     assert decision.reason == "credential did not verify"
 
 
+def _did_web_document(did, signer):
+    from vouch.did import web as did_web
+
+    return did_web.DIDDocument.from_json(
+        {
+            "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+            "id": did,
+            "verificationMethod": [
+                {
+                    "id": did + "#key-1",
+                    "type": "Multikey",
+                    "controller": did,
+                    "publicKeyMultibase": signer.get_public_key_multikey(),
+                }
+            ],
+            "assertionMethod": [did + "#key-1"],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "domain", ["attacker.acme.com", "acme.com%3A8443", "deep.attacker.acme.com"]
+)
+def test_fetch_hosts_names_hosts_exactly_not_their_parent_domain(monkeypatch, domain):
+    from vouch.did import web as did_web
+
+    def no_fetch(*a, **k):
+        raise AssertionError("fetched a host outside fetchHosts")
+
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", no_fetch)
+    g = guard({"allowAnyIssuer": True}, network={"fetchHosts": ["acme.com"]})
+    _, signer = identity(domain)
+    decision = g.check(signed(signer), call())
+    assert (decision.reason, decision.note) == (
+        "credential did not verify",
+        "host not in fetchHosts",
+    )
+
+
+def test_fetch_hosts_accepts_a_listed_subdomain_and_a_listed_port(monkeypatch):
+    from vouch.did import web as did_web
+
+    signers = {}
+    monkeypatch.setattr(
+        did_web,
+        "resolve_did_web_sync",
+        lambda did, *a, **k: _did_web_document(did, signers[did]),
+    )
+    for domain, listed in (
+        ("auth.acme.com", "auth.acme.com"),
+        ("acme.com%3A8443", "acme.com:8443"),
+    ):
+        did, signer = identity(domain)
+        signers[did] = signer
+        g = guard({"allowAnyIssuer": True}, network={"fetchHosts": [listed]})
+        assert g.check(signed(signer), call()).allowed, domain
+
+
+HTTPS_ONLY = "a status list URL is https with no user name or password"
+NOT_LISTED = "the status list host is not in network.fetchHosts"
+NO_AGE = "the status list has no validFrom, so its age is not known"
+
+
+def _asked_for_the_list_at(url, network=None, note=None):
+    """What a guard whose policy lists status.acme.com asked for."""
+    asked = []
+
+    def fetch(u):
+        asked.append(u)
+        return {}
+
+    did, signer = identity()
+    g = guard(
+        {"issuers": [did]},
+        status_fetch=fetch,
+        network={"fetchHosts": ["status.acme.com"]} if network is None else network,
+        checks={"revocation": True},
+    )
+    entry = {
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "3",
+        "statusListCredential": url,
+    }
+    decision = g.check(signed(signer, credential_status=entry), call())
+    assert decision.reason == "revocation status unavailable"
+    # The log says why; the caller is not told.
+    assert decision.note == (NO_AGE if asked else note)
+    assert decision.detail is None
+    return asked
+
+
+@pytest.mark.parametrize(
+    "url", ["https://status.acme.com:8443/list", "https://x.status.acme.com/list"]
+)
+def test_a_status_list_on_an_unlisted_port_is_not_fetched(url):
+    assert _asked_for_the_list_at(url, note=NOT_LISTED) == []
+    listed = "https://status.acme.com/list"
+    assert _asked_for_the_list_at(listed) == [listed]
+
+
+def _sealed_call(signer, executed, deposited_at, escrow):
+    """A call credential carrying its justification block and, with
+    ``deposited_at``, the escrow's receipt for it."""
+    from vouch.profiles.reasoning import (
+        build_justification,
+        justification_digest,
+        sign_reasoned_action,
+    )
+    from vouch.crypto import data_integrity
+
+    intent = {"action": "read_events", "target": TARGET, "resource": "calendar/work"}
+    justification = build_justification(
+        intent, [{"type": "note", "text": "the user asked"}], commitment_level=4
+    )
+    receipt = None
+    if deposited_at is not None:
+        receipt = escrow.deposit(
+            agent_did=signer.get_did(),
+            committed_digest=justification_digest(justification),
+            deposited_at=deposited_at,
+        )
+    reasoned = sign_reasoned_action(
+        signer,
+        intent=intent,
+        justification=justification,
+        escrow_receipt=receipt,
+        valid_from=executed,
+        sealed_at=deposited_at,
+    )
+    credential = signer.sign(intent, valid_from=executed, valid_seconds=300)
+    body = {k: v for k, v in credential.items() if k != "proof"}
+    body["credentialSubject"]["justification"] = reasoned["credentialSubject"]["justification"]
+    body["proof"] = data_integrity.build_proof(
+        body, signer._raw_priv, signer.verification_method_id()
+    )
+    return body
+
+
+@pytest.mark.parametrize(
+    "named_by", ["its key", "a pin", "its receipt", "nobody", "a damaged list"]
+)
+def test_an_escrow_this_server_revoked_is_no_witness(tmp_path, named_by):
+    from datetime import datetime, timedelta, timezone
+
+    from vouch import Signer, generate_identity
+    from vouch.policy import load_policy
+    from vouch.profiles.reasoning import LocalEscrow
+
+    did, signer = identity()
+    escrow_did, escrow_signer = identity()
+    escrow_key = escrow_signer.get_public_key_multikey()
+    if named_by == "its receipt":  # the policy says nothing about it
+        escrow_signer = Signer(generate_identity().private_key_jwk, "did:web:Witness.example")
+        escrow_key = escrow_signer.get_public_key_multikey()
+    executed = datetime.now(timezone.utc).replace(microsecond=0)
+    entries = {
+        "its key": [{"did": escrow_did}],
+        "a pin": [{"did": "did:web:Escrow.example"}],
+        "its receipt": [{"did": "did:web:witness.example"}],
+    }
+    revoked = {"version": 1, "revoked": entries.get(named_by, [])}
+    written = {
+        "version": 1,
+        "target": "calendar",
+        "trust": {"issuers": [did], "keys": {"did:web:escrow.example": escrow_key}},
+        "checks": {"revocation": False},
+        "freshness": {"tiers": {"critical": {"intentSealMaxAge": "60s"}}},
+        "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}],
+    }
+    for name, text in (("vouch-policy.json", written), ("vouch-revoked.json", revoked)):
+        (tmp_path / name).write_text(json.dumps(text))
+        (tmp_path / name).chmod(0o600)
+    g = Guard(
+        load_policy(str(tmp_path / "vouch-policy.json"), env={}),
+        replay_store=MemoryNonceTracker(),
+        clock=lambda: executed + timedelta(seconds=1),
+        escrow_key=escrow_key,
+    )
+    sealed = _sealed_call(
+        signer, executed, executed - timedelta(seconds=10), LocalEscrow(escrow_signer)
+    )
+    if named_by == "a damaged list":
+        (tmp_path / "vouch-revoked.json").write_text("{")
+        assert not g.check(sealed, call(tier="critical")).allowed
+        return
+    decision = g.check(sealed, call(tier="critical"))
+    if named_by == "nobody":
+        assert decision.allowed, decision
+    else:
+        assert (decision.reason, decision.note) == ("intent not fresh", "escrow_revoked")
+
+
+def test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal():
+    from datetime import datetime, timedelta, timezone
+
+    from vouch.profiles.reasoning import LocalEscrow
+
+    did, signer = identity()
+    _, escrow_signer = identity()
+    escrow = LocalEscrow(escrow_signer)
+    escrow_key = escrow_signer.get_public_key_multikey()
+    executed = datetime.now(timezone.utc).replace(microsecond=0)
+
+    def checked(cred, seal="60s", **options):
+        tiers = {"critical": {} if seal is None else {"intentSealMaxAge": seal}}
+        g = Guard(
+            policy(
+                {"issuers": [did]},
+                [allow_all()],
+                checks={"revocation": False},
+                freshness={"tiers": tiers},
+            ),
+            replay_store=MemoryNonceTracker(),
+            clock=lambda: executed + timedelta(seconds=1),
+            **options,
+        )
+        return g.check(cred, call(tier="critical"))
+
+    fresh = executed - timedelta(seconds=10)
+    stale = executed - timedelta(seconds=120)
+    # No seal age on the tier: nothing is asked.
+    assert checked(_sealed_call(signer, executed, None, escrow), seal=None).allowed
+    cases = [
+        (
+            _sealed_call(signer, executed, None, escrow),
+            {"escrow_key": escrow_key},
+            "intent_seal_missing",
+        ),
+        (_sealed_call(signer, executed, fresh, escrow), {}, "escrow_receipt_invalid"),
+        (
+            _sealed_call(signer, executed, stale, escrow),
+            {"escrow_key": escrow_key},
+            "intent_seal_expired",
+        ),
+        (
+            _sealed_call(signer, executed, fresh, escrow),
+            {
+                "escrow_key": escrow_key,
+                "last_pulse": lambda issuer: (executed - timedelta(seconds=5)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                ),
+            },
+            "intent_seal_stale",
+        ),
+    ]
+    for cred, options, note in cases:
+        d = checked(cred, **options)
+        assert (d.allowed, d.reason) == (False, "intent not fresh"), (note, d)
+        assert d.note.startswith(note), (note, d.note)
+    assert checked(_sealed_call(signer, executed, fresh, escrow), escrow_key=escrow_key).allowed
+
+
+def test_no_tier_asks_for_an_intent_seal_unless_the_policy_says_so():
+    p = policy({"allowAnyIssuer": True}, [allow_all()])
+    for name in ("routine", "sensitive", "critical"):
+        assert p.freshness.tier(name).intent_seal_max_age is None
+
+
 def test_an_internal_failure_is_a_fixed_refusal_with_only_the_type_logged(monkeypatch, caplog):
     did, signer = identity()
     g = guard({"issuers": [did]})
@@ -702,25 +981,34 @@ def test_every_decision_is_logged_once_without_argument_values(caplog):
 
 
 def test_refusal_payload_shape():
+    from vouch._help import help_for
+
     did, _ = identity()
     decision = guard({"issuers": [did]}).check("nope", call())
     assert decision.refusal("t") == {
         "error": "refused",
-        "reason": "no credential",
+        "reason": "credential not readable",
         "tool": "t",
         "detail": "not valid JSON",
+        "help": help_for("credential not readable", "not valid JSON"),
     }
     assert guard({"issuers": [did]}).check(None, call()).refusal("t") == {
         "error": "refused",
         "reason": "no credential",
         "tool": "t",
+        "help": help_for("no credential"),
     }
 
 
 def test_the_vocabulary_matches_the_typescript_engine():
     from pathlib import Path
 
-    ts = (Path(__file__).resolve().parents[1] / "packages/sdk-ts/src/guard/engine.ts").read_text()
+    src = Path(__file__).resolve().parents[1] / "packages/sdk-ts/src"
+    # The rules' reasons live in policy/rules.ts, and the audit reason in
+    # guard/audit.ts, which the engine imports.
+    ts = "".join(
+        (src / f).read_text() for f in ("guard/engine.ts", "policy/rules.ts", "guard/audit.ts")
+    )
     for reason in REASONS:
         assert f"'{reason}'" in ts, reason
 
@@ -872,7 +1160,7 @@ def _delegated(root_signer, agent_signer):
     return json.dumps(agent_signer.sign(intent=intent, parent_credential=grant))
 
 
-def test_a_pinned_root_checks_its_grants_with_the_pinned_key_and_is_never_fetched(did_web_docs):
+def test_a_pinned_root_checks_its_grants_with_the_pinned_key(did_web_docs):
     serve, fetched = did_web_docs
     real, real_kp = _web_signer("did:web:acme.com")
     other, other_kp = _web_signer("did:web:acme.com")
@@ -884,9 +1172,10 @@ def test_a_pinned_root_checks_its_grants_with_the_pinned_key_and_is_never_fetche
             "keys": {"did:web:acme.com": real.get_public_key_multikey()},
         }
     )
+    # The pinned key decides; the document is still read for the
+    # post-quantum keys it publishes, and its other Ed25519 key is ignored.
     assert g.check(_delegated(other, agent), call()).allowed is False
     assert g.check(_delegated(real, agent), call()).allowed is True
-    assert "did:web:acme.com" not in fetched
 
 
 def test_a_roots_guard_fetches_nothing_for_an_issuer_it_does_not_trust(did_web_docs):
@@ -930,3 +1219,140 @@ def test_required_chain_applies_to_a_root_too():
         w.company.sign({"action": "read_events", "target": TARGET, "resource": "calendar/work"})
     )
     assert g.check(cred, call()).detail == "delegation chain required"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://status.acme.com/list",
+        "HTTP://status.acme.com/list",
+        "https://user@status.acme.com/list",
+        "https://user:secret@status.acme.com/list",
+        "https://@status.acme.com/list",
+        "https://status.acme.com\\@evil.example/list",
+    ],
+)
+def test_a_status_list_url_must_be_https_with_no_user_name(url):
+    assert _asked_for_the_list_at(url, note=HTTPS_ONLY) == []
+    # Also when the policy lists no hosts and the guard has its own fetch.
+    assert _asked_for_the_list_at(url, network={}, note=HTTPS_ONLY) == []
+
+
+def test_the_log_blames_a_list_only_for_a_refusal_over_a_list():
+    from datetime import datetime, timedelta, timezone
+
+    from vouch.status.list import StatusList, build_status_list_entry
+
+    did, signer = identity()
+    new, old = "https://status.acme.com/new", "https://status.acme.com/old"
+    lists = {url: StatusList(url, "revocation") for url in (new, old)}
+    entries = [
+        build_status_list_entry(status_list_credential=url, status_list_index=3) for url in lists
+    ]
+    published = {}
+
+    def fetch(url):
+        if url not in published:
+            raise TimeoutError("no answer")
+        return published[url]
+
+    def decide(*credential_status):
+        g = guard({"issuers": [did]}, status_fetch=fetch, checks={"revocation": True})
+        decision = g.check(signed(signer, credential_status=list(credential_status)), call())
+        assert not decision.allowed and decision.detail is None
+        return decision.reason, decision.note
+
+    unavailable = "revocation status unavailable"
+    away = "the status list could not be fetched"
+    assert decide(entries[0]) == ("revocation status unavailable", away)
+    last_year = datetime.now(timezone.utc) - timedelta(days=365)
+    published[old] = signer.sign_status_list(lists[old], valid_from=last_year)
+    aged = "the status list is older than this tier accepts"
+    assert decide(entries[1]) == ("revocation status unavailable", aged)
+    # Revoked by the first list: the age of the second one is not why.
+    lists[new].revoke(3)
+    published[new] = signer.sign_status_list(lists[new])
+    assert decide(*entries) == ("credential revoked", None)
+    # A list of somebody else's, about the same entry.
+    published[new] = identity()[1].sign_status_list(StatusList(new, "revocation"))
+    unfit = (
+        "the status list does not fit this credential: it has expired, its signature is wrong, "
+        "or it is another list"
+    )
+    assert decide(entries[0]) == ("revocation status unavailable", unfit)
+    # The first list takes all the time there is, so the second is not asked for.
+    published[new] = signer.sign_status_list(StatusList(new, "revocation"))
+    published[old] = signer.sign_status_list(lists[old])
+
+    def slow(url):
+        time.sleep(1.05)
+        return published[url]
+
+    def refused(**settings):
+        g = guard({"issuers": [did]}, checks={"revocation": True}, **settings)
+        decision = g.check(signed(signer, credential_status=entries), call())
+        return decision.reason, decision.note
+
+    assert refused(status_fetch=slow, network={"fetchBudget": "1s"}) == (unavailable, away)
+    assert refused(network={"didResolution": False}) == (
+        unavailable,
+        "nothing fetches status lists here: give the guard a status_fetch function",
+    )
+
+
+def test_a_pinned_did_web_outside_fetch_hosts_is_never_fetched(did_web_docs):
+    from vouch.status.list import build_status_list_entry
+
+    serve, fetched = did_web_docs
+    root, root_kp = _web_signer("did:web:unlisted.example")
+    serve("did:web:unlisted.example", root_kp.public_key_jwk)
+    _, agent = identity()
+    intent = {"action": "read_events", "target": TARGET, "resource": "calendar/work"}
+    grant = root.sign(
+        intent={**intent, "delegatee": agent.did},
+        valid_seconds=3600,
+        credential_status=build_status_list_entry(
+            status_list_credential="https://status.acme.com/list/1", status_list_index=0
+        ),
+    )
+    leaf = json.dumps(agent.sign(intent=intent, parent_credential=grant))
+    g = guard(
+        {
+            "roots": ["did:web:unlisted.example"],
+            "keys": {"did:web:unlisted.example": root.get_public_key_multikey()},
+        },
+        status_fetch=lambda url: {},
+        checks={"revocation": True},
+        network={"didResolution": True, "fetchHosts": ["status.acme.com"]},
+    )
+    g.check(leaf, call())
+    assert "did:web:unlisted.example" not in fetched
+
+
+@pytest.mark.parametrize(
+    "both, pinned, cause",
+    [
+        (True, False, "a proof whose key is not known"),
+        (False, True, "a post-quantum proof is missing"),
+    ],
+)
+def test_the_log_names_which_proof_of_a_grant_was_refused(caplog, both, pinned, cause):
+    (_, root), (_, agent) = identity(), identity()
+    sign = root.sign_hybrid if both else root.sign
+    grant = sign({"action": "read", "target": TARGET, "resource": "db", "delegatee": agent.did})
+    trust = {"roots": [root.did]}
+    if pinned:
+        trust["keys"] = {
+            root.did: {
+                "ed25519": root.get_public_key_multikey(),
+                "mldsa44": root.public_key_mldsa44_multikey(),
+            }
+        }
+    g = guard(trust)
+    cred = agent.sign(action="read", target=TARGET, resource="db/x", parent_credential=grant)
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        decision = g.check(cred, Call(action="read", resource="db/x"))
+    assert decision.reason == "credential did not verify"
+    assert f"[{cause}]" in caplog.text
+    # The caller learns nothing more than before.
+    assert cause not in decision.refusal_text("read") and "proof" not in (decision.detail or "")

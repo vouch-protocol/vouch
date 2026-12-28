@@ -21,8 +21,16 @@ case "$(uname -s)" in
   *)      SO="lib${NAME}.so";;
 esac
 
+mkdir -p lib
 cp "$CORE/target/release/$SO" "lib/$SO"
 [ -f "$CORE/target/release/lib${NAME}.a" ] && cp "$CORE/target/release/lib${NAME}.a" "lib/" || true
-cp "$CORE/generated/c/vouch_core.h" include/vouch_core.h
+# The header, as go-sidecar/build-native.sh makes it: from the core with cbindgen
+# when it is installed, otherwise the copy that is already here.
+if command -v cbindgen >/dev/null 2>&1; then
+  HEADER="$PWD/include/vouch_core.h"
+  ( cd "$CORE" && cbindgen --config cbindgen.toml --crate vouch-core-uniffi --output "$HEADER" )
+else
+  echo "==> cbindgen is not installed: include/vouch_core.h is kept as it is"
+fi
 
 echo "==> done. Build + run the example:  (cd examples && make run)"

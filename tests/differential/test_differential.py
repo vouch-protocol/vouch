@@ -23,7 +23,7 @@ from diff_generators import (
     decision_cases,
     grant_chain_cases,
     jcs_cases,
-    voucher_cases,
+    live_pass_cases,
 )
 
 SEED = int(os.environ.get("VOUCH_DIFF_SEED", "20261204"))
@@ -32,7 +32,7 @@ N = int(os.environ.get("VOUCH_DIFF_CASES", "60"))
 # Fields an implementation may add on top of the shared verdict.
 KEYS = {
     "decision": ("valid", "reason", "error"),
-    "session_voucher": ("ok", "reason", "error"),
+    "live_pass": ("ok", "reason", "error"),
     "evaluate_trust": ("trust", "passed", "error"),
     "validate_chain": None,
     "attenuation": ("ok", "error"),
@@ -46,7 +46,7 @@ def run():
     rnd = random.Random(SEED)
     cases = (
         jcs_cases(rnd, N)
-        + voucher_cases(rnd, N)
+        + live_pass_cases(rnd, N)
         + attenuation_cases(rnd, N)
         + grant_chain_cases(rnd, N)
         + decision_cases(rnd, N)
@@ -94,7 +94,7 @@ def _disagreements(cases, results, prefix, exact=True):
 
 
 @pytest.mark.parametrize(
-    "prefix", ["jcs.", "voucher.", "trust.", "chain.", "nonexp.", "grant.", "decision."]
+    "prefix", ["jcs.", "live pass.", "trust.", "chain.", "nonexp.", "grant.", "decision."]
 )
 def test_every_implementation_agrees(run, prefix):
     cases, results = run

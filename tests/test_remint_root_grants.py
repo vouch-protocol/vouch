@@ -148,6 +148,7 @@ def test_a_key_that_is_not_the_root_key_is_refused_and_nothing_is_written(
     before = _hashes(repo["dir"])
     other = tmp_path / "other-key.json"
     other.write_text(generate_identity().private_key_jwk, encoding="utf-8")
+    os.chmod(other, 0o600)
     assert remint.main(["--key-file", str(other), "--repo", str(repo["dir"])]) == 1
     assert "not the root key" in capsys.readouterr().err
     assert _hashes(repo["dir"]) == before
@@ -542,6 +543,7 @@ def test_status_list_generator_follows_the_did_document(repo, tmp_path, capsys):
 def test_the_status_list_generator_refuses_a_key_that_is_not_the_root(repo, tmp_path, capsys):
     other = tmp_path / "other.json"
     other.write_text(generate_identity().private_key_jwk, encoding="utf-8")
+    os.chmod(other, 0o600)
     snapshot = _hashes(repo["dir"])
     assert status_tool.main(["--key-file", str(other), "--repo", str(repo["dir"])]) == 1
     assert "not the root key" in capsys.readouterr().err

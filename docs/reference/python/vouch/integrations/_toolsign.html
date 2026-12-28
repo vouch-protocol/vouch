@@ -71,10 +71,19 @@
                                 <a class="variable" href="#CallSigner.on_refused">on_refused</a>
                         </li>
                         <li>
-                                <a class="variable" href="#CallSigner.default_target">default_target</a>
+                                <a class="variable" href="#CallSigner.has_options">has_options</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#CallSigner.settings">settings</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#CallSigner.over">over</a>
                         </li>
                         <li>
                                 <a class="function" href="#CallSigner.action_for">action_for</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#CallSigner.asign">asign</a>
                         </li>
                         <li>
                                 <a class="function" href="#CallSigner.sign">sign</a>
@@ -88,8 +97,20 @@
             <li>
                     <a class="class" href="#SigningRefusedError">SigningRefusedError</a>
                             <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#SigningRefusedError.__init__">SigningRefusedError</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SigningRefusedError.help">help</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SigningRefusedError.code">code</a>
+                        </li>
                 </ul>
 
+            </li>
+            <li>
+                    <a class="function" href="#refusal_help">refusal_help</a>
             </li>
             <li>
                     <a class="function" href="#refusal_text">refusal_text</a>
@@ -126,7 +147,7 @@ about to run:</p>
 <ol>
 <li>Sign the call as a Vouch Credential, with the agent's identity: the tool's
 name is the action, plus a target and the call's resource.</li>
-<li>Under a grant (<code>parent=</code>), sign it as a link of that grant's chain, with
+<li>Under a grant (<code>parent=</code>, or the file <code>VOUCH_GRANT</code> names), sign it as a link of that grant's chain, with
 the call's <code>amount</code> when the grant caps spend (<code>maxSpend</code>).</li>
 <li>When the call cannot be signed (no identity, outside the grant, over the
 cap, an expired grant, a key that fails), the tool does not run. The model
@@ -134,8 +155,9 @@ gets the refusal as the tool's answer, or the wrapper raises
 <code><a href="#SigningRefusedError">SigningRefusedError</a></code> when <code>on_refused="raise"</code>.</li>
 </ol>
 
-<p>A tool never runs unsigned. This module keeps that logic in one place, so
-every wrapper refuses the same calls with the same words.</p>
+<p>A tool never runs unsigned on its own (only the computer's admin account can
+let such calls run: see <code>vouch unsigned</code>). This module keeps that logic in
+one place, so every wrapper refuses the same calls with the same words.</p>
 </div>
 
                 
@@ -327,15 +349,51 @@ requires one. Needs a signer with its keys in this process.</li>
     
 
                             </div>
-                            <div id="CallSigner.default_target" class="classattr">
+                            <div id="CallSigner.has_options" class="classattr">
                                 <div class="attr variable">
-            <span class="name">default_target</span><span class="annotation">: str</span>
+            <span class="name">has_options</span><span class="annotation">: bool</span>
 
         
     </div>
-    <a class="headerlink" href="#CallSigner.default_target"></a>
+    <a class="headerlink" href="#CallSigner.has_options"></a>
     
+            <div class="docstring"><p>True when a setting was given that a tool signed earlier lacks.</p>
+</div>
+
+
+                            </div>
+                            <div id="CallSigner.settings" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">settings</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#CallSigner.settings"></a>
     
+            <div class="docstring"><p>These settings for the mark of a wrapper that signs <code>tool_name</code>
+(see <code>vouch._wrapped.settings_of()</code>).</p>
+</div>
+
+
+                            </div>
+                            <div id="CallSigner.over" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">over</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">earlier</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="#CallSigner">CallSigner</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#CallSigner.over"></a>
+    
+            <div class="docstring"><p>These settings for a tool that may be signed already: every
+setting that was not given is the one the tool is signed with now, so
+giving one setting never drops another. <code>earlier</code> is what signs the
+tool now: a <code><a href="#CallSigner">CallSigner</a></code>, or the function inside the tool.</p>
+</div>
+
 
                             </div>
                             <div id="CallSigner.action_for" class="classattr">
@@ -353,20 +411,51 @@ requires one. Needs a signer with its keys in this process.</li>
 
 
                             </div>
+                            <div id="CallSigner.asign" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">asign</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#CallSigner.asign"></a>
+    
+            <div class="docstring"><p><code><a href="#CallSigner.sign">sign()</a></code> for an async call. With no identity saved at all, the
+person at the terminal is asked first, once, whether to make one now,
+while the event loop keeps running (see
+<code>vouch._person.offer_identity_soon()</code>).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>SigningRefusedError:</strong>  as <code><a href="#CallSigner.sign">sign()</a></code>.</li>
+</ul>
+</div>
+
+
+                            </div>
                             <div id="CallSigner.sign" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">defaults</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">passed_through_args</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#CallSigner.sign"></a>
     
-            <div class="docstring"><p>Sign one call to <code>tool_name</code> with <code>arguments</code> (a mapping).</p>
+            <div class="docstring"><p>Sign one call to <code>tool_name</code> with <code>arguments</code> (a mapping).
+<code>defaults</code> are what the tool uses for arguments the call leaves out.
+<code>passed_through_args</code>: the call passed them by position into a decorator's
+<code>*args</code> (what <code>vouch.autosign.through_args()</code> said), so it is
+refused when what is signed comes from them.</p>
 
 <p>Returns the credential. The credential is also published as
-<code><a href="../../vouch.html#current_credential">vouch.current_credential()</a></code> for the tool body to read.</p>
+<code><a href="../../vouch.html#current_credential">vouch.current_credential()</a></code> for the tool body to read. None when
+no identity can sign the call and a person let such calls run
+unsigned (see <code>vouch.autosign.cannot_sign()</code>). A call refused for
+its own arguments never runs.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -404,11 +493,80 @@ requires one. Needs a signer with its keys in this process.</li>
     </div>
     <a class="headerlink" href="#SigningRefusedError"></a>
     
-            <div class="docstring"><p>A call made under a delegation grant could not be signed under it.</p>
+            <div class="docstring"><p>A call that was to be signed could not be signed, so it is not run.</p>
 
-<p>The call is not run. This happens when the call reaches outside the grant
-(another action, target or resource than the grant allows), or when no
-identity is available to sign it.</p>
+<p>This happens when no identity can sign it (none is saved, it is locked or
+damaged, <code>VOUCH_KEY</code> is broken, or the signer fails), and under a
+delegation grant when the call reaches outside the grant (another action,
+target or resource than the grant allows). The message says what to do,
+for example run <code>vouch init</code>. <code><a href="#SigningRefusedError.help">help</a></code> says what to do next in one or
+two plain sentences (None when the help table has nothing for it); it is
+fixed text, so it never repeats anything from the message. <code><a href="#SigningRefusedError.code">code</a></code> is one
+fixed word when a grant is the reason, for example <code>scope_exceeds_parent</code>
+(None otherwise).</p>
+</div>
+
+
+                            <div id="SigningRefusedError.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">SigningRefusedError</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">signer_said</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningRefusedError.__init__"></a>
+    
+            <div class="docstring"><p><code>signer_said</code> is what the signer or the grant check itself said,
+when the message puts words around it. Only those words can give the
+code; words from anywhere else never do.</p>
+</div>
+
+
+                            </div>
+                            <div id="SigningRefusedError.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningRefusedError.help"></a>
+    
+            <div class="docstring"><p>What to do next, in one or two plain sentences, or None.</p>
+</div>
+
+
+                            </div>
+                            <div id="SigningRefusedError.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningRefusedError.code"></a>
+    
+            <div class="docstring"><p>The fixed code when a grant is the reason, or None. It is spelled
+the same in every language.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="refusal_help">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">refusal_help</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">error</span><span class="p">:</span> <span class="ne">BaseException</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#refusal_help"></a>
+    
+            <div class="docstring"><p>What to do next about a refused call, in one or two plain sentences,
+or None when the help table has nothing for it.</p>
+
+<p>It is the error's own <code>help</code> when that is one of the table's texts,
+else the help the table gives the error's text. Either way it is fixed
+text from the table, so it never repeats an argument, a key or a path.</p>
 </div>
 
 
@@ -423,7 +581,8 @@ identity is available to sign it.</p>
     </div>
     <a class="headerlink" href="#refusal_text"></a>
     
-            <div class="docstring"><p>What a refused tool call answers the model: the tool did not run, and why.</p>
+            <div class="docstring"><p>What a refused tool call answers the model: the tool did not run, and
+why, then what to do next, when the help table says.</p>
 </div>
 
 
@@ -446,8 +605,18 @@ run context (<code>is_context</code>) or named in <code>skip</code> are not sign
 <code>async def</code> stays async. A refused call returns the refusal text (or
 raises, under <code>on_refused="raise"</code>) and the function does not run.</p>
 
-<p>A function that is signed already is unwrapped first, so its call is
-signed once, with these settings.</p>
+<p>A function that is signed already stays as it is when <code>signing</code> has no
+settings. When it does, they change the ones the function is signed with
+and the others stay, so its call is signed once.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  there are settings, and the signed function is inside
+another decorator; or Python cannot read the arguments <code>fn</code>
+takes, while what is signed comes from them (see
+<code>vouch.autosign.check_layout()</code>).</li>
+</ul>
 </div>
 
 

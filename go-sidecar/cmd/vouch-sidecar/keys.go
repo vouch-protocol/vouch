@@ -11,16 +11,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -102,7 +105,7 @@ func resolveIdentity(o keyOptions) (identity, error) {
 			return identity{}, err
 		}
 		if id.did != own {
-			return identity{}, fmt.Errorf("--did %s is the did:key of a different key; this key's did:key is %s", id.did, own)
+			return identity{}, fmt.Errorf("--did %s is the did:key of a different key; this key's did:key is %s", shownDID(id.did), own)
 		}
 	}
 	return id, nil
@@ -157,7 +160,7 @@ func ephemeralDID(o keyOptions, seed []byte) (string, error) {
 	if o.ephemeralDomain != "" {
 		web := "did:web:" + strings.ReplaceAll(o.ephemeralDomain, ":", "%3A")
 		if did != "" && did != web {
-			return "", fmt.Errorf("ephemeral:%s signs as %s, but the DID given is %s", o.ephemeralDomain, web, did)
+			return "", fmt.Errorf("ephemeral:%s signs as %s, but the DID given is %s", o.ephemeralDomain, web, shownDID(did))
 		}
 		did = web
 	}
@@ -217,7 +220,7 @@ func reconcileDID(flagDID, fileDID string) (string, error) {
 	case fileDID == "" || fileDID == flagDID:
 		return flagDID, nil
 	default:
-		return "", fmt.Errorf("the key file is for %s, but --did is %s", fileDID, flagDID)
+		return "", fmt.Errorf("the key file is for %s, but --did is %s", shownDID(fileDID), shownDID(flagDID))
 	}
 }
 
@@ -225,13 +228,20 @@ func reconcileDID(flagDID, fileDID string) (string, error) {
 // Keystore
 // ---------------------------------------------------------------------------
 
-// defaultKeystoreDir is where `vouch init` and `vouch onboard` save identities.
+// defaultKeystoreDir is where `vouch init` and `vouch onboard` save identities:
+// the folder keys in $VOUCH_DIR, default ~/.vouch.
 func defaultKeystoreDir() string {
-	home, err := os.UserHomeDir()
+	dir, err := policy.VouchDir(os.Getenv)
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".vouch", "keys")
+	return paths.Join(dir, "keys")
+}
+
+// isFolder says whether path is a folder, or a link to one.
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 // identityFromKeystore loads the identity for did, or the only identity in the
@@ -239,23 +249,31 @@ func defaultKeystoreDir() string {
 // with what ask returns when passphrase is empty.
 func identityFromKeystore(dir, did, passphrase string, ask func(string) (string, error)) (identity, error) {
 	if dir == "" {
-		return identity{}, noKeyError(did)
+		return identity{}, noKeyError(did, dir)
 	}
 	// As in the reference: something in the keystore's place that is not a
 	// folder (a file, a link that leads nowhere or loops) is said so. A
 	// folder that is not there yet holds no identity.
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		if _, err := os.Lstat(dir); err == nil {
+	if !isFolder(dir) {
+		// Looked at once more: another process may have made it since.
+		_, err := os.Lstat(dir)
+		if err == nil && !isFolder(dir) {
 			return identity{}, fmt.Errorf(
 				"cannot use the keystore %s: it is not a folder, or it is a link that loops or leads nowhere", dir,
 			)
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			return identity{}, fmt.Errorf("cannot use the keystore %s: %w", dir, plainError(err))
 		}
 	}
 	if did == "" {
 		found := listKeystore(dir)
 		switch len(found) {
 		case 0:
-			return identity{}, noKeyError("")
+			if err := keystoreProblem(dir); err != nil {
+				return identity{}, err
+			}
+			return identity{}, noKeyError("", dir)
 		case 1:
 			did = found[0]
 		default:
@@ -266,18 +284,29 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	}
 
 	path, err := keystorePath(dir, did)
+	if path != "" {
+		if err := linkProblem(path); err != nil {
+			return identity{}, err
+		}
+	}
 	if err != nil {
 		// A DID that makes no usable file name has no saved identity.
-		return identity{}, noKeyError(did)
+		return identity{}, noKeyError(did, dir)
 	}
 	// As in the reference (os.path.lexists), a path that cannot even be
 	// looked at, such as a link inside a loop of links, holds no identity.
-	if _, err := os.Lstat(path); err != nil {
-		return identity{}, noKeyError(did)
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrPermission) {
+		return identity{}, identityError(did, err)
+	} else if err != nil {
+		return identity{}, noKeyError(did, dir)
 	}
-	_, top, err := readIdentityFile(path)
+	_, top, err := readIdentityFile(path, true)
 	if errors.Is(err, os.ErrNotExist) {
-		return identity{}, noKeyError(did)
+		return identity{}, noKeyError(did, dir)
+	}
+	var private *privateFileError
+	if errors.As(err, &private) {
+		return identity{}, errors.New(private.aboutIdentity(path))
 	}
 	if err != nil {
 		return identity{}, identityError(did, err)
@@ -285,7 +314,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	// Different DIDs can share a file name, so the file has to name this exact
 	// DID before its key is used for it.
 	if fileDID, _ := stringField(top, "id"); fileDID != did {
-		return identity{}, fmt.Errorf("the keystore file for %s names a different identity", did)
+		return identity{}, fmt.Errorf("the keystore file for %s names a different identity", shownDID(did))
 	}
 	public, ok := stringField(top, "public_key")
 	if !ok || public == "" {
@@ -303,7 +332,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	if locked {
 		if passphrase == "" && ask != nil {
 			if passphrase, err = ask(did); err != nil {
-				return identity{}, fmt.Errorf("read the passphrase for %s: %w", did, err)
+				return identity{}, fmt.Errorf("read the passphrase for %s: %w", shownDID(did), err)
 			}
 		}
 		if passphrase == "" {
@@ -314,7 +343,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 		}
 		sealed, privateText, err = openLockedIdentity(top, passphrase)
 		if errors.Is(err, errWrongPassphrase) {
-			return identity{}, fmt.Errorf("wrong passphrase for %s", did)
+			return identity{}, fmt.Errorf("wrong passphrase for %s", shownDID(did))
 		}
 		if err != nil {
 			return identity{}, identityError(did, err)
@@ -361,22 +390,89 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq, slhdsa128: slh, hasKeyList: hasKeyList}, nil
 }
 
-func noKeyError(did string) error {
+// didShape is the shape of a DID (W3C DID syntax, with a path or fragment
+// allowed). privateKeyStart is how a private Multikey begins.
+var (
+	didShape        = regexp.MustCompile(`^did:[a-z0-9]+:[A-Za-z0-9._:%/#-]{1,512}$`)
+	privateKeyStart = regexp.MustCompile(`(^|[^A-Za-z0-9])(z3u2|zHF[TU]|unS[YZab])`)
+)
+
+// shownDID is a DID as a message shows it. A value that is not shaped like a
+// DID, such as a key pasted after --did by mistake, is never repeated: the
+// message says what it is instead, as the Python sidecar hides it.
+func shownDID(value string) string {
+	if didShape.MatchString(value) && !privateKeyStart.MatchString(value) {
+		return value
+	}
+	return "the value given (not a DID)"
+}
+
+// grantKeyShape is something in a setting that may be a key: the start of a
+// private Multikey, the name of a seed setting, a run of 64 hex letters, a
+// run of 43 base64url letters, JSON, or 43 base64 letters and "=".
+var grantKeyShape = regexp.MustCompile(`(z3u2|zHF[TU]|unS[YZab])|(?i:seed|private)|[0-9a-fA-F]{64}|[A-Za-z0-9_-]{43}|[{\[]|[A-Za-z0-9+/]{43}=`)
+
+// grantStdRun is a run of base64 letters. One with a "+" in it, which a path
+// seldom has, may be a key.
+var grantStdRun = regexp.MustCompile(`[A-Za-z0-9+/]{43,}`)
+
+// grantWhole is a whole value as long as a key in base64 or base64url.
+var grantWhole = regexp.MustCompile(`^(?:[A-Za-z0-9+/_=-]{86,88}|[A-Za-z0-9+/_=-]{43,44})$`)
+
+// settingMayHoldKey is true when the value of a setting that names a file may
+// be a key pasted in by mistake. The Python and TypeScript SDKs use the same
+// rule.
+func settingMayHoldKey(value string) bool {
+	if grantKeyShape.MatchString(value) || grantWhole.MatchString(strings.TrimSpace(value)) {
+		return true
+	}
+	for _, run := range grantStdRun.FindAllString(value, -1) {
+		if strings.Contains(run, "+") {
+			return true
+		}
+	}
+	return false
+}
+
+// shownSetting is the value of a setting that names a file, such as
+// VOUCH_GRANT, as the log shows it. A value that may hold a key pasted in by
+// mistake is never repeated, as the Python SDK hides it.
+func shownSetting(value string) string {
+	if settingMayHoldKey(value) {
+		return "the value given (it may hold a key, so it is not shown)"
+	}
+	return value
+}
+
+// quotedDID is shownDID in quotes when it is a DID.
+func quotedDID(value string) string {
+	shown := shownDID(value)
+	if shown != value {
+		return shown
+	}
+	return strconv.Quote(value)
+}
+
+func noKeyError(did, dir string) error {
+	if dir != "" {
+		dir = " in " + dir
+	}
 	if did == "" {
-		return errors.New(
-			"no signing key found: create an identity with `vouch init`, " +
-				"or name a key with --key or VOUCH_KEY. For local testing, VOUCH_KEY=ephemeral uses a throwaway key",
+		return fmt.Errorf(
+			"no signing key found%s: create an identity with `vouch init`, "+
+				"or name a key with --key or VOUCH_KEY. For local testing, VOUCH_KEY=ephemeral uses a throwaway key", dir,
 		)
 	}
 	return fmt.Errorf(
-		"no signing key for %s: create it with `vouch init`, or name a key with --key or VOUCH_KEY. "+
-			"For local testing, VOUCH_KEY=ephemeral uses a throwaway key", did,
+		"no signing key for %s%s: create it with `vouch init`, or name a key with --key or VOUCH_KEY. "+
+			"For local testing, VOUCH_KEY=ephemeral uses a throwaway key", shownDID(did), dir,
 	)
 }
 
 // keystorePath is the file `vouch init` uses for a DID: every character outside
 // letters, digits, dot, underscore and hyphen becomes a hyphen. The name can
-// therefore never contain a path separator.
+// therefore never contain a path separator. A path that leads elsewhere comes
+// with the error, for telling what is there.
 func keystorePath(dir, did string) (string, error) {
 	var b strings.Builder
 	for _, r := range did {
@@ -390,108 +486,20 @@ func keystorePath(dir, did string) (string, error) {
 	}
 	name := strings.Trim(b.String(), ".")
 	if name == "" {
-		return "", fmt.Errorf("%q is not a usable identity name", did)
+		return "", fmt.Errorf("%s is not a usable identity name", quotedDID(did))
 	}
-	path := filepath.Join(dir, name+".json")
+	path := paths.Join(dir, name+".json")
 	// As in the reference reader, the file must resolve inside the keystore:
 	// a link that leads elsewhere is not an identity saved there.
-	if filepath.Dir(realpathLoose(path)) != realpathLoose(dir) {
-		return "", fmt.Errorf("the keystore file for %q leads outside the keystore", did)
+	if filepath.Dir(paths.Real(path)) != paths.Real(dir) {
+		return path, fmt.Errorf("the keystore file for %s leads outside the keystore", quotedDID(did))
 	}
 	return path, nil
 }
 
-// realpathLoose finds a path's real path the way Python's os.path.realpath
-// does (posixpath._joinrealpath): component by component, each link followed
-// before the ".." after it applies, parts that do not exist kept as written,
-// and a loop of links left as written from the link where it starts. hops
-// bounds the links followed in all.
-func realpathLoose(path string) string {
-	hops := 0
-	found, _ := joinRealpath("", path, map[string]*string{}, &hops)
-	if abs, err := filepath.Abs(found); err == nil {
-		return abs
-	}
-	return filepath.Clean(found)
-}
-
-const maxLinkHops = 255
-
-func joinRealpath(path, rest string, seen map[string]*string, hops *int) (string, bool) {
-	if strings.HasPrefix(rest, "/") {
-		rest = rest[1:]
-		path = "/"
-	}
-	for rest != "" {
-		var name string
-		name, rest, _ = strings.Cut(rest, "/")
-		if name == "" || name == "." {
-			continue
-		}
-		if name == ".." {
-			if path != "" {
-				var tail string
-				path, tail = splitPath(path)
-				if tail == ".." {
-					path = joinPath(joinPath(path, ".."), "..")
-				}
-			} else {
-				path = ".."
-			}
-			continue
-		}
-		next := joinPath(path, name)
-		info, err := os.Lstat(next)
-		if err != nil || info.Mode()&os.ModeSymlink == 0 {
-			path = next
-			continue
-		}
-		if known, ok := seen[next]; ok {
-			if known != nil {
-				path = *known
-				continue
-			}
-			return joinPath(next, rest), false // a loop
-		}
-		*hops++
-		target, err := os.Readlink(next)
-		if err != nil || *hops > maxLinkHops {
-			return joinPath(next, rest), false
-		}
-		seen[next] = nil
-		resolved, ok := joinRealpath(path, target, seen, hops)
-		if !ok {
-			return joinPath(resolved, rest), false
-		}
-		path = resolved
-		seen[next] = &resolved
-	}
-	return path, true
-}
-
-// joinPath and splitPath are posixpath.join and posixpath.split.
-func joinPath(a, b string) string {
-	if strings.HasPrefix(b, "/") {
-		return b
-	}
-	if a == "" || strings.HasSuffix(a, "/") {
-		return a + b
-	}
-	return a + "/" + b
-}
-
-func splitPath(p string) (head, tail string) {
-	at := strings.LastIndex(p, "/") + 1
-	head, tail = p[:at], p[at:]
-	if strings.Trim(head, "/") != "" {
-		head = strings.TrimRight(head, "/")
-	}
-	return head, tail
-}
-
 // listKeystore returns the DIDs of the identities saved in dir, sorted.
 func listKeystore(dir string) []string {
-	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
@@ -499,10 +507,10 @@ func listKeystore(dir string) []string {
 	var dids []string
 	for _, file := range files {
 		// Hidden files are skipped, as the reference reader's glob skips them.
-		if strings.HasPrefix(filepath.Base(file), ".") {
+		if name := file.Name(); strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
 			continue
 		}
-		_, entry, err := readIdentityFile(file)
+		_, entry, err := readIdentityFile(paths.Join(dir, file.Name()), false)
 		if err != nil {
 			continue
 		}
@@ -520,6 +528,161 @@ func listKeystore(dir string) []string {
 	}
 	sort.Strings(dids)
 	return dids
+}
+
+// linkProblem says that a saved identity is a link, or nil.
+func linkProblem(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return nil
+	}
+	// What it leads to is opened only when it is a regular file: opening a
+	// device or a FIFO can have effects.
+	target, err := os.Stat(path)
+	if err == nil && target.Mode().IsRegular() {
+		var file *os.File
+		if file, err = os.Open(path); err == nil {
+			file.Close()
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("the identity file %s is a link that leads to no file that can be opened. "+
+			"Put the file itself in its place, or remove the link", path)
+	}
+	return fmt.Errorf("the identity file %s is a link, and links are not followed there. "+
+		"Put the file itself in its place, or convert it with `vouch keys convert <file> --out <key file>` "+
+		"and set VOUCH_KEY to the new file, which has no passphrase", path)
+}
+
+// linkIsHarmless tells whether a link among the saved identities hides none:
+// it leads to another file there, which counts itself, or to something that
+// holds no private key, such as a note or a DID document. One that leads
+// nowhere, to what cannot be opened, or to JSON text that cannot be read may
+// hide one. The rule of the reference (_link_is_harmless).
+func linkIsHarmless(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	if !info.Mode().IsRegular() {
+		return true
+	}
+	target := paths.Real(path)
+	name := filepath.Base(target)
+	folder, _ := filepath.Split(path)
+	if filepath.Dir(target) == paths.Real(folder) &&
+		strings.HasSuffix(name, ".json") && !strings.HasPrefix(name, ".") {
+		return true
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	text, err := io.ReadAll(io.LimitReader(file, maxIdentityFileBytes+1))
+	if err != nil {
+		return false
+	}
+	start := bytes.TrimLeft(bytes.TrimPrefix(text, []byte("\xef\xbb\xbf")), " \t\r\n")
+	if len(start) == 0 || bytes.HasPrefix(start, []byte("\xff\xfe")) || bytes.HasPrefix(start, []byte("\xfe\xff")) {
+		return false // emptied, or UTF-16: it may be a saved identity that was damaged
+	}
+	if start[0] != '{' {
+		return true
+	}
+	if len(text) > maxIdentityFileBytes {
+		return false
+	}
+	// Read as the reference reads it (_load_json_text), numbers kept as text.
+	if p := pyjson.Check(text, jwkTextRules); p != pyjson.None && p != pyjson.NotUnicode {
+		return false // a saved identity cut short, say
+	}
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.UseNumber()
+	var data any
+	if decoder.Decode(&data) != nil {
+		return false
+	}
+	return !holdsAPrivateKey(data)
+}
+
+// holdsAPrivateKey tells whether JSON data holds a private key at any depth:
+// an identity file (open or locked), a key file, or a JWK.
+func holdsAPrivateKey(data any) bool {
+	waiting, seen := []any{data}, 0
+	for len(waiting) > 0 {
+		if seen == 100_000 {
+			return true // too much to look through: it may hold one
+		}
+		item := waiting[len(waiting)-1]
+		waiting = waiting[:len(waiting)-1]
+		seen++
+		switch v := item.(type) {
+		case map[string]any:
+			for _, name := range []string{"private_key", "cipher", "secretKeyMultibase", "privateKeyJwk"} {
+				if _, ok := v[name]; ok {
+					return true
+				}
+			}
+			_, kty := v["kty"]
+			_, d := v["d"]
+			if kty && d {
+				return true
+			}
+			for _, each := range v {
+				waiting = append(waiting, each)
+			}
+		case []any:
+			waiting = append(waiting, v...)
+		}
+	}
+	return false
+}
+
+// keystoreProblem says why a keystore that seems empty may hold an identity
+// all the same: the folder or a file in it cannot be opened, or a file is
+// damaged, or a link. nil when there is none. As in the reference
+// (KeyManager.file_problem), a damaged file is named first and a link last.
+func keystoreProblem(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err == nil {
+		// Without the right to pass through it, its files cannot be opened.
+		_, err = os.Lstat(dir + string(os.PathSeparator) + ".")
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("the folder %s cannot be opened: %w", dir, plainError(err))
+	}
+	var shut, link error
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		path := paths.Join(dir, name)
+		if entry.Type()&os.ModeSymlink != 0 {
+			if link == nil && !linkIsHarmless(path) {
+				link = linkProblem(path)
+			}
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		_, _, err := readIdentityFile(path, false)
+		var damage *damageError
+		switch {
+		case errors.As(err, &damage):
+			if damage.what == notJSONFileText || damage.what == notUTF8FileText {
+				return fmt.Errorf("the identity file %s cannot be read. Restore it from a backup", path)
+			}
+		case err != nil && !errors.Is(err, fs.ErrNotExist) && shut == nil:
+			shut = fmt.Errorf("the identity file %s cannot be opened: %w", path, plainError(err))
+		}
+	}
+	if shut != nil {
+		return shut
+	}
+	return link
 }
 
 // ---------------------------------------------------------------------------
@@ -773,26 +936,32 @@ func openSealedRow(row keyRow, sealed cipher.AEAD, did, slot, alg, public string
 }
 
 // readKeyFile reads the file --key names. The path may be a link, as every
-// file in a Kubernetes Secret volume is: it is followed, and the file it leads
-// to gets the strict rules (a regular file of at most 1 MiB, opened without
-// blocking and checked to be the file that was resolved).
+// file in a Kubernetes Secret volume is: each link on the way must be owned
+// by this user or root, and the file it leads to gets the strict rules (a
+// regular file of at most 1 MiB, opened without following a link or
+// blocking, checked to be the file that was resolved, and owned by this user
+// with no permission for anyone else, checked on the open descriptor).
 func readKeyFile(path string) (map[string]json.RawMessage, error) {
 	// Trailing slashes go first, as the operating system's realpath drops
 	// them ("key.json/" is key.json).
 	if trimmed := strings.TrimRight(path, "/"); trimmed != "" {
 		path = trimmed
 	}
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil && linkLoop(path) {
+	var private *privateFileError
+	target, err := resolvePrivateLinks(path)
+	if errors.As(err, &private) {
+		return nil, private
+	}
+	if err != nil && (errors.Is(err, syscall.ELOOP) || linkLoop(path)) {
 		return nil, keyFileError(damaged("it is not a regular file"))
 	}
 	if err == nil {
-		if modeErr := checkKeyFileMode(target); modeErr != nil {
-			return nil, modeErr
-		}
-		_, top, readErr := readIdentityFile(target)
+		_, top, readErr := readIdentityFile(target, true)
 		if readErr == nil {
 			return top, nil
+		}
+		if errors.As(readErr, &private) {
+			return nil, private
 		}
 		err = readErr
 	}
@@ -800,46 +969,11 @@ func readKeyFile(path string) (map[string]json.RawMessage, error) {
 }
 
 // keyFileReadable and keyFileWritable are the words every SDK uses for a key
-// file other users can read (a warning) or change (a refusal).
+// file other users can reach or change. Both refuse the file.
 const (
-	keyFileReadable = "the key file can be read by other users; make it private with chmod 600"
+	keyFileReadable = "the key file can be read by other users, so it is not used; make it private with chmod 600"
 	keyFileWritable = "the key file can be changed by other users, so it is not used; make it private with chmod 600"
 )
-
-var (
-	keyFileWarnedMu sync.Mutex
-	keyFileWarned   = map[string]bool{}
-)
-
-// checkKeyFileMode refuses a private key file anyone may change (someone
-// else could swap in their own key) and warns once on stderr about one
-// other users may read. Kubernetes Secret files (0400 or 0440) pass or warn.
-// Not checked on Windows, where the mode bits do not hold the access rules.
-func checkKeyFileMode(path string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil // the read that follows reports it
-	}
-	perm := info.Mode().Perm()
-	// The policy file's rule: only the owner (or root) may change it; group
-	// write is allowed only on the owner's own private group.
-	if perm&0o002 != 0 || policy.OthersCanWrite(info) {
-		return errors.New(keyFileWritable)
-	}
-	if perm&0o044 != 0 {
-		keyFileWarnedMu.Lock()
-		first := !keyFileWarned[path]
-		keyFileWarned[path] = true
-		keyFileWarnedMu.Unlock()
-		if first {
-			fmt.Fprintln(os.Stderr, "warning: "+keyFileReadable)
-		}
-	}
-	return nil
-}
 
 // linkLoop reports whether resolving path runs into a loop of links.
 func linkLoop(path string) bool {

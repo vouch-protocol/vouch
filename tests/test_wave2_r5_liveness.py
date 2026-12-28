@@ -1,7 +1,7 @@
 """Heartbeat liveness, round 5: a heartbeat for an older interval dated after
 the newest one breaks the chain, a repeated out-of-order answer is reported
 and never starts a new session on its own, a resend without its audience is
-answered as a resend, a list answer counts only when it carries a voucher,
+answered as a resend, a list answer counts only when it carries a live pass,
 and a broken-chain answer carries the heartbeats that broke it, which the
 scheduler checks before it calls the chain broken."""
 
@@ -19,7 +19,7 @@ import pytest
 from vouch import Signer, generate_identity
 from vouch.crypto import jcs, multikey
 from vouch.heartbeat import session as hb_session
-from vouch.heartbeat import validator as hb_validator
+from vouch.heartbeat import vitals as hb_vitals
 from vouch.heartbeat.session import (
     HeartbeatChainBroken,
     HeartbeatError,
@@ -28,8 +28,8 @@ from vouch.heartbeat.session import (
     HeartbeatSession,
 )
 from vouch.heartbeat.scheduler import HeartbeatScheduler, _answer_from
-from vouch.heartbeat.validator import HeartbeatValidator
-from vouch.credential import sign_session_voucher
+from vouch.heartbeat.vitals import HeartbeatVitals
+from vouch.credential import sign_live_pass
 
 T0 = datetime(2026, 12, 3, 6, 0, 0, tzinfo=timezone.utc)
 
@@ -61,11 +61,10 @@ def named_signer(did: str) -> Signer:
 def quorum_of(clock: Clock, n: int = 3):
     signers = [did_key_signer() for _ in range(n)]
     members = [s.did for s in signers]
-    validators = [
-        HeartbeatValidator(validator_did=s.did, quorum_members=members, clock=clock)
-        for s in signers
+    vitals_services = [
+        HeartbeatVitals(vitals_did=s.did, quorum_members=members, clock=clock) for s in signers
     ]
-    return signers, validators, members
+    return signers, vitals_services, members
 
 
 def same_session_twin(session: HeartbeatSession) -> HeartbeatSession:
@@ -84,14 +83,14 @@ def same_session_twin(session: HeartbeatSession) -> HeartbeatSession:
     return twin
 
 
-def answer_of(validator: HeartbeatValidator, signer: Signer, body: Dict[str, Any]) -> Any:
-    """What `vouch validator` answers: a signed voucher, or the refusal with
+def answer_of(vitals: HeartbeatVitals, signer: Signer, body: Dict[str, Any]) -> Any:
+    """What `vouch vitals` answers: a signed live pass, or the refusal with
     its reasons and, for a broken chain, its evidence."""
-    result = validator.validate(body)
+    result = vitals.validate(body)
     if result.ok:
-        voucher = sign_session_voucher(result.session_voucher, signer)
-        return {"ok": True, "session_voucher": voucher, "reasons": []}
-    refusal: Dict[str, Any] = {"ok": False, "session_voucher": None, "reasons": result.reasons}
+        live_pass = sign_live_pass(result.live_pass, signer)
+        return {"ok": True, "live_pass": live_pass, "reasons": []}
+    refusal: Dict[str, Any] = {"ok": False, "live_pass": None, "reasons": result.reasons}
     if result.evidence:
         refusal["evidence"] = result.evidence
     return refusal
@@ -102,8 +101,8 @@ class Fanout:
     member in `down` answers with an error; one in `script` answers what the
     script gives (a value, or a callable of the beat number)."""
 
-    def __init__(self, validators, signers) -> None:
-        self.validators = validators
+    def __init__(self, vitals_services, signers) -> None:
+        self.vitals_services = vitals_services
         self.signers = signers
         self.down: set = set()
         self.script: Dict[int, Any] = {}
@@ -114,14 +113,14 @@ class Fanout:
         self.sent.append(body)
         beat_no = len(self.sent)
         out: List[Any] = []
-        for i, validator in enumerate(self.validators):
+        for i, vitals in enumerate(self.vitals_services):
             if i in self.down:
                 out.append(ConnectionError("member is down"))
             elif i in self.script:
                 given = self.script[i]
                 out.append(given(beat_no) if callable(given) else given)
             else:
-                out.append(answer_of(validator, self.signers[i], body))
+                out.append(answer_of(vitals, self.signers[i], body))
         return out
 
 
@@ -154,64 +153,64 @@ def canonical(value: Any) -> bytes:
 
 
 # ---------------------------------------------------------------------------
-# M-R5-1 (validator): an older interval dated after the newest breaks it
+# M-R5-1 (vitals): an older interval dated after the newest breaks it
 # ---------------------------------------------------------------------------
 
 
 def test_an_older_interval_dated_after_the_newest_breaks_the_chain():
     clock = Clock()
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     snapshot = same_session_twin(session)  # its next heartbeat is interval 1
     for _ in range(3):
         clock.advance(60)
-        assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+        assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     clock.advance(1)
     behind = snapshot.build_request(now=clock()).to_dict()
-    result = validator.validate(behind)
+    result = vitals.validate(behind)
     assert result.reasons == ["canary_chain_broken"]
-    assert validator.session_state(agent.did, session.session_id)["canary_broken"] is True
+    assert vitals.session_state(agent.did, session.session_id)["canary_broken"] is True
     clock.advance(59)
-    later = validator.validate(session.build_request(now=clock()).to_dict())
+    later = vitals.validate(session.build_request(now=clock()).to_dict())
     assert later.reasons == ["canary_chain_broken"]
 
 
 def test_a_replayed_older_heartbeat_stays_out_of_order_only():
     clock = Clock()
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     sent = []
     for _ in range(3):
         sent.append(session.build_request(now=clock()).to_dict())
-        assert validator.validate(sent[-1]).ok
+        assert vitals.validate(sent[-1]).ok
         clock.advance(30)
     for old in sent[:2]:
-        result = validator.validate(old)
+        result = vitals.validate(old)
         assert result.ok is False and result.reasons[0].startswith("stale_interval_index")
         assert result.evidence == []
-    assert not validator.session_state(agent.did, session.session_id).get("canary_broken")
+    assert not vitals.session_state(agent.did, session.session_id).get("canary_broken")
 
 
 def test_an_older_interval_dated_in_the_same_second_stays_out_of_order():
     clock = Clock()
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     snapshot = same_session_twin(session)
     clock.advance(60)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     clock.advance(60)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     # Dated in the very second of the newest accepted heartbeat: it cannot be
     # told from a replay, so it is only out of order.
     same_second = snapshot.build_request(now=clock() + timedelta(microseconds=900_000))
-    result = validator.validate(same_second.to_dict())
+    result = vitals.validate(same_second.to_dict())
     assert result.reasons[0].startswith("stale_interval_index")
-    assert not validator.session_state(agent.did, session.session_id).get("canary_broken")
+    assert not vitals.session_state(agent.did, session.session_id).get("canary_broken")
 
 
 def test_a_new_heartbeat_is_never_dated_before_the_last_send():
@@ -225,26 +224,26 @@ def test_a_new_heartbeat_is_never_dated_before_the_last_send():
     assert last == clock() + timedelta(seconds=3)
     nxt = session.build_request(now=clock())
     # So a late copy of an older resend is dated no later than the newest
-    # heartbeat, and a validator only calls it out of order.
+    # heartbeat, and a vitals service only calls it out of order.
     assert nxt.issued_at.replace(microsecond=0) >= last
 
 
 def test_late_copies_of_quick_resends_never_break_an_honest_chain():
     clock = Clock()
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     clock.advance(60)
     session.build_request(now=clock())
     resends = [session.retry_request(now=clock()).to_dict() for _ in range(3)]
-    assert validator.validate(resends[0]).ok
+    assert vitals.validate(resends[0]).ok
     nxt = session.build_request(now=clock())
-    assert validator.validate(nxt.to_dict()).ok
+    assert vitals.validate(nxt.to_dict()).ok
     for late in resends[1:]:
-        result = validator.validate(late)
+        result = vitals.validate(late)
         assert result.reasons[0].startswith("stale_interval_index"), result.reasons
-    assert not validator.session_state(agent.did, session.session_id).get("canary_broken")
+    assert not vitals.session_state(agent.did, session.session_id).get("canary_broken")
 
 
 # ---------------------------------------------------------------------------
@@ -258,10 +257,10 @@ def stale_answer(beat_no: int) -> Dict[str, Any]:
 
 def test_out_of_order_answers_never_start_a_new_session_on_their_own():
     clock = Clock()
-    signers, validators, members = quorum_of(clock)
+    signers, vitals_services, members = quorum_of(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
-    fanout = Fanout(validators, signers)
+    fanout = Fanout(vitals_services, signers)
     fanout.script[2] = stale_answer
     failures: List[BaseException] = []
 
@@ -281,7 +280,7 @@ def test_out_of_order_answers_never_start_a_new_session_on_their_own():
         clock.advance(60)
         error = beat(sched)
         assert isinstance(error, HeartbeatError) and not isinstance(error, HeartbeatQuorumNotMet)
-        assert "validator 2 " in str(error) and "stale_interval_index" in str(error)
+        assert "vitals service 2 " in str(error) and "stale_interval_index" in str(error)
     assert session.session_id == first_session
     # The other members took every heartbeat, so the session went on there.
     assert [b["interval_index"] for b in fanout.sent] == list(range(7))
@@ -289,10 +288,10 @@ def test_out_of_order_answers_never_start_a_new_session_on_their_own():
 
 def test_repeated_out_of_order_answers_restart_only_when_asked():
     clock = Clock()
-    signers, validators, members = quorum_of(clock)
+    signers, vitals_services, members = quorum_of(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
-    fanout = Fanout(validators, signers)
+    fanout = Fanout(vitals_services, signers)
     fanout.script[2] = stale_answer
     sched = HeartbeatScheduler(
         session=session,
@@ -311,7 +310,7 @@ def test_repeated_out_of_order_answers_restart_only_when_asked():
 
 def test_a_copy_restored_from_an_older_snapshot_is_reported_at_both_copies():
     clock = Clock()
-    signers, validators, members = quorum_of(clock)
+    signers, vitals_services, members = quorum_of(clock)
     agent = did_key_signer()
     live = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
     failures: Dict[str, List[BaseException]] = {"live": [], "restored": []}
@@ -325,7 +324,7 @@ def test_a_copy_restored_from_an_older_snapshot_is_reported_at_both_copies():
     sched_live = HeartbeatScheduler(
         session=live,
         interval_seconds=60,
-        submit_callback=Fanout(validators, signers),
+        submit_callback=Fanout(vitals_services, signers),
         clock=clock,
         on_failure=record("live"),
     )
@@ -338,7 +337,7 @@ def test_a_copy_restored_from_an_older_snapshot_is_reported_at_both_copies():
     sched_restored = HeartbeatScheduler(
         session=restored,
         interval_seconds=60,
-        submit_callback=Fanout(validators, signers),
+        submit_callback=Fanout(vitals_services, signers),
         clock=clock,
         on_failure=record("restored"),
     )
@@ -358,7 +357,7 @@ def test_a_copy_restored_from_an_older_snapshot_is_reported_at_both_copies():
     for name in ("live", "restored"):
         assert failures[name], name
         assert all(isinstance(e, HeartbeatChainBroken) for e in failures[name]), failures[name]
-    for v in validators:
+    for v in vitals_services:
         assert v.session_state(agent.did, first_session)["canary_broken"] is True
 
 
@@ -369,73 +368,73 @@ def test_a_copy_restored_from_an_older_snapshot_is_reported_at_both_copies():
 
 def test_a_resend_without_its_audience_is_answered_as_a_resend():
     clock = Clock()
-    validator_key = did_key_signer()
-    validator = HeartbeatValidator(validator_did=validator_key.did, clock=clock)
+    vitals_key = did_key_signer()
+    vitals = HeartbeatVitals(vitals_did=vitals_key.did, clock=clock)
     agent = did_key_signer()
-    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=validator_key.did)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=vitals_key.did)
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     clock.advance(60)
-    first = validator.validate(session.build_request(now=clock()).to_dict())
+    first = vitals.validate(session.build_request(now=clock()).to_dict())
     assert first.ok  # ... and its answer is lost
     clock.advance(60)
-    assert session.drop_audience(validator_key.did, include_pending=True)
+    assert session.drop_audience(vitals_key.did, include_pending=True)
     resend = session.retry_request(now=clock()).to_dict()
     assert "audience" not in resend
-    again = validator.validate(resend)
+    again = vitals.validate(resend)
     assert again.ok, again.reasons
-    assert again.session_voucher["validFrom"] == first.session_voucher["validFrom"]
-    assert not validator.session_state(agent.did, session.session_id).get("canary_broken")
+    assert again.live_pass["validFrom"] == first.live_pass["validFrom"]
+    assert not vitals.session_state(agent.did, session.session_id).get("canary_broken")
     # Answered once: an exact copy is a replay.
-    assert validator.validate(resend).reasons[0].startswith("stale_interval_index")
+    assert vitals.validate(resend).reasons[0].startswith("stale_interval_index")
     clock.advance(60)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
 
 
 def test_other_content_with_another_audience_still_breaks_the_chain():
     clock = Clock()
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent, audience="did:web:v.example")
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     twin = same_session_twin(session)
     twin.audience = None
     clock.advance(60)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
-    assert validator.validate(twin.build_request(now=clock()).to_dict()).reasons == [
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(twin.build_request(now=clock()).to_dict()).reasons == [
         "canary_chain_broken"
     ]
 
 
-def test_a_quorum_resend_without_its_audience_keeps_the_voucher():
+def test_a_quorum_resend_without_its_audience_keeps_the_live_pass():
     clock = Clock()
-    signers, validators, members = quorum_of(clock)
+    signers, vitals_services, members = quorum_of(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
     sent = session.build_request(now=clock())
-    first = validators[0].validate(sent.to_dict())
+    first = vitals_services[0].validate(sent.to_dict())
     assert first.ok
     clock.advance(5)
     stripped = dataclasses.replace(sent, audience=None, proof=None, issued_at=clock())
     stripped.sign(agent)
-    again = validators[0].validate(stripped.to_dict())
+    again = vitals_services[0].validate(stripped.to_dict())
     assert again.ok, again.reasons
-    assert again.session_voucher == first.session_voucher
+    assert again.live_pass == first.live_pass
 
 
-def test_two_validators_behind_one_address_keep_the_chain():
+def test_two_vitals_behind_one_address_keep_the_chain():
     clock = Clock()
     x_key, y_key = did_key_signer(), did_key_signer()
-    x = HeartbeatValidator(validator_did=x_key.did, clock=clock)
-    y = HeartbeatValidator(validator_did=y_key.did, clock=clock)
-    # Which validator each send reaches, and whether its answer is lost.
+    x = HeartbeatVitals(vitals_did=x_key.did, clock=clock)
+    y = HeartbeatVitals(vitals_did=y_key.did, clock=clock)
+    # Which vitals service each send reaches, and whether its answer is lost.
     plan = [("x", False), ("x", True), ("y", False), ("x", False), ("x", False)]
     step = {"n": 0}
 
     async def submit(request: HeartbeatRequest) -> Any:
         target, lose = plan[step["n"]]
         step["n"] += 1
-        validator, key = (x, x_key) if target == "x" else (y, y_key)
-        answer = answer_of(validator, key, request.to_dict())
+        vitals, key = (x, x_key) if target == "x" else (y, y_key)
+        answer = answer_of(vitals, key, request.to_dict())
         if lose:
             raise TimeoutError("read timed out")
         if answer["ok"] is False:
@@ -461,31 +460,31 @@ def test_two_validators_behind_one_address_keep_the_chain():
 
 def test_state_from_an_older_version_never_latches_on_a_changed_audience():
     clock = Clock()
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent, audience="did:web:v.example")
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
-    key = hb_validator.session_key(agent.did, session.session_id)
-    state = validator.store.get(key)
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
+    key = hb_vitals.session_key(agent.did, session.session_id)
+    state = vitals.store.get(key)
     for newer in ("last_chain_digest", "last_heartbeat"):
         state.pop(newer, None)
-    validator.store.put(key, state)
+    vitals.store.put(key, state)
     clock.advance(30)
     session.drop_audience("did:web:v.example", include_pending=True)
-    result = validator.validate(session.retry_request(now=clock()).to_dict())
+    result = vitals.validate(session.retry_request(now=clock()).to_dict())
     assert result.reasons[0].startswith("stale_interval_index")
-    assert not validator.session_state(agent.did, session.session_id).get("canary_broken")
+    assert not vitals.session_state(agent.did, session.session_id).get("canary_broken")
 
 
 # ---------------------------------------------------------------------------
-# L-R5-1: in a list, only a voucher counts as an acceptance
+# L-R5-1: in a list, only a live pass counts as an acceptance
 # ---------------------------------------------------------------------------
 
 
-def test_only_a_voucher_counts_as_an_acceptance_in_a_list():
-    voucher = {"type": ["VerifiableCredential", "SessionVoucher"], "issuer": "did:web:a"}
-    assert _answer_from(voucher).accepted
-    assert _answer_from({"ok": True, "session_voucher": voucher}).accepted
+def test_only_a_live_pass_counts_as_an_acceptance_in_a_list():
+    live_pass = {"type": ["VerifiableCredential", "LivePass"], "issuer": "did:web:a"}
+    assert _answer_from(live_pass).accepted
+    assert _answer_from({"ok": True, "live_pass": live_pass}).accepted
     for body in (
         None,
         {},
@@ -493,9 +492,9 @@ def test_only_a_voucher_counts_as_an_acceptance_in_a_list():
         {"message": "Forbidden"},
         {"error": "rate limited"},
         {"ok": True},
-        {"ok": True, "session_voucher": None},
-        {"ok": "yes", "session_voucher": voucher},
-        {"session_voucher": voucher},
+        {"ok": True, "live_pass": None},
+        {"ok": "yes", "live_pass": live_pass},
+        {"live_pass": live_pass},
         "ok",
     ):
         answer = _answer_from(body)
@@ -507,10 +506,10 @@ def test_only_a_voucher_counts_as_an_acceptance_in_a_list():
 
 def test_an_error_page_never_makes_up_the_quorum():
     clock = Clock()
-    signers, validators, members = quorum_of(clock)
+    signers, vitals_services, members = quorum_of(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
-    fanout = Fanout(validators, signers)
+    fanout = Fanout(vitals_services, signers)
     sched = HeartbeatScheduler(
         session=session, interval_seconds=60, submit_callback=fanout, clock=clock
     )
@@ -522,12 +521,12 @@ def test_an_error_page_never_makes_up_the_quorum():
         clock.advance(60)
         error = beat(sched)
         assert isinstance(error, HeartbeatQuorumNotMet), error
-        assert "only 1 of 3" in str(error) and "not a validator's answer" in str(error)
+        assert "only 1 of 3" in str(error) and "not a vitals service's answer" in str(error)
     # No answer is not a refusal, so nothing restarted.
     assert session.session_id == first_session
 
 
-def test_a_single_validator_callback_may_still_return_nothing():
+def test_a_single_vitals_callback_may_still_return_nothing():
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
 
@@ -569,39 +568,39 @@ def test_the_documented_fanout_callback_raises_on_other_error_answers():
 
 
 def broken_three_ways():
-    """Each kind of break: (validator, the session, the heartbeat accepted
+    """Each kind of break: (vitals, the session, the heartbeat accepted
     last, the heartbeat that broke the chain)."""
     cases = []
     for kind in ("same interval", "new interval", "older interval"):
         clock = Clock()
-        validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+        vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
         agent = did_key_signer()
         session = HeartbeatSession(subject_did=agent.did, signer=agent)
-        assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+        assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
         twin = same_session_twin(session)
         clock.advance(60)
         if kind == "older interval":
             accepted = session.build_request(now=clock()).to_dict()
-            assert validator.validate(accepted).ok
+            assert vitals.validate(accepted).ok
             clock.advance(60)
             accepted = session.build_request(now=clock()).to_dict()
-            assert validator.validate(accepted).ok
+            assert vitals.validate(accepted).ok
             clock.advance(1)
         else:
             accepted = session.build_request(now=clock()).to_dict()
-            assert validator.validate(accepted).ok
+            assert vitals.validate(accepted).ok
         if kind == "new interval":
             twin.build_request(now=clock())  # never sent
         breaking = twin.build_request(now=clock()).to_dict()
-        cases.append((kind, validator, session, accepted, breaking, clock))
+        cases.append((kind, vitals, session, accepted, breaking, clock))
     return cases
 
 
 def test_every_kind_of_break_answers_with_the_heartbeats_that_broke_it():
-    from vouch.servers.validator.server import _normalize
+    from vouch.servers.vitals.server import _normalize
 
-    for kind, validator, session, accepted, breaking, clock in broken_three_ways():
-        result = validator.validate(breaking)
+    for kind, vitals, session, accepted, breaking, clock in broken_three_ways():
+        result = vitals.validate(breaking)
         assert "canary_chain_broken" in result.reasons, kind
         assert [canonical(e) for e in result.evidence] == [
             canonical(accepted),
@@ -609,7 +608,7 @@ def test_every_kind_of_break_answers_with_the_heartbeats_that_broke_it():
         ], kind
         # Every later answer for the session shows the same evidence.
         clock.advance(60)
-        later = validator.validate(session.build_request(now=clock()).to_dict())
+        later = vitals.validate(session.build_request(now=clock()).to_dict())
         assert later.reasons == ["canary_chain_broken"], kind
         assert [canonical(e) for e in later.evidence] == [canonical(e) for e in result.evidence]
         assert [canonical(e) for e in _normalize(later)["evidence"]] == [
@@ -619,29 +618,29 @@ def test_every_kind_of_break_answers_with_the_heartbeats_that_broke_it():
 
 def test_evidence_is_kept_only_when_small():
     clock = Clock()
-    validator = HeartbeatValidator(validator_did="did:web:v.example", clock=clock)
+    vitals = HeartbeatVitals(vitals_did="did:web:v.example", clock=clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     twin = same_session_twin(session)
     for i in range(200):
         session.record_action(b"action-%d" % i)
     clock.advance(60)
     big = session.build_request(now=clock()).to_dict()
     assert len(canonical(big)) > hb_session.MAX_EVIDENCE_BYTES
-    assert validator.validate(big).ok
-    state = validator.session_state(agent.did, session.session_id)
+    assert vitals.validate(big).ok
+    state = vitals.session_state(agent.did, session.session_id)
     assert state.get("last_heartbeat") is None
     small = twin.build_request(now=clock()).to_dict()
-    result = validator.validate(small)
+    result = vitals.validate(small)
     assert result.reasons == ["canary_chain_broken"]
     assert [canonical(e) for e in result.evidence] == [canonical(small)]
-    for text in validator.session_state(agent.did, session.session_id)["evidence"]:
+    for text in vitals.session_state(agent.did, session.session_id)["evidence"]:
         assert len(text.encode("utf-8")) <= hb_session.MAX_EVIDENCE_BYTES
 
 
 def single_scheduler(session, clock, answers):
-    """A single-validator scheduler whose callback answers from `answers`
+    """A single-vitals scheduler whose callback answers from `answers`
     (a function of the request)."""
 
     async def submit(request: HeartbeatRequest) -> Any:
@@ -657,15 +656,15 @@ def single_scheduler(session, clock, answers):
 
 
 @pytest.mark.parametrize("via_http_error", [False, True])
-def test_a_second_key_holder_is_reported_with_proof_by_a_single_validator(via_http_error):
+def test_a_second_key_holder_is_reported_with_proof_by_a_single_vitals(via_http_error):
     clock = Clock()
-    validator_key = did_key_signer()
-    validator = HeartbeatValidator(validator_did=validator_key.did, clock=clock)
+    vitals_key = did_key_signer()
+    vitals = HeartbeatVitals(vitals_did=vitals_key.did, clock=clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
 
     def answers(request: HeartbeatRequest) -> Any:
-        answer = answer_of(validator, validator_key, request.to_dict())
+        answer = answer_of(vitals, vitals_key, request.to_dict())
         if via_http_error and answer["ok"] is False:
             raise FakeHTTPError(422, answer)
         return answer
@@ -674,7 +673,7 @@ def test_a_second_key_holder_is_reported_with_proof_by_a_single_validator(via_ht
     assert isinstance(beat(sched), dict)
     twin = same_session_twin(session)
     clock.advance(60)
-    assert validator.validate(twin.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(twin.build_request(now=clock()).to_dict()).ok
     error = beat(sched)
     assert isinstance(error, HeartbeatChainBroken), error
     assert error.session_id == session.session_id
@@ -792,10 +791,10 @@ def test_a_session_remembers_a_bounded_number_of_heartbeats():
 
 def test_an_unchecked_claim_from_a_quorum_member_is_a_plain_error():
     clock = Clock()
-    signers, validators, members = quorum_of(clock)
+    signers, vitals_services, members = quorum_of(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
-    fanout = Fanout(validators, signers)
+    fanout = Fanout(vitals_services, signers)
 
     def own_heartbeat(beat_no: int) -> Dict[str, Any]:
         # The member shows the agent's own last heartbeat as "evidence".
@@ -811,7 +810,7 @@ def test_an_unchecked_claim_from_a_quorum_member_is_a_plain_error():
         clock.advance(60)
         error = beat(sched)
         assert_plain(error)
-        assert "validator 2 " in str(error)
+        assert "vitals service 2 " in str(error)
     assert session.session_id == first_session
 
 
@@ -822,10 +821,10 @@ def test_an_unchecked_claim_from_a_quorum_member_is_a_plain_error():
 
 def test_a_member_with_no_answer_in_between_keeps_its_last_answer():
     clock = Clock()
-    signers, validators, members = quorum_of(clock)
+    signers, vitals_services, members = quorum_of(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
-    fanout = Fanout(validators, signers)
+    fanout = Fanout(vitals_services, signers)
 
     def broken_or_silent(beat_no: int) -> Any:
         if beat_no % 2 == 0:
@@ -842,15 +841,15 @@ def test_a_member_with_no_answer_in_between_keeps_its_last_answer():
     clock.advance(60)
     error = beat(sched)  # broken again, counted as two in a row
     assert_plain(error)
-    assert "validator 2 " in str(error)
+    assert "vitals service 2 " in str(error)
 
 
 def test_an_answer_in_between_clears_what_a_member_said():
     clock = Clock()
-    signers, validators, members = quorum_of(clock)
+    signers, vitals_services, members = quorum_of(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
-    fanout = Fanout(validators, signers)
+    fanout = Fanout(vitals_services, signers)
 
     def broken_then_fine(beat_no: int) -> Any:
         if beat_no % 2 == 1:

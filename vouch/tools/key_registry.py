@@ -8,7 +8,7 @@ high-performance verification without DID resolution.
 import json
 import logging
 import asyncio
-from typing import Dict, Optional, List, Set
+from typing import Dict, Optional, List
 from dataclasses import dataclass, field
 from pathlib import Path
 import threading
@@ -27,6 +27,12 @@ class AgentInfo:
     reputation_score: int = 50
     is_trusted: bool = True
     metadata: Dict = field(default_factory=dict)
+
+
+def _trusted(agent: Optional[AgentInfo]) -> bool:
+    """Whether an agent is trusted: only True says so. A number, or a text
+    such as "false" in a file, does not."""
+    return agent is not None and agent.is_trusted is True
 
 
 class KeyRegistry:
@@ -50,14 +56,12 @@ class KeyRegistry:
         """Initialize the registry."""
         self._agents: Dict[str, AgentInfo] = {}
         self._lock = threading.RLock()
-        self._trusted_dids: Set[str] = set()
 
     def register(self, agent: AgentInfo) -> None:
-        """Register an agent."""
+        """Register an agent. Registering a DID again replaces what was held
+        for it, its trust included."""
         with self._lock:
             self._agents[agent.did] = agent
-            if agent.is_trusted:
-                self._trusted_dids.add(agent.did)
             logger.debug(f"Registered agent: {agent.did}")
 
     def register_key(
@@ -87,14 +91,13 @@ class KeyRegistry:
     def is_trusted(self, did: str) -> bool:
         """Check if a DID is trusted."""
         with self._lock:
-            return did in self._trusted_dids
+            return _trusted(self._agents.get(did))
 
     def unregister(self, did: str) -> bool:
         """Remove an agent from the registry."""
         with self._lock:
             if did in self._agents:
                 del self._agents[did]
-                self._trusted_dids.discard(did)
                 return True
             return False
 
@@ -179,14 +182,14 @@ class KeyRegistry:
         """Export as dict for Verifier trusted_roots parameter."""
         with self._lock:
             return {
-                did: agent.public_key_jwk for did, agent in self._agents.items() if agent.is_trusted
+                did: agent.public_key_jwk for did, agent in self._agents.items() if _trusted(agent)
             }
 
     def list_agents(self, trusted_only: bool = False) -> List[AgentInfo]:
         """List all registered agents."""
         with self._lock:
             if trusted_only:
-                return [a for a in self._agents.values() if a.is_trusted]
+                return [a for a in self._agents.values() if _trusted(a)]
             return list(self._agents.values())
 
     @property
@@ -197,7 +200,8 @@ class KeyRegistry:
     @property
     def trusted_count(self) -> int:
         """Number of trusted agents."""
-        return len(self._trusted_dids)
+        with self._lock:
+            return sum(1 for agent in self._agents.values() if _trusted(agent))
 
 
 # Global registry instance

@@ -77,9 +77,9 @@ print("PART 3: CrewAI WITH Vouch Protocol")
 print("=" * 60)
 
 # Each agent gets its own Ed25519 identity (a did:key kept in memory)
-researcher = vouch.Agent(persist=False)
-writer = vouch.Agent(persist=False)
-reviewer = vouch.Agent(persist=False)
+researcher = vouch.AgentIdentity(persist=False)
+writer = vouch.AgentIdentity(persist=False)
+reviewer = vouch.AgentIdentity(persist=False)
 
 print(f"\n   Researcher DID: {researcher.did[:45]}...")
 print(f"   Writer DID:     {writer.did[:45]}...")
@@ -151,7 +151,7 @@ agents = [
     ("Reviewer", review_credential),
 ]
 for name, credential in agents:
-    is_valid, passport = vouch.verify(credential, trusted_roots=[researcher.did])
+    is_valid, passport = vouch.verify(credential, trusted_root=[researcher.did])
     if is_valid and passport:
         chain_depth = len(passport.delegation_chain)
         print(

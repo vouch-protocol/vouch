@@ -2,27 +2,35 @@
 Vouch Protocol Signer.
 
 Issues Verifiable Credentials with Data Integrity proofs (eddsa-jcs-2022),
-the v1.0 format, via ``Signer.sign()``. A JSON-serialized form is available
-through ``Signer.sign_json()``, and the post-quantum profile (a proof set
-holding an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof) through
-``Signer.sign_hybrid()``.
+the v1.0 format, via ``Signer.sign()``: one signature (Ed25519). A
+JSON-serialized form is available through ``Signer.sign_json()``, and the
+post-quantum profile through ``Signer.sign_post_quantum()``: a proof set,
+which is an Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or both.
+``Signer.sign_hybrid()`` is the earlier name of ``sign_post_quantum`` and
+keeps working.
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import logging
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Union
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto import jwk
 
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
+from vouch._names import one_of
+from vouch._template import plain_number
 from vouch._lifetime import INVALID_VALID_SECONDS, check_valid_seconds  # noqa: F401 (re-exported)
+from vouch.delegation.grants import GrantKeyResolver, known_grant_keys, unchecked_grant_note
 
 #: A parent for signing: one grant, or a grant chain (a list of grants, root first).
 ParentCredential = Union[Dict[str, Any], List[Dict[str, Any]]]
+
+logger = logging.getLogger(__name__)
 
 
 #: The refusal for a signer whose DID is not a DID.
@@ -159,6 +167,10 @@ class Signer:
         self._public_multikey: Optional[str] = None
 
         self._mldsa44_provider = mldsa44_provider
+        # Set on an Agent's signer, which signs with the keys of its identity
+        # alone: called in place of making an ML-DSA-44 key, it raises and
+        # says how to add one.
+        self._no_key_of_its_own: Optional[Callable[[], None]] = None
         self._mldsa44_saved = False
         if mldsa44_keypair is not None:
             self._set_mldsa44_keypair(mldsa44_keypair)
@@ -172,7 +184,7 @@ class Signer:
     def from_backend(
         cls,
         did: str,
-        public_key: str,
+        public_key: Union[str, bytes],
         sign: Callable[[bytes], bytes],
         default_expiry_seconds: int = 300,
     ) -> "Signer":
@@ -187,11 +199,23 @@ class Signer:
 
         Args:
           did: the agent's DID.
-          public_key: the agent's public key as a JWK JSON string or a Multikey
-            (z-prefixed) string.
+          public_key: the agent's Ed25519 public key: a JWK (JSON text), a
+            Multikey (z-prefixed) or the 32 raw bytes. A JWK that holds the
+            private key is refused.
           sign: callable that signs the 64-byte signing input and returns the
             64-byte Ed25519 signature.
           default_expiry_seconds: token validity period (default 5 minutes).
+
+        Example::
+
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+            from vouch import Signer
+            from vouch.did.key import did_key_from_ed25519_public
+
+            key = Ed25519PrivateKey.generate()  # stands in for your key service
+            public = key.public_key().public_bytes_raw()
+            signer = Signer.from_backend(did_key_from_ed25519_public(public), public, key.sign)
+            credential = signer.sign(action="read", target="crm", resource="customers/1")
         """
         if not did:
             raise ValueError("Signer.from_backend requires a 'did'")
@@ -258,6 +282,7 @@ class Signer:
         action: Optional[str] = None,
         target: Optional[str] = None,
         resource: Optional[str] = None,
+        amount: Optional[Union[int, float]] = None,
         valid_seconds: Optional[int] = None,
         reputation_score: Optional[int] = None,
         delegation_chain: Optional[List[Dict[str, Any]]] = None,
@@ -265,6 +290,8 @@ class Signer:
         valid_from: Optional[datetime] = None,
         credential_id: Optional[str] = None,
         credential_status: Optional[Dict[str, Any]] = None,
+        key_resolver: Optional[GrantKeyResolver] = None,
+        documents: Optional[Mapping[str, Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """
         Issue a Verifiable Credential with a Data Integrity proof.
@@ -290,6 +317,8 @@ class Signer:
           target: Optional intent target (alternative to `intent["target"]`).
           resource: Optional intent resource (alternative to
             `intent["resource"]`).
+          amount: Optional `intent["amount"]`: what the action spends, for a
+            grant that caps spending. 0 for an action that spends nothing.
           valid_seconds: Optional validity window override, a whole number of
             seconds above zero (zero, negative or fractional is refused).
           reputation_score: Optional self-reported score in [0, 100].
@@ -307,6 +336,13 @@ class Signer:
             from `vouch.status.list.build_status_list_entry`) so a credential
             can be revoked later. The proof covers it, so it must be set at
             signing time.
+          key_resolver: Optional function from a grant issuer's DID to its
+            key, to check the parent grants' signatures with (a did:key needs
+            none). A grant that does not verify is refused. One whose key is
+            not at hand is signed under, and a log line says so: signing
+            fetches nothing.
+          documents: Optional DID documents of grant issuers, by DID, for the
+            same check.
 
         Returns:
           A signed Vouch Credential dict conforming to VC Data Model 2.0
@@ -322,6 +358,7 @@ class Signer:
             action=action,
             target=target,
             resource=resource,
+            amount=amount,
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
             delegation_chain=delegation_chain,
@@ -329,6 +366,8 @@ class Signer:
             valid_from=valid_from,
             credential_id=credential_id,
             credential_status=credential_status,
+            key_resolver=key_resolver,
+            documents=documents,
             post_quantum=False,
         )
 
@@ -351,6 +390,7 @@ class Signer:
         action: Optional[str] = None,
         target: Optional[str] = None,
         resource: Optional[str] = None,
+        amount: Optional[Union[int, float]] = None,
         valid_seconds: Optional[int] = None,
         reputation_score: Optional[int] = None,
         delegation_chain: Optional[List[Dict[str, Any]]] = None,
@@ -359,39 +399,59 @@ class Signer:
         credential_id: Optional[str] = None,
         credential_status: Optional[Dict[str, Any]] = None,
         suites: Optional[Iterable[str]] = None,
+        key_resolver: Optional[GrantKeyResolver] = None,
+        documents: Optional[Mapping[str, Dict[str, Any]]] = None,
+        post_quantum_suites: Optional[Iterable[str]] = None,
     ) -> Dict[str, Any]:
-        """Issue a Vouch Credential under the post-quantum profile
-        (Specification §13.2).
+        """Sign an intent with post-quantum signatures too (Specification
+        §13.2). :meth:`sign_post_quantum` and :meth:`sign_hybrid` are one
+        function under two names: the first is the name every Vouch Protocol
+        SDK uses, the second is the earlier name and keeps working.
 
-        The credential carries a `proof` ARRAY of independent Data Integrity
-        proofs, an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof, over
-        the same unsecured document. Verification REQUIRES every signature
-        to validate, providing safety against compromise of either
-        algorithm, and a verifier that understands only one of the
+        The credential carries a proof set: a `proof` ARRAY of independent
+        Data Integrity proofs over the same unsecured document. There are
+        three signatures it can hold:
+
+          - Ed25519 (an eddsa-jcs-2022 proof), always;
+          - ML-DSA-44 (an mldsa44-jcs-2024 proof);
+          - SLH-DSA (an slhdsa128-jcs-2024 proof), when this signer holds an
+            SLH-DSA-SHA2-128s key (`slhdsa128_keypair`).
+
+        So a signer without an SLH-DSA key makes Ed25519 and ML-DSA-44, and a
+        signer with one makes all three. `post_quantum_suites` chooses the
+        post-quantum proofs by name instead: `["mldsa44-jcs-2024"]`,
+        `["slhdsa128-jcs-2024"]` or both. Verification REQUIRES every
+        signature in the set to validate, providing safety against compromise
+        of any one algorithm, and a verifier that understands only one of the
         cryptosuites can still check that proof on its own.
 
-        A signer that holds an SLH-DSA-SHA2-128s key (`slhdsa128_keypair`)
-        adds an slhdsa128-jcs-2024 proof as a third member. `suites` chooses
-        the post-quantum proofs by name instead: `["mldsa44-jcs-2024"]`,
-        `["slhdsa128-jcs-2024"]` or both. The Ed25519 proof is always there.
-
         Accepts the intent either as a dict or as the named `action`/`target`/
-        `resource` arguments, exactly like :meth:`sign`.
+        `resource`/`amount` arguments, exactly like :meth:`sign`.
 
         Note: this profile produces credentials roughly 2.5 KB larger than
         the eddsa-jcs-2022 default. Implementations using this profile
         SHOULD transmit credentials in the HTTP request body (§5.6).
 
         `credential_status` is a W3C `credentialStatus` entry, as for
-        :meth:`sign`; both proofs cover it. `parent_credential` is a grant or a
-        grant chain, exactly as for :meth:`sign`.
+        :meth:`sign`; every proof covers it. `parent_credential` is a grant or a
+        grant chain, and `key_resolver` and `documents` check its signatures,
+        exactly as for :meth:`sign`.
 
-        Lazily generates the agent's ML-DSA-44 keypair on first call.
+        `suites` is the earlier name of `post_quantum_suites`. It means the
+        same and keeps working. Give one of the two: both in one call is a
+        `TypeError`. An empty list, or a name given twice, is refused.
+
+        A signer built on its own with no ML-DSA-44 key makes one on the first
+        call, which lasts for this process: hand it to whoever verifies
+        (:meth:`public_key_mldsa44`). The signer of a :class:`~vouch.agent.Agent`
+        signs with the key its identity holds.
         Requires the `pqcrypto` package to be installed.
         """
+        suites = one_of("post_quantum_suites", post_quantum_suites, "suites", suites)
         check_valid_seconds(valid_seconds)
         if self._raw_priv is None:
-            # The hybrid profile needs both an Ed25519 and an ML-DSA-44 signature.
+            # The post-quantum profile needs an Ed25519 signature and at least
+            # one of ML-DSA-44 and SLH-DSA.
             # A backend Signer only exposes the Ed25519 sign callback, so the
             # hybrid path is not available there yet.
             if self._sign_func is not None:
@@ -412,6 +472,7 @@ class Signer:
             action=action,
             target=target,
             resource=resource,
+            amount=amount,
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
             delegation_chain=delegation_chain,
@@ -419,9 +480,15 @@ class Signer:
             valid_from=valid_from,
             credential_id=credential_id,
             credential_status=credential_status,
+            key_resolver=key_resolver,
+            documents=documents,
             post_quantum=True,
             post_quantum_suites=chosen,
         )
+
+    #: The name every Vouch Protocol SDK uses for :meth:`sign_hybrid`. One
+    #: function, two names.
+    sign_post_quantum = sign_hybrid
 
     def _issue(self, intent: Optional[Dict[str, Any]], **options: Any) -> Dict[str, Any]:
         """:meth:`_issue_core`, inside a ``vouch.sign`` (or, for a grant,
@@ -441,7 +508,7 @@ class Signer:
             f"vouch.{kind}",
             kind,
             **{
-                telemetry.ATTR_DID: self.did,
+                telemetry.ATTR_DID: telemetry.showable_text(self.did or None, "<did>"),
                 telemetry.ATTR_ACTION: telemetry.showable_action(action)
                 if isinstance(action, str)
                 else None,
@@ -450,7 +517,16 @@ class Signer:
                 else None,
             },
         ) as op:
-            credential = self._issue_core(intent, **options)
+            try:
+                credential = self._issue_core(intent, **options)
+            except BaseException:
+                # A refused signing shows no text the caller chose, as the Go
+                # sidecar's refused request does.
+                if isinstance(action, str):
+                    op.set(telemetry.ATTR_ACTION, telemetry.ACTION_STAND_IN)
+                if isinstance(delegatee, str):
+                    op.set(telemetry.ATTR_DELEGATEE, "<did>")
+                raise
             op.set(
                 telemetry.ATTR_CREDENTIAL_ID,
                 telemetry.showable_text(credential.get("id"), "<credential>"),
@@ -465,6 +541,7 @@ class Signer:
         action: Optional[str],
         target: Optional[str],
         resource: Optional[str],
+        amount: Optional[Union[int, float]],
         valid_seconds: Optional[int],
         reputation_score: Optional[int],
         delegation_chain: Optional[List[Dict[str, Any]]],
@@ -474,6 +551,8 @@ class Signer:
         credential_status: Optional[Dict[str, Any]],
         post_quantum: bool,
         post_quantum_suites: Optional[Tuple[str, ...]] = None,
+        key_resolver: Optional[GrantKeyResolver] = None,
+        documents: Optional[Mapping[str, Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Issue one credential through the Rust core.
 
@@ -487,7 +566,7 @@ class Signer:
         key. A backend Signer gets the 64-byte signing input from the core
         and signs it itself, so its key never enters this process.
         """
-        from vouch._corecall import CoreError, json_text, message
+        from vouch._corecall import CoreError, check_whole_numbers, json_text, message
         from vouch import _core
         from vouch.delegation.grants import PARENT_NOT_PLAIN_JSON
         from vouch.timefmt import resolve_now
@@ -495,7 +574,14 @@ class Signer:
         check_valid_seconds(valid_seconds)
         if intent is not None and not isinstance(intent, dict):
             raise TypeError("intent must be a dict")
-        merged = _merge_intent(intent, action=action, target=target, resource=resource)
+        merged = _merge_intent(
+            intent, action=action, target=target, resource=resource, amount=amount
+        )
+        # The new parts of the credential may not hold a float that is a
+        # whole number outside the 64-bit range, such as 1e20, as in
+        # JavaScript and Go: RFC 8785 writes it with every digit. A parent
+        # grant made before keeps its own numbers.
+        check_whole_numbers([merged, credential_status], floats=True)
         request: Dict[str, Any] = {
             "issuer": self.did,
             "intent": merged,
@@ -522,6 +608,11 @@ class Signer:
             except (TypeError, ValueError, RecursionError):
                 raise ValueError(PARENT_NOT_PLAIN_JSON) from None
             request["parentCredential"] = parent_credential
+            request.update(
+                known_grant_keys(
+                    parent_credential, key_resolver or self._grant_key_resolver, documents
+                )
+            )
         if credential_id:
             request["credentialId"] = credential_id
         if credential_status is not None:
@@ -547,9 +638,11 @@ class Signer:
                         self._slhdsa128_secret
                     ).decode()
             try:
-                return json.loads(_core.issue_credential(json_text(request)))
+                credential = json.loads(_core.issue_credential(json_text(request)))
             except CoreError as e:
                 raise ValueError(message(e)) from None
+            self._say_unchecked(request)
+            return credential
 
         signer = self._credential_signer()
         request["prepare"] = True
@@ -566,7 +659,42 @@ class Signer:
         proof["proofValue"] = "z" + data_integrity._b58encode(bytes(signature))
         credential = prepared["credential"]
         credential["proof"] = proof
+        self._say_unchecked(request)
         return credential
+
+    #: The key resolver used when `sign` is given none (the command line and
+    #: the signer server: the keys their policy pins).
+    _grant_key_resolver: Optional[GrantKeyResolver] = None
+    #: Told what could not be checked about a parent grant (the command line
+    #: prints it). None: one log line for each grant.
+    _on_unchecked_grant: Optional[Callable[[Dict[str, Any]], None]] = None
+
+    def _say_unchecked(self, request: Dict[str, Any]) -> None:
+        """Say what signing could not check about the parent grants, because
+        an issuer's key is not at hand."""
+        parent = request.get("parentCredential")
+        if parent is None or _all_checked(parent):
+            return
+        from vouch._corecall import call
+
+        members = ("parentCredential", "now", "documents", "resolvedKeys")
+        members += ("mldsa44Keys", "slhdsa128Keys")
+        answer = call("check_parent_grants", {m: request[m] for m in members if m in request})
+        for unchecked in answer["unchecked"]:
+            if self._on_unchecked_grant is not None:
+                self._on_unchecked_grant(unchecked)
+                continue
+            told = (unchecked["grantDigest"], unchecked["what"])
+            if told in _told_unchecked:
+                continue
+            if len(_told_unchecked) >= 1024:
+                _told_unchecked.clear()
+            _told_unchecked.add(told)
+            logger.warning(
+                "Vouch Protocol: %s, because that issuer's key is not at hand. Whoever receives "
+                "the call checks it.",
+                unchecked_grant_note(unchecked),
+            )
 
     def public_key_mldsa44(self) -> bytes:
         """Return the ML-DSA-44 public key bytes (1312 bytes).
@@ -641,6 +769,29 @@ class Signer:
             )
         return tuple(s for s in (ml, slh) if s in named)
 
+    def _status_list_suites(self, suites: Optional[Iterable[str]]) -> Tuple[str, ...]:
+        """The post-quantum proofs of a status list: the ones named, else one
+        for every post-quantum key this signer holds. Never for a key made up
+        on the spot, which no verifier could know.
+
+        Raises:
+          ValueError: no such key is held.
+        """
+        ml = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
+        slh = data_integrity_hybrid.CRYPTOSUITE_SLHDSA128
+        has_ml = self.has_saved_mldsa44_key() or getattr(self, "_mldsa44_secret", None) is not None
+        if suites is None:
+            held = ((ml, has_ml), (slh, self.has_slhdsa128_key()))
+            chosen = tuple(name for name, has in held if has)
+        else:
+            chosen = self._post_quantum_suites(suites)
+        if not chosen or (ml in chosen and not has_ml):
+            raise ValueError(
+                "this signer holds no ML-DSA-44 key to sign the list with; add one with "
+                "`vouch init --add-post-quantum-key`, or leave post_quantum out"
+            )
+        return chosen
+
     def sign_status_list(
         self,
         status_list: Any,
@@ -648,7 +799,8 @@ class Signer:
         valid_seconds: int = 30 * 24 * 60 * 60,
         valid_from: Optional[datetime] = None,
         credential_id: Optional[str] = None,
-        post_quantum: Optional[bool] = None,
+        post_quantum: bool = False,
+        suites: Optional[Iterable[str]] = None,
     ) -> Dict[str, Any]:
         """Sign a status list as a BitstringStatusListCredential issued by
         this signer, ready to publish at the URL credentials point at.
@@ -666,18 +818,24 @@ class Signer:
           valid_seconds: how long the list stays valid (default 30 days).
           valid_from: start of its validity (default: now, UTC).
           credential_id: the list credential's ``id`` (default: the list's URL).
-          post_quantum: sign with a proof set (Ed25519 and ML-DSA-44) instead of
-            the Ed25519 proof alone. Needs the raw keys in this process. Left
-            out, the list gets the proof set whenever this signer holds a
-            saved ML-DSA-44 key, so a verifier that requires post-quantum
-            proofs can rely on the list too: such a verifier refuses a list
-            signed with Ed25519 alone. A verifier that does not require them
-            checks the ML-DSA-44 proof when it knows the issuer's ML-DSA-44
-            key, and the Ed25519 proof always. Pass False for the Ed25519
-            proof alone.
+          post_quantum: False (the default) signs with the Ed25519 proof
+            alone. True signs a proof set: Ed25519 plus one proof for every
+            post-quantum key this signer holds. Every proof on a list must
+            verify, so the list carries exactly the post-quantum proofs whose
+            keys its verifiers know for this issuer (published in its DID
+            document, pinned, or looked up) or require. A verifier refuses a
+            list with one missing, and a list with one whose key it does not
+            know. Needs the raw keys in this process.
+          suites: with ``post_quantum=True``, the post-quantum proofs to make
+            (``mldsa44-jcs-2024``, ``slhdsa128-jcs-2024`` or both) instead of
+            one for every key held.
 
         Returns:
           The signed status list credential.
+
+        Raises:
+          ValueError: a proof is asked for and this signer does not hold its
+            key, or ``suites`` is given without ``post_quantum=True``.
         """
         from vouch.status import list as status_list_module
 
@@ -688,13 +846,10 @@ class Signer:
             valid_seconds=valid_seconds,
             valid_from=valid_from,
         )
-        if post_quantum is None:
-            post_quantum = self._raw_priv is not None and self.has_saved_mldsa44_key()
+        if suites is not None and not post_quantum:
+            raise ValueError("suites chooses post-quantum proofs; pass post_quantum=True with it")
         if post_quantum:
-            # A status list's proof set is the Ed25519 and ML-DSA-44 pair.
-            return self.attach_hybrid_proof(
-                unsigned, suites=[data_integrity_hybrid.CRYPTOSUITE_MLDSA44]
-            )
+            return self.attach_hybrid_proof(unsigned, suites=self._status_list_suites(suites))
         signed = dict(unsigned)
         signed["proof"] = data_integrity.build_proof(
             unsigned, self._credential_signer(), self.verification_method_id()
@@ -704,13 +859,20 @@ class Signer:
     def attach_hybrid_proof(
         self, credential: Dict[str, Any], *, suites: Optional[Iterable[str]] = None
     ) -> Dict[str, Any]:
-        """Attach a post-quantum proof set (an eddsa-jcs-2022 proof alongside an
-        mldsa44-jcs-2024 proof, and an slhdsa128-jcs-2024 proof when this
-        signer holds that key) to a pre-built credential, for custom credential
-        types the caller assembles directly rather than from an intent. Any
-        existing proof is replaced. `suites` chooses the post-quantum proofs,
-        as for :meth:`sign_hybrid`. The keys live in this process, so this is
-        not available for a backend Signer."""
+        """Attach a post-quantum proof set to a pre-built credential, for
+        custom credential types the caller assembles directly rather than
+        from an intent. :meth:`attach_proof_set` and
+        :meth:`attach_hybrid_proof` are one function under two names: the
+        first is the name every Vouch Protocol SDK uses, the second is the
+        earlier name and keeps working.
+
+        The set holds the same signatures :meth:`sign_post_quantum` makes: an
+        Ed25519 proof (eddsa-jcs-2022) with an ML-DSA-44 proof
+        (mldsa44-jcs-2024), and an SLH-DSA proof (slhdsa128-jcs-2024) too
+        when this signer holds that key. Any existing proof is replaced.
+        `suites` chooses the post-quantum proofs, as `post_quantum_suites`
+        does for :meth:`sign_post_quantum`. The keys live in this process, so
+        this is not available for a backend Signer."""
         if self._raw_priv is None:
             raise NotImplementedError(
                 "attach_hybrid_proof needs the raw keys and is not available for a backend Signer"
@@ -730,6 +892,10 @@ class Signer:
             ed25519_verification_method=self.verification_method_id(),
             **keys,
         )
+
+    #: The name every Vouch Protocol SDK uses for :meth:`attach_hybrid_proof`.
+    #: One function, two names.
+    attach_proof_set = attach_hybrid_proof
 
     def _set_slhdsa128_keypair(self, keypair: Tuple[bytes, bytes]) -> None:
         public, secret = keypair
@@ -758,7 +924,8 @@ class Signer:
 
     def _ensure_mldsa44_keypair(self) -> None:
         """Make the ML-DSA-44 key ready: the saved one when the signer has it,
-        otherwise one generated on first use that lasts for this process."""
+        otherwise one generated on first use that lasts for this process. An
+        Agent's signer holds the key of its identity, and makes none."""
         if getattr(self, "_mldsa44_secret", None) is not None:
             return
         provider = getattr(self, "_mldsa44_provider", None)
@@ -766,6 +933,10 @@ class Signer:
             self._set_mldsa44_keypair(provider())
             self._mldsa44_saved = True
             return
+        refuse = getattr(self, "_no_key_of_its_own", None)
+        if refuse is not None:
+            refuse()
+            raise ValueError("this signer holds no ML-DSA-44 key")
         pub, sec = data_integrity_hybrid.generate_mldsa44_keypair()
         self._mldsa44_public = pub
         self._mldsa44_secret = sec
@@ -835,10 +1006,29 @@ def _micro_time(moment: datetime) -> str:
     )
 
 
+#: The (grant digest, what) pairs a log line was written for.
+_told_unchecked: Set[Tuple[str, str]] = set()
+
+
+def _all_checked(parent: Any) -> bool:
+    """True when nothing can be left unchecked about a parent: every grant is
+    from a did:key, which is its own key, and carries one proof."""
+    grants = parent if isinstance(parent, list) else [parent]
+    return all(
+        isinstance(g, dict)
+        and isinstance(g.get("issuer"), str)
+        and g["issuer"].startswith("did:key:")
+        and isinstance(g.get("proof"), dict)
+        and not (g.get("credentialSubject") or {}).get("delegationChain")
+        for g in grants
+    )
+
+
 def _delegation_links(
     agent_did: Optional[str],
     parent_credential: ParentCredential,
     current_intent: Dict[str, Any],
+    known_keys: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """The delegation links for ``current_intent`` signed by ``agent_did``
     under ``parent_credential`` (a grant naming ``agent_did`` as its
@@ -849,8 +1039,10 @@ def _delegation_links(
     resource-narrowing rule ..."), the parent is signed and names this signer
     as its delegatee, the grants follow on from and are bound to each other
     and never widen (`check_grant_chain` in the `vouch.delegation.grants`
-    module), and the child is no broader than the chain on any dimension
-    ("Delegation violates the non-expansion rule ...").
+    module), the child is no broader than the chain on any dimension
+    ("Delegation violates the non-expansion rule ..."), and every grant's
+    proofs verify with the keys at hand (``known_keys``, from
+    `known_grant_keys` in that module).
 
     Raises:
       ValueError: the first check the parent or the intent breaks.
@@ -858,6 +1050,7 @@ def _delegation_links(
     """
     from vouch._corecall import CoreError, call, message
     from vouch.delegation.grants import PARENT_NOT_PLAIN_JSON, parent_grants
+    from vouch.timefmt import resolve_now
 
     if isinstance(parent_credential, tuple):
         parent_credential = list(parent_credential)
@@ -867,6 +1060,8 @@ def _delegation_links(
         "parentCredential": parent_credential,
         "intent": current_intent,
         "signerDid": agent_did or "",
+        "now": _micro_time(resolve_now()),
+        **(known_keys or {}),
     }
     try:
         return call("delegation_links", request)
@@ -909,32 +1104,52 @@ def _parent_proof_binding_value(parent_credential: dict) -> str:
     return ""
 
 
-def _normalize_public_key(public_key: str) -> tuple:
-    """Accept a JWK JSON string or a Multikey (z...) string and return
-    (jwk_json_str, multikey_str) for both export formats."""
-    from jwcrypto.common import base64url_decode
+def _normalize_public_key(public_key: Union[str, bytes]) -> tuple:
+    """Read an Ed25519 public key given as a JWK (JSON text), a Multikey
+    (``z...``) or the 32 raw bytes, with the strict checks every verifier
+    makes, and give back (jwk_json_str, multikey_str). The key itself is
+    never put in an error.
 
-    if public_key.startswith("z"):
-        alg, raw = multikey.decode(public_key)
-        if alg != "Ed25519":
-            raise ValueError(f"Expected an Ed25519 public key, got {alg}")
-        key = jwk.JWK.from_json(
-            json.dumps(
-                {
-                    "kty": "OKP",
-                    "crv": "Ed25519",
-                    "x": _b64url_nopad(raw),
-                }
-            )
-        )
-        return key.export_public(), public_key
+    Raises:
+      ValueError: it is none of those, it is another kind of key, a JWK that
+        holds a private key, or a point signatures cannot be checked with.
+    """
+    from vouch.crypto.ed25519_check import check_public_key
+    from vouch.keys import _strict_b64url
 
-    # Otherwise treat it as a JWK JSON string.
-    key = jwk.JWK.from_json(public_key)
-    if key.get("kty") != "OKP" or key.get("crv") != "Ed25519":
-        raise ValueError("Public key JWK must be an Ed25519 key (OKP, crv=Ed25519)")
-    raw = base64url_decode(key.get("x"))
-    return key.export_public(), multikey.encode_ed25519_public(raw)
+    what = "public_key is an Ed25519 public key: a JWK, a Multikey or the 32 raw bytes"
+    if isinstance(public_key, (bytes, bytearray)):
+        raw = bytes(public_key)
+    elif isinstance(public_key, str) and public_key.startswith("z"):
+        try:
+            kind, raw = multikey.decode(public_key)
+        except ValueError:
+            raise ValueError(what) from None
+        if kind != "Ed25519":
+            raise ValueError(what)
+    elif isinstance(public_key, str):
+        try:
+            data = json.loads(public_key)
+        except (ValueError, RecursionError):
+            raise ValueError(what) from None
+        if not (
+            isinstance(data, dict)
+            and data.get("kty") == "OKP"
+            and data.get("crv") == "Ed25519"
+            and isinstance(data.get("x"), str)
+        ):
+            raise ValueError(what)
+        if "d" in data:
+            raise ValueError("public_key holds a private key: give the public key alone")
+        try:
+            raw = _strict_b64url(data["x"])
+        except ValueError:
+            raise ValueError(what) from None
+    else:
+        raise ValueError(what)
+    check_public_key(raw)
+    public_jwk = json.dumps({"kty": "OKP", "crv": "Ed25519", "x": _b64url_nopad(raw)})
+    return jwk.JWK.from_json(public_jwk).export_public(), multikey.encode_ed25519_public(raw)
 
 
 def _b64url_nopad(raw: bytes) -> str:
@@ -949,8 +1164,9 @@ def _merge_intent(
     action: Optional[str] = None,
     target: Optional[str] = None,
     resource: Optional[str] = None,
+    amount: Optional[Union[int, float]] = None,
 ) -> Dict[str, Any]:
-    """Combine a dict intent with the named action/target/resource arguments.
+    """Combine a dict intent with the named action/target/resource/amount arguments.
 
     Named arguments override the matching keys in `intent`. The original dict is
     never mutated. Required-field validation is the core's, so the error
@@ -963,6 +1179,8 @@ def _merge_intent(
         merged["target"] = target
     if resource is not None:
         merged["resource"] = resource
+    if amount is not None:
+        merged["amount"] = plain_number(amount)
     return merged
 
 
@@ -978,6 +1196,7 @@ def sign(
     action: Optional[str] = None,
     target: Optional[str] = None,
     resource: Optional[str] = None,
+    amount: Optional[Union[int, float]] = None,
     valid_seconds: Optional[int] = None,
     reputation_score: Optional[int] = None,
     parent_credential: Optional[ParentCredential] = None,
@@ -996,14 +1215,16 @@ def sign(
       intent: optional intent dict; alternatively pass `action`/`target`/
         `resource` as named arguments. The two styles may be combined.
       action / target / resource: named intent fields.
+      amount: what the action spends, for a grant that caps spending.
       valid_seconds: optional validity window override.
       reputation_score: optional self-reported score in [0, 100].
       parent_credential: optional grant, or grant chain (a list of grants,
-        root first), to chain this credential under.
+        root first), to chain this credential under. Left out, it is the
+        grant the environment variable ``VOUCH_GRANT`` names, when there is
+        one.
 
     Returns:
-      A signed Vouch Credential dict, identical to what
-      ``Signer.from_keypair(keypair).sign(...)`` returns.
+      A signed Vouch Credential dict, as ``Signer.sign`` returns it.
 
     Example:
       ```python
@@ -1015,13 +1236,12 @@ def sign(
       print(ok)  # True
       ```
     """
+    from vouch._operator_grant import signer_grant
+
     signer = Signer.from_keypair(keypair)
-    return signer.sign(
-        intent,
-        action=action,
-        target=target,
-        resource=resource,
+    return signer_grant(signer, parent_credential).sign(
+        signer,
+        _merge_intent(intent, action=action, target=target, resource=resource, amount=amount),
         valid_seconds=valid_seconds,
         reputation_score=reputation_score,
-        parent_credential=parent_credential,
     )

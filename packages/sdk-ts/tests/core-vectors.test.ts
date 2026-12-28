@@ -1,7 +1,7 @@
 /**
  * The shared vectors the Rust core is held to, run in TypeScript through the
  * paths this SDK uses: the verifier decision (test-vectors/verify-decision),
- * issuance (test-vectors/issuance) and SessionVoucher trust decay
+ * issuance (test-vectors/issuance) and LivePass trust decay
  * (test-vectors/trust_entropy).
  *
  * Each decision case runs twice: through the core call the verifier makes,
@@ -19,12 +19,13 @@ import { vi } from 'vitest';
 
 import { core } from '../src/core';
 import { didWebToUrl } from '../src/did-resolve';
+import { codeFor } from '../src/help';
 import { MISSING_MLDSA_KEY, Verifier, type VerifyOptions } from '../src/verifier';
 import { Signer } from '../src/signer';
 import { INVALID_VALID_SECONDS } from '../src/lifetime';
 
 const CORE_INVALID_VALID_SECONDS = 'valid_seconds must be a whole number of seconds greater than zero';
-import { evaluateTrust } from '../src/session-voucher';
+import { evaluateTrust } from '../src/live-pass';
 import type { ReplayStore } from '../src/replay';
 
 const VECTORS = path.join(__dirname, '..', '..', '..', 'test-vectors');
@@ -78,6 +79,8 @@ describe('verify-decision vector, through the core', () => {
       expect(c.expect.error, 'expected an error').toBeUndefined();
       expect(got.valid).toBe(c.expect.valid);
       expect(got.reason).toBe(c.expect.reason);
+      expect(got.cause).toBe(c.expect.cause);
+      expect(got.windowTime).toBe(c.expect.windowTime);
       expect(got.passport).toEqual(c.expect.passport);
       const replay = got.replay as Obj | null;
       const want = c.expect.replay as Obj | null;
@@ -87,6 +90,19 @@ describe('verify-decision vector, through the core', () => {
         expect(replay!.singleUse).toBe(want.singleUse);
         expect(replay!.expiresAt).toBe(want.expiresAt);
       }
+    });
+  }
+});
+
+describe('what the published 4.3.0 packages issued', () => {
+  const COMPAT = load<{ cases: DecisionCase[] }>('compat-4.3.0/vector.json');
+  test('three producers, sixteen cases each', () => {
+    expect(COMPAT.cases.length).toBe(48);
+  });
+  for (const c of COMPAT.cases) {
+    test(c.name, () => {
+      const got = JSON.parse(core().verifyDecision(JSON.stringify(c.request))) as Obj;
+      expect([got.valid, got.reason, got.cause]).toEqual([c.expect.valid, c.expect.reason, c.expect.cause]);
     });
   }
 });
@@ -114,6 +130,13 @@ function spyStore(): { store: ReplayStore; marked: Array<[string, number]> } {
     } as ReplayStore,
   };
 }
+
+/**
+ * The case right on the end. With a replay store, the time the check took
+ * counts after the store answers, so the answer there is no (a known limit,
+ * kept on purpose). It is the core's decision without a store.
+ */
+const ON_THE_END = 'now past validUntil by less than a microsecond';
 
 describe('verify-decision vector, through Verifier.verify', () => {
   const cases = DECISION.cases.filter(apiCase);
@@ -144,7 +167,7 @@ describe('verify-decision vector, through Verifier.verify', () => {
           if (!(url in lists)) throw new Error('not in the case');
           return lists[url];
         },
-        replayStore: store,
+        replayStore: c.name === ON_THE_END ? false : store,
       };
       // The vector is the core's decision, which leaves issuer trust to the host.
       options.requirePinnedDidKey = false;
@@ -176,9 +199,17 @@ describe('verify-decision vector, through Verifier.verify', () => {
       expect(c.expect.error, `answered ${JSON.stringify(result.error)}`).toBeUndefined();
       expect(result.isValid).toBe(c.expect.valid);
       expect(result.error ?? null).toBe(c.expect.reason);
+      expect(result.code).toBe(codeFor(c.expect.reason));
       expect(comparable(result.passport as unknown as Obj)).toEqual(c.expect.passport);
       const replay = c.expect.replay as Obj | null;
-      if (replay && replay.singleUse) {
+      if (c.name === ON_THE_END) {
+        expect(marked).toEqual([]);
+        const stored = await Verifier.verify(r.credential as Obj, r.publicKey as string | undefined, skew, {
+          ...options,
+          replayStore: store,
+        });
+        expect([stored.isValid, stored.error]).toEqual([false, 'the credential expired']);
+      } else if (replay && replay.singleUse) {
         expect(marked.map(([key]) => key)).toEqual([replay.key]);
         expect(marked[0][1]).toBe(Math.floor((replay.expiresAt as number) * 1000) + 1);
       } else {
@@ -211,6 +242,16 @@ function withoutMlProofValue(cred: Obj): Obj {
 // JavaScript writes 60.0 as 60, so a whole float cannot reach the core from
 // here as a float (the WASM smoke test skips it for the same reason).
 const NOT_FROM_JS = new Set(['validSeconds whole float is refused']);
+
+describe('parent checks, through the core', () => {
+  const checks = (ISSUANCE as unknown as { parentChecks: Array<{ name: string; request: Obj; expect: Obj }> }).parentChecks;
+  test('there are enough of them', () => expect(checks.length).toBeGreaterThan(30));
+  for (const c of checks) {
+    test(c.name, () => {
+      expect(JSON.parse(core().checkParentGrants(JSON.stringify(c.request)))).toEqual(c.expect);
+    });
+  }
+});
 
 describe('issuance vector, through the core', () => {
   for (const c of ISSUANCE.cases.filter((x) => !NOT_FROM_JS.has(x.name))) {
@@ -279,6 +320,10 @@ describe('issuance vector, through Signer.sign', () => {
       if (r.reputationScore !== undefined) opts.reputationScore = r.reputationScore;
       if (r.parentCredential !== undefined) opts.parentCredential = r.parentCredential;
       if (r.delegationChain !== undefined) opts.delegationChain = r.delegationChain;
+      if (r.documents !== undefined) opts.documents = r.documents;
+      const ed = (r.resolvedKeys ?? {}) as Obj;
+      const ml = (r.mldsa44Keys ?? {}) as Obj;
+      opts.keyResolver = (did: string) => ({ ed25519: ed[did], mldsa44: ml[did] });
       let got: unknown;
       try {
         got = await signer.sign(opts as never);
@@ -313,7 +358,7 @@ describe('trust_entropy vector, through evaluateTrust', () => {
     test(c.name, () => {
       const at = (c.input.at_time as string | undefined) ?? v.pinned.now;
       const threshold = (c.input.threshold as number | undefined) ?? 0;
-      const got = evaluateTrust(c.input.session_voucher, threshold, at);
+      const got = evaluateTrust(c.input.live_pass, threshold, at);
       expect(got.trust).toBeCloseTo(c.expected.trust as number, 15);
       if (c.function === 'evaluate_trust') {
         expect(got.passed).toBe(c.expected.passed);
@@ -324,8 +369,8 @@ describe('trust_entropy vector, through evaluateTrust', () => {
       }
     });
   }
-  test('a voucher that is not a SessionVoucher is refused', () => {
-    expect(() => evaluateTrust({ type: ['VerifiableCredential'] }, 0.5, v.pinned.now)).toThrow(/SessionVoucher/);
+  test('a live pass that is not a LivePass is refused', () => {
+    expect(() => evaluateTrust({ type: ['VerifiableCredential'] }, 0.5, v.pinned.now)).toThrow(/LivePass/);
     expect(() => evaluateTrust({}, -1, v.pinned.now)).toThrow(/threshold/);
   });
 });

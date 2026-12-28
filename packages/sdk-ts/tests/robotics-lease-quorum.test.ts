@@ -69,8 +69,11 @@ describe('delegation lease', () => {
     const res = verifyDelegationLease(cred, kd(cred, pub), { expectedRobot: (cred.credentialSubject as any).id });
     expect(res.ok).toBe(true);
     const k = { keys: kd(cred, pub) };
-    expect(leasePermits(res.subject!, { forceN: 50, zone: 'cell-3' }, cred, k)).toBe(true);
-    expect(leasePermits(res.subject!, { zone: 'cell-9' }, cred, k)).toBe(false);
+    const act = { forceN: 50, speedMps: 0.2, nearHumans: false, zone: 'cell-3' };
+    expect(leasePermits(res.subject!, act, cred, k)).toBe(true);
+    expect(leasePermits(res.subject!, { ...act, zone: 'cell-9' }, cred, k)).toBe(false);
+    // A value the lease limits that the action leaves out is not allowed.
+    expect(leasePermits(res.subject!, { forceN: 50, zone: 'cell-3' }, cred, k)).toBe(false);
   });
 
   it('rejects an expired lease', async () => {

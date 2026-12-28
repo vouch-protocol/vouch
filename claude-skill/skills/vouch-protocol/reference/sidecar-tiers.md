@@ -55,7 +55,7 @@ The key comes from one of these:
 
 `-s` / `--sensitive` stops the start in this release.
 
-Checking heartbeat sessions isn't the sidecar's job. That lives in its own service, `vouch validator`. Cloud keys come through `VOUCH_KEY=kms:aws:<key>` or `kms:gcp:<key version>`.
+Checking heartbeat sessions isn't the sidecar's job. That lives in its own service, `vouch vitals`. Cloud keys come through `VOUCH_KEY=kms:aws:<key>` or `kms:gcp:<key version>`.
 
 ## The HTTP API
 
@@ -63,7 +63,7 @@ Checking heartbeat sessions isn't the sidecar's job. That lives in its own servi
 - `GET  /did` - the sidecar's DID
 - `GET  /pubkey` - the public keys as Multikeys
 - `GET  /.well-known/did.json` - the DID document
-- `POST /sign` - sign an intent and return a Verifiable Credential. It takes `intent` and may add `validSeconds` (a whole number above zero), `reputationScore`, `credentialStatus` and `parentCredential` (a grant or grant chain, root first). A field it doesn't know is a 400 that names it
+- `POST /sign` - sign an intent and return a Verifiable Credential. It takes `intent` and may add `validSeconds` (a whole number above zero), `reputationScore`, `credentialStatus` and `parentCredential` (a grant or grant chain, root first). A field it doesn't know is a 400 that names it. With `VOUCH_GRANT=grant.json` set, the sidecar signs every credential under that grant, and the request leaves `parentCredential` out
 - `POST /sign/hybrid` - the same, with the post-quantum proof set
 - `POST /sign/content` - sign page content for the browser extension (only with `signing.consent` on)
 
@@ -88,4 +88,4 @@ The agent code doesn't change. Two things do:
 - The DID. Production agents use a real did:web rooted on your domain.
 - The key. Production loads it from KMS (a cloud key service).
 
-When the sidecar isn't on the loopback address (your own machine), set `VOUCH_SIDECAR_TOKEN` and send it as `Authorization: Bearer <token>`.
+When the sidecar isn't on the loopback address (your own machine), set `VOUCH_SIDECAR_TOKEN` and send it as `Authorization: Bearer <token>`. Over plain http the SDK clients send a token only to a nearby sidecar: one on this machine, at a private address such as 172.18.0.2, or named by one word with no dot, such as `vouch-sidecar`. Give a sidecar anywhere else an https address.

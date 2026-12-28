@@ -26,6 +26,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -43,6 +44,14 @@ import api_coverage  # noqa: E402
 import gen_cli  # noqa: E402
 import gen_refusals  # noqa: E402
 import gen_sidecar  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _put_the_environment_back():
+    """Building the command line's parsers takes every VOUCH_ setting away;
+    the tests after these need theirs."""
+    with mock.patch.dict(os.environ):
+        yield
 
 
 def _data(name):
@@ -153,7 +162,9 @@ def test_every_loader_error_vector_is_documented_on_its_key():
 def test_policy_defaults_are_the_loaders():
     from vouch.policy import Policy
 
-    effective = Policy.from_dict({"version": 1, "heartbeat": {"validator": {}}}, env={}).to_dict()
+    effective = Policy.from_dict(
+        {"version": 1, "heartbeat": {"vitalsService": {}}}, env={}
+    ).to_dict()
     for key in _data("policy.json")["keys"]:
         if "default" not in key or key["default"] is None:
             continue

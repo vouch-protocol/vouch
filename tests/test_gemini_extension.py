@@ -20,7 +20,9 @@ def _manifest():
 
 def _registered_tools():
     source = (REPO / "vouch" / "servers" / "mcp_signer.py").read_text(encoding="utf-8")
-    return set(re.findall(r"@mcp\.tool\(\)\s*\n(?:async\s+)?def\s+(\w+)\(", source))
+    # Other decorators may sit between @mcp.tool() and the def (for example @_helped).
+    pattern = r"@mcp\.tool\(\)\s*\n(?:\s*@\w+(?:\([^)]*\))?\s*\n)*(?:async\s+)?def\s+(\w+)\("
+    return set(re.findall(pattern, source))
 
 
 def _scripts():
@@ -63,7 +65,7 @@ def test_secret_settings_are_sensitive():
 def test_version_is_the_release():
     import vouch
 
-    assert _manifest()["version"] == "4.3.0"
+    assert _manifest()["version"] == "4.4.0"
     assert vouch.__version__.split(".")[0] == "4"
 
 

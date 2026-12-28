@@ -45,6 +45,17 @@ func TestProofNamesIssuer(t *testing.T) {
 	}
 }
 
+// Text that is not valid UTF-8 names no issuer.
+func TestProofNamesIssuerRefusesBadText(t *testing.T) {
+	did := "did:web:agent.example"
+	if ProofNamesIssuer(map[string]any{"verificationMethod": did + "#key-1\xff"}, did) {
+		t.Error("a method that is not valid UTF-8 must name no issuer")
+	}
+	if ProofNamesIssuer(map[string]any{"verificationMethod": did + "#key-1"}, did+"\xff") {
+		t.Error("an issuer that is not valid UTF-8 must name no issuer")
+	}
+}
+
 // A did:key signer's credential names the key value, carries the document's
 // @context in its proof, and verifies; the earlier name verifies too.
 func TestDidKeyCredentialNameAndContext(t *testing.T) {

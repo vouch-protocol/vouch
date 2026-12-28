@@ -5,7 +5,6 @@ Handles secure storage, encryption, and retrieval of agent identities.
 Uses Scrypt for key derivation and ChaCha20Poly1305 for authenticated encryption.
 """
 
-import errno
 import os
 import re
 import json
@@ -14,15 +13,20 @@ import hmac
 import hashlib
 import contextlib
 import base64
+import errno
+import getpass
 import glob
 import logging
 import secrets
+import sys
 from dataclasses import dataclass, asdict, field
 from typing import Optional, List, Dict, Any, Iterator, Mapping, Tuple
 
 from jwcrypto import jwk
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+
+from vouch._paths import path_as_found
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +39,36 @@ KEYS_DIR = os.path.join(VOUCH_DIR, "keys")
 #: Both names mean the same thing; when both are set, VOUCH_KEY_PASSPHRASE is
 #: used. The CLI, vouch.Agent, autosign and the sidecars all read them.
 PASSPHRASE_ENV_VARS = ("VOUCH_KEY_PASSPHRASE",)
+
+
+def ask_new_passphrase(
+    name: str, out: Any, read: Optional[Any] = None
+) -> Tuple[bool, Optional[str]]:
+    """Ask the person at the terminal for the passphrase of a new identity:
+    ``(answered, passphrase)``. Empty means no passphrase (None); a passphrase
+    is typed twice. ``answered`` is False, and the reason is printed, when the
+    two do not match, the person cancels (end of input, Ctrl-C) or gives no
+    answer in time: then no identity is saved. ``vouch init`` uses this.
+
+    ``read(prompt)`` reads one passphrase without showing it (default
+    ``getpass.getpass``). It raises EOFError at the end of the input and
+    TimeoutError when no answer comes in time.
+    """
+    read = read or getpass.getpass
+    print("\n🔐 Secure Storage", file=out)
+    try:
+        passphrase = read(f"Enter passphrase for {name} (leave empty for no encryption): ")
+        confirm = read("Confirm passphrase: ") if passphrase else ""
+    except (EOFError, KeyboardInterrupt):
+        print("\nCancelled: no identity was saved.", file=sys.stderr)
+        return False, None
+    except TimeoutError:
+        print("\nNo answer in time: no identity was saved.", file=sys.stderr)
+        return False, None
+    if passphrase != confirm:
+        print("❌ Error: Passphrases do not match", file=sys.stderr)
+        return False, None
+    return True, passphrase or None
 
 
 def passphrase_from_env(environ: Optional[Mapping[str, str]] = None) -> Optional[str]:
@@ -176,6 +210,11 @@ class IdentityDamagedError(IdentityError):
     """The identity file was altered or is broken. Nothing is replaced on its own."""
 
 
+class IdentityExposedError(IdentityError):
+    """The identity file holds a private key that other users can read or
+    change, or it belongs to another user. It is not used."""
+
+
 class IdentityBusyError(IdentityError):
     """Another program is changing the identity file right now."""
 
@@ -275,6 +314,14 @@ def _digest(private_key: bytes) -> str:
     """The check value stored beside an unlocked private key, so damage to
     any of its bytes is noticed when it is read back."""
     return hashlib.sha256(private_key).hexdigest()
+
+
+def _shown_did(did: str) -> str:
+    """The DID asked for, as a message repeats it: whole when it is a plain
+    one, else words for it. It may come from a command line or a request."""
+    from vouch.verifier import shown_did
+
+    return shown_did(did)
 
 
 def _damaged(what: str) -> IdentityDamagedError:
@@ -522,24 +569,175 @@ def _read_whole(fd: int, limit: int) -> bytes:
     return b"".join(chunks)
 
 
-def _read_json_file(path: str, follow_links: bool = False) -> Dict[str, Any]:
+def _file_problem(path: str, named: bool = False) -> Optional[str]:
+    """Why an identity file does not count: it cannot be opened, or its text
+    was cut short, say. None for one that is fine, or that is none. Any link
+    counts under the name of the identity that is looked for (``named``)."""
+    try:
+        if os.path.islink(path):
+            if not named and _link_is_harmless(path):
+                return None
+            if not os.access(path, os.R_OK):  # it leads nowhere, or to what cannot be opened
+                return f"the identity file {path} {_LEADS_NOWHERE}"
+            return f"the identity file {path} {_IS_A_LINK}"
+        if not os.path.isfile(path):
+            return None
+        with open(path, "rb") as f:
+            json.loads(f.read().decode("utf-8"))
+    except OSError as e:
+        return f"the identity file {path} cannot be opened: {e.strerror or e}"
+    except (ValueError, RecursionError):
+        return f"the identity file {path} cannot be read. Restore it from a backup"
+    return None
+
+
+def _link_is_harmless(path: str) -> bool:
+    """Whether a link among the saved identities hides none: it leads to
+    another file here, which counts itself, or to something that holds no
+    private key, such as a note or a DID document. One that leads nowhere, to
+    what cannot be opened, or to JSON text that cannot be read may hide one.
+    The Go sidecar uses the same rule (linkIsHarmless)."""
+    import stat
+
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return True
+    except OSError:
+        return False
+    target = os.path.realpath(path)
+    folder, name = os.path.split(target)
+    if folder == os.path.realpath(os.path.dirname(path)):
+        if name.endswith(".json") and not name.startswith("."):
+            return True
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        try:
+            raw = _read_whole(fd, _MAX_IDENTITY_FILE_BYTES)
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    text = raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw
+    text = text.lstrip(b" \t\r\n")
+    if not text or text.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return False  # emptied, or UTF-16: it may be a saved identity that was damaged
+    if not text.startswith(b"{"):
+        return True
+    if len(raw) > _MAX_IDENTITY_FILE_BYTES:
+        return False
+    try:
+        data = _load_json_text(raw.decode("utf-8"))
+    except (_JSONProblem, UnicodeDecodeError):
+        return False  # a saved identity cut short, say
+    return not _holds_a_private_key(data)
+
+
+#: Members that only a file holding a private key has: an identity file
+#: (open or locked), a key file, or a JWK.
+_PRIVATE_MEMBERS = ("private_key", "cipher", "secretKeyMultibase", "privateKeyJwk")
+
+
+def _holds_a_private_key(data: Any) -> bool:
+    """Whether JSON data holds a private key, at any depth."""
+    waiting, seen = [data], 0
+    while waiting:
+        if seen == 100_000:
+            return True  # too much to look through: it may hold one
+        item = waiting.pop()
+        seen += 1
+        if isinstance(item, dict):
+            if any(name in item for name in _PRIVATE_MEMBERS) or ("kty" in item and "d" in item):
+                return True
+            waiting.extend(item.values())
+        elif isinstance(item, list):
+            waiting.extend(item)
+    return False
+
+
+#: What is said of a link among the saved identities.
+_IS_A_LINK = "is a link, and links are not followed there. Put the file itself in its place"
+
+#: What is said of one that leads to no file that can be opened.
+_LEADS_NOWHERE = "is a link that leads to no file that can be opened. Put the file itself in its place, or remove the link"
+
+#: What a program that also reads VOUCH_KEY adds to the first.
+_OR_CONVERT_IT = (
+    ", or convert it with `vouch keys convert <file> --out <key file>` and set VOUCH_KEY to "
+    "the new file, which has no passphrase"
+)
+
+
+def with_key_advice(problem: str) -> str:
+    """``problem``, with how to sign with a linked identity as it is, for a
+    program that reads VOUCH_KEY."""
+    return problem + _OR_CONVERT_IT if problem.endswith(_IS_A_LINK) else problem
+
+
+def _how_bad(problem: str) -> int:
+    """0 for a damaged file, 1 for one that cannot be opened, 2 for a link."""
+    if problem.endswith((_IS_A_LINK, _LEADS_NOWHERE)):
+        return 2
+    return int("cannot be opened" in problem)
+
+
+def keystore_problem(did: Optional[str] = None, links: bool = True) -> Optional[str]:
+    """Why the saved identities, or the one for ``did``, cannot be told: the
+    folder cannot be used, or a file in it cannot be read. None when nothing
+    is wrong, also when no identity was ever saved. Without ``links``, a link
+    in place of a file is no reason."""
+    try:
+        found = KeyManager().file_problem(did)
+        return None if found is not None and not links and _how_bad(found) == 2 else found
+    except OSError as e:
+        above = os.path.dirname(KEYS_DIR)
+        shut = os.path.isdir(above) and not os.access(above, os.X_OK)
+        return (e.strerror or str(e)) if shut or os.path.lexists(KEYS_DIR) else None
+
+
+def _read_json_file(
+    path: str, follow_links: bool = False, owner_only: bool = False
+) -> Dict[str, Any]:
     """Read an identity file: a regular file of at most 1 MiB, holding UTF-8
     JSON text that is an object.
 
     Files found in the keystore are never read through a link. A path the
     user names (``follow_links``), such as a Kubernetes Secret volume where
     every file is a link, is resolved first; the file it leads to gets the
-    same checks.
+    same checks, and the link itself must belong to the current user or root
+    when ``owner_only`` is set.
+
+    With ``owner_only`` (a file read for its private key), the opened file
+    must belong to the current user and give the group and other users no
+    permission at all (POSIX; checked on the open descriptor).
 
     Raises:
       FileNotFoundError: there is no file at ``path``.
+      IdentityExposedError: ``owner_only`` and the file breaks that rule.
       IdentityDamagedError: anything else is wrong with it.
     """
     import stat
 
+    from vouch.keys.keyfile import (
+        KeyFileError,
+        check_link_owner,
+        check_private_stat,
+        said_of,
+    )
+
     expected: Optional[os.stat_result] = None
     target = path
+    if owner_only and follow_links:
+        try:
+            check_link_owner(path)
+        except KeyFileError as e:
+            raise IdentityExposedError(str(e)) from None
     if follow_links:
+        try:  # what the system cannot open is not opened here, such as "file/."
+            os.stat(path.rstrip("/") or path)
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                raise _damaged("it is not a regular file") from None
+            raise
         target = os.path.realpath(path)
         expected = os.lstat(target)  # FileNotFoundError when the link leads nowhere
         if not stat.S_ISREG(expected.st_mode):
@@ -565,6 +763,12 @@ def _read_json_file(path: str, follow_links: bool = False) -> Dict[str, Any]:
             expected.st_ino,
         ):
             raise _damaged("it was replaced while it was being read")
+        if owner_only and os.name == "posix":
+            try:
+                check_private_stat(info)
+            except KeyFileError as e:
+                said = str(e) if follow_links else said_of("the identity file", path, str(e))
+                raise IdentityExposedError(said) from None
         if info.st_size > _MAX_IDENTITY_FILE_BYTES:
             raise _damaged("it is too large")
         raw = _read_whole(fd, _MAX_IDENTITY_FILE_BYTES)
@@ -768,7 +972,8 @@ def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str])
     else:
         if password:
             raise WrongPasswordError(
-                f"the identity file for {did} is not locked, but a passphrase was given. "
+                f"the identity file for {_shown_did(did)} is not locked, but a passphrase was "
+                "given. "
                 "If it was saved without a passphrase, unset VOUCH_KEY_PASSPHRASE. Otherwise "
                 "it may have been replaced; check it before using it"
             )
@@ -803,9 +1008,10 @@ def load_identity_file(path: str, password: Optional[str] = None) -> KeyPair:
 
     Raises:
       FileNotFoundError: there is no file at ``path``.
-      IdentityError: locked without a password, wrong password, or damaged.
+      IdentityError: locked without a password, wrong password, or damaged,
+        or (IdentityExposedError) other users can read or change it.
     """
-    data = _read_json_file(path, follow_links=True)
+    data = _read_json_file(path, follow_links=True, owner_only=True)
     if "id" not in data:
         if data.get("kty") != "OKP" or data.get("crv") != "Ed25519" or not data.get("d"):
             raise _damaged("it is neither an identity file nor an Ed25519 private JWK")
@@ -866,7 +1072,8 @@ class KeyManager:
         """
         if os.path.isdir(self.key_dir):
             return
-        if os.path.lexists(self.key_dir):
+        # Looked at once more: another process may have made the folder since.
+        if os.path.lexists(self.key_dir) and not os.path.isdir(self.key_dir):
             raise OSError(
                 errno.ENOTDIR,
                 f"cannot use the keystore {self.key_dir}: it is not a folder, or it is a "
@@ -886,14 +1093,21 @@ class KeyManager:
         directory via path traversal. For normal DIDs this matches the historic
         scheme (':' becomes '-'), so existing files keep their names.
         """
-        safe_name = re.sub(r"[^A-Za-z0-9._-]", "-", did).strip(".")
-        if not safe_name:
-            raise ValueError(f"DID does not yield a safe filename: {did!r}")
-        path = os.path.join(self.key_dir, f"{safe_name}.json")
+        path = self._path_named_for(did)
+        if os.path.islink(path):
+            said = _IS_A_LINK if os.access(path, os.R_OK) else _LEADS_NOWHERE
+            raise IdentityError(f"the identity file {path} {said}")
         # Defense in depth: the resolved path must stay inside key_dir.
         if os.path.dirname(os.path.realpath(path)) != os.path.realpath(self.key_dir):
             raise ValueError(f"unsafe key path for DID {did!r}")
         return path
+
+    def _path_named_for(self, did: str) -> str:
+        """The path before links are looked at, for telling what is there."""
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "-", did).strip(".")
+        if not safe_name:
+            raise ValueError(f"DID does not yield a safe filename: {did!r}")
+        return os.path.join(self.key_dir, f"{safe_name}.json")
 
     def save_identity(self, identity: KeyPair, password: Optional[str] = None):
         """
@@ -1042,7 +1256,21 @@ class KeyManager:
         filename = self._get_filename(did)
         if not os.path.lexists(filename):
             raise FileNotFoundError(f"Identity {did} not found")
-        return _read_json_file(filename)
+        # The file holds a private key: only its owner may read or change it.
+        return _read_json_file(filename, owner_only=True)
+
+    def _read_identity(self, did: str) -> Dict[str, Any]:
+        """The file saved for ``did``. It has to name this exact DID.
+
+        Raises:
+          IdentityError: it names another DID.
+        """
+        data = self._read_file(did)
+        if "id" in data and data["id"] != did:
+            raise IdentityError(
+                f"the keystore file for {_shown_did(did)} names a different identity"
+            )
+        return data
 
     def load_identity(self, did: str, password: Optional[str] = None) -> KeyPair:
         """
@@ -1055,8 +1283,9 @@ class KeyManager:
             given for a file that is not locked (it may have been replaced).
           IdentityDamagedError: the file or a saved key is damaged. A damaged
             key is never replaced with a new one on its own.
+          IdentityError: the file names another DID than ``did``.
         """
-        return _identity_from_data(self._read_file(did), did, password)
+        return _identity_from_data(self._read_identity(did), did, password)
 
     @contextlib.contextmanager
     def _identity_lock(self, did: str, timeout: float = 10.0) -> Iterator[None]:
@@ -1166,7 +1395,7 @@ class KeyManager:
             identity = self.load_identity(did, password)
             if identity.key_for(MLDSA44) is not None:
                 return identity
-            data = self._read_file(did)
+            data = self._read_identity(did)
             if "keys" in data or not _is_version_one(data):
                 raise _damaged(
                     "it has a key list but no post-quantum key, so it was altered. "
@@ -1229,7 +1458,7 @@ class KeyManager:
     def is_locked(self, did: str) -> bool:
         """True when the identity file for ``did`` is locked with a passphrase."""
         try:
-            return _is_locked_data(self._read_file(did))
+            return _is_locked_data(self._read_identity(did))
         except (FileNotFoundError, IdentityError):
             return False
 
@@ -1275,15 +1504,36 @@ class KeyManager:
         public_key = data.get("public_key")
         return public_key if isinstance(public_key, str) and public_key else None
 
+    def file_problem(self, did: Optional[str] = None) -> Optional[str]:
+        """What is wrong with the identity file for ``did``, in words, or None.
+        Without ``did``: with the first of all the files here that has a
+        problem: a damaged one, else one that cannot be opened, else a link."""
+        if not os.access(self.key_dir, os.R_OK | os.X_OK):
+            return f"the folder {self.key_dir} cannot be opened: Permission denied"
+        try:
+            paths = [self._path_named_for(did)] if did else self._files()
+        except ValueError:
+            return None
+        found = [_file_problem(path, named=bool(did)) for path in paths]
+        return min(filter(None, found), key=_how_bad, default=None)
+
+    def damaged(self) -> Optional[str]:
+        """The first damaged identity file, in words, or None. While there is
+        one, no signer starts with a saved identity."""
+        found = self.file_problem()
+        return None if found is None or _how_bad(found) else found
+
+    def _files(self) -> List[str]:
+        # The folder's own name is not a pattern: a HOME such as "/home/a[1]"
+        # must still list its identities.
+        return sorted(glob.glob(os.path.join(glob.escape(self.key_dir), "*.json")))
+
     def list_identities(self) -> List[Dict[str, Any]]:
         """List all stored identities."""
         import stat
 
         identities = []
-        # The folder's own name is not a pattern: a HOME such as "/home/a[1]"
-        # must still list its identities.
-        pattern = os.path.join(glob.escape(self.key_dir), "*.json")
-        for filepath in glob.glob(pattern):
+        for filepath in self._files():
             try:
                 # Anything that is not a regular file (a directory, a link, a
                 # FIFO) is not an identity; it is passed over like a hidden file.
@@ -1337,3 +1587,106 @@ def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) 
     if post_quantum:
         identity.additional_keys.append(new_post_quantum_key())
     return identity
+
+
+class _DropPlaintextNotice(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "WITHOUT a password" not in str(record.msg)
+
+
+@contextlib.contextmanager
+def quiet_plaintext_log() -> Iterator[None]:
+    """Hold back the keystore's log line about a key saved without a
+    passphrase, for a caller that says it in its own words."""
+    target = logging.getLogger(__name__)
+    notice = _DropPlaintextNotice()
+    target.addFilter(notice)
+    try:
+        yield
+    finally:
+        target.removeFilter(notice)
+
+
+def new_keys(did: Optional[str] = None) -> KeyPair:
+    """The keys of a new identity, as ``vouch init`` makes them: an Ed25519
+    key and an ML-DSA-44 key. The identity is the did:web ``did`` names, else
+    a did:key. When the post-quantum package is missing, only the Ed25519 key
+    is made (``keys.mldsa44_keypair()`` is then None)."""
+    domain = did[len("did:web:") :] if did and did.startswith("did:web:") else None
+    try:
+        return generate_identity(domain, post_quantum=True)
+    except ImportError:
+        return generate_identity(domain)
+
+
+def key_file_path(km: "KeyManager", did: str) -> str:
+    """Where an identity's key file goes: ``keyfiles/`` beside the keystore
+    folder, named like the identity's keystore entry."""
+    folder = os.path.join(os.path.dirname(path_as_found(km.key_dir)), "keyfiles")
+    return os.path.join(folder, os.path.basename(km._get_filename(did)))
+
+
+def write_key_file(km: "KeyManager", keys: KeyPair) -> Tuple[Optional[str], Optional[str]]:
+    """Write the identity as a key file (the Multikey format ``VOUCH_KEY`` and
+    the sidecar's ``--key`` read), readable only by its owner. A file already
+    there is kept. Returns ``(path, None)``, or ``(None, why)`` when it could
+    not be written."""
+    from vouch.keys import keyfile
+
+    path = key_file_path(km, keys.did)
+    try:
+        if os.path.exists(path):
+            return path, None
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        keyfile.save(path, keyfile.from_key_pair(keys))
+    except FileExistsError:
+        return path, None
+    except Exception as e:  # noqa: BLE001 - the identity is saved; say why the copy is not
+        return None, str(e)
+    return path, None
+
+
+@dataclass
+class NewIdentity:
+    """An identity :func:`make_identity` saved."""
+
+    keys: KeyPair
+    #: Where it is saved in the keystore.
+    path: str
+    #: Locked with a passphrase.
+    locked: bool = False
+    #: Its key file, written when it has no passphrase.
+    key_file: Optional[str] = None
+    #: Why no key file was written, when one should have been.
+    key_file_problem: Optional[str] = None
+
+
+def make_identity(
+    passphrase: Optional[str] = None,
+    km: Optional["KeyManager"] = None,
+    keys: Optional[KeyPair] = None,
+    key_file: bool = True,
+) -> NewIdentity:
+    """Make a new identity and save it, the way ``vouch init`` does.
+
+    ``keys`` are made with :func:`new_keys` when not given (a did:key with its
+    post-quantum key). They are saved in the keystore (``km``, default the
+    usual one), locked with ``passphrase`` when there is one, else in a file
+    only their owner can read, together with the start of their heartbeat
+    lineage. Without a passphrase, a key file is written too (unless
+    ``key_file`` is False). The passphrase is only used here: it is never
+    kept, logged or put in the environment. The keystore's log line about a
+    key saved without a passphrase is held back: the caller says it.
+
+    Raises:
+      IdentityExistsError: an identity is already saved under that name.
+      Exception: whatever saving it raised (for example OSError).
+    """
+    km = km if km is not None else KeyManager()
+    keys = keys if keys is not None else new_keys()
+    with quiet_plaintext_log():
+        km.create_identity(keys, passphrase or None)
+    made = NewIdentity(keys=keys, path=km._get_filename(keys.did), locked=bool(passphrase))
+    if key_file and not passphrase:
+        made.key_file, made.key_file_problem = write_key_file(km, keys)
+    return made

@@ -34,6 +34,8 @@ export interface SafeFetchOptions {
   timeoutMs?: number;
   /** Largest body accepted, in bytes (default 1 MiB). */
   maxBytes?: number;
+  /** Most values the JSON may hold (default {@link MAX_DOCUMENT_VALUES}). */
+  maxValues?: number;
   /**
    * Parse strictly: nesting at most {@link MAX_JSON_DEPTH} levels, checked on
    * the raw text first, and no member name repeated in an object (readers
@@ -47,13 +49,41 @@ export interface SafeFetchOptions {
   lookup?: (host: string) => Promise<Array<{ address: string; family: number }>>;
   /** The Accept header (default `application/did+json, application/json`). */
   accept?: string;
+  /**
+   * The answer must say where it ends, by Content-Length or chunks (Node).
+   * Set for a did:webvh log and a status list, so one cut short by a dropped
+   * connection cannot pass as whole. Default false.
+   */
+  framed?: boolean;
 }
+
+/** Why an answer that must say where it ends, and does not, is refused. */
+const UNFRAMED = 'the answer has no Content-Length and is not chunked';
 
 /** The Accept header sent when the caller names none. */
 export const DEFAULT_ACCEPT = 'application/did+json, application/json';
 
 /** Deepest JSON nesting accepted in a fetched document (Python's vouch.ssrf.MAX_JSON_DEPTH). */
 export const MAX_JSON_DEPTH = 512;
+
+/**
+ * Most values accepted in a fetched status list, counted by the commas and
+ * brackets in it (Python's vouch.net.ssrf.MAX_LIST_VALUES). A status list is
+ * one long text and some twenty short values; millions of tiny ones take far
+ * longer to read and check than to send.
+ */
+export const MAX_LIST_VALUES = 10_000;
+
+/** The same for a DID document, which may list many keys (Python's MAX_DOCUMENT_VALUES). */
+export const MAX_DOCUMENT_VALUES = 100_000;
+
+function tooManyValues(bytes: Uint8Array, most: number): boolean {
+  let values = 0;
+  for (const b of bytes) {
+    if (b === 0x2c /* , */ || b === 0x5b /* [ */ || b === 0x7b /* { */) values++;
+  }
+  return values > most;
+}
 
 /**
  * A network document could not be fetched under the rules above. `status` is
@@ -219,7 +249,7 @@ export async function safeFetchBytes(url: string, opts: SafeFetchOptions = {}): 
   const timeoutMs = opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? DEFAULT_FETCH_MAX_BYTES;
   const accept = opts.accept ?? DEFAULT_ACCEPT;
-  if (isNode()) return nodeFetch(u, timeoutMs, maxBytes, opts.lookup ?? lookupAll, accept);
+  if (isNode()) return nodeFetch(u, timeoutMs, maxBytes, opts.lookup ?? lookupAll, accept, opts.framed ?? false);
   return platformFetch(u, timeoutMs, maxBytes, accept);
 }
 
@@ -232,7 +262,8 @@ async function nodeFetch(
   timeoutMs: number,
   maxBytes: number,
   lookup: (host: string) => Promise<Array<{ address: string; family: number }>>,
-  accept: string
+  accept: string,
+  framed: boolean
 ): Promise<Uint8Array> {
   const deadline = Date.now() + timeoutMs;
   const host = hostOf(u);
@@ -263,7 +294,7 @@ async function nodeFetch(
     address = answers[0].address;
     family = answers[0].family === 6 ? 6 : 4;
   }
-  return connectAndRead(u, host, address, family, Math.max(1, deadline - Date.now()), maxBytes, {}, accept);
+  return connectAndRead(u, host, address, family, Math.max(1, deadline - Date.now()), maxBytes, {}, accept, framed);
 }
 
 /**
@@ -280,7 +311,8 @@ export function connectAndRead(
   timeoutMs: number,
   maxBytes: number,
   tls: { ca?: string | Buffer } = {},
-  accept: string = DEFAULT_ACCEPT
+  accept: string = DEFAULT_ACCEPT,
+  framed = false
 ): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -309,6 +341,8 @@ export function connectAndRead(
       } as https.RequestOptions,
       (res) => {
         if (res.statusCode !== 200) return fail('the server did not answer 200', res.statusCode);
+        const chunked = /^chunked$/i.test(String(res.headers['transfer-encoding'] ?? '').trim());
+        if (framed && res.headers['content-length'] === undefined && !chunked) return fail(UNFRAMED);
         const declared = Number(res.headers['content-length']);
         if (Number.isFinite(declared) && declared > maxBytes) return fail('the document is larger than the limit');
         const chunks: Buffer[] = [];
@@ -405,14 +439,19 @@ async function platformFetch(u: URL, timeoutMs: number, maxBytes: number, accept
 
 /** Fetch and parse a JSON document (UTF-8, strictly decoded). */
 export async function safeFetchJson(url: string, opts: SafeFetchOptions = {}): Promise<unknown> {
-  const bytes = await safeFetchBytes(url, opts);
+  return parseFetched(await safeFetchBytes(url, opts), opts.strict ?? true, opts.maxValues);
+}
+
+/** The JSON in a fetched document. @internal */
+export function parseFetched(bytes: Uint8Array, strict: boolean, maxValues = MAX_DOCUMENT_VALUES): unknown {
+  if (tooManyValues(bytes, maxValues)) throw new SafeFetchError('the document holds too many values');
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
     throw new SafeFetchError('the document is not UTF-8');
   }
-  if (opts.strict ?? true) {
+  if (strict) {
     if (nestingTooDeep(text, MAX_JSON_DEPTH)) throw new SafeFetchError('the document is nested too deeply');
     try {
       parsePyJson(text, { uniqueMembers: true, maxDepth: MAX_JSON_DEPTH + 1 });

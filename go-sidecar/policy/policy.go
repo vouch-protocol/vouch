@@ -17,17 +17,21 @@
 package policy
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -75,9 +79,13 @@ type Robotics struct {
 
 // Network holds the settings the sidecar serves under.
 type Network struct {
-	ReplayStore    string
-	DIDResolution  bool
-	FetchHosts     []string
+	ReplayStore   string
+	DIDResolution bool
+	FetchHosts    []string
+	// FetchBudget is network.fetchBudget in seconds (default 20): no fetch
+	// is started once this much time has passed in a check. A fetch already
+	// started is bounded by the fetch function's own time limit.
+	FetchBudget    int64
 	AllowedHosts   []string
 	AllowedOrigins []string
 }
@@ -93,10 +101,12 @@ type PinnedKey struct {
 type Tier struct {
 	RequireSession bool
 	TrustThreshold float64
-	StatusMaxAge   int64
-	// IntentSealMaxAge is the tier's intentSealMaxAge in seconds (0: not
-	// written).
-	IntentSealMaxAge int64
+	// StatusMaxAge is in seconds: the written value, else the tier's
+	// default. "0s" is exactly zero.
+	StatusMaxAge int64
+	// IntentSealMaxAge is the tier's intentSealMaxAge in seconds, or nil
+	// when it is not written (or written as null).
+	IntentSealMaxAge *int64
 	// Authority is the tier's written authority section, or nil when the
 	// policy does not write one.
 	Authority *TierAuthority
@@ -108,6 +118,21 @@ type TierAuthority struct {
 	RequireLiveCosign bool
 }
 
+// AuditPolicy is the policy's "audit" member: where a guard records each
+// decision. Recording is on unless the policy turns it off, in
+// vouch-audit.jsonl next to the policy file.
+type AuditPolicy struct {
+	// Off is "audit": false.
+	Off bool
+	// File is the file the policy names, as written: next to the policy when
+	// it is not a whole path. "" means vouch-audit.jsonl there.
+	File string
+	// Required refuses a call whose entry could not be written.
+	Required bool
+	// Written is whether the policy wrote an "audit" member at all.
+	Written bool
+}
+
 // Policy is a loaded, checked policy.
 type Policy struct {
 	Version         int
@@ -117,7 +142,14 @@ type Policy struct {
 	RequireResource bool
 	Revocation      bool
 	Chain           string
+	// RevokedListFile is checks.revokedList, the file "vouch revoke" keeps,
+	// when the policy names it (see RevokedList).
+	RevokedListFile string
 	MaxLifetime     int64
+	// MaxGrantLifetime is credential.maxGrantLifetime: the longest a grant
+	// may last, in seconds, or 0 for no limit. With it, every grant in a
+	// chain must end, and end at most this long after it starts.
+	MaxGrantLifetime int64
 	// RequireSuites lists the cryptosuites a credential's proofs must
 	// include (credential.requireSuites), in the order written. Empty: no
 	// such rule.
@@ -127,6 +159,14 @@ type Policy struct {
 	Signing       Signing
 	Robotics      Robotics
 	Source        string
+	// file is the whole path of the file Load read, also when the program has
+	// since gone to another folder.
+	file string
+	// text is the policy's JSON text, as read. A guard names the policy in
+	// its audit trail by it.
+	text []byte
+	// Audit is where a guard records each decision ("audit").
+	Audit AuditPolicy
 
 	// Keys is trust.keys: a pinned key per DID.
 	Keys map[string]PinnedKey
@@ -144,9 +184,9 @@ type Policy struct {
 	// DefaultTier and Tiers are the freshness section.
 	DefaultTier string
 	Tiers       map[string]Tier
-	// TrustedValidators and Quorum are the heartbeat section.
-	TrustedValidators []string
-	Quorum            int64
+	// TrustedVitals and Quorum are the heartbeat section.
+	TrustedVitals []string
+	Quorum        int64
 }
 
 // DelegatesAccepted reports whether an issuer that is not listed is
@@ -175,16 +215,48 @@ func (p *Policy) ChainRoots() []string {
 	return out
 }
 
-// SignerMaySign reports whether a signer with this DID may sign under the
-// policy: the rules name it (or have a "*" block), or signing.allowAnyAction.
+// isACaller reports whether trust accepts calls this DID signs on its own.
+func (p *Policy) isACaller(did string) bool {
+	_, pinned := p.Keys[did]
+	return p.AllowAnyIssuer || pinned || contains(p.Issuers, did) || contains(p.Roots, did)
+}
+
+// SignerMaySign reports whether a signer with this DID may sign something: the
+// rules name it, a "*" rule counts for it or would under a grant (see
+// SignerRules), or signing.allowAnyAction is set.
 func (p *Policy) SignerMaySign(did string) bool {
-	return p.Signing.AllowAnyAction || len(p.Rules.byDID[did]) > 0 || len(p.Rules.byDID[Any]) > 0
+	if p.Signing.AllowAnyAction || len(p.Rules.byDID[did]) > 0 {
+		return true
+	}
+	return len(p.Rules.byDID[Any]) > 0 && (p.isACaller(did) || p.DelegatesAccepted())
+}
+
+// SignerRules are the rules a signer with this DID is held to. A rule that
+// names the DID always counts. A "*" rule is for the callers trust accepts, so
+// it counts for a signer that is one of them: its DID is an issuer, a pinned
+// key or a root (or trust.allowAnyIssuer is set), or underGrant is true: it
+// signs under a grant, with its signatures checked, that starts at a root.
+func (p *Policy) SignerRules(did string, underGrant bool) *RuleSet {
+	if len(p.Rules.byDID[Any]) == 0 || p.isACaller(did) || (underGrant && p.DelegatesAccepted()) {
+		return p.Rules
+	}
+	named := map[string][]Rule{}
+	if own := p.Rules.byDID[did]; did != Any && len(own) > 0 {
+		named[did] = own
+	}
+	// Every block's except lists still hold.
+	return &RuleSet{byDID: named, fences: p.Rules.fences}
 }
 
 // CheckSigner is the start-up check of a signer.
 func (p *Policy) CheckSigner(did string) error {
 	if !p.SignerMaySign(did) {
-		return newError(fmt.Sprintf("the signer has no rules for its own DID %s; add rules or set signing.allowAnyAction", cut(did)))
+		shown, star := cut(did), ""
+		if len(p.Rules.byDID[Any]) > 0 {
+			star = ` (a "*" rule is for the callers in "trust", and this DID is not one)`
+		}
+		return newError(fmt.Sprintf(`the signer has no rules for its own DID %s%s. Add what it may sign to "rules", for example `+
+			`{"did": "%s", "allow": [{"action": "read_report", "target": "files", "resource": "reports/**"}]}`, shown, star, shown))
 	}
 	return nil
 }
@@ -205,9 +277,12 @@ func Find(path string, getenv func(string) string) string {
 	return ""
 }
 
-// NoPolicyMessage names every place a policy can come from, in the same words
-// as the Python and TypeScript loaders.
-const NoPolicyMessage = "no policy file: pass one in code (or --policy), set VOUCH_POLICY, or put vouch-policy.json in the working directory"
+// NoPolicyPlaces names every place a policy can come from.
+const NoPolicyPlaces = "no policy file: pass one in code (or --policy), set VOUCH_POLICY, or put vouch-policy.json in the working directory"
+
+// NoPolicyMessage is what Load answers when it finds none, in the same words as
+// the TypeScript loader. The command is in the Python package.
+const NoPolicyMessage = NoPolicyPlaces + ". To write one: pip install vouch-protocol, then vouch policy init --root yourcompany.com"
 
 // Load finds, reads and checks the policy file. VOUCH_REPLAY_STORE overrides
 // network.replayStore.
@@ -216,46 +291,83 @@ func Load(path string) (*Policy, error) {
 	if file == "" {
 		return nil, newError(NoPolicyMessage)
 	}
+	if ext := strings.ToLower(filepath.Ext(file)); ext == ".yaml" || ext == ".yml" {
+		return nil, newError(file + ": the sidecar and the Go SDK read a policy as JSON only. Write it as vouch-policy.json")
+	}
 	raw, err := ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
-	return Parse(raw, file, os.Getenv)
+	p, err := Parse(raw, file, os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	p.file = paths.AsWritten(file)
+	return p, nil
 }
 
 // ReadFile reads a policy file under the file rules.
 func ReadFile(file string) ([]byte, error) {
+	raw, err := readOwnFile(file, "policy file")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, newError(fmt.Sprintf("%s: there is no such file. To make it: pip install vouch-protocol, then "+
+			"vouch policy init %s --root yourcompany.com", file, ShellQuote(file)))
+	}
+	return raw, err
+}
+
+// readOwnFile reads a file only this user (or root) can change, under the
+// policy file's rules: a regular file of at most 1 MiB. kind names it in the
+// errors. The error is os.ErrNotExist when there is no such file.
+func readOwnFile(file, kind string) ([]byte, error) {
+	unreadable := func(why string) error {
+		return newError(fmt.Sprintf("%s: cannot read the %s (%s)", file, kind, why))
+	}
 	f, err := openPolicy(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, os.ErrNotExist
+	}
 	if err != nil {
-		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (%s)", file, errorKind(err)))
+		return nil, unreadable(errorKind(err))
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (%s)", file, errorKind(err)))
+		return nil, unreadable(errorKind(err))
 	}
 	if !info.Mode().IsRegular() {
-		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (not a regular file)", file))
+		return nil, unreadable("not a regular file")
 	}
 	if othersCanWrite(info) {
-		return nil, newError(fmt.Sprintf("%s: policy file can be changed by other users", file))
-	}
-	if info.Size() > MaxPolicyBytes {
-		return nil, newError(fmt.Sprintf("%s: policy file is larger than 1 MiB", file))
-	}
-	buf := make([]byte, MaxPolicyBytes+1)
-	total := 0
-	for total <= MaxPolicyBytes {
-		n, err := f.Read(buf[total:])
-		total += n
-		if err != nil || n == 0 {
-			break
+		fix := "to fix it, run: chmod go-w " + ShellQuote(file)
+		if ownedByAnother(info) {
+			fix = "it belongs to another user"
 		}
+		return nil, newError(fmt.Sprintf("%s: %s can be changed by other users (%s)", file, kind, fix))
 	}
-	if total > MaxPolicyBytes {
-		return nil, newError(fmt.Sprintf("%s: policy file is larger than 1 MiB", file))
+	tooLarge := newError(fmt.Sprintf("%s: %s is larger than 1 MiB", file, kind))
+	if info.Size() > MaxPolicyBytes {
+		return nil, tooLarge
 	}
-	return buf[:total], nil
+	raw, err := io.ReadAll(io.LimitReader(f, MaxPolicyBytes+1))
+	if err != nil {
+		// Never a part of the file taken for the whole.
+		return nil, unreadable(errorKind(err))
+	}
+	if len(raw) > MaxPolicyBytes {
+		return nil, tooLarge
+	}
+	return raw, nil
+}
+
+var plainName = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+// ShellQuote is a file name as a POSIX shell reads it.
+func ShellQuote(text string) string {
+	if plainName.MatchString(text) {
+		return text
+	}
+	return "'" + strings.ReplaceAll(text, "'", `'"'"'`) + "'"
 }
 
 func errorKind(err error) string {
@@ -281,25 +393,38 @@ func Parse(raw []byte, source string, getenv func(string) string) (*Policy, erro
 	if !utf8Valid(raw) {
 		return nil, newError(source + ": not valid JSON (not UTF-8 text)")
 	}
-	doc, problems, err := parseStrictJSON(text)
+	doc, problems, whole, err := parseStrictJSON(text)
 	if errors.Is(err, errTooDeep) {
 		return nil, newError(fmt.Sprintf("%s: nested more than %d levels", source, MaxDepth))
 	}
 	if err != nil {
-		return nil, newError(source + ": not valid JSON")
+		near := ""
+		var at *syntaxError
+		if errors.As(err, &at) {
+			near = fmt.Sprintf(" (near line %d)", at.line)
+		}
+		return nil, newError(source + ": not valid JSON" + near)
 	}
-	r := &reader{source: source}
+	r := &reader{source: source, whole: whole}
 	for _, pr := range problems {
 		r.err(pr.pointer, pr.message)
 	}
-	return r.policy(doc, getenv)
+	p, err := r.policy(doc, getenv)
+	if p != nil {
+		p.text = append([]byte(nil), raw...)
+	}
+	return p, err
 }
 
 // FromDocument checks an already-parsed document (for tests and callers that
 // hold one).
 func FromDocument(doc interface{}, source string, getenv func(string) string) (*Policy, error) {
 	r := &reader{source: source}
-	return r.policy(doc, getenv)
+	p, err := r.policy(doc, getenv)
+	if p != nil {
+		p.text, _ = json.Marshal(doc)
+	}
+	return p, err
 }
 
 // -- the checks ------------------------------------------------------------------
@@ -329,13 +454,14 @@ const (
 var limits = map[string][2]int64{
 	"maxLifetime":             {1, lifetimeMax},
 	"maxPresentationLifetime": {1, 366 * day},
+	"maxGrantLifetime":        {60, 400 * day},
 	"clockSkew":               {0, 120},
 	"statusMaxAge":            {0, 366 * day},
 	"intentSealMaxAge":        {1, day},
 	"fetchBudget":             {1, 300},
 	"clientInterval":          {1, day},
-	"validatorInterval":       {1, day},
-	"voucherValidity":         {1, 30 * day},
+	"vitalsInterval":          {1, day},
+	"livePassValidity":        {1, 30 * day},
 	"maxTtl":                  {1, 30 * day},
 	"maxRequestAge":           {1, day},
 	"defaultValidity":         {1, lifetimeMax},
@@ -343,6 +469,17 @@ var limits = map[string][2]int64{
 }
 
 var tiers = []string{"routine", "sensitive", "critical"}
+
+// tierDefaults is each tier's statusMaxAge (seconds) and trustThreshold when
+// the policy leaves them out, as in Python and TypeScript.
+var tierDefaults = map[string]struct {
+	statusMaxAge   int64
+	trustThreshold float64
+}{
+	"routine":   {30 * day, 0.5},
+	"sensitive": {day, 0.75},
+	"critical":  {3600, 0.9},
+}
 
 // HumanDuration writes seconds the way the file does ("1h", "90s").
 func HumanDuration(seconds int64) string {
@@ -388,10 +525,29 @@ type obj = map[string]interface{}
 type reader struct {
 	source string
 	errors []string
+	// whole holds the text of each whole number too big for a float64 to
+	// hold exactly, by pointer, as the file wrote it.
+	whole map[string]string
+}
+
+// shown is a value as Python's repr shows it. A whole number too big for a
+// float64 to hold exactly is shown as the file wrote it, as Python does.
+func (r *reader) shown(pointer string, v interface{}) string {
+	if f, isNum := v.(float64); isNum {
+		if text, ok := r.whole[pointer]; ok {
+			if g, err := strconv.ParseFloat(text, 64); err == nil && g == f {
+				return text
+			}
+		}
+	}
+	return pyRepr(v)
 }
 
 func (r *reader) err(pointer, message string) {
 	line := fmt.Sprintf("%s: %s: %s", r.source, pointer, message)
+	if pointer == "" {
+		line = r.source + ": " + message
+	}
 	for _, e := range r.errors {
 		if e == line {
 			return
@@ -452,16 +608,17 @@ func (r *reader) integer(s obj, key, p string, fallback, lo, hi int64) int64 {
 		return fallback
 	}
 	f, isNum := v.(float64) // a decimal ("8.0") is not an integer, as in Python
-	if !isNum || f != float64(int64(f)) {
+	if !isNum || f != math.Trunc(f) || math.IsInf(f, 0) {
 		r.err(p+"/"+key, "must be an integer")
 		return fallback
 	}
-	n := int64(f)
-	if n < lo || n > hi {
+	// Compared as written, so a whole number past 64 bits is out of range,
+	// as in Python, and never wraps around.
+	if f < float64(lo) || f > float64(hi) {
 		r.err(p+"/"+key, fmt.Sprintf("must be between %d and %d", lo, hi))
 		return fallback
 	}
-	return n
+	return int64(f)
 }
 
 // ceiling reads an integer from lo up to a hard ceiling, refused above it
@@ -472,20 +629,19 @@ func (r *reader) ceiling(s obj, key, p string, fallback, lo, ceiling int64, unit
 		return fallback
 	}
 	f, isNum := v.(float64)
-	if !isNum || f != float64(int64(f)) {
+	if !isNum || f != math.Trunc(f) || math.IsInf(f, 0) {
 		r.err(p+"/"+key, "must be an integer")
 		return fallback
 	}
-	n := int64(f)
-	if n < lo {
+	if f < float64(lo) {
 		r.err(p+"/"+key, fmt.Sprintf("must be at least %d", lo))
 		return fallback
 	}
-	if n > ceiling {
+	if f > float64(ceiling) {
 		r.err(p+"/"+key, fmt.Sprintf("is above the hard ceiling of %d %s; check a longer log in segments", ceiling, unit))
 		return fallback
 	}
-	return n
+	return int64(f)
 }
 
 // asNumber reads any number, whether written as an integer or a decimal.
@@ -509,7 +665,9 @@ func (r *reader) number(s obj, key, p string, fallback, lo, hi float64, aboveLo 
 		return fallback
 	}
 	f, isNum := asNumber(v)
-	if !isNum {
+	// NaN is no number, and compares false with every bound: a document
+	// built in code can hold it, where a file cannot.
+	if !isNum || math.IsNaN(f) {
 		r.err(p+"/"+key, "must be a number")
 		return fallback
 	}
@@ -717,9 +875,27 @@ func (r *reader) origins(s obj, key, p string) []string {
 			r.err(fmt.Sprintf("%s/%s/%d", p, key, i), `is not an origin like "https://app.example.com"`)
 			continue
 		}
-		out = append(out, o)
+		if o = asABrowserSends(o); !slices.Contains(out, o) {
+			out = append(out, o)
+		}
 	}
 	return out
+}
+
+// asABrowserSends is origin in small letters, without the port that goes
+// without saying.
+func asABrowserSends(origin string) string {
+	origin = strings.ToLower(origin)
+	scheme, rest, _ := strings.Cut(origin, "://")
+	host, port, _ := strings.Cut(rest, ":")
+	n, err := strconv.Atoi(port)
+	if err != nil {
+		return origin
+	}
+	if scheme == "http" && n == 80 || scheme == "https" && n == 443 {
+		return scheme + "://" + host
+	}
+	return scheme + "://" + host + ":" + strconv.Itoa(n)
 }
 
 func (r *reader) multikey(v interface{}, pointer, want string) bool {
@@ -763,11 +939,13 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 		r.err("/", "policy must be a JSON object")
 		return nil, &Error{Lines: r.errors}
 	}
-	r.obj(d, "", "$schema", "version", "description", "target", "trust", "credential", "checks", "rules", "freshness", "network", "heartbeat", "signing", "robotics")
+	r.obj(d, "", "$schema", "version", "description", "target", "trust", "credential", "checks", "rules", "freshness", "network", "heartbeat", "signing", "robotics", "audit")
 	if v, has := d["version"]; !has {
 		r.err("/version", "version is required")
+	} else if v == "1" {
+		r.err("/version", `must be the number 1, not the text "1": take the quotes away`)
 	} else if f, isNum := v.(float64); !isNum || f != 1 {
-		r.err("/version", fmt.Sprintf("unsupported version %s; this loader reads version 1", cut(pyRepr(v))))
+		r.err("/version", fmt.Sprintf("unsupported version %s; this loader reads version 1", cut(r.shown("/version", v))))
 	}
 	r.str(d, "$schema", "", 2048)
 	r.str(d, "description", "", 4096)
@@ -844,16 +1022,17 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.AllowAnyIssuer = r.boolean(t, "allowAnyIssuer", "/trust", false)
 
 	// credential
-	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes")
+	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes", "maxGrantLifetime")
 	p.MaxLifetime = r.seconds(c, "maxLifetime", "/credential", defaultMaxLT, "maxLifetime")
 	p.MaxPresentationLifetime = r.seconds(c, "maxPresentationLifetime", "/credential", 30*day, "maxPresentationLifetime")
+	p.MaxGrantLifetime = r.seconds(c, "maxGrantLifetime", "/credential", 0, "maxGrantLifetime")
 	p.ClockSkew = r.seconds(c, "clockSkew", "/credential", 30, "clockSkew")
 	p.RequirePostQuantum = r.boolean(c, "requirePostQuantum", "/credential", false)
 	p.RequireSuites = r.suites(c, "requireSuites", "/credential")
 	p.MaxBytes = r.integer(c, "maxBytes", "/credential", 262144, 1024, 4194304)
 
 	// checks
-	ch := r.obj(d["checks"], "/checks", "revocation", "chain", "requireResource")
+	ch := r.obj(d["checks"], "/checks", "revocation", "chain", "requireResource", "revokedList")
 	p.Chain = "auto"
 	if v, has := ch["chain"]; has {
 		s, _ := v.(string)
@@ -865,6 +1044,9 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	}
 	p.Revocation = r.boolean(ch, "revocation", "/checks", true)
 	p.RequireResource = r.boolean(ch, "requireResource", "/checks", true)
+	if v, has := ch["revokedList"]; has {
+		p.RevokedListFile, _ = r.name(v, "/checks/revokedList")
+	}
 
 	p.Rules = r.rules(d, p.Target, targetWritten)
 
@@ -883,7 +1065,8 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	for _, name := range tiers {
 		tp := "/freshness/tiers/" + name
 		tv := r.obj(tiersIn[name], tp, "statusMaxAge", "requireSession", "trustThreshold", "authority", "intentSealMaxAge")
-		threshold := r.number(tv, "trustThreshold", tp, 0.5, 0, 1, false)
+		defaults := tierDefaults[name]
+		threshold := r.number(tv, "trustThreshold", tp, defaults.trustThreshold, 0, 1, false)
 		var authority *TierAuthority
 		if _, has := tv["authority"]; has {
 			a := r.obj(tv["authority"], tp+"/authority", "enforceEpoch", "requireLiveCosign")
@@ -896,11 +1079,14 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 				RequireLiveCosign: r.boolean(a, "requireLiveCosign", tp+"/authority", cosign),
 			}
 		}
-		var sealAge int64
+		// intentSealMaxAge applies only where the policy writes it (null
+		// is "no seal"); a written value is enforced by every guard.
+		var sealAge *int64
 		if v, has := tv["intentSealMaxAge"]; has && v != nil {
-			sealAge = r.seconds(tv, "intentSealMaxAge", tp, 0, "intentSealMaxAge")
+			age := r.seconds(tv, "intentSealMaxAge", tp, 0, "intentSealMaxAge")
+			sealAge = &age
 		}
-		maxAge := r.seconds(tv, "statusMaxAge", tp, 0, "statusMaxAge")
+		maxAge := r.seconds(tv, "statusMaxAge", tp, defaults.statusMaxAge, "statusMaxAge")
 		p.Tiers[name] = Tier{
 			RequireSession:   r.boolean(tv, "requireSession", tp, false),
 			TrustThreshold:   threshold,
@@ -929,7 +1115,7 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	}
 	p.Network.DIDResolution = r.boolean(n, "didResolution", "/network", true)
 	p.Network.FetchHosts = r.hosts(n, "fetchHosts", "/network")
-	r.seconds(n, "fetchBudget", "/network", 20, "fetchBudget")
+	p.Network.FetchBudget = r.seconds(n, "fetchBudget", "/network", 20, "fetchBudget")
 	p.Network.AllowedHosts = r.hosts(n, "allowedHosts", "/network")
 	p.Network.AllowedOrigins = r.origins(n, "allowedOrigins", "/network")
 	r.integer(n, "workers", "/network", 8, 1, 256)
@@ -939,17 +1125,17 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	}
 
 	// heartbeat
-	h := r.obj(d["heartbeat"], "/heartbeat", "trustedValidators", "quorum", "client", "validator")
-	cl := r.obj(h["client"], "/heartbeat/client", "validator", "interval")
-	if url, has := r.str(cl, "validator", "/heartbeat/client", 2048); has && !urlRE.MatchString(url) {
-		r.err("/heartbeat/client/validator", "must be an http:// or https:// URL")
+	h := r.obj(d["heartbeat"], "/heartbeat", "vitals", "quorum", "client", "vitalsService")
+	cl := r.obj(h["client"], "/heartbeat/client", "vitals", "interval")
+	if url, has := r.str(cl, "vitals", "/heartbeat/client", 2048); has && !urlRE.MatchString(url) {
+		r.err("/heartbeat/client/vitals", "must be an http:// or https:// URL")
 	}
 	r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
-	validators := r.dids(h, "trustedValidators", "/heartbeat", false, 16)
+	vitalsServices := r.dids(h, "vitals", "/heartbeat", false, 16)
 	quorum := r.integer(h, "quorum", "/heartbeat", 1, 1, 16)
-	p.TrustedValidators, p.Quorum = validators, quorum
-	if _, has := h["validator"]; has {
-		r.validator(h["validator"])
+	p.TrustedVitals, p.Quorum = vitalsServices, quorum
+	if _, has := h["vitalsService"]; has {
+		r.vitalsService(h["vitalsService"])
 	}
 
 	// signing
@@ -977,18 +1163,20 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.Robotics.MaxInputBytes = r.ceiling(rb, "maxInputBytes", "/robotics", DefaultRoboticsMaxInputBytes, 1024*1024, RoboticsCeilingBytes, "bytes")
 	p.Robotics.MaxItems = r.ceiling(rb, "maxItems", "/robotics", DefaultRoboticsMaxItems, 10000, RoboticsCeilingItems, "items")
 
+	p.Audit = r.audit(d["audit"])
+
 	if p.Chain == "required" && len(p.Roots) == 0 {
 		r.err("/checks/chain", "a chain is required but trust.roots is empty, so nothing says where a chain may start")
 	}
 	if acceptTrue && len(p.Roots) == 0 {
 		r.err("/trust/acceptDelegates", "accepting delegates needs trust.roots")
 	}
-	most := int64(len(validators))
+	most := int64(len(vitalsServices))
 	if most < 1 {
 		most = 1
 	}
 	if quorum > most {
-		r.err("/heartbeat/quorum", "quorum is larger than the number of trusted validators")
+		r.err("/heartbeat/quorum", "quorum is larger than the number of trusted vitals services")
 	}
 	if len(r.errors) > 0 {
 		return nil, &Error{Lines: r.errors}
@@ -996,12 +1184,52 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	return p, nil
 }
 
-func (r *reader) validator(v interface{}) {
-	p := "/heartbeat/validator"
-	s := r.obj(v, p, "agents", "acceptAnyDidKey", "interval", "maxMissed", "voucherValidity", "requireAudience", "quorumMembers", "initialTrust", "decayLambda", "maxTtl", "scope", "maxRequestAge", "requireActionLeafHashes")
+// audit reads "audit": false, true, or {"file"?, "required"?}, with the
+// same messages as the core and Python.
+func (r *reader) audit(v interface{}) AuditPolicy {
+	const p = "/audit"
+	switch x := v.(type) {
+	case nil:
+		return AuditPolicy{}
+	case bool:
+		return AuditPolicy{Off: !x, Written: true}
+	case obj:
+		out := AuditPolicy{Written: true}
+		s := r.obj(x, p, "file", "required")
+		if f, has := s["file"]; has {
+			file, isText := f.(string)
+			switch {
+			case !isText || file == "":
+				r.err(p+"/file", "must be a non-empty string")
+			case utf8.RuneCountInString(file) > 4096 || hasControlOrDelete(file):
+				r.err(p+"/file", "must be at most 4096 characters, with no control characters")
+			default:
+				out.File = file
+			}
+		}
+		out.Required = r.boolean(s, "required", p, false)
+		return out
+	}
+	r.err(p, `must be false, true, or an object with "file" and "required"`)
+	return AuditPolicy{Written: true}
+}
+
+// hasControlOrDelete reports a character below a space, or DEL.
+func hasControlOrDelete(s string) bool {
+	for _, c := range s {
+		if c < 0x20 || c == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *reader) vitalsService(v interface{}) {
+	p := "/heartbeat/vitalsService"
+	s := r.obj(v, p, "agents", "acceptAnyDidKey", "interval", "maxMissed", "livePassValidity", "requireAudience", "quorumMembers", "initialTrust", "decayLambda", "maxTtl", "scope", "maxRequestAge", "requireActionLeafHashes")
 	r.dids(s, "quorumMembers", p, false, 16)
 	if l, isList := s["quorumMembers"].([]interface{}); isList && len(l) == 1 {
-		r.err(p+"/quorumMembers", "must name no validators, or 2 to 16")
+		r.err(p+"/quorumMembers", "must name no vitals services, or 2 to 16")
 	}
 	if _, has := s["scope"]; has {
 		items := r.listOf(s, "scope", p, 64)
@@ -1012,10 +1240,10 @@ func (r *reader) validator(v interface{}) {
 			r.name(item, fmt.Sprintf("%s/scope/%d", p, i))
 		}
 	}
-	interval := r.seconds(s, "interval", p, 60, "validatorInterval")
-	voucher := r.seconds(s, "voucherValidity", p, 120, "voucherValidity")
-	if voucher < interval {
-		r.err(p+"/voucherValidity", "a voucher must last at least one interval")
+	interval := r.seconds(s, "interval", p, 60, "vitalsInterval")
+	livePass := r.seconds(s, "livePassValidity", p, 120, "livePassValidity")
+	if livePass < interval {
+		r.err(p+"/livePassValidity", "a live pass must last at least one interval")
 	}
 	r.dids(s, "agents", p, false, 100000)
 	r.boolean(s, "acceptAnyDidKey", p, false)
@@ -1053,13 +1281,24 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 		}
 		r.obj(block, bp, "did", "allow")
 		did, _ := block["did"].(string)
-		if did != Any && (did == "" || len(did) > 2048 || !didRE.MatchString(did) || hasControl(did)) {
+		notADID := did != Any && (did == "" || len(did) > 2048 || !didRE.MatchString(did) || hasControl(did))
+		if notADID {
 			r.err(bp+"/did", `must be a DID or "*"`)
 		}
 		allow, isAllow := block["allow"].([]interface{})
 		if !isAllow {
 			r.err(bp+"/allow", "must be a list")
 			continue
+		}
+		for _, e := range allow {
+			if entry, isEntry := e.(obj); isEntry {
+				if _, fenced := entry["except"]; fenced {
+					if problem := blockDIDProblem(did); problem != "" && !notADID {
+						r.err(bp+"/did", problem)
+					}
+					break
+				}
+			}
 		}
 		if len(allow) > listMax {
 			r.err(bp+"/allow", fmt.Sprintf("must have at most %d items", listMax))
@@ -1072,7 +1311,7 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 				r.err(ep, "must be an object")
 				continue
 			}
-			r.obj(entry, ep, "id", "action", "target", "resource", "tier")
+			r.obj(entry, ep, "id", "action", "target", "resource", "tier", "except")
 			action, _ := r.name(entry["action"], ep+"/action")
 			entryTarget := target
 			if v, hasTarget := entry["target"]; hasTarget {
@@ -1089,12 +1328,13 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 				r.err(ep+"/resource", "must be at most 4096 characters")
 			default:
 				var err error
-				pattern, err = NormalizePattern(resource)
-				if errors.Is(err, errTooManySegments) {
-					r.err(ep+"/resource", "pattern has more than 64 segments")
-				} else if err != nil {
-					r.err(ep+"/resource", "pattern is not a valid resource pattern")
+				if pattern, err = NormalizePattern(resource); err != nil {
+					r.err(ep+"/resource", patternProblem(err))
 				}
+			}
+			var excepts []string
+			if value, hasExcept := entry["except"]; hasExcept {
+				excepts = r.excepts(value, ep+"/except", pattern)
 			}
 			id := ""
 			if v, hasID := entry["id"]; hasID {
@@ -1115,13 +1355,33 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 			if id == "" {
 				id = fmt.Sprintf("%s#%d", did, j)
 			}
-			set.byDID[did] = append(set.byDID[did], Rule{Action: action, Target: entryTarget, Resource: pattern, ID: id, Tier: tier})
+			set.byDID[did] = append(set.byDID[did], Rule{Action: action, Target: entryTarget, Resource: pattern, ID: id, Tier: tier, Except: excepts})
 		}
 	}
 	if len(r.errors) > before {
 		return &RuleSet{byDID: map[string][]Rule{}}
 	}
-	return set
+	return set.withFences()
+}
+
+// excepts checks an allow entry's except list and returns its patterns,
+// normalised. resource is the entry's own pattern, normalised, or "" when it
+// does not load.
+func (r *reader) excepts(value any, p, resource string) []string {
+	if problem := exceptListProblem(value); problem != "" {
+		r.err(p, problem)
+		return nil
+	}
+	var out []string
+	for k, pattern := range value.([]interface{}) {
+		normalised, problem := normalizeExcept(pattern, resource)
+		if problem != "" {
+			r.err(fmt.Sprintf("%s/%d", p, k), problem)
+			continue
+		}
+		out = append(out, normalised)
+	}
+	return out
 }
 
 func hasControl(s string) bool {
@@ -1165,15 +1425,22 @@ func utf8Valid(b []byte) bool {
 	return utf8.Valid(b)
 }
 
-// CLIPolicyPath is $VOUCH_DIR/policy.json (default ~/.vouch/policy.json). The
-// sidecar is a service and never reads it; it is here for tools that do.
-func CLIPolicyPath(getenv func(string) string) string {
+// VouchDir is Vouch Protocol's own folder: $VOUCH_DIR, default ~/.vouch. A
+// leading ~ is read by paths.ExpandHome, the way Python's os.path.expanduser
+// reads it.
+func VouchDir(getenv func(string) string) (string, error) {
 	dir := strings.TrimSpace(getenv("VOUCH_DIR"))
 	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".vouch")
+		dir = "~/.vouch"
 	}
-	return filepath.Join(dir, "policy.json")
+	return paths.ExpandHome(dir)
+}
+
+// CLIPolicyPath is policy.json in VouchDir. The sidecar is a service and never
+// reads it; it is here for tools that do.
+func CLIPolicyPath(getenv func(string) string) string {
+	dir, _ := VouchDir(getenv)
+	return paths.Join(dir, "policy.json")
 }
 
 // tierAuthorityDefaults is a tier's enforceEpoch and requireLiveCosign when

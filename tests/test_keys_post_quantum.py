@@ -521,6 +521,7 @@ def test_auto_signing_saves_the_key_on_first_post_quantum_use(temp_keystore, mon
 from vouch.keys import (  # noqa: E402
     IdentityBusyError,
     IdentityDamagedError,
+    IdentityError,
     IdentityExistsError,
     IdentityLockedError,
     WrongPasswordError,
@@ -794,6 +795,27 @@ def test_concurrent_first_runs_of_vouch_init_make_one_identity(tmp_path):
     with open(tmp_path / ".vouch" / "keys" / "did-web-race.example.com.json") as f:
         on_disk = json.load(f)["public_key"]
     assert on_disk in created[0]
+
+
+def test_a_keystore_made_by_another_process_meanwhile_is_used(tmp_path, monkeypatch):
+    """The folder appears between the first look at it and the second."""
+    folder = tmp_path / "keys"
+    real = os.path.isdir
+    looks = []
+
+    def isdir(path):
+        if str(path) == str(folder) and not looks:
+            looks.append(path)
+            folder.mkdir()
+            return False
+        return real(path)
+
+    monkeypatch.setattr("vouch.keys.os.path.isdir", isdir)
+    assert KeyManager(str(folder)).key_dir == str(folder) and looks
+
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(OSError, match="it is not a folder"):
+        KeyManager(str(tmp_path / "file"))
 
 
 def test_sidecar_reports_a_damaged_identity(temp_keystore):
@@ -1239,11 +1261,12 @@ def test_only_regular_small_utf8_files_are_read(tmp_path):
     original = open(path, "rb").read()
     os.replace(path, path + ".real")
     os.symlink(path + ".real", path)
-    with pytest.raises(IdentityDamagedError, match="regular file"):
+    with pytest.raises(IdentityError, match="is a link, and links are not followed there"):
         km.load_identity(did)
     assert km.get_public_key(did) is None
     os.remove(path)
     open(path, "wb").write(original[:-1] + b" " * (1 << 20) + b"}")
+    os.chmod(path, 0o600)  # a private key file is the owner's alone
     with pytest.raises(IdentityDamagedError, match="too large"):
         km.load_identity(did)
     open(path, "wb").write(original.replace(b'"algo"', b'"\xffalgo"'))

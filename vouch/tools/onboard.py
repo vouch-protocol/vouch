@@ -690,11 +690,11 @@ def step_verifier(state: OnboardState, io: WizardIO) -> None:
 
 
 def step_heartbeat(state: OnboardState, io: WizardIO) -> None:
-    _step_header(6, "Heartbeat validator (long-running agents)", io)
+    _step_header(6, "Heartbeat vitals service (long-running agents)", io)
     if state.tier != "regulated":
         deploy = io.ask(
             "heartbeat_deploy",
-            "Deploy a heartbeat validator? (recommended for any agent running > 5 min)",
+            "Deploy a heartbeat vitals service? (recommended for any agent running > 5 min)",
             default="yes",
             choices=["yes", "no"],
         )
@@ -709,7 +709,7 @@ def step_heartbeat(state: OnboardState, io: WizardIO) -> None:
     manifest = _heartbeat_manifest(state.did or "did:web:agent.acme.example", quorum)
     out_path = str(Path(state.out_dir) / "vouch-heartbeat.yaml")
     io.write(out_path, manifest)
-    io.out(f"  Quorum: {quorum} validator{'s' if quorum != 1 else ''}")
+    io.out(f"  Quorum: {quorum} vitals service{'s' if quorum != 1 else ''}")
 
 
 STEPS: List[Callable[[OnboardState, WizardIO], None]] = [
@@ -759,7 +759,8 @@ def vouch_headers(
     }
     if valid_seconds is not None:
         request["validSeconds"] = valid_seconds
-    response = httpx.post(SIDECAR_URL, json=request, timeout=2.0)
+    # Straight to the sidecar: trust_env=False uses no proxy from the environment.
+    response = httpx.post(SIDECAR_URL, json=request, timeout=2.0, trust_env=False)
     response.raise_for_status()
     credential = response.json()
     if credential.get("issuer") != ISSUER_DID:
@@ -823,6 +824,7 @@ export async function vouchHeaders(intent: Intent, validSeconds?: number): Promi
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(validSeconds === undefined ? { intent } : { intent, validSeconds }),
+    redirect: "error", // only the sidecar itself answers
   });
   if (!res.ok) throw new Error(`Vouch Protocol sidecar /sign failed: ${res.status}`);
   const credential = await res.json();
@@ -891,7 +893,14 @@ type Intent struct {
 	Resource string `json:"resource"`
 }
 
-var client = &http.Client{Timeout: 2 * time.Second}
+// client goes straight to the sidecar: no proxy, and no redirect is followed.
+var client = &http.Client{
+	Timeout:   2 * time.Second,
+	Transport: &http.Transport{},
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
 
 type signRequest struct {
 	Intent       Intent `json:"intent"`
@@ -987,21 +996,41 @@ ISSUER_DID = @@DID_LITERAL@@
 # The issuer's public key. Only credentials signed with its private half pass.
 ISSUER_PUBLIC_KEY = @@PUBLIC_KEY_JWK_LITERAL@@
 @@PQ_KEY_LINES@@POLICY = json.loads(Path(@@POLICY_LITERAL@@).read_text())
-# The actions the policy's rules allow this issuer (or every issuer, "*").
-ALLOWED_ACTIONS = {
-    entry["action"]
-    for block in POLICY["rules"]
-    if block["did"] in (ISSUER_DID, "*")
-    for entry in block["allow"]
-}
+# This gate checks the action alone. A rule that says more than an action on
+# any target and resource needs vouch.Guard, which checks all of it. So does an
+# except in any block, as it can hold for this issuer through a grant.
+ALLOWED_ACTIONS = set()
+for block in POLICY["rules"]:
+    # The policy's rules for this issuer (or every issuer, "*").
+    mine = block["did"] in (ISSUER_DID, "*")
+    for entry in block["allow"]:
+        if set(entry) - {"id", "action", "target", "resource"} or (
+            mine
+            and (
+                not isinstance(entry.get("action"), str)
+                or entry["action"] in ("", "*")
+                or (entry.get("target"), entry.get("resource")) != ("*", "**")
+            )
+        ):
+            raise SystemExit(
+                "This starter gate checks the action alone, and a rule in the policy says more: "
+                'an action that is empty or "*", a target other than "*", a resource other than '
+                '"**", or another key. '
+                "Check calls with vouch.Guard, which reads all of the policy"
+            )
+        if mine:
+            ALLOWED_ACTIONS.add(entry["action"])
 MAX_TOKEN_BYTES = 256 * 1024
 
 
 async def require_vouch(request: Request):
     """Verify the Vouch-Credential header, then check the policy allows its action."""
-    token = request.headers.get("Vouch-Credential")
-    if not token:
+    tokens = request.headers.getlist("Vouch-Credential")
+    if not any(tokens):
         raise HTTPException(401, "Missing Vouch-Credential")
+    if len(tokens) > 1:
+        raise HTTPException(401, "Send the Vouch-Credential header once")
+    token = tokens[0]
     if len(token) > MAX_TOKEN_BYTES:
         raise HTTPException(413, "Vouch-Credential too large")
     ok, passport = @@GATE_CALL@@
@@ -1037,14 +1066,33 @@ const ISSUER_DID = @@DID_LITERAL@@;
 // The issuer's public key. Only credentials signed with its private half pass.
 const ISSUER_PUBLIC_KEY = @@PUBLIC_KEY_JWK_OBJECT@@;
 @@PQ_KEY_LINES@@const POLICY = JSON.parse(readFileSync(@@POLICY_LITERAL@@, "utf-8"));
-// The actions the policy's rules allow this issuer (or every issuer, "*").
-const ALLOWED = new Set<string>(
-  POLICY.rules
-    .filter((block: { did: string }) => block.did === ISSUER_DID || block.did === "*")
-    .flatMap((block: { allow: { action: string }[] }) => block.allow.map((entry) => entry.action)),
-);
+type Entry = { action: string; target?: unknown; resource?: unknown };
+// This gate checks the action alone. A rule that says more than an action on
+// any target and resource needs the SDK's Guard, which checks all of it. So
+// does an except in any block, as it can hold for this issuer through a grant.
+const READ = ["id", "action", "target", "resource"];
+const ALLOWED = new Set<string>();
+for (const block of POLICY.rules as { did: string; allow: Entry[] }[]) {
+  // The policy's rules for this issuer (or every issuer, "*").
+  const mine = block.did === ISSUER_DID || block.did === "*";
+  for (const entry of block.allow) {
+    const more = Object.keys(entry).some((key) => !READ.includes(key));
+    const action = entry.action;
+    if (more || (mine && (typeof action !== "string" || action === "" || action === "*" || entry.target !== "*" || entry.resource !== "**"))) {
+      throw new Error(
+        "This starter gate checks the action alone, and a rule in the policy says more: " +
+          'an action that is empty or "*", a target other than "*", a resource other than "**", or another key. ' +
+          "Check calls with Guard from @vouch-protocol-official/sdk, which reads all of the policy",
+      );
+    }
+    if (mine) ALLOWED.add(action);
+  }
+}
 
 export async function vouchMiddleware(req: Request, res: Response, next: NextFunction) {
+  // rawHeaders holds every header line as it came: name, value, name, value.
+  const sent = req.rawHeaders.filter((name, at) => at % 2 === 0 && name.toLowerCase() === "vouch-credential");
+  if (sent.length > 1) return res.status(401).send("Send the Vouch-Credential header once");
   const token = req.header("Vouch-Credential");
   if (!token) return res.status(401).send("Missing Vouch-Credential");
 
@@ -1118,6 +1166,10 @@ func Middleware(next http.Handler) (http.Handler, error) {
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("Vouch-Credential")) > 1 {
+			http.Error(w, "send the Vouch-Credential header once", http.StatusUnauthorized)
+			return
+		}
 		token := r.Header.Get("Vouch-Credential")
 		if token == "" {
 			http.Error(w, "missing Vouch-Credential", http.StatusUnauthorized)
@@ -1154,10 +1206,8 @@ func loadAllowed(path string) (map[string]bool, error) {
 	}
 	var doc struct {
 		Rules []struct {
-			DID   string `json:"did"`
-			Allow []struct {
-				Action string `json:"action"`
-			} `json:"allow"`
+			DID   string           `json:"did"`
+			Allow []map[string]any `json:"allow"`
 		} `json:"rules"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -1165,12 +1215,24 @@ func loadAllowed(path string) (map[string]bool, error) {
 	}
 	allowed := map[string]bool{}
 	for _, block := range doc.Rules {
-		if block.DID != IssuerDID && block.DID != "*" {
-			continue
-		}
+		mine := block.DID == IssuerDID || block.DID == "*"
 		for _, entry := range block.Allow {
-			if entry.Action != "" {
-				allowed[entry.Action] = true
+			// This gate checks the action alone. A rule that says more than an
+			// action on any target and resource needs the policy package's
+			// Guard, which checks all of it. So does an except in any block, as
+			// it can hold for this issuer through a grant.
+			action, _ := entry["action"].(string)
+			more := mine && (action == "" || action == "*" || entry["target"] != "*" || entry["resource"] != "**")
+			for key := range entry {
+				more = more || (key != "id" && key != "action" && key != "target" && key != "resource")
+			}
+			if more {
+				return nil, errors.New("this starter gate checks the action alone, and a rule in the policy says " +
+					`more: an action that is empty or "*", a target other than "*", a resource other than "**", or another key. ` +
+					"Check calls with the Guard of the go-sidecar policy package, which reads all of the policy")
+			}
+			if mine {
+				allowed[action] = true
 			}
 		}
 	}
@@ -1183,17 +1245,17 @@ func loadAllowed(path string) (map[string]bool, error) {
 }
 
 
-_HEARTBEAT_MANIFEST = """# Vouch Protocol heartbeat validators for agent {did}.
+_HEARTBEAT_MANIFEST = """# Vouch Protocol heartbeat vitals services for agent {did}.
 #
-# Runs {quorum} validator(s). Each has its own signing key, made on its first
+# Runs {quorum} vitals service(s). Each has its own signing key, made on its first
 # start and kept on its own volume, and its own address:
 #   vouch-heartbeat-0.vouch-heartbeat:8088 (and -1, -2, ... for more)
-# At every interval the agent sends a signed heartbeat to each validator
-# (POST /heartbeat). A validator that accepts it answers with a short-lived,
-# signed SessionVoucher. When the heartbeats stop, the vouchers run out and
+# At every interval the agent sends a signed heartbeat to each vitals service
+# (POST /heartbeat). A vitals service that accepts it answers with a short-lived,
+# signed LivePass. When the heartbeats stop, the live passes run out and
 # the agent's trust decays away.
 #
-# Each validator reads what it accepts from the heartbeat.validator section of
+# Each vitals service reads what it accepts from the heartbeat.vitalsService section of
 # its policy file (the ConfigMap below): it takes heartbeats only from the
 # agents named there.{quorum_note}
 apiVersion: v1
@@ -1232,10 +1294,11 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {{ type: RuntimeDefault }}
       containers:
-        - name: validator
-          image: ghcr.io/vouch-protocol/heartbeat:4.2.0
+        - name: vitals service
+          image: ghcr.io/vouch-protocol/heartbeat:4.4.0
           args: ["--host", "0.0.0.0", "--create-identity", "--policy", "/etc/vouch/vouch-policy.json"]
           ports:
             - containerPort: 8088
@@ -1270,18 +1333,18 @@ spec:
 
 _HEARTBEAT_QUORUM_NOTE = """
 #
-# Regulated tier: each of these {quorum} validators checks the heartbeats on its
-# own and returns its own signed voucher. A verifier can require current
-# vouchers from at least {need} of the {quorum} before it trusts the session,
-# checking each one with vouch.heartbeat.voucher.verify_session_voucher and that
-# validator's public key: GET /healthz names its did:key, and the key is the
+# Regulated tier: each of these {quorum} vitals services checks the heartbeats on its
+# own and returns its own signed live pass. A verifier can require current
+# live passes from at least {need} of the {quorum} before it trusts the session,
+# checking each one with vouch.heartbeat.live_pass.verify_live_pass and that
+# vitals service's public key: GET /healthz names its did:key, and the key is the
 # part after "did:key:"."""
 
 
 def _heartbeat_manifest(did: str, quorum: int) -> str:
-    """The Kubernetes manifest for `quorum` heartbeat validators of agent `did`."""
+    """The Kubernetes manifest for `quorum` heartbeat vitals services of agent `did`."""
     note = _HEARTBEAT_QUORUM_NOTE.format(quorum=quorum, need=quorum // 2 + 1) if quorum > 1 else ""
-    policy = {"version": 1, "heartbeat": {"validator": {"agents": [did]}}}
+    policy = {"version": 1, "heartbeat": {"vitalsService": {"agents": [did]}}}
     return _HEARTBEAT_MANIFEST.format(
         did=did,
         quorum=quorum,

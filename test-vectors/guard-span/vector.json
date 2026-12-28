@@ -1,0 +1,112 @@
+{
+  "description": "What a guard's trace span shows for one decision. A refused call's action is always <action>, its reason is one of the guard's fixed reasons or refused, and its detail is shown only when it is one of the guard's fixed details. The Python and TypeScript SDKs check these cases.",
+  "cases": [
+    {
+      "name": "refused, a plain action",
+      "action": "wire_money_to_acct_12345_call_555",
+      "allowed": false,
+      "reason": "no credential",
+      "expect": {
+        "vouch.intent.action": "<action>",
+        "vouch.decision": "refuse",
+        "vouch.refusal.reason": "no credential"
+      }
+    },
+    {
+      "name": "refused, an action that names a DID",
+      "action": "did:web:stranger.example:hello",
+      "allowed": false,
+      "reason": "untrusted issuer",
+      "expect": {
+        "vouch.intent.action": "<action>",
+        "vouch.decision": "refuse",
+        "vouch.refusal.reason": "untrusted issuer"
+      }
+    },
+    {
+      "name": "refused by the rules",
+      "action": "callme5550100",
+      "allowed": false,
+      "reason": "no matching rule",
+      "expect": {
+        "vouch.intent.action": "<action>",
+        "vouch.decision": "refuse",
+        "vouch.refusal.reason": "no matching rule"
+      }
+    },
+    {
+      "name": "refused, a reason that is not one of the fixed ones",
+      "action": "read",
+      "allowed": false,
+      "reason": "tool CALL-555-NOW is disabled",
+      "expect": {
+        "vouch.intent.action": "<action>",
+        "vouch.decision": "refuse",
+        "vouch.refusal.reason": "refused"
+      }
+    },
+    {
+      "name": "refused, a SPIFFE detail",
+      "action": "read",
+      "allowed": false,
+      "reason": "untrusted issuer",
+      "detail": "no SPIFFE binding for this issuer",
+      "expect": {
+        "vouch.intent.action": "<action>",
+        "vouch.decision": "refuse",
+        "vouch.refusal.reason": "untrusted issuer",
+        "vouch.refusal.detail": "no SPIFFE binding for this issuer"
+      }
+    },
+    {
+      "name": "refused, a policy with no target",
+      "action": "read",
+      "allowed": false,
+      "reason": "credential does not match request",
+      "detail": "the policy has no target, the name callers sign for",
+      "expect": {
+        "vouch.intent.action": "<action>",
+        "vouch.decision": "refuse",
+        "vouch.refusal.reason": "credential does not match request",
+        "vouch.refusal.detail": "the policy has no target, the name callers sign for"
+      }
+    },
+    {
+      "name": "refused, a template detail keeps its fixed start",
+      "action": "read",
+      "allowed": false,
+      "reason": "credential does not match request",
+      "detail": "an argument does not fit the resource template: {path} is outside it",
+      "expect": {
+        "vouch.intent.action": "<action>",
+        "vouch.decision": "refuse",
+        "vouch.refusal.reason": "credential does not match request",
+        "vouch.refusal.detail": "an argument does not fit the resource template"
+      }
+    },
+    {
+      "name": "refused, a detail the caller chose",
+      "action": "read",
+      "allowed": false,
+      "reason": "untrusted issuer",
+      "detail": "did:web:stranger.example:CALL-555-0100",
+      "expect": {
+        "vouch.intent.action": "<action>",
+        "vouch.decision": "refuse",
+        "vouch.refusal.reason": "untrusted issuer"
+      },
+      "absent": [
+        "vouch.refusal.detail"
+      ]
+    },
+    {
+      "name": "allowed",
+      "action": "read_file",
+      "allowed": true,
+      "expect": {
+        "vouch.intent.action": "read_file",
+        "vouch.decision": "allow"
+      }
+    }
+  ]
+}

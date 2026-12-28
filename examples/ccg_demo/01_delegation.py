@@ -2,10 +2,11 @@
 """
 Delegation that can only narrow.
 
-Alice grants her assistant read and update on her calendar, with a spend cap of
-$50. The assistant re-delegates to a sub-agent: read only, cap $20. Every case
+Alice grants her AI assistant read and update on her calendar, with a spend cap of
+$50. The AI assistant re-delegates to a sub-agent: read only, cap $20. Every case
 below is decided by the verifier from the credential alone: the signed grants
-travel inside the delegation chain, so no policy server is consulted.
+travel inside the delegation chain, so no policy server is consulted. Under
+a spend cap every action states what it spends (``amount``), zero for a read.
 
 Where a case is DENIED, two things are shown: the honest signer refuses to
 issue the wider credential, and a credential built by hand to get around the
@@ -23,7 +24,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity, grant_chain
-from vouch.crypto import multikey
+from vouch import credential as vc
+from vouch.crypto import data_integrity, multikey
 from vouch.verifier import Verifier, verify_delegation_chain
 
 CALENDAR = "https://calendar.example.com/alice"
@@ -60,13 +62,19 @@ def report(case: str, expected: str, actual: str, detail: str) -> None:
 def verdict(credential, holder: Signer):
     """Verify the way a calendar API would: the holder's signature, its chain,
     and that the chain roots at Alice."""
-    ok, _ = Verifier.verify(
+    outcome = Verifier.verify(
         credential,
         public_key=holder.get_public_key_multikey(),
-        trusted_roots=[alice.did],
+        trusted_root=[alice.did],
         now=NOW,
     )
-    reason = verify_delegation_chain(credential, trusted_roots=[alice.did], now=NOW)
+    ok = outcome.valid
+    chain_reason = verify_delegation_chain(credential, trusted_root=[alice.did], now=NOW)
+    # A refused chain is never allowed, and a refusal always has a reason:
+    # the chain's own, or the verifier's when the chain itself was fine.
+    assert chain_reason is None or not ok, f"allowed a chain refused for {chain_reason}"
+    reason = chain_reason or (None if ok else outcome.reason or "the credential did not verify")
+    assert ok == (reason is None), "the verdict and its reason disagree"
     return ("ALLOWED" if ok else "DENIED"), (reason or "chain verified to alice")
 
 
@@ -75,7 +83,8 @@ def try_sign(signer: Signer, intent, parent):
         signer.sign(intent=intent, parent_credential=parent, valid_from=NOW)
         return "signer issued it"
     except ValueError as exc:
-        return "signer refused (" + str(exc).split(":")[0].replace("Delegation ", "") + ")"
+        said = str(exc).replace("Delegation refused: ", "").replace("Delegation ", "")
+        return "signer refused (" + said.split(":")[0].split(" (")[0] + ")"
 
 
 def hand_built(signer: Signer, intent, chain, *, mutate=None):
@@ -99,7 +108,7 @@ root_grant = alice.sign(
     valid_from=T0,
     valid_seconds=3600,
 )
-print("  alice -> assistant   read + update, maxSpend $50")
+print("  alice -> AI assistant   read + update, maxSpend $50")
 sub_grant = assistant.sign(
     intent={
         "action": "read",
@@ -112,11 +121,11 @@ sub_grant = assistant.sign(
     valid_from=T0,
     valid_seconds=3600,
 )
-print("  assistant -> sub-agent   read only, maxSpend $20")
-# The sub-agent is handed the grant chain: Alice's grant, then the assistant's.
+print("  AI assistant -> sub-agent   read only, maxSpend $20")
+# The sub-agent is handed the grant chain: Alice's grant, then the AI assistant's.
 sub_chain = grant_chain(root_grant, sub_grant)
 chain = sub_agent.sign(
-    intent={"action": "read", "target": "calendar", "resource": CALENDAR},
+    intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0},
     parent_credential=sub_chain,
     valid_from=NOW,
 )["credentialSubject"]["delegationChain"]
@@ -125,7 +134,7 @@ print("\nSub-agent actions")
 
 # a) read
 leaf = sub_agent.sign(
-    intent={"action": "read", "target": "calendar", "resource": CALENDAR + "/events"},
+    intent={"action": "read", "target": "calendar", "resource": CALENDAR + "/events", "amount": 0},
     parent_credential=sub_chain,
     valid_from=NOW,
 )
@@ -142,7 +151,7 @@ actual, why = verdict(leaf, sub_agent)
 report("b) spend $15 (cap $20)", "ALLOWED", actual, why)
 
 # c) update: outside the sub-agent's grant
-update = {"action": "update", "target": "calendar", "resource": CALENDAR}
+update = {"action": "update", "target": "calendar", "resource": CALENDAR, "amount": 0}
 refused = try_sign(sub_agent, update, sub_chain)
 actual, why = verdict(hand_built(sub_agent, update, chain), sub_agent)
 report(
@@ -180,7 +189,7 @@ for case, extra, act in (
     # grandchild acts under it.
     links = copy.deepcopy(chain)
     wide_grant = sub_agent.sign(intent=wide, delegation_chain=links, valid_from=NOW)
-    g_intent = {"action": "read", "target": "calendar", "resource": CALENDAR}
+    g_intent = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0}
     g_intent.update(act)
     link = {
         "issuer": sub_agent.did,
@@ -207,14 +216,15 @@ def tamper(links):
     ]
 
 
-read_intent = {"action": "read", "target": "calendar", "resource": CALENDAR}
+read_intent = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0}
 actual, why = verdict(hand_built(sub_agent, read_intent, chain, mutate=tamper), sub_agent)
 report("f) tampered parent (alice's grant edited)", "DENIED", actual, why)
 
 # g) a grant that claims to be from Alice but was signed with Mallory's key.
-#    A Signer refuses to sign as a did:key with another key, so Mallory signs
-#    the grant as herself and then rewrites it to name Alice.
-forged_root = mallory.sign(
+#    A Signer refuses to sign as a did:key with another key, so Mallory builds
+#    the grant in Alice's name and signs it with her own key.
+forged_root = vc.build_vouch_credential(
+    issuer_did=alice.did,
     intent={
         "action": ["read", "update", "delete"],
         "target": "calendar",
@@ -222,19 +232,28 @@ forged_root = mallory.sign(
         "delegatee": mallory.did,
         "policy": {"maxSpend": 1000},
     },
-    valid_from=T0,
     valid_seconds=3600,
+    valid_from=T0,
 )
-forged_root["issuer"] = alice.did
-forged_root["credentialSubject"]["id"] = alice.did
-forged_root["proof"]["verificationMethod"] = root_grant["proof"]["verificationMethod"]
-forged_leaf = mallory.sign(
-    intent={"action": "delete", "target": "calendar", "resource": CALENDAR},
-    parent_credential=forged_root,
-    valid_from=NOW,
+forged_root["proof"] = data_integrity.build_proof(
+    forged_root,
+    private_key=mallory._raw_priv,
+    verification_method=root_grant["proof"]["verificationMethod"],
 )
-actual, why = verdict(forged_leaf, mallory)
-report("g) forged parent (not signed by alice)", "DENIED", actual, why)
+delete = {"action": "delete", "target": "calendar", "resource": CALENDAR, "amount": 0}
+refused = try_sign(mallory, delete, forged_root)
+# The dishonest path: Mallory writes the link to the forged grant by hand.
+forged_link = {
+    "issuer": alice.did,
+    "subject": mallory.did,
+    "intent": forged_root["credentialSubject"]["intent"],
+    "validFrom": forged_root["validFrom"],
+    "validUntil": forged_root["validUntil"],
+    "parentProofValue": forged_root["proof"]["proofValue"][:64],
+    "parentCredential": forged_root,
+}
+actual, why = verdict(hand_built(mallory, delete, [forged_link]), mallory)
+report("g) forged parent (not signed by alice)", "DENIED", actual, f"{refused}; verifier: {why}")
 
 passed = sum(results)
 print(f"\n{passed}/{len(results)} cases matched the expected outcome")

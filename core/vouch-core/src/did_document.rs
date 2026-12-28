@@ -9,6 +9,8 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 
+use alloc::collections::BTreeSet;
+
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{Map, Value};
 
@@ -58,7 +60,8 @@ fn all_methods(document: &Value) -> Vec<&Map<String, Value>> {
 }
 
 /// The ids the document lists in assertionMethod, by reference or embedded.
-fn assertion_ids(document: &Value, did: &str) -> Vec<String> {
+/// A set: a document can list tens of thousands, and each method is looked up.
+fn assertion_ids(document: &Value, did: &str) -> BTreeSet<String> {
     list(document, "assertionMethod")
         .iter()
         .filter_map(|r| {
@@ -387,6 +390,22 @@ mod tests {
 
     fn method(id: &str) -> Value {
         json!({"id": id, "type": "Multikey", "controller": DID, "publicKeyMultibase": ed_multikey()})
+    }
+
+    #[test]
+    fn a_document_with_tens_of_thousands_of_keys_is_read_quickly() {
+        let mut methods: Vec<Value> = (0..30_000)
+            .map(|i| json!({"id": format!("#{i}")}))
+            .collect();
+        let mut ids: Vec<Value> = methods.iter().map(|m| m["id"].clone()).collect();
+        let key = format!("{DID}#key-1");
+        methods.push(method(&key));
+        ids.push(json!(key));
+        let document = json!({"id": DID, "verificationMethod": methods, "assertionMethod": ids});
+        let began = std::time::Instant::now();
+        assert!(!publishes_mldsa44_assertion_key(&document, DID));
+        assert!(assertion_key(&document, DID, &key, ED25519).is_ok());
+        assert!(began.elapsed().as_secs() < 5);
     }
 
     #[test]

@@ -256,14 +256,15 @@ describe('trusted roots and delegation', () => {
 
   it('let a trusted root pin the key of a did:webvh issuer', async () => {
     const s = served();
-    const log = basic(); // not published: the pinned key is used, nothing is fetched
+    // Not published: the pinned key is used. The log is still looked for,
+    // for the post-quantum keys it may publish.
+    const log = basic();
     const verifier = new Verifier({ trustedRoots: { [log.did]: publicJwk(100) } });
     const r = await verifier.checkVouchCredential(await signer(log.did).sign({ intent: INTENT }), {
       ...s.options,
       replayStore: false,
     });
     expect(r.isValid, r.error).toBe(true);
-    expect(s.fetched).toEqual([]);
     // A key pinned to the domain is the did:web DID's, never the did:webvh DID's.
     const other = new Verifier({ trustedRoots: { 'example.com': publicJwk(100) } });
     const r2 = await other.checkVouchCredential(await signer(log.did).sign({ intent: INTENT }), s.options);

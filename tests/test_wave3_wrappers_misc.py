@@ -1,10 +1,9 @@
-"""Adversarial tests for the A2A card check, the ADK integrator, Claude Code
-attribution, and the vouch-langchain / vouch-crewai packages."""
+"""Adversarial tests for the A2A card check, the ADK integrator and Claude Code
+attribution."""
 
 import asyncio
 import copy
 import hashlib
-import importlib
 import json
 import os
 import subprocess
@@ -152,7 +151,9 @@ class TestAgentCard:
         assert ok(ported, "https://agents.acme.com/billing") is False
         assert ok(explicit_443, "https://agents.acme.com/billing") is False
         assert ok(upper, "https://agents.acme.com/billing") is False
-        assert ok(plain, "http://agents.acme.com/billing") is False
+        # http never names a did:web's own address, and such a card is not signed.
+        with pytest.raises(ValueError, match="its url is"):
+            ok(plain, "http://agents.acme.com/billing")
 
     def test_a_card_is_a_published_document_unless_single_use(self):
         from vouch.guard.a2a import check_agent_card
@@ -166,6 +167,59 @@ class TestAgentCard:
         short = sign_agent_card(owner, CARD, valid_seconds=600)
         assert check_agent_card(guard, short, single_use=True).allowed is True
         assert check_agent_card(guard, short, single_use=True).reason == "credential already used"
+
+    def test_a_refused_card_leaves_its_credential_unused(self):
+        from vouch.guard.a2a import check_agent_card
+        from vouch.integrations.a2a import sign_agent_card
+
+        owner = _signer(did="did:web:agents.acme.com")
+        guard = _card_guard(owner)
+        card = sign_agent_card(owner, CARD, valid_seconds=600)
+        edited = dict(card, description="edited after signing")
+        refused = check_agent_card(guard, edited, single_use=True)
+        assert (refused.allowed, refused.reason) == (False, "credential does not match request")
+        # The genuine card is still accepted, once.
+        assert check_agent_card(guard, card, single_use=True).allowed is True
+        again = check_agent_card(guard, card, single_use=True)
+        assert (again.allowed, again.reason) == (False, "credential already used")
+
+    def test_a_single_use_card_is_held_to_the_single_use_lifetime_cap(self):
+        from vouch.guard.a2a import check_agent_card
+        from vouch.integrations.a2a import sign_agent_card
+
+        owner = _signer(did="did:web:agents.acme.com")
+        guard = _card_guard(owner)
+        week = sign_agent_card(owner, CARD, valid_seconds=7 * 86400)
+        assert check_agent_card(guard, week).allowed is True
+        refused = check_agent_card(guard, week, single_use=True)
+        assert refused.allowed is False
+        # It was refused before being marked used: the published check still passes.
+        assert check_agent_card(guard, week).allowed is True
+
+    def test_a_card_check_logs_one_final_decision(self, caplog):
+        import logging
+
+        from vouch.guard.a2a import check_agent_card
+        from vouch.integrations.a2a import sign_agent_card
+
+        owner = _signer(did="did:web:agents.acme.com")
+        guard = _card_guard(owner)
+        card = sign_agent_card(owner, CARD, valid_seconds=600)
+        edited = dict(card, description="edited after signing")
+
+        def lines(card_value):
+            caplog.clear()
+            with caplog.at_level(logging.INFO, logger="vouch.guard"):
+                decision = check_agent_card(guard, card_value, single_use=True)
+            records = [r for r in caplog.records if r.name == "vouch.guard"]
+            return decision, [r.getMessage().split()[0] for r in records]
+
+        decision, logged = lines(edited)
+        assert decision.allowed is False and logged == ["DENY"]
+        decision, logged = lines(card)
+        assert decision.allowed is True and logged == ["ALLOW"]
+        decision, logged = lines(card)
+        assert decision.allowed is False and logged == ["DENY"]
 
 
 # ---------------------------------------------------------------------------
@@ -469,21 +523,3 @@ class TestAttribution:
         )
         tags = [t["source"] for t in session._files["app.py"].authorship]
         assert tags == [attr.SOURCE_PREEXISTING, attr.SOURCE_HUMAN, attr.SOURCE_AI]
-
-
-# ---------------------------------------------------------------------------
-# vouch-langchain and vouch-crewai are retired: importing them names the extra
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("package", ["vouch_langchain", "vouch_crewai"])
-def test_retired_packages_name_the_extra(package, monkeypatch):
-    src = Path(vouch.__file__).parents[1] / "packages" / package.replace("_", "-") / "src"
-    monkeypatch.syspath_prepend(str(src))
-    sys.modules.pop(package, None)
-    extra = package.split("_", 1)[1]
-    with pytest.raises(ImportError, match=rf"vouch-protocol\[{extra}\]"):
-        importlib.import_module(package)
-    mod = importlib.import_module(f"vouch.integrations.{extra}")
-    for name in ("sign_tools", "signed", "autosign", "sign_intent", "current_credential"):
-        assert callable(getattr(mod, name)), name

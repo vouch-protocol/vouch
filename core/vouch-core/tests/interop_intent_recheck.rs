@@ -11,7 +11,7 @@ use std::fs;
 
 use vouch_core::data_integrity::verify_proof;
 use vouch_core::reasoning::{
-    check_reasoned_action_at, default_requirement, justification_digest, recheck_intent_freshness,
+    check_reasoned_action_at, justification_digest, recheck_intent_freshness, reference_requirement,
 };
 
 fn vector() -> Value {
@@ -92,7 +92,7 @@ fn intent_freshness_verdict_matches_every_case() {
             cred,
             tier,
             last_pulse,
-            default_requirement(tier),
+            reference_requirement(tier),
             case["now"].as_str().unwrap(),
             v["clock_skew_seconds"].as_i64().unwrap(),
             Some(&escrow_key(&v)),

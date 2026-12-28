@@ -202,7 +202,7 @@ def commit_measurement(
         "round": subject_descriptor.get("id"),
         "descriptor": digest,
         "participant": signer.get_did(),
-        "commitment": blinded_commitment(payload, blinding),
+        "commitment": blinded_commitment(payload, blinding, new=True),
     }
     if log_index is not None:
         body["logIndex"] = int(log_index)
@@ -528,6 +528,15 @@ def evaluate_predicate(
 
     In ordinal mode the revealed values are differences from the descriptor's
     reference, so ordering and gaps are established without levels.
+
+    Equal values share a place. When several participants share the maximum,
+    ``result`` is None and ``tied`` names all of them. An ordering lists equal
+    values by name, with a gap of 0.0 between them, and ``tied`` holds one list
+    of names for each shared place. ``tied`` is there only when values are
+    equal. The order the reveals arrived in never matters.
+
+    Every predicate uses one meaning of equal: two values are equal when they
+    agree to 12 decimal places, so ``0.1 + 0.2`` and ``0.3`` are.
     """
     subject = subject_of(descriptor)
     predicate = str(subject.get("predicate"))
@@ -536,26 +545,47 @@ def evaluate_predicate(
         return {"predicate": predicate, "result": None, "participants": []}
 
     if predicate == PREDICATE_MAXIMUM:
-        leader = max(values, key=lambda name: values[name])
-        return {"predicate": predicate, "result": leader, "value": values[leader]}
+        highest = max(values.values())
+        leaders = sorted(name for name, value in values.items() if _place(value) == _place(highest))
+        if len(leaders) > 1:
+            return {"predicate": predicate, "result": None, "value": highest, "tied": leaders}
+        return {"predicate": predicate, "result": leaders[0], "value": highest}
     if predicate == PREDICATE_ORDERING:
-        order = sorted(values, key=lambda name: values[name], reverse=True)
-        return {"predicate": predicate, "result": order, "gaps": _gaps(values, order)}
+        order = sorted(values, key=lambda name: (-_place(values[name]), name))
+        answer: Dict[str, Any] = {
+            "predicate": predicate,
+            "result": order,
+            "gaps": _gaps(values, order),
+        }
+        places: Dict[float, List[str]] = {}
+        for name in order:
+            places.setdefault(_place(values[name]), []).append(name)
+        tied = [names for names in places.values() if len(names) > 1]
+        if tied:
+            answer["tied"] = tied
+        return answer
     if predicate == PREDICATE_THRESHOLD:
         if threshold is None:
             raise PacingError("threshold-crossing requires a threshold")
-        crossed = sorted(name for name, value in values.items() if value >= float(threshold))
+        line = _place(float(threshold))
+        crossed = sorted(name for name, value in values.items() if _place(value) >= line)
         return {"predicate": predicate, "result": crossed, "threshold": float(threshold)}
     if predicate == PREDICATE_EQUALITY:
-        distinct = set(round(value, 12) for value in values.values())
+        distinct = set(_place(value) for value in values.values())
         return {"predicate": predicate, "result": len(distinct) == 1}
     raise PacingError(f"unknown predicate: {predicate!r}")
 
 
+def _place(value: float) -> float:
+    """What two values share when they count as equal: the value to 12 decimal places."""
+    return round(value, 12)
+
+
 def _gaps(values: Dict[str, float], order: Sequence[str]) -> List[float]:
-    """Successive gaps down the ordering."""
+    """Successive gaps down the ordering. Between equal values the gap is 0.0."""
+    pairs = [(values[order[index]], values[order[index + 1]]) for index in range(len(order) - 1)]
     return [
-        float(values[order[index]] - values[order[index + 1]]) for index in range(len(order) - 1)
+        0.0 if _place(upper) == _place(lower) else float(upper - lower) for upper, lower in pairs
     ]
 
 

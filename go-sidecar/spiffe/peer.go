@@ -100,12 +100,14 @@ func (p *PeerReader) PeerFromRequest(r *http.Request) (string, error) {
 // request's mTLS peer (PeerFromRequest), or to "" when there is none. Whatever
 // PeerSpiffeID the caller put on call is replaced, so a value taken from a
 // header or the body can never stand in for the certificate. A guard built
-// with WithGuardPeerCheck then refuses a call with no peer.
+// with WithGuardPeerCheck then refuses a call with no peer, and one built
+// without it refuses every call.
 func (p *PeerReader) CallFromRequest(r *http.Request, call signer.GuardCall) signer.GuardCall {
 	id, err := p.PeerFromRequest(r)
 	if err != nil {
 		id = ""
 	}
 	call.PeerSpiffeID = id
+	call.PeerRead = true
 	return call
 }

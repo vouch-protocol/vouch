@@ -90,10 +90,37 @@ OTHER = generate_identity("other.example.com")
         ('{"id": "%s", "verificationMethod": [], "id": "x"}' % DID, "not valid JSON"),
         ("[]", "JSON object"),
     ],
+    # The documents hold keys made new in each process. Test names must not:
+    # parallel test workers have to collect the same names.
+    ids=lambda value: "document" if value.startswith(("{", "[")) else None,
 )
 def test_bad_key_files_are_refused(text, reason):
     with pytest.raises(keyfile.KeyFileError, match=reason):
         keyfile.loads(text)
+
+
+def test_a_long_or_odd_did_is_not_repeated_in_an_error():
+    odd = "did:web:a.example\x1b[2J\u202e" + "SECRET-PASTED-HERE" * 200
+
+    def rename(doc, methods, slot="key-2"):
+        doc["id"] = odd
+        for method in methods:
+            method["controller"] = odd
+        methods[0]["id"] = f"{odd}#{slot}"
+
+    with pytest.raises(keyfile.KeyFileError) as refused:
+        keyfile.loads(_doc(rename))
+    said = str(refused.value)
+    assert said.endswith("the Ed25519 key's id must be the key file's DID with #key-1 after it")
+    assert "SECRET" not in said and "\x1b" not in said
+
+    def controller(doc, methods):
+        rename(doc, methods, "key-1")
+        methods[0]["controller"] = "did:web:b.example"
+
+    with pytest.raises(keyfile.KeyFileError) as refused:
+        keyfile.loads(_doc(controller))
+    assert str(refused.value).endswith("its controller is not the key file's DID")
 
 
 def test_older_formats_are_refused_with_the_converter_named():
@@ -169,18 +196,34 @@ def test_convert_an_identity_file_and_a_bare_jwk(keystore, tmp_path, capsys):
         del os.environ["VOUCH_KEY_PASSPHRASE"]
     assert keyfile.load(str(out)).ed25519_seed == keyfile.from_key_pair(pair).ed25519_seed
     assert oct(out.stat().st_mode & 0o777) == "0o600"
-    assert "vouch sidecar --key" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "vouch sidecar --key" in said
+    # The identity had a passphrase, and the key file has none: that is said.
+    assert "The new file has no passphrase: anyone who can read it can sign as" in said
+    assert '"secretKeyMultibase"' in out.read_text()
     # Never overwrites.
     assert cli.main(["keys", "convert", "--from-keystore", DID, "--out", str(out)]) == 1
     # A bare JWK needs its DID.
     jwk = tmp_path / "agent.jwk"
     jwk.write_text(pair.private_key_jwk)
+    jwk.chmod(0o600)  # a private key file is the owner's alone
     assert cli.main(["keys", "convert", str(jwk), "--out", str(tmp_path / "k2.json")]) == 1
     assert (
         cli.main(["keys", "convert", str(jwk), "--did", DID, "--out", str(tmp_path / "k2.json")])
         == 0
     )
     assert keyfile.load(str(tmp_path / "k2.json")).did == DID
+    assert "no passphrase" not in capsys.readouterr().out  # it had none to lose
+    # A passphrase given for an identity that has none: it may have been replaced.
+    KeyManager().save_identity(generate_identity("open.example.com"))
+    os.environ["VOUCH_KEY_PASSPHRASE"] = "pw"
+    try:
+        convert = ["keys", "convert", "--from-keystore", "did:web:open.example.com"]
+        assert cli.main(convert + ["--out", str(tmp_path / "k4.json")]) == 1
+    finally:
+        del os.environ["VOUCH_KEY_PASSPHRASE"]
+    assert "not locked" in capsys.readouterr().err
+    assert not (tmp_path / "k4.json").exists()
     # A DID that contradicts the identity file is refused.
     assert (
         cli.main(

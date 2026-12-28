@@ -61,11 +61,10 @@
     "body": [
       "from typing import Annotated, Any",
       "from fastapi import Depends, FastAPI",
-      "from vouch.guard import Guard, load_policy",
       "from vouch.guard.fastapi import RouteGuard",
       "",
       "app = FastAPI()",
-      "route_guard = RouteGuard(Guard(load_policy()))   # reads vouch-policy.json",
+      "route_guard = RouteGuard()   # reads vouch-policy.json",
       "",
       "@app.post(\"/${1:charge}\")",
       "async def ${1:charge}(passport: Annotated[Any, Depends(route_guard(action=\"${1:charge}\"))]):",

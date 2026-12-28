@@ -1,4 +1,4 @@
-# AI Assistants: Claude Skill, OpenAI GPT, Gemini Gem, Vouch Assistant
+# AI Assistants: Claude Skill, OpenAI GPT, Gemini Gem, Vouch Protocol AI Assistant
 
 Vouch Protocol has four AI assistants that help developers add the protocol
 to their code. Pick the one that lives where you already work.
@@ -10,8 +10,8 @@ All four read the same knowledge base, so they give the same answers.
 | Tool | Where it runs | Best for | Limitations |
 |---|---|---|---|
 | Claude Skill | Claude Code (CLI) | Hands-on integration: edits files, runs commands, audits your repo. | CLI-only today. |
-| Vouch Assistant | Vouch website + mobile app | Quick Q&A in the browser; signs real Vouch Protocol credentials live. | No access to your local code. |
-| OpenAI Custom GPT | ChatGPT (Plus / Team / Enterprise) | Familiar UI for ChatGPT users. Optional Actions integration calls the hosted assistant to sign. | Requires a paid ChatGPT plan. |
+| Vouch Protocol AI Assistant | Vouch website + mobile app | Quick Q&A in the browser; signs real Vouch Protocol credentials live. | No access to your local code. |
+| OpenAI Custom GPT | ChatGPT (Plus / Team / Enterprise) | Familiar UI for ChatGPT users. Optional Actions integration calls the hosted Vouch Protocol AI Assistant to sign. | Requires a paid ChatGPT plan. |
 | Gemini Gem | Gemini (Free / Advanced / Workspace) | Google Workspace tools (Docs, Sheets, Gmail, Search). | No programmatic Actions. |
 
 ## Claude Skill
@@ -26,27 +26,108 @@ Claude reads the matching file before it answers a Vouch Protocol question.
 
 ### Install
 
-**macOS / Linux**
+In Claude Code, type these two lines:
+
+```
+/plugin marketplace add vouch-protocol/vouch
+/plugin install vouch-protocol@vouch
+```
+
+Then run `/plugin` to check that it's enabled.
+
+### Use the same skill in Codex
+
+Codex reads the same skill format. Copy the skill's folder to the place Codex
+looks in:
 
 ```bash
-mkdir -p ~/.claude/skills
-cp -r ~/vouch-protocol/claude-skill ~/.claude/skills/vouch-protocol
+git clone https://github.com/vouch-protocol/vouch
+mkdir -p ~/.agents/skills
+cp -r vouch/claude-skill/skills/vouch-protocol ~/.agents/skills/
 ```
 
-**Windows (PowerShell)**
+In Codex, start your question with `$vouch-protocol` to use it.
 
-```powershell
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills"
-Copy-Item -Recurse "$env:USERPROFILE\vouch-protocol\claude-skill" "$env:USERPROFILE\.claude\skills\vouch-protocol"
+### Connect Codex or Claude Code to a protected server
+
+To let the AI assistant use somebody's protected MCP server (such as one for their files or GitHub), run one command with
+the grant you were given:
+
+```bash
+pip install "vouch-protocol[mcp]"
+vouch init -y
+VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
 ```
 
-Then restart Claude Code and run `/skills` to check. You should see
-`vouch-protocol` listed.
+It connects, shows what each tool's calls will be signed for, saves that, and
+prints one line for Codex and one for Claude Code:
+
+```bash
+codex mcp add files -- /full/path/to/vouch connect files
+```
+
+From then on `vouch connect` stands between the AI assistant and the server and
+signs each tool call on the way. The AI assistant sees ordinary tools: no
+credential argument and no words about signing.
+
+- A call the grant does not cover is not sent. The AI assistant is told why.
+- The screen says when the grant ends. In code a grant lasts 5 minutes unless
+  you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give
+  `--valid-for`.
+- A new grant in the same file, or a change in your own rules (`--policy`),
+  counts from the next call on.
+- For a server that is a program: `vouch connect -- python3 server.py`. That
+  program does not get the agent's key settings, grant or policy.
+- What is signed is what you saw when you connected, whatever the server says
+  later. That includes the values the server fills in when a call leaves them
+  out. `vouch connect files` in a terminal looks again and marks what changed,
+  and it counts from the next call on.
+- The notes on the screen say what your grant or your policy covers: `not in
+  your grant`, or `only what your grant covers` for a part of a tool's calls.
+- If the connection to the server breaks during a call, the AI assistant gets the
+  answer when the server still has it, or an error that says whether the call
+  may have run. If a server at a web address is started again, the next call
+  goes on. A question it had asked the user is then closed, and the answer to it
+  never counts for another one. A server that is a program belongs to the
+  AI assistant: if it stops, start the connection again there.
+- The target comes from the grant, or from `--target`, never from the server.
+- `--resource 'read_report=reports/{path}'` signs a tool's calls for something
+  else than the server says. That stays your choice when you look again, until
+  `--resource 'read_report='` takes it back. `--policy FILE` adds rules of your own.
+- `--cert`, `--cert-key` and `--ca` are for a server that asks for a certificate.
+  The key file must open without a passphrase.
+  Other files there count when the connection is started again in the AI assistant.
+- An address starts with `https://`. `http://` is for a server on this computer.
+- `vouch connect` alone lists the saved connections. They are in
+  `~/.vouch/connections`. The signing key and its passphrase are not in them. What
+  the user typed in the address or in the command is.
+- Behind a company proxy, the printed lines carry the proxy settings along. One
+  with a password in it is only named, to be given to the AI assistant's settings.
+- In a script, add `--save`. A server that wants a login (OAuth or an API key)
+  does not work with it yet.
+
+### Let Codex or Claude Code sign
+
+The skill explains Vouch Protocol. To let the AI assistant sign other things, on
+request, add the MCP signer. This makes an identity and says what it may sign:
+
+```bash
+pip install "vouch-protocol[mcp-signer]"
+vouch init -y
+vouch policy init --signer --action read
+```
+
+The last command prints one line for Codex and one for Claude Code. Copy the one
+you need. For Codex it looks like this:
+
+```bash
+codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
+```
 
 ### How it triggers
 
 The skill loads when you mention any of these: `vouch-protocol`, `did:web`, `eddsa-jcs-2022`,
-`mldsa44-jcs-2024`, `BitstringStatusList`, `SessionVoucher`,
+`mldsa44-jcs-2024`, `BitstringStatusList`, `LivePass`,
 `Heartbeat Protocol`, and natural-language variants like "sign a credential
 with Vouch Protocol" or "verify a Vouch Protocol credential".
 
@@ -67,19 +148,21 @@ Thirty-five reference files, one per topic. They cover the SDKs (`python-sdk.md`
 
 ### Updating
 
+In Claude Code, run `/plugin marketplace update vouch`. In Codex, pull the
+repository and copy the folder again.
+
+If you copied the skill by hand:
+
 **macOS / Linux**
 
 ```bash
-cd ~/.claude/skills/vouch-protocol
+cd vouch
 git pull
+cp -r claude-skill/skills/vouch-protocol ~/.agents/skills/
 ```
 
-**Windows (PowerShell)**
-
-```powershell
-cd $env:USERPROFILE\.claude\skills\vouch-protocol
-git pull
-```
+That is the place Codex looks in. For Claude Code, the last line is
+`cp -r claude-skill/skills/vouch-protocol ~/.claude/skills/`.
 
 The skill changes along with the protocol. Pull again whenever Vouch Protocol
 releases a new cryptosuite or SDK shape.
@@ -109,8 +192,7 @@ host a shared GPT, so anyone who needs one builds and owns their own.
 4. Upload all files in `openai-gpt/knowledge/` to the Knowledge section.
 5. Capabilities: enable Web Browsing and Code Interpreter.
 6. Optionally add Actions: paste `actions.yaml`, configure auth per
-   `actions-auth.md`. This lets the GPT call the hosted Vouch Protocol
-   Assistant's `/act` endpoint.
+   `actions-auth.md`. This lets the GPT call the hosted Vouch Protocol AI Assistant's `/act` endpoint.
 7. Save as Only me (private), Anyone with the link, or Public.
 
 ### Why publish the config instead of a shared GPT
@@ -173,9 +255,11 @@ The signing key stays in the server's process, so the model only ever sees signe
 ```bash
 pip install vouch-mcp-signer   # the MCP server
 vouch init -y                  # an identity in ~/.vouch
-vouch policy init              # ./vouch-policy.json: what this agent may sign
+vouch policy init ~/.vouch/policy.json --signer --action send_email   # what it may sign
 gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
 ```
+
+The MCP signer reads the policy `--policy` names, else `VOUCH_POLICY`, else your own `~/.vouch/policy.json`. It never reads a `vouch-policy.json` only because it is in the folder it starts in, since that folder can be someone else's project. At start it prints which file it read; when it sees a `vouch-policy.json` it did not read, it names it with the `--policy` line that uses it.
 
 For the Antigravity CLI, install the same folder as a plugin:
 
@@ -186,9 +270,9 @@ It brings an always-on rule and three skills: `vouch-sign`, `vouch-identity` and
 
 At install, both ask for `VOUCH_KEY` and `VOUCH_KEY_PASSPHRASE` (kept in the keychain), `VOUCH_DID`, `VOUCH_POLICY` and `VOUCH_DIR`.
 
-## Vouch Assistant (the chat on the website)
+## Vouch Protocol AI Assistant (the chat on the website)
 
-The Vouch Assistant is the chat helper on vouch-protocol.org and in the mobile
+The Vouch Protocol AI Assistant is the chat helper on vouch-protocol.org and in the mobile
 app. Use it for quick questions in the browser. It answers questions about
 Vouch Protocol and signs real Vouch Protocol credentials when you ask it to.
 
@@ -215,9 +299,10 @@ It's open source, under `website-agent/` in the repo.
 
 ### Its DID and A2A endpoint
 
-The assistant's DID (its public identity) is `did:web:agent.vouch-protocol.com`.
-It resolves to `https://agent.vouch-protocol.com/.well-known/did.json`. The
-assistant serves that file itself, from the signing sidecar's key.
+The Vouch Protocol AI Assistant's DID (its public identity) is
+`did:web:agent.vouch-protocol.com`. It resolves to
+`https://agent.vouch-protocol.com/.well-known/did.json`, a file it serves
+itself, from the signing sidecar's key.
 
 To check a credential it signed, call `vouch.verify(credential)`. The issuer
 key resolves from that DID.
@@ -238,13 +323,13 @@ for 90 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
 
 ### Privacy and safety
 
-- The assistant only sees what you type in chat.
+- The Vouch Protocol AI Assistant only sees what you type in chat.
 - It refuses to operate on pasted private keys, JWKs, or mnemonics, and
   advises you to rotate the corresponding key.
 - The signing key never enters the LLM process. It lives in the sidecar.
   Say a prompt-injection attack talks the LLM into leaking the key. There's
   no key in the LLM process to leak.
-- The assistant only signs intents in a small allow-list, so the LLM
+- It only signs intents in a small allow-list, so the LLM
   cannot mint arbitrary credentials.
 
 ### Run it yourself locally
@@ -262,7 +347,7 @@ matching API key.
 ## Which one should I use?
 
 - You're integrating Vouch Protocol into your code right now -> **Claude Skill**
-- You want to try Vouch Protocol in your browser, fast -> **Vouch Assistant**
+- You want to try Vouch Protocol in your browser, fast -> **Vouch Protocol AI Assistant**
 - Your team lives in ChatGPT -> **OpenAI Custom GPT**
 - Your team lives in Google Workspace -> **Gemini Gem**
 

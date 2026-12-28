@@ -43,7 +43,13 @@ def main() -> None:
     print("\nwire $5000 is in the log?    ", "yes" if ok is None else f"no ({ok})")
 
     # An action that was never submitted cannot be proven in.
-    r = check_inclusion({"agent": "did:web:rogue", "action": "exfiltrate"}, 0, old_sth, proof)
+    r = check_inclusion(
+        {"agent": "did:web:rogue", "action": "exfiltrate"},
+        0,
+        old_sth,
+        proof,
+        log_public_key=log_kp.public_key_jwk,
+    )
     print("a never-logged action proves in?", "no ·", r)
 
     # The log grows. A monitor checks the new head is a prefix of the old one.
@@ -62,7 +68,9 @@ def main() -> None:
     for a in actions[1:] + [{"agent": "did:web:agent-c", "action": "email", "target": "vendor"}]:
         forged.append(a)
     forged_sth = sign_tree_head(log_op, forged, log_id=LOG_ID)
-    r = check_consistency(old_sth, forged_sth, forged.consistency_proof(3))
+    r = check_consistency(
+        old_sth, forged_sth, forged.consistency_proof(3), log_public_key=log_kp.public_key_jwk
+    )
     print("log rewrote an old entry?      ", "detected ·", r)
 
     print(

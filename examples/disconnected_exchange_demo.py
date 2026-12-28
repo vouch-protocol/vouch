@@ -173,7 +173,6 @@ def main() -> None:
         scope={
             "maxSpeedMps": 1.5,
             "allowedZones": ["sector-7"],
-            "actions": ["relay_uplink", "handoff_payload"],
         },
         valid_seconds=6 * 3600,
     )

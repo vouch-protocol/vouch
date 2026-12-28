@@ -134,13 +134,22 @@ describe('robot liveness', () => {
     expect(digest.withinEnvelope).toBe(false);
     expect(digest.breachCount).toBe(1);
     expect(digest.zoneBreaches).toBe(1);
+    expect(digest.scopeChecked).toBe(true);
+  });
+
+  it('says when it had no scope to check against', () => {
+    const collector = new MotionCollector();
+    collector.record({ forceN: 5000, speedMps: 50, nearHumans: true });
+    const digest = collector.digest();
+    expect(digest.breachCount).toBe(0);
+    expect(digest.scopeChecked).toBe(false);
   });
 
   it('is live only when fresh AND in-envelope', async () => {
     const { signer } = await newRobot();
     const issued = new Date('2026-01-01T00:00:00Z');
     const collector = new MotionCollector(VECTOR.physical_scope);
-    collector.record({ forceN: 12.0, speedMps: 0.4, zone: 'cell-3' });
+    collector.record({ forceN: 12.0, speedMps: 0.4, nearHumans: false, zone: 'cell-3' });
     const cred = await buildRobotHeartbeat(signer, {
       sessionId: 'sess-1',
       intervalIndex: 0,
@@ -165,6 +174,36 @@ describe('robot liveness', () => {
       issuedAt: issued,
     });
     expect(isLive(credBad, { now: new Date('2026-01-01T00:00:30Z') })).toBe(false);
+  });
+
+  it('is never live when the digest was not checked against a scope', async () => {
+    const { signer } = await newRobot();
+    const issued = new Date('2026-01-01T00:00:00Z');
+    const now = { now: new Date('2026-01-01T00:00:30Z') };
+    const beat = (motionDigest: Record<string, unknown>) =>
+      buildRobotHeartbeat(signer, {
+        sessionId: 'sess-1',
+        intervalIndex: 0,
+        motionDigest: motionDigest as never,
+        intervalSeconds: 30,
+        issuedAt: issued,
+      });
+
+    // No scope at all: within envelope, but nothing was checked.
+    const unscoped = new MotionCollector();
+    unscoped.record({ forceN: 1, speedMps: 0.1, nearHumans: false });
+    expect(unscoped.digest().scopeChecked).toBe(false);
+    expect(isLive(await beat(unscoped.digest() as never), now)).toBe(false);
+
+    const checked = new MotionCollector(VECTOR.physical_scope);
+    checked.record({ forceN: 1, speedMps: 0.1, nearHumans: false, zone: 'cell-3' });
+    const good = checked.digest() as unknown as Record<string, unknown>;
+    expect(isLive(await beat(good), now)).toBe(true);
+
+    // A signed digest that says false, or leaves the flag out, is not live.
+    expect(isLive(await beat({ ...good, scopeChecked: false }), now)).toBe(false);
+    const { scopeChecked: _dropped, ...noFlag } = good;
+    expect(isLive(await beat(noFlag), now)).toBe(false);
   });
 
   it('validateMotionDigest rejects malformed input', () => {

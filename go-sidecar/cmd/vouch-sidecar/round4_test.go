@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 )
 
 // within fails the test when f does not return in time.
@@ -27,7 +29,7 @@ func within(t *testing.T, name string, f func() error) error {
 }
 
 // A keystore entry, or the keystore folder itself, that is a link to a path
-// under itself is answered at once with "no signing key", as in Python.
+// under itself is answered at once, as in Python.
 func TestKeystoreLinkLoopsAnswerAtOnce(t *testing.T) {
 	const did = "did:web:x.example"
 	entry := t.TempDir()
@@ -38,7 +40,7 @@ func TestKeystoreLinkLoopsAnswerAtOnce(t *testing.T) {
 	folder := filepath.Join(home, "keys")
 
 	for name, c := range map[string]struct{ dir, want string }{
-		"entry":  {entry, "no signing key"},
+		"entry":  {entry, "did-web-x.example.json is a link that leads to no file that can be opened"},
 		"folder": {folder, "cannot use the keystore " + folder + ": it is not a folder, or it is a link that loops or leads nowhere"},
 	} {
 		for _, flag := range []string{did, ""} {
@@ -51,9 +53,9 @@ func TestKeystoreLinkLoopsAnswerAtOnce(t *testing.T) {
 			}
 		}
 	}
-	// realpathLoose leaves a path it cannot resolve as it is written.
-	if got := realpathLoose(filepath.Join(entry, "did-web-x.example.json")); got != filepath.Join(entry, "did-web-x.example.json", "sub") {
-		t.Fatalf("realpathLoose: %s", got)
+	// paths.Real leaves a path it cannot resolve as it is written.
+	if got := paths.Real(filepath.Join(entry, "did-web-x.example.json")); got != filepath.Join(entry, "did-web-x.example.json", "sub") {
+		t.Fatalf("paths.Real: %s", got)
 	}
 }
 
@@ -259,8 +261,8 @@ func TestKeystoreLinkThroughDotDot(t *testing.T) {
 	os.Symlink("a/../b", filepath.Join(home, "keys"))
 	saveIdentity(t, filepath.Join(home, "x", "b"), testDID, seedOf(5))
 	keys := filepath.Join(home, "keys")
-	if got := realpathLoose(keys); got != filepath.Join(home, "x", "b") {
-		t.Fatalf("realpathLoose: %s", got)
+	if got := paths.Real(keys); got != filepath.Join(home, "x", "b") {
+		t.Fatalf("paths.Real: %s", got)
 	}
 	for _, flag := range []string{testDID, ""} {
 		if id, err := resolveIdentity(keyOptions{did: flag, keystoreDir: keys}); err != nil || id.did != testDID {
@@ -269,7 +271,7 @@ func TestKeystoreLinkThroughDotDot(t *testing.T) {
 	}
 	// Parts that do not exist are kept as written; a link loop is left as
 	// written from the link where it starts.
-	if got := realpathLoose(filepath.Join(home, "missing", "..", "a", "f.json")); got != filepath.Join(home, "x", "y", "f.json") {
+	if got := paths.Real(filepath.Join(home, "missing", "..", "a", "f.json")); got != filepath.Join(home, "x", "y", "f.json") {
 		t.Fatalf("missing parts: %s", got)
 	}
 }

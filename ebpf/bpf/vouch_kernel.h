@@ -128,6 +128,7 @@ enum bpf_map_type {
 
 /* include/uapi/linux/magic.h */
 #define MQUEUE_MAGIC 0x19800202
+#define PIDFS_MAGIC 0x50494446
 
 /* include/linux/ptrace.h */
 #define PTRACE_MODE_NOAUDIT 0x04

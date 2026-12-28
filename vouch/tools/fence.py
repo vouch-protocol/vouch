@@ -67,6 +67,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
 
+from vouch._paths import path_as_found
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -979,21 +981,55 @@ def _overlaps(first: str, second: str) -> bool:
     return _is_within(first, second) or _is_within(second, first)
 
 
-def _protected_paths(policy: FencePolicy) -> Tuple[str, ...]:
-    """Return the real paths that must stay outside the fence."""
-    home = os.path.expanduser("~")
-    candidates = [
-        # Keep in step with vouch.keys.VOUCH_DIR and vouch.cli.PRIVATE_KEY_PATH.
-        os.path.join(home, ".vouch"),
-        os.path.join(home, ".ssh", "vouch_signing"),
-    ]
-    candidates.extend(policy.protect)
-    resolved: List[str] = []
-    for candidate in candidates:
-        real = os.path.realpath(os.path.abspath(os.path.expanduser(candidate)))
-        if real not in resolved:
-            resolved.append(real)
-    return tuple(resolved)
+def _protected_paths(
+    policy: FencePolicy, environ: Optional[Mapping[str, str]] = None
+) -> Tuple[str, ...]:
+    """Return the real paths that must stay outside the fence, also those that
+    ``environ`` (the launch's own settings) names."""
+    # Keep in step with vouch.keys.VOUCH_DIR and vouch.cli.PRIVATE_KEY_PATH.
+    there = os.path.realpath(os.path.expanduser(policy.workspace))
+    resolved = [os.path.realpath(os.path.expanduser(path)) for path in policy.protect]
+    for env in (os.environ, environ):
+        if env is None:
+            continue
+        home = env.get("HOME") or os.path.expanduser("~")
+
+        def real(path: str, start: str = "", home: str = home) -> str:
+            path = home + path[1:] if path == "~" or path.startswith("~/") else path
+            return os.path.realpath(os.path.join(start, os.path.expanduser(path)))
+
+        candidates = [os.path.join("~", ".ssh", "vouch_signing")]
+        for folder in (os.path.join("~", ".vouch"), (env.get("VOUCH_DIR") or "").strip()):
+            # Each may be a link to somewhere else.
+            candidates += [
+                os.path.join(folder, part) for part in ("", "keys", "keyfiles") if folder
+            ]
+        # The agent reads a relative path from the workspace. Where its own
+        # settings lead, it may have a home of its own, with no key in it.
+        found = [real(path) for path in candidates]
+        resolved += found if env is os.environ else filter(_holds_something, found)
+        resolved += filter(_holds_something, (real(path, there) for path in candidates))
+        key = (env.get("VOUCH_KEY") or "").strip()
+        if key:
+            resolved += filter(os.path.isfile, (real(key), real(key, there)))
+    return tuple(dict.fromkeys(resolved))
+
+
+def _holds_something(path: str) -> bool:
+    """Whether a file is there, or in the key folder that is there. Whoever
+    looks for an identity makes that folder, so an empty one says nothing."""
+    if not os.path.isdir(path):
+        return os.path.lexists(path)
+    for folder in (path, os.path.join(path, "keys"), os.path.join(path, "keyfiles")):
+        try:
+            with os.scandir(folder) as entries:
+                if any(not entry.is_dir() for entry in entries):
+                    return True
+        except FileNotFoundError:
+            continue
+        except OSError:  # one that this user may not look into
+            return True
+    return False
 
 
 def _fd_real_path(fd: int, fallback: str) -> str:
@@ -1013,7 +1049,7 @@ def _open_grant(path: str, kind: str, required: bool, abi: int) -> Optional[_Pre
     """
     fd: Optional[int] = None
     try:
-        expanded = os.path.abspath(os.path.expanduser(path))
+        expanded = path_as_found(os.path.expanduser(path))
         o_path = getattr(os, "O_PATH", None)
         if o_path is not None:
             fd = os.open(expanded, o_path | os.O_CLOEXEC)
@@ -1041,7 +1077,9 @@ def _close_prepared(prepared: Sequence[_Prepared]) -> None:
             item.fd = None
 
 
-def _prepare(policy: FencePolicy, abi: int, temp_dir: Optional[str]) -> List[_Prepared]:
+def _prepare(
+    policy: FencePolicy, abi: int, temp_dir: Optional[str], environ: Mapping[str, str]
+) -> List[_Prepared]:
     """Resolve the policy into grants, refusing any that expose a protected path."""
     requests: List[Tuple[str, str, bool]] = [(policy.workspace, KIND_WORKSPACE, True)]
     if temp_dir is not None:
@@ -1054,7 +1092,7 @@ def _prepare(policy: FencePolicy, abi: int, temp_dir: Optional[str]) -> List[_Pr
         requests.extend((path, KIND_READ_ONLY, False) for path in _SYSTEM_READ_ONLY)
         requests.extend((path, KIND_DEVICE, False) for path in _SYSTEM_DEVICES)
 
-    protected = _protected_paths(policy)
+    protected = _protected_paths(policy, environ)
     prepared: List[_Prepared] = []
     try:
         for path, kind, required in requests:
@@ -1063,10 +1101,15 @@ def _prepare(policy: FencePolicy, abi: int, temp_dir: Optional[str]) -> List[_Pr
                 continue
             prepared.append(item)
             for secret in protected:
+                if _is_within(item.grant.path, secret) and item.grant.path != secret:
+                    raise FenceError(
+                        "path %r is inside %s, which always stays outside the fence; choose a "
+                        "folder that is not in there" % (path, secret)
+                    )
                 if _overlaps(item.grant.path, secret):
                     raise FenceError(
-                        "path %r would put %s inside the fence; choose a narrower path"
-                        % (path, secret)
+                        "path %r would put %s inside the fence, where the agent can read it; "
+                        "choose a narrower path, or keep it somewhere else" % (path, secret)
                     )
             if kind == KIND_WORKSPACE and not item.grant.is_dir:
                 raise FenceError("workspace %r is not a directory" % path)
@@ -1106,14 +1149,14 @@ def _resolve_executable(name: str, launch_cwd: str, search_path: Optional[str]) 
     if not name:
         raise FenceCommandNotFoundError("no command given")
     if os.sep in name:
-        candidate = os.path.normpath(os.path.join(launch_cwd, os.path.expanduser(name)))
+        candidate = path_as_found(os.path.join(launch_cwd, os.path.expanduser(name)))
         if not os.path.isfile(candidate):
             raise FenceCommandNotFoundError("command not found: %s" % name)
         return candidate
     found = shutil.which(name, path=search_path)
     if found is None:
         raise FenceCommandNotFoundError("command not found: %s" % name)
-    return os.path.abspath(found)
+    return path_as_found(found)
 
 
 def _require_executable_inside(executable: str, prepared: Sequence[_Prepared]) -> None:
@@ -1148,7 +1191,7 @@ def _checked_report_path(
     """Return where to write the report, refusing a place the agent can change."""
     if report_path is None:
         return None
-    target = os.path.abspath(os.path.expanduser(report_path))
+    target = path_as_found(os.path.expanduser(report_path))
     real = os.path.join(os.path.realpath(os.path.dirname(target)), os.path.basename(target))
     for item in prepared:
         grant = item.grant
@@ -1431,7 +1474,7 @@ def _make_plan(
         landlock_abi_used=abi_used,
         workspace=prepared[0].grant.path,
         grants=tuple(item.grant for item in prepared),
-        protected=_protected_paths(policy),
+        protected=_protected_paths(policy, environ),
         executable=executable,
         executable_sha256=_sha256_file(executable),
         argument_count=len(argv) - 1,
@@ -2739,7 +2782,7 @@ def plan_fence(
     environ = dict(os.environ if env is None else env)
     abi_kernel = landlock_abi()
     abi_used = min(abi_kernel, MAX_LANDLOCK_ABI)
-    prepared = _prepare(policy, abi_used, None)
+    prepared = _prepare(policy, abi_used, None, environ)
     try:
         plan, _ = _make_plan(
             prepared, policy, argv, environ, abi_kernel, abi_used, os.getcwd(), None
@@ -2882,7 +2925,7 @@ def run_fenced(
     _filter_settings: Dict[str, Any] = {}
     launcher = (os.getpid(), os.getpgrp())
     try:
-        prepared = _prepare(policy, abi_used, temp_dir)
+        prepared = _prepare(policy, abi_used, temp_dir, environ)
         try:
             plan, child_env = _make_plan(
                 prepared, policy, argv, environ, abi_kernel, abi_used, launch_cwd, temp_dir

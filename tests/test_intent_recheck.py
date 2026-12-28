@@ -11,6 +11,7 @@ from vouch.heartbeat.intent import (
     TIER_HIGH,
     TIER_ROUTINE,
     default_requirement,
+    reference_requirement,
     pulse_window,
     seal_timestamp,
     verify_intent_freshness,
@@ -147,14 +148,33 @@ class TestIntentFreshnessMatrix:
         assert reason == f"{REASON_INTENT_SEAL_MISSING}:tier=3"
 
     def test_expired_within_window_rejects(self):
-        # critical tier, 60s max age; sealed within the window but too old
+        # critical tier with the reference 60s max age; sealed within the
+        # window but too old
         _, signer = _identity()
         pulse = datetime(2026, 8, 2, 10, 0, 0, tzinfo=timezone.utc)
         cred = _sealed_action(
             signer, pulse + timedelta(seconds=5), pulse + timedelta(seconds=90), TIER_CRITICAL
         )
-        reason = _check(cred, TIER_CRITICAL, "2026-08-02T10:00:00Z", pulse + timedelta(seconds=90))
+        reason = verify_intent_freshness(
+            cred,
+            TIER_CRITICAL,
+            "2026-08-02T10:00:00Z",
+            requirement=reference_requirement(TIER_CRITICAL),
+            escrow_public_key=ESCROW_PUB,
+            now=pulse + timedelta(seconds=90),
+        )
         assert reason is not None and reason.startswith(REASON_INTENT_SEAL_EXPIRED)
+
+    def test_a_max_age_applies_only_when_the_deployment_sets_one(self):
+        _, signer = _identity()
+        pulse = datetime(2026, 8, 2, 10, 0, 0, tzinfo=timezone.utc)
+        cred = _sealed_action(
+            signer, pulse + timedelta(seconds=5), pulse + timedelta(seconds=90), TIER_CRITICAL
+        )
+        assert (
+            _check(cred, TIER_CRITICAL, "2026-08-02T10:00:00Z", pulse + timedelta(seconds=90))
+            is None
+        )
 
 
 class TestAdversarialTiming:
@@ -175,8 +195,12 @@ class TestAdversarialTiming:
     def test_policy_default_bands(self):
         assert not default_requirement(TIER_ROUTINE).require_fresh_seal
         assert default_requirement(TIER_HIGH).require_fresh_seal
-        assert default_requirement(TIER_HIGH).max_age_seconds == 300
-        assert default_requirement(TIER_CRITICAL).max_age_seconds == 60
+        assert default_requirement(TIER_HIGH).max_age_seconds is None
+        assert default_requirement(TIER_CRITICAL).require_fresh_seal
+        assert default_requirement(TIER_CRITICAL).max_age_seconds is None
+        assert reference_requirement(TIER_HIGH).max_age_seconds == 300
+        assert reference_requirement(TIER_CRITICAL).max_age_seconds == 60
+        assert reference_requirement(TIER_ROUTINE) == default_requirement(TIER_ROUTINE)
 
 
 # ---- Wave 2 hardening -------------------------------------------------------

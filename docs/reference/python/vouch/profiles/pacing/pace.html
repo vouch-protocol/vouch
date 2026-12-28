@@ -456,9 +456,36 @@ record's digest.</p>
 
 <p>A verifier that has already observed epoch N will not accept an older,
 slower epoch, so a prior rate cannot be replayed to restore authority. Epoch
-N itself stays acceptable. A verifier should keep the last record it
-accepted and pass it as <code>last_accepted</code>: it stays in force until a higher
-epoch replaces it, so withholding records cannot drop the rate back to none.</p>
+N itself stays acceptable. A verifier should keep the last record this
+function gave it and pass it as <code>last_accepted</code>: it stays in force until a
+higher epoch replaces it, so withholding records, or moving the verifier's
+clock back before the record's start, cannot drop the rate back to none.</p>
+
+<p>When several records carry one number, the faster rate applies, for each
+consequence class on its own, over the wider scope. If one of them is the
+strictest in everything, it is the answer. If not, the answer is a new
+record that takes the strictest part of each: its other members come from
+the same one of them whatever the order, its scope is sorted, and its
+<code>classOverrides</code> name only the classes whose rate differs from the base
+rate. So the same set of records gives the same record in any order.</p>
+
+<p>A rate that cannot be read stays on the refusing side. When one of the
+records with that number has a base rate or a class rate that is not a
+finite number, zero or more, the answer carries no rate there, and
+<code><a href="#effective_lambda">effective_lambda()</a></code> raises for that class as it does for that record
+alone.</p>
+
+<p>Check every record with <code><a href="#verify_epoch">verify_epoch()</a></code> before you pass it here. A
+joined record is not one that the holders endorsed, so <code><a href="#verify_epoch">verify_epoch</a></code>
+cannot check it again. Keep the originals and their endorsements if you
+want to check again later, for example after a restart, and pass the
+joined record back as <code>last_accepted</code>: it stays the answer.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  <code>last_accepted</code> is not a pace epoch record.</li>
+</ul>
 </div>
 
 
@@ -478,7 +505,9 @@ epoch replaces it, so withholding records cannot drop the rate back to none.</p>
 <p>Silence contracts authority. A verifier that has not observed a current
 epoch within <code>max_age_seconds</code> applies the more conservative of the last
 known rate and the declared stale rate, so a failure of the coordination
-channel is not the same as permission to continue at full authority.</p>
+channel is not the same as permission to continue at full authority. An
+observation more than <code>max_age_seconds</code> later than <code>at_time</code> counts as
+stale too, because its real age is not known.</p>
 
 <p>With no record, the rate is <code>default_lambda</code> or the stale rate, whichever
 is higher. With neither, this raises instead of returning zero, because no
@@ -501,7 +530,10 @@ epoch in force must never read as "no decay".</p>
 
 <p><code>standing(t) = initial * exp(-lambda * elapsed_seconds)</code>, the same decay
 model the protocol already uses for session trust, with the rate supplied by
-the pace epoch rather than by the grant.</p>
+the pace epoch rather than by the grant. Before <code>anchored_at</code> the standing
+is 0.0, because the grant has not started yet. To decide whether a load
+may run, use <code>check_load</code>: it refuses a load before the start, whatever
+the threshold table says.</p>
 </div>
 
 

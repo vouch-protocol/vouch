@@ -75,21 +75,24 @@ const signed = await signer.sign({
 ## Post-quantum
 
 Use this when you want signatures that will still hold up against future quantum
-computers. The credential gets two proofs: the usual Ed25519 one and an ML-DSA-44
-one.
+computers. `signPostQuantum` (new in the next release; on 5.4.1 use `signHybrid`) gives the credential the usual Ed25519 proof and an
+ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. Its
+earlier name, `signHybrid`, still works.
 
 ```ts
-// The Signer manages its own ML-DSA-44 keypair. Call signHybrid
-// with the same options shape as sign.
-const signedHybrid = await signer.signHybrid({
+// A Signer built this way makes its own ML-DSA-44 key on first use. An Agent
+// signs with the key its identity holds: call agent.signer.signPostQuantum.
+// Call signPostQuantum with the same options shape as sign.
+const signedHybrid = await signer.signPostQuantum({
     intent: {
         action: 'submit_claim',
         target: 'claim:HC-001',
         resource: 'https://insurance.example.com/claims/HC-001',
     },
 });
-// signedHybrid.proof is an array of two proofs, one 'eddsa-jcs-2022'
-// and one 'mldsa44-jcs-2024', over the same document
+// signedHybrid.proof is an array of proofs over the same document: one
+// 'eddsa-jcs-2022' and one 'mldsa44-jcs-2024' (and 'slhdsa128-jcs-2024'
+// when the signer holds an SLH-DSA key)
 
 // The verifier needs the ML-DSA-44 key too. A did:web DID lists it in its
 // DID document; for a local check, pass it.
@@ -122,8 +125,9 @@ if (result.isValid) {
 - It never says "valid" without checking the proof. With no key and no way to
   find one, it answers "no key to check the signature with".
 - It checks `credentialStatus` by default (`checkStatus: false` turns that off).
-- A credential carrying a delegation chain needs `trustedRoots`. A library
-  verifier reads only what it's given.
+- A credential carrying a delegation chain needs `trustedRoot` (new in the next release; on 5.4.1 use `trustedRoots`): one DID, a list
+  of DIDs, or a map from DID to key. Its earlier name, `trustedRoots`, still
+  works; giving both is refused. A library verifier reads only what it's given.
 - It accepts each credential once.
 
 **Single use.** Vouch Protocol remembers every short-lived credential it accepts
@@ -135,7 +139,7 @@ give them one shared store.
 - Single use covers credentials valid for 12 hours or less. A longer-lived one,
   such as a badge, isn't remembered (`maxReplayWindowSeconds` moves that line).
 
-**Trusted roots.** When you name `trustedRoots`, a credential from an issuer
+**Trusted roots.** When you name `trustedRoot`, a credential from an issuer
 outside those roots needs a delegation chain back to one of them. So leaving the
 chain off never steps outside a grant.
 
@@ -145,30 +149,30 @@ chain rule.
 
 A verified result also carries `issuerKey`, the key the proof checked against.
 
-## Session vouchers
+## Live passes
 
-A heartbeat validator gives a live agent a short-lived SessionVoucher: a signed
+A heartbeat vitals service gives a live agent a short-lived LivePass: a signed
 note that says "this agent checked in just now". To check one yourself, name the
-validators you trust and, for a quorum, how many must have signed:
+vitals services you trust and, for a quorum, how many must have signed:
 
 ```ts
-import { verifySessionVoucher, evaluateTrust } from '@vouch-protocol-official/sdk';
+import { verifyLivePass, evaluateTrust } from '@vouch-protocol-official/sdk';
 
-const verdict = verifySessionVoucher(voucher, ['did:key:z6Mk...validator'], {
+const verdict = verifyLivePass(live_pass, ['did:key:z6Mk...vitals'], {
     threshold: 1,
     subjectKey: agentMultikey, // the key the agent's credential verified under
 });
 
 if (verdict.ok) {
-    // Trust decays from the moment the voucher was issued.
-    const trust = evaluateTrust(voucher, 0.5);
+    // Trust decays from the moment the live pass was issued.
+    const trust = evaluateTrust(live_pass, 0.5);
     console.log(trust.trust, trust.passed);
 } else {
-    console.log('Refused', verdict.reason); // e.g. voucher_expired
+    console.log('Refused', verdict.reason); // e.g. live_pass_expired
 }
 ```
 
-The validators can also be a map of `{DID: key}` (a Multikey, a JWK, or `null`
+The vitals services can also be a map of `{DID: key}` (a Multikey, a JWK, or `null`
 for a did:key).
 
 The guard runs these checks itself for every tier that asks for a session, along
@@ -241,10 +245,12 @@ const restored = StatusList.fromStateDict(JSON.parse(await redis.get(...)));
 A guard decides whether a call may run. Build a `Guard` from a policy file. It's
 the same engine and the same `vouch-policy.json` the Python guards use.
 
-```ts
-import { Agent, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
+(`AgentIdentity` is new in the next release; on 5.4.1 use `Agent`)
 
-const agent = await Agent.create(undefined, { persist: false });
+```ts
+import { AgentIdentity, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
+
+const agent = await AgentIdentity.create(undefined, { persist: false });
 const guard = new Guard(policyFromObject({
   version: 1,
   target: 'ledger',
@@ -265,11 +271,32 @@ const credential = await agent.sign({
 console.log(await transfer({ amount: 10, to: 'bob', credential }));
 ```
 
-`loadPolicy()` reads `vouch-policy.json`. It looks at a path you pass, then
-`VOUCH_POLICY`, then `./vouch-policy.json`. It reads `.yaml` and `.yml` too.
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. In TypeScript, import `AgentIdentity` from `@vouch-protocol-official/sdk`.
+
+`new Guard()` with nothing in it finds the policy by itself: the file
+`VOUCH_POLICY` names, then `./vouch-policy.json`. `loadPolicy()` reads the same
+file, or one you name. Both read `.yaml` and `.yml` too.
+
+`resource: 'accounts/{to}'` in the options of `requireGuard` says what a call
+acts on, filled in from its arguments. A grant for `accounts` then covers it.
+Name every argument that matters: the signature covers only what the template
+names.
+
+`checkRequest(guard, request, { action: 'read', resource: 'reports/{name}',
+params: c.req.param() })` does the same for a web route. `params` is the route's
+path parameters (`c.req.param()` in Hono, `req.params` in Express).
+
+Add `amount: 'total'` when the request spends something. The guard then holds a
+spending cap in the caller's grant to it. It reads `total` from `params`, else
+from the JSON body (from the query, for a GET). If the handler of a POST reads
+it from the query, write `amount: 'query:total'`. Call `checkRequest` before
+anything else reads the body, such as a validator.
 
 The SDK also has `requireAll`, `checkRequest` for a web-standard `Request`,
-`httpResource`, `Refused`, and the types `Policy` and `Decision`.
+`httpResource`, `Refused`, and the types `Policy` and `Decision`. A refused
+result has a `code` when a chain of grants is the problem or the credential was
+already used. `REFUSAL_CODES` lists the codes, and `codeFor(reason, detail)`
+gives the code of a reason you already have.
 
 Every guard:
 
@@ -279,7 +306,10 @@ Every guard:
 - always applies the rules
 
 For an MCP server, `@vouch-protocol-official/mcp-guard` is a thin adapter over
-`Guard` (`McpServer`, `guardServer`, `VouchRefusedError`).
+`Guard` (`McpServer`, `guardServer`, `VouchRefusedError`). Over HTTP, make a
+server and a transport for each request, with one guard for them all. The MCP
+SDK allows one connection for each server, and a transport without a session
+serves one request.
 
 ## SPIFFE bridge
 
@@ -303,7 +333,15 @@ const decision = await checkRequest(guard, request, {
 });
 ```
 
-**How `peerCertificate` reads the peer.** It's off unless given.
+**Files in place of values.** `new SpiffeBindings('bindings.json')` reads the file
+that `vouch bind` writes, again at every call. One binding that doesn't verify
+stops only itself, and the log names it. For an agent at a domain (a did:web),
+the binding is checked with the key its call was checked with. A bundle can be the path of a PEM
+file: `{ 'example.org': 'workspaces-ca.pem' }`.
+
+**How `peerCertificate` reads the peer.** It's off unless given. On an MCP server it's for `@vouch-protocol-official/mcp-guard` on `@modelcontextprotocol/sdk` 1.x, where each request comes with its TLS connection. The `/server` entry refuses it. The guard needs
+`spiffe` as well: with a reader and no bindings there is nothing to check, so
+that is an error that shows what to add.
 
 - It reads the certificate only when `socket.authorized` is true, never from a
   header.
@@ -344,7 +382,12 @@ This keeps signing keys out of the TS / Node process entirely.
 
 - The token comes from `VOUCH_SIDECAR_TOKEN`, or from `~/.vouch/sidecar-token` in
   Node.
-- To act under a grant, pass it as `parentCredential`.
+- Over plain http the token goes only to a nearby sidecar: this machine, a
+  private address such as `10.0.0.5`, or a one-word service name such as
+  `vouch-sidecar`. To send it to any other host, give that sidecar an https
+  address.
+- To act under a grant, pass it as `parentCredential`. Or set `VOUCH_GRANT` to
+  the grant's file where the sidecar runs, and leave it out here.
 - `npx vouch-sidecar-ts` finds and starts the Go binary for you (see
   `reference/sidecar.md`).
 
@@ -374,7 +417,7 @@ Anyone can make a did:key in a moment, so a verifier won't trust one until you
 say so.
 
 A verifier given no key source accepts a did:key issuer only once you name it:
-`verify(credential, undefined, { trustedRoots: [issuerDid] })`, or pass its key.
+`verify(credential, undefined, { trustedRoot: [issuerDid] })`, or pass its key.
 Otherwise it answers "the issuer is a did:key that was not pinned or listed"
 (`REASON_UNPINNED_DID_KEY`).
 
@@ -387,15 +430,23 @@ Code that decides issuer trust itself passes `requirePinnedDidKey: false`.
 dependency):
 
 ```typescript
-import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
 
-const agent = await Agent.create();
+const agent = await AgentIdentity.create();
 const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
 ```
 
 - A call that can't be signed answers the model with the reason, or throws with
   `onRefused: 'throw'`.
+- The tool runs only with the credential the signer made for that very call. A
+  signer that gives back nothing, a credential for other arguments, or one it
+  gave before (even to a call running at the same time) is refused the same way.
 - The tool gets its credential as `vouchCredential` in its call options.
+- The tool gets one copy of its input that cannot be changed: the one the call
+  was signed from. The input must be plain JSON values: one that holds a class
+  instance, a URL, a `Date`, a `Map` or `Set`, or a typed array is refused, and
+  the tool does not run. A tool that changes its input should change a copy of
+  it.
 - `amount` signs what a call spends.
 
 ## Mastra
@@ -404,15 +455,17 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 `createTool`) you give an Agent.
 
 - Each tool keeps its class, so Mastra still treats it as a Mastra tool.
+- The tool runs only with the credential the signer made for that very call,
+  checked the way `signAiSdkTools` checks it.
 - Its context carries `vouchCredential`.
 - The options are those of `signAiSdkTools`, and the default target is
   `mastra:tool`.
 - `@mastra/core` is an optional peer dependency.
 
 ```typescript
-import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
 
-const me = await VouchAgent.create();
+const me = await AgentIdentity.create();
 const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
 ```
 
@@ -421,7 +474,7 @@ const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource
 Use this to see signing and checking in your tracing tool.
 
 `enableTelemetry(tracer, options?)` turns on spans for `sign`, `delegate`,
-`verify`, `guard` and `voucher.verify`. It uses the same span and attribute names
+`verify`, `guard` and `live_pass.verify`. It uses the same span and attribute names
 as Python and the Go sidecar. The SDK imports nothing from OpenTelemetry. It uses
 the tracer you hand it.
 
@@ -437,6 +490,13 @@ enableTelemetry(trace.getTracer('my-service'), {
 A span never carries call arguments, the resource, keys or proof values. A refused
 call's issuer is left off, unless it's exactly one of the `recordRefusedIssuers`
 DIDs. `disableTelemetry()` turns it off and forgets the list.
+
+On a refused call, the trace shows no text the caller chose: the action is
+`<action>`, and the credential and session ids stay off. A credential id or
+session id goes on a span only as plain printable text of up to 160
+characters. The guard's log line for a refused call shows a short digest of
+the issuer, the tool name and the resource, as in Python, and mcp-guard does
+the same. An issuer your policy names is shown as written.
 
 ## Keys, replicas and the intent recheck
 
@@ -465,7 +525,7 @@ DIDs. `disableTelemetry()` turns it off and forgets the list.
 | `multikey` | Multikey encode / decode |
 | `jcs` | RFC 8785 canonicalization |
 | `status-list` | BitstringStatusList (issuer + verifier) |
-| `session-voucher` | `verifySessionVoucher`, `evaluateTrust` |
+| `live-pass` | `verifyLivePass`, `evaluateTrust` |
 | `guard` | The guard engine: `Guard`, `requireGuard`, `requireAll`, `checkRequest` |
 | `policy` | The policy file reader and rule matcher |
 | `vouch-client` | `SidecarClient`, the client for the sidecar |

@@ -17,7 +17,7 @@ Levels are graded on byte-testable plus attested requirements:
                            behaviour, a hash-linked audit trail
   L3 State Verifiable + PQ plus the post-quantum proof set (eddsa-jcs-2022 and
                            mldsa44-jcs-2024), Heartbeat renewal chain, and an
-                           M-of-N validator quorum
+                           M-of-N vitals service quorum
 
 Robotics is a SEPARATE profile (Robotics Conformant), not part of L1 to L3.
 
@@ -45,9 +45,9 @@ from vouch.crypto import jcs
 from vouch import keys, credential as vc
 from vouch.accountability.audit_trail import AuditTrail, verify_entries
 from vouch.heartbeat.session import HeartbeatSession
-from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.vitals import HeartbeatVitals
 from vouch.replay import MemoryNonceTracker
-from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumValidator
+from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumVitals
 from vouch.signer import Signer
 from vouch.status.list import (
     StatusList,
@@ -170,7 +170,8 @@ def check_validity_window() -> CheckResult:
 
 def check_nonce_replay() -> CheckResult:
     """Replay resistance: a verifier with a replay store accepts a credential
-    once and refuses the same credential the second time."""
+    once and refuses the same credential the second time, with the code
+    ``nonce_replay``."""
     kp = keys.generate_identity("conformance.test")
     signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
     credential = signer.sign(
@@ -184,9 +185,13 @@ def check_nonce_replay() -> CheckResult:
     first, _ = Verifier.verify(credential, public_key=kp.public_key_jwk, replay_store=store)
     if not first:
         return CheckResult("nonce_replay", Status.FAIL, "a first presentation was rejected")
-    second, _ = Verifier.verify(credential, public_key=kp.public_key_jwk, replay_store=store)
-    if second:
+    second = Verifier.verify(credential, public_key=kp.public_key_jwk, replay_store=store)
+    if second.valid:
         return CheckResult("nonce_replay", Status.FAIL, "a replayed credential was accepted")
+    if second.code != "nonce_replay":
+        return CheckResult(
+            "nonce_replay", Status.FAIL, f"a replay was refused with the code {second.code}"
+        )
     other = signer.sign(
         intent={
             "action": "conformance_probe",
@@ -342,6 +347,21 @@ def check_delegation_narrowing() -> CheckResult:
             Status.FAIL,
             "a broadening chain was not rejected by the verifier",
         )
+    refused = Verifier.verify(
+        widened, public_key=child_signer.get_public_key_multikey(), trusted_roots=[root.did]
+    )
+    if refused.valid:
+        return CheckResult(
+            "delegation_narrowing",
+            Status.FAIL,
+            "a broadening chain was accepted by the verifier",
+        )
+    if refused.code != "scope_exceeds_parent":
+        return CheckResult(
+            "delegation_narrowing",
+            Status.FAIL,
+            f"a broadening chain was refused with the code {refused.code}",
+        )
 
     # No fixed depth bound (v1.7): a deep restate-only chain must be accepted.
     # Each sub-grant names its parent grant by digest, and each delegatee is
@@ -403,6 +423,8 @@ def check_sidecar_allow_deny() -> CheckResult:
                 env={},
             ),
             replay_store=MemoryNonceTracker(),
+            # A self-test records nothing in the folder it is run from.
+            audit=False,
         )
 
     call = Call("read", "https://conformance.test/data")
@@ -551,15 +573,15 @@ def check_heartbeat() -> CheckResult:
     advancing, and an unsigned heartbeat is refused."""
     agent = _did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    validator = HeartbeatValidator(validator_did="did:web:validator.conformance.test")
+    vitals = HeartbeatVitals(vitals_did="did:web:vitals.conformance.test")
 
     unsigned = HeartbeatSession(subject_did=agent.did).build_request()
-    if validator.validate(unsigned.to_dict()).ok:
+    if vitals.validate(unsigned.to_dict()).ok:
         return CheckResult("heartbeat", Status.FAIL, "an unsigned heartbeat was accepted")
 
     session.record_action(b"conformance-1")
     req1 = session.build_request()
-    r1 = validator.validate(req1.to_dict())
+    r1 = vitals.validate(req1.to_dict())
     if not r1.ok:
         return CheckResult(
             "heartbeat", Status.FAIL, f"the first heartbeat was rejected: {r1.reasons}"
@@ -567,7 +589,7 @@ def check_heartbeat() -> CheckResult:
 
     session.record_action(b"conformance-2")
     req2 = session.build_request()
-    r2 = validator.validate(req2.to_dict())
+    r2 = vitals.validate(req2.to_dict())
     if not r2.ok:
         return CheckResult(
             "heartbeat", Status.FAIL, f"a renewed heartbeat was rejected: {r2.reasons}"
@@ -584,40 +606,38 @@ def check_heartbeat() -> CheckResult:
     )
 
 
-def check_validator_quorum() -> CheckResult:
-    """Validator quorum: an M-of-N quorum approves at threshold, and denies when fewer approve."""
+def check_vitals_quorum() -> CheckResult:
+    """Vitals service quorum: an M-of-N quorum approves at threshold, and denies when fewer approve."""
     agent = _did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     session.record_action(b"conformance-quorum")
     request = session.build_request().to_dict()
 
-    def make_validators() -> List[HeartbeatValidator]:
-        return [
-            HeartbeatValidator(validator_did=f"did:web:v{i}.conformance.test") for i in range(3)
-        ]
+    def make_vitals() -> List[HeartbeatVitals]:
+        return [HeartbeatVitals(vitals_did=f"did:web:v{i}.conformance.test") for i in range(3)]
 
     # Met: two of three is enough, and all three approve a fresh request.
     met = HeartbeatQuorum(
-        validators=[QuorumValidator(validator=v) for v in make_validators()],
+        vitals_services=[QuorumVitals(vitals=v) for v in make_vitals()],
         threshold=2,
     )
     met_result = met.validate(request)
     if not met_result.ok or met_result.votes_for < 2:
-        return CheckResult("validator_quorum", Status.FAIL, "a met quorum was not approved")
+        return CheckResult("vitals_quorum", Status.FAIL, "a met quorum was not approved")
 
-    # Denied: require all three, but pre-seed one validator so it rejects the
+    # Denied: require all three, but pre-seed one vitals service so it rejects the
     # replayed interval as stale, leaving only two approvals under a threshold of three.
-    validators = make_validators()
-    validators[0].validate(request)
+    vitals_services = make_vitals()
+    vitals_services[0].validate(request)
     denied = HeartbeatQuorum(
-        validators=[QuorumValidator(validator=v) for v in validators],
+        vitals_services=[QuorumVitals(vitals=v) for v in vitals_services],
         threshold=3,
     )
     denied_result = denied.validate(request)
     if denied_result.ok:
-        return CheckResult("validator_quorum", Status.FAIL, "a quorum below threshold was approved")
+        return CheckResult("vitals_quorum", Status.FAIL, "a quorum below threshold was approved")
     return CheckResult(
-        "validator_quorum", Status.PASS, "approves at threshold, denies below threshold"
+        "vitals_quorum", Status.PASS, "approves at threshold, denies below threshold"
     )
 
 
@@ -639,7 +659,7 @@ LEVELS: Dict[str, List[Tuple[str, Callable[[], CheckResult]]]] = {
     "L3": [
         ("hybrid_pq", check_hybrid_pq),
         ("heartbeat", check_heartbeat),
-        ("validator_quorum", check_validator_quorum),
+        ("vitals_quorum", check_vitals_quorum),
     ],
 }
 

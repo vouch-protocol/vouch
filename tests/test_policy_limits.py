@@ -41,6 +41,18 @@ def test_numeric_policy_direction(parent, child, expected):
     assert non_expansion(_link(parent), _link(child)) == expected
 
 
+# Exact integers above 2**53 compare exactly, never rounded to a double.
+@pytest.mark.parametrize(
+    "parent, child",
+    [
+        ({"maxSpend": 2**53}, {"maxSpend": 2**53 + 1}),
+        ({"minHeartbeatAgeSeconds": 2**53 + 1}, {"minHeartbeatAgeSeconds": 2**53}),
+    ],
+)
+def test_numeric_policy_direction_is_exact_past_2_to_the_53(parent, child):
+    assert non_expansion(_link(parent), _link(child)) == "policy"
+
+
 def _did_key_signer():
     kp = generate_identity()
     raw = base64.urlsafe_b64decode(json.loads(kp.public_key_jwk)["x"] + "==")
@@ -93,7 +105,7 @@ def test_spend_within_cap_is_allowed(capped):
 
 def test_spend_over_cap_is_refused_by_signer(capped):
     _, _, b, _, b_chain = capped
-    with pytest.raises(ValueError, match="policy"):
+    with pytest.raises(ValueError, match="this spends 30, and the parent grant allows at most 20"):
         b.sign(
             intent={"action": "read", "target": "calendar", "resource": CAL, "amount": 30},
             parent_credential=b_chain,
@@ -117,7 +129,9 @@ def test_spend_over_cap_is_refused_by_verifier(capped):
 
 def test_spend_cap_cannot_be_raised_by_a_sub_grant(capped):
     _, a, b, root_grant, _ = capped
-    with pytest.raises(ValueError, match="policy"):
+    with pytest.raises(
+        ValueError, match="grant allows 100, and the parent grant allows at most 50"
+    ):
         a.sign(
             intent={
                 "action": "read",
@@ -132,7 +146,7 @@ def test_spend_cap_cannot_be_raised_by_a_sub_grant(capped):
 
 def test_amount_must_be_a_number_under_a_cap(capped):
     _, _, b, _, b_chain = capped
-    with pytest.raises(ValueError, match="policy"):
+    with pytest.raises(ValueError, match="intent.amount must be a number"):
         b.sign(
             intent={"action": "read", "target": "calendar", "resource": CAL, "amount": "15"},
             parent_credential=b_chain,

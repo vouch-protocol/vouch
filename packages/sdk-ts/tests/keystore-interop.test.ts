@@ -31,6 +31,17 @@ import { encodeMLDSA44Public } from '../src/multikey';
 import { parsePyJson, PyFloat, pyB64Decode, pyJsonDumps } from '../src/pycompat';
 import { generateIdentity } from '../src/signer';
 
+// Files written here are the owner's alone, as the tools write them: a
+// private key file others can read is refused.
+let savedUmask = 0;
+beforeAll(() => {
+  savedUmask = process.umask(0o077);
+});
+afterAll(() => {
+  process.umask(savedUmask);
+});
+
+
 const FIXTURES = path.join(__dirname, 'fixtures', 'keystore');
 
 function fixture<T = Record<string, unknown>>(name: string): T {
@@ -607,13 +618,13 @@ describe('loading', () => {
     if (process.platform !== 'win32') {
       fs.writeFileSync(path.join(dir, 'elsewhere.json'), text);
       fs.symlinkSync(path.join(dir, 'elsewhere.json'), file);
-      await expect(store().load(identity.did)).rejects.toThrow('identity file is damaged: it is not a regular file');
+      await expect(store().load(identity.did)).rejects.toThrow('is a link');
       expect(store().getPublicKey(identity.did)).toBeNull();
       expect(store().identities().map((e) => path.basename(e.file))).toEqual(['elsewhere.json']);
       // A broken link is there, and is not an identity.
       fs.rmSync(file);
       fs.symlinkSync(path.join(dir, 'missing.json'), file);
-      await expect(store().load(identity.did)).rejects.toThrow('it is not a regular file');
+      await expect(store().load(identity.did)).rejects.toThrow('is a link');
     }
   });
 
@@ -648,8 +659,8 @@ describe('file names', () => {
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-outside-'));
     try {
       fs.symlinkSync(path.join(outside, 'x.json'), path.join(dir, 'did-web-evil.example.json'));
-      expect(() => store().filename('did:web:evil.example')).toThrow('unsafe key path');
-      await expect(store().save(await newIdentity('did:web:evil.example'))).rejects.toThrow('unsafe key path');
+      expect(() => store().filename('did:web:evil.example')).toThrow('is a link');
+      await expect(store().save(await newIdentity('did:web:evil.example'))).rejects.toThrow('is a link');
       expect(fs.readdirSync(outside)).toEqual([]);
     } finally {
       fs.rmSync(outside, { recursive: true, force: true });

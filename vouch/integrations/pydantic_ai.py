@@ -18,6 +18,10 @@ grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's answer and the run goes on. Pass
 ``on_refused="raise"`` to raise :class:`SigningRefusedError` instead.
 
+A function you signed yourself with ``@signed``, passed with no settings of
+its own, is left as it is: it signs, or refuses, each call itself, and its
+refusal stops the run with :class:`SigningRefusedError`.
+
 Example::
 
     from pydantic_ai import Agent
@@ -42,6 +46,7 @@ from typing import Any, Optional, Sequence
 
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
 
+from vouch._wrapped import function_is_signed, handing_over
 from vouch.autosign import AmountField, IntentField, OnSigned
 from vouch.integrations._toolsign import (
     ActionField,
@@ -66,13 +71,29 @@ class VouchToolset(WrapperToolset[Any]):
     signing: CallSigner
 
     async def call_tool(self, name: str, tool_args: dict, ctx: Any, tool: Any) -> Any:
+        function = _function_of(tool)
         try:
-            self.signing.sign(name, tool_args)
+            try:
+                signed_already = function_is_signed(function, self.signing.has_options)
+            except ValueError as e:  # a signed function added to the toolset later
+                raise SigningRefusedError(f"{name} was not run: {e}") from e
+            credential = None
+            if not signed_already:
+                signing = self.signing.over(function)
+                credential = await signing.asign(name, tool_args)
         except SigningRefusedError as e:
             # The tool does not run. The refusal is the tool's answer, so the
             # model sees why and the run goes on.
             return self.signing.refused(e)
-        return await self.wrapped.call_tool(name, tool_args, ctx, tool)
+        with handing_over(None if signed_already else function, credential):
+            return await self.wrapped.call_tool(name, tool_args, ctx, tool)
+
+
+def _function_of(tool: Any) -> Any:
+    """The function a toolset's tool runs, or None when it is not made from
+    one (or this Pydantic AI release keeps it elsewhere)."""
+    tool = getattr(tool, "source_tool", tool)  # a combined toolset's tool
+    return getattr(getattr(getattr(tool, "call_func", None), "__self__", None), "function", None)
 
 
 def sign_toolset(
@@ -119,6 +140,13 @@ def sign_toolset(
         on_refused=on_refused,
         post_quantum=post_quantum,
     )
+    if isinstance(toolset, VouchToolset):  # signed already: each call is signed once
+        if not signing.has_options:
+            return toolset
+        signing, toolset = signing.over(toolset.signing), toolset.wrapped
+    held = getattr(toolset, "tools", None)
+    for tool in held.values() if isinstance(held, dict) else ():
+        function_is_signed(getattr(tool, "function", None), signing.has_options)
     return VouchToolset(wrapped=toolset, signing=signing)
 
 

@@ -158,7 +158,9 @@ def test_vouch_mcp_command_prints_a_configuration_error_without_a_traceback(monk
     assert info.value.code == 2
     err = capsys.readouterr().err
     assert err.startswith("Vouch Protocol: the MCP server cannot start: vouch-policy.json: /trust")
-    assert err.count("\n") == 1 and "Traceback" not in err
+    # One refusal line, then the fixed "What to do:" line.
+    lines = err.splitlines()
+    assert len(lines) == 2 and lines[1].startswith("What to do: ") and "Traceback" not in err
 
 
 def test_vouch_mcp_keeps_the_traceback_when_asked(monkeypatch):
@@ -224,7 +226,11 @@ def test_vouch_mcp_server_refuses_to_start_on_an_unusable_policy(tmp_path, monke
         notary._check_config_at_startup()
         assert notary._policy().source == "vouch-policy.json"
         monkeypatch.setattr(notary, "_POLICY_PATH", str(tmp_path / "missing.json"))
-        with pytest.raises(PolicyError, match=r"missing\.json: cannot read the policy file"):
+        with pytest.raises(
+            PolicyError,
+            match=r"missing\.json, and there is no such file\. To make it: vouch policy init .*missing\.json"
+            " --signer --action ACTION",
+        ):
             notary._check_config_at_startup()
     finally:
         notary._policy_cache.clear()

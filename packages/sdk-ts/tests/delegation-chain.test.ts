@@ -7,7 +7,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { Agent, Verifier, enrollDevice, verifyDelegatedChain, verifyDelegationChain } from '../src';
+import { Agent, Verifier, codeFor, enrollDevice, verifyDelegatedChain, verifyDelegationChain } from '../src';
 
 const VECTOR = path.join(__dirname, '..', '..', '..', 'test-vectors', 'delegation-chain', 'vector.json');
 const CASES: Array<{
@@ -18,9 +18,22 @@ const CASES: Array<{
   expected: string | null;
 }> = JSON.parse(fs.readFileSync(VECTOR, 'utf-8')).cases;
 
+/** The cases whose last credential has a fault of its own, which the full verifier finds before it reads the chain. */
+const OWN_FAULT = ['expired_grant', 'null_action_on_leaf'];
+
+/** The code the full verifier gives: the one of the shared answer, whatever words it uses, or none for an own fault. */
+const fullCode = (c: { name: string; expected: string | null }) =>
+  OWN_FAULT.includes(c.name) ? undefined : codeFor(c.expected);
+
 describe('delegation-chain vector', () => {
   test('has the full case set', () => {
     expect(CASES.length).toBeGreaterThanOrEqual(16);
+  });
+
+  test('every refusal of a chain has a code', () => {
+    const refused = CASES.filter((c) => c.expected !== null);
+    expect(refused.length).toBeGreaterThan(10);
+    expect(refused.filter((c) => codeFor(c.expected) === undefined)).toEqual([]);
   });
 
   for (const c of CASES) {
@@ -40,6 +53,7 @@ describe('delegation-chain vector', () => {
         replayStore: false,
       });
       expect(r.isValid).toBe(c.expected === null);
+      expect(r.code, r.error).toBe(fullCode(c));
     });
 
     test(`auto key resolution agrees: ${c.name}`, async () => {
@@ -50,6 +64,7 @@ describe('delegation-chain vector', () => {
         replayStore: false,
       });
       expect(r.isValid).toBe(c.expected === null);
+      expect(r.code, r.error).toBe(fullCode(c));
     });
   }
 
@@ -77,6 +92,7 @@ describe('delegation-chain vector', () => {
       expect(
         await verifyDelegationChain(cred, { now: new Date(base.now), trustedRoots: base.trustedRoots })
       ).toBe(g.expected);
+      expect(codeFor(g.expected)).toEqual(expect.any(String));
     });
   }
 
@@ -201,22 +217,23 @@ describe('grant issuers are looked up from the trusted root down', () => {
     };
     const intent = { action: 'read', target: 'did:web:t.example', resource: 'https://a.example/x' };
     const grant0 = {
-      '@context': ['https://www.w3.org/ns/credentials/v2'],
+      '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'],
       type: ['VerifiableCredential', 'VouchCredential'],
       issuer: root.did,
       validFrom: '2026-01-01T00:00:00Z',
       validUntil: '2099-01-01T00:00:00Z',
-      credentialSubject: { id: middle, intent },
+      credentialSubject: { id: root.did, vouchVersion: '1.0', intent: { ...intent, delegatee: middle } },
       proof: junkProof,
     };
-    const link0 = { issuer: root.did, subject: middle, parentCredential: grant0 };
+    const window = { validFrom: grant0.validFrom, validUntil: grant0.validUntil };
+    const link0 = { issuer: root.did, subject: middle, intent, ...window, parentCredential: grant0 };
     const grant1 = {
       ...grant0,
       issuer: middle,
-      credentialSubject: { id: agent.did, intent, delegationChain: [link0] },
+      credentialSubject: { id: middle, vouchVersion: '1.0', intent: { ...intent, delegatee: agent.did }, delegationChain: [link0] },
       proof: { ...junkProof, verificationMethod: `${middle}#k` },
     };
-    const link1 = { issuer: middle, subject: agent.did, parentCredential: grant1 };
+    const link1 = { issuer: middle, subject: agent.did, intent, ...window, parentCredential: grant1 };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cred = await sign(agent, { intent, delegationChain: [link0, link1], validSeconds: 300 } as any);
     const asked: string[] = [];

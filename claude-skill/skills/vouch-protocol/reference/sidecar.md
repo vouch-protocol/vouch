@@ -90,21 +90,23 @@ A binary that doesn't match is deleted and never run.
 
 ### Start it
 
-The sidecar needs a policy file and won't start without one. `vouch policy init`
-writes a starter, and `vouch policy check` lists the problems in one.
+The sidecar needs a policy file and won't start without one. `vouch policy init
+--signer --action transfer` writes one that lets this machine's own DID sign
+`transfer` and nothing else. `vouch policy check` lists the problems in one. The
+sidecar reads JSON only.
 
 ```bash
 vouch init -y                                  # an identity in ~/.vouch/keys
-vouch policy init                              # then add rules for the DID `vouch whoami` prints
-vouch-sidecar --policy vouch-policy.json       # listens on 127.0.0.1:8877
+vouch policy init --signer --action transfer   # what it may sign
+vouch-sidecar                                  # listens on 127.0.0.1:8877
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
 vouch init -y
-vouch policy init
-.\vouch-sidecar.exe --policy vouch-policy.json
+vouch policy init --signer --action transfer
+.\vouch-sidecar.exe
 ```
 
 The policy file says what the sidecar may sign. It's found from `--policy`, else
@@ -125,6 +127,13 @@ A policy that lets the sidecar sign one action:
 
 The sidecar refuses to start when the rules have nothing for its own DID, unless
 the policy sets `signing.allowAnyAction`.
+
+A `"*"` rule is for the callers `trust` accepts. The sidecar signs by it only
+when its own DID is one of those callers, or when the request brings a grant
+that starts at a root in `trust.roots` (`parentCredential`) and the sidecar can
+check every signature in it. A did:key grant always checks. For a did:web
+company, put its key in `trust.keys`. For anything else, add a rule for the
+sidecar's own DID.
 
 `vouch onboard` writes a `vouch-policy.json` for you and prints the command to
 start the sidecar: `vouch sidecar --did <did> --policy vouch-policy.json`.
@@ -200,6 +209,10 @@ grant, or a grant chain with the root first).
   apply.
 - It builds the delegation links itself.
 - It refuses anything outside the grant with a 403.
+- Start the sidecar with `VOUCH_GRANT=grant.json` and it signs every credential
+  under that grant. A request that brings a grant of its own is then a 403. When the
+  intent names a `delegatee`, the answer is the whole grant chain (a list),
+  ready to hand on.
 - A `delegationChain` in the request is a 400. So is any field the sidecar
   doesn't know, with the field named.
 
@@ -248,9 +261,36 @@ From TypeScript, `SidecarClient` in `@vouch-protocol-official/sdk` does the same
 The token comes from `VOUCH_SIDECAR_TOKEN`, or from `~/.vouch/sidecar-token`
 when the sidecar saved one.
 
+How both clients call the sidecar:
+
+- They follow no redirect. They use no proxy from the environment, such as
+  `http_proxy`. In Node.js the TypeScript client also skips a proxy the app
+  set for Node's global agents or for `fetch`. In a browser, the browser's
+  own settings apply.
+- The timeout counts for the whole call, from looking up the sidecar's name
+  to the end of the answer. For no time limit, pass `timeout=None` in Python
+  or `timeout: Infinity` in TypeScript. A timeout below 0, or one that is
+  not a number, is refused when you make the client.
+- An answer that stops before its end, or that is not JSON, is not used. You
+  get a `SidecarError` for it.
+- Over plain http they send the token only to a nearby sidecar: one on this
+  machine (`127.0.0.1`, `::1` or `localhost`), one at a private address (such
+  as `10.0.0.5`, `172.18.0.2` or `192.168.1.20`), or one named by a single word
+  with no dot, such as `vouch-sidecar` in Docker Compose or Kubernetes. Such a
+  name has to lead to a private address when it is looked up (a browser looks
+  it up itself). They reach `localhost` at `127.0.0.1` or `::1` without asking
+  a name server. To
+  send a token to any other host, such as `sidecar.example.com` or a public
+  address, give that sidecar an https address.
+- The saved token file is for the sidecar on this machine, so it goes to this
+  machine only. Calls to another machine go out without it.
+- An answer larger than 4 MiB is not used.
+
 The browser extension talks to the same sidecar. It sends its origin, which must
 be listed in `network.allowedOrigins`. When `signing.consent` is `first-use` or
-`always`, the sidecar asks the person at the machine before it signs.
+`always`, the sidecar asks the person at the machine before it signs. A first-use
+approval covers one kind of request (credentials or grants), and signing page
+content always asks.
 
 ## How long a credential lasts
 
@@ -264,6 +304,10 @@ curl -X POST http://localhost:8877/sign \
 
 `validSeconds` is a whole number of seconds above zero. The sidecar refuses
 anything else.
+
+For an action that spends, put the amount in the intent, beside the resource:
+`"amount": 50`. A grant with a spending cap needs it on every action, 0 for one
+that spends nothing.
 
 The policy's `signing` section adds two settings of its own:
 
@@ -418,21 +462,17 @@ Run the sidecar on `localhost:8877`. Your application calls
 services:
     llm-app:
         image: your-llm-app
-        environment:
-            - VOUCH_SIDECAR_URL=http://vouch-sidecar:8877
-            - VOUCH_SIDECAR_TOKEN=${VOUCH_SIDECAR_TOKEN}
+        network_mode: "service:vouch-sidecar" # shares localhost with the sidecar
         depends_on:
             - vouch-sidecar
 
     vouch-sidecar:
-        image: ghcr.io/vouch-protocol/sidecar:0.6.0
+        image: ghcr.io/vouch-protocol/sidecar:0.8.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
-        command: --did did:web:agent.example.com --key /keys/agent.json --policy /etc/vouch/vouch-policy.json --host 0.0.0.0
-        environment:
-            - VOUCH_SIDECAR_TOKEN=${VOUCH_SIDECAR_TOKEN}
+        command: --did did:web:agent.example.com --key /keys/agent.json --policy /policy/vouch-policy.json
         volumes:
             - ./secrets/agent.json:/keys/agent.json:ro
-            - ./vouch-policy.json:/etc/vouch/vouch-policy.json:ro
+            - ./policy:/policy:ro # the folder with vouch-policy.json, so `vouch revoke` there counts too
 ```
 
 The key file (the one Multikey key file format) and the policy are mounted
@@ -444,11 +484,20 @@ runs as your own user.
 each release (such as `0.3.0`) and `latest`. It works on Intel and Arm machines
 and runs one binary. It's signed with cosign and a build provenance record. Check
 an image with
-`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.6.0 --repo vouch-protocol/vouch`.
+`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.8.0 --repo vouch-protocol/vouch`.
 
-The sidecar listens on `127.0.0.1` by default. Here the app reaches it from
-another container, so it listens on all addresses, and `/sign` requires the
-shared token as `Authorization: Bearer <token>`.
+The sidecar listens on `127.0.0.1` by default. The app shares the sidecar's
+network here, so it reaches the sidecar at `http://127.0.0.1:8877`, and nothing
+else on the network can. If the app publishes a port, list it under `ports:` of
+`vouch-sidecar`.
+
+When the app has to be on a network of its own, start the sidecar with
+`--host 0.0.0.0` and `VOUCH_SIDECAR_TOKEN`. In the app, set
+`VOUCH_SIDECAR_URL=http://vouch-sidecar:8877` and the same `VOUCH_SIDECAR_TOKEN`.
+`/sign` then requires the token as `Authorization: Bearer <token>`. The SDK
+clients send it to `vouch-sidecar` over plain http, because a one-word service
+name on the Compose network is nearby. They do the same for a private address
+such as `172.18.0.2`. For a sidecar at any other host, give it an https address.
 
 ### Kubernetes sidecar container
 
@@ -459,13 +508,18 @@ The key is mounted as a Secret into the sidecar container only. Kubernetes mount
 each Secret file as a link. `--key` follows it, then checks that the file it
 points to is a regular file of at most 1 MiB.
 
+The file belongs to root there. `defaultMode` and `fsGroup` let the sidecar read
+it, and nobody else. Without them the sidecar does not start, and says so.
+
 ```yaml
 spec:
+    securityContext:
+        fsGroup: 65532
     containers:
         - name: llm-app
           image: your-llm-app
         - name: vouch-sidecar
-          image: ghcr.io/vouch-protocol/sidecar:0.6.0
+          image: ghcr.io/vouch-protocol/sidecar:0.8.0
           args: ["--did", "did:web:agent.example.com", "--key", "/keys/agent.json", "--policy", "/etc/vouch/vouch-policy.json"]
           volumeMounts:
               - name: vouch-key
@@ -478,6 +532,7 @@ spec:
         - name: vouch-key
           secret:
               secretName: vouch-agent-key
+              defaultMode: 0440
         - name: vouch-policy
           configMap:
               name: vouch-policy

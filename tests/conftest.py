@@ -2,13 +2,39 @@
 Shared pytest fixtures for Vouch Protocol tests.
 """
 
+from pathlib import Path
+
 import pytest
 from jwcrypto import jwk
+
+import _own_home
 
 from vouch import Signer, Verifier, generate_identity, KeyPair
 from vouch.profiles.reputation.auditor import Auditor
 from vouch.tools.cache import MemoryCache
 from vouch.replay import MemoryNonceTracker
+
+
+def pytest_configure(config):
+    """Note the real Vouch Protocol folders before any test runs, and start the
+    run with no audit trail in the repository folder: a guard whose rules are
+    written in code records there, so each run would add to the last one."""
+    _own_home.note_real_folders(config)
+    repo = Path(__file__).resolve().parents[1]
+    if not hasattr(config, "workerinput") and Path.cwd().resolve() == repo:
+        for name in ("vouch-audit.jsonl", "vouch-audit.jsonl.lock"):
+            (repo / name).unlink(missing_ok=True)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Fail the run if a test wrote to a real Vouch Protocol folder."""
+    _own_home.check_real_folders(session)
+
+
+@pytest.fixture(autouse=True)
+def _own_home_folder(tmp_path_factory, monkeypatch):
+    """Each test gets a home folder of its own (see ``tests/_own_home.py``)."""
+    yield _own_home.give_own_home(str(tmp_path_factory.mktemp("home")), monkeypatch)
 
 
 @pytest.fixture(autouse=True)
@@ -21,6 +47,18 @@ def _fresh_replay_store():
     verifier_module._process_store = None
     yield
     verifier_module._process_store = None
+
+
+@pytest.fixture(autouse=True)
+def _fresh_limit_store(monkeypatch):
+    """Each test starts with an empty process-wide limit store, so what one
+    test spends is not on the next test's total. Inside one test, two
+    verifiers of one budget still share it."""
+    from vouch import limit_store
+    from vouch.profiles.governor import authority
+
+    monkeypatch.setattr(limit_store, "_default_store", None)
+    monkeypatch.setattr(authority, "_CANCEL_NOT_STORED", {})
 
 
 @pytest.fixture(autouse=True)
@@ -44,6 +82,52 @@ def _fresh_media_server_options():
     config = sys.modules.get("vouch.servers.media.config")
     if config is not None:
         config.configure()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_identity_answer():
+    """No test starts with why an earlier test's call found no signer: a test
+    that stubs the look out still gets a reason of its own."""
+    from vouch import autosign
+
+    autosign._USED.set(None)
+    yield
+
+
+def _real_check():
+    from vouch import _person
+
+    return _person._a_person_is_here
+
+
+#: Kept before any test stands in for it.
+_A_PERSON_IS_HERE = _real_check()
+
+
+@pytest.fixture(autouse=True)
+def _no_unsigned_setting(monkeypatch, tmp_path_factory):
+    """No test reads the real /etc/vouch: signed calls that cannot be signed
+    are refused unless a test says otherwise, and each warning is new in each
+    test. No test asks the person running the tests to make an identity, even
+    under ``pytest -s`` at a terminal: the tests of that question run on a
+    terminal of their own."""
+    import threading
+
+    from vouch import _person
+
+    missing = str(tmp_path_factory.getbasetemp() / "no-such-folder" / "etc-vouch")
+    monkeypatch.setattr(_person, "ADMIN_FOLDER", missing)
+    monkeypatch.setattr(_person, "_WARNED", set())
+    monkeypatch.setattr(_person, "_MORE_SAID", None)
+    monkeypatch.setattr(_person, "_ASKED", threading.Lock())
+    monkeypatch.setattr(_person, "_a_person_is_here", lambda: False)
+
+
+@pytest.fixture
+def a_person_is_here():
+    """The real check of whether a person is at the terminal, which every
+    other test sees as False."""
+    return _A_PERSON_IS_HERE
 
 
 @pytest.fixture

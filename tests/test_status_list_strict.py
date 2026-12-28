@@ -322,16 +322,15 @@ def test_proof_set_with_both_keys_verifies():
         _cred(DID_WEB, 7), lambda u: signed, lambda i, m: keys.get(m), NOW
     )
     assert result.reason == STATUS_REVOKED
-    # Without the ML-DSA key, and nothing post-quantum required, the Ed25519
-    # member decides (a verifier that requires post-quantum proofs refuses
-    # such a list: tests/test_verifier_hardening_41.py).
+    # Every proof on a list must verify with a key of the issuer: without the
+    # ML-DSA key the list cannot be checked, whatever is required.
     result = check_credential_status(
         _cred(DID_WEB, 7),
         lambda u: signed,
         lambda i, m: PUB if m.endswith("#ed") else None,
         NOW,
     )
-    assert result.reason == STATUS_REVOKED
+    assert result.reason == STATUS_UNAVAILABLE
 
 
 # ---------------------------------------------------------------------------
@@ -694,3 +693,39 @@ def test_a_list_that_fails_the_validator_is_fetched_again():
         fetcher.get(URL, validate=validate)
         fetcher.get(URL, validate=validate)
         assert len(calls) == expected_calls
+
+
+# ---------------------------------------------------------------------------
+# A document of a great many small values
+# ---------------------------------------------------------------------------
+
+
+def test_a_fetched_document_holds_so_many_values_and_no_more():
+    """A million of them is a few MB to send, and gigabytes to read. A DID
+    document may hold more than a list: it may name many keys."""
+    from vouch.did import web as did_web
+    from vouch.net.ssrf import MAX_DOCUMENT_VALUES, MAX_LIST_VALUES
+
+    def document(values):
+        note = ",".join(["[]"] * values)
+        return ('{"id": "did:web:a.example", "note": [%s]}' % note).encode()
+
+    few, many = document(MAX_LIST_VALUES // 2 - 10), document(MAX_LIST_VALUES // 2 + 10)
+    assert _fetcher(lambda url: few).get(URL)["id"] == "did:web:a.example"
+    with pytest.raises(StatusListFetchError, match="too many values"):
+        _fetcher(lambda url: many).get(URL)
+    assert did_web._parse_document(many)["id"] == "did:web:a.example"
+    with pytest.raises(ValueError, match="too many values"):
+        did_web._parse_document(document(MAX_DOCUMENT_VALUES // 2 + 10))
+    # A long text is one value.
+    assert len(_fetcher(lambda url: b'{"x": "%s"}' % (b"a" * 4_000_000)).get(URL)["x"]) == 4_000_000
+
+
+@pytest.mark.parametrize("declared", [131072.0, True, "131072", None])
+def test_saved_state_length_must_be_a_whole_number(declared):
+    """A saved list whose length is 131072.0, true or text is refused, as in every SDK."""
+    state = StatusList(status_list_id="https://issuer.example/status/1").to_state_dict()
+    assert StatusList.from_state_dict(state).length == 131072
+    state["length"] = declared
+    with pytest.raises(StatusListError, match="length mismatch: state declares"):
+        StatusList.from_state_dict(state)

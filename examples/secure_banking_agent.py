@@ -211,7 +211,7 @@ def main():
     #     model="gemini-2.0-flash",
     #     name="secure_banking_agent",
     #     tools=protected_tools,
-    #     instruction="You are a secure banking assistant. Always verify transactions.",
+    #     instruction="You are a secure banking AI assistant. Always verify transactions.",
     # )
 
 

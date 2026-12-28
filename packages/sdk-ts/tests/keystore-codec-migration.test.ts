@@ -13,6 +13,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { currentMlDsa44Multikey, EncryptedFileKeyStore } from '../src/keystore';
 import { b58decode, b58encode, decode, MLDSA44_PUB_PREFIX, multicodecVarint } from '../src/multikey';
 
+// Files written here are the owner's alone, as the tools write them: a
+// private key file others can read is refused.
+let savedUmask = 0;
+beforeAll(() => {
+  savedUmask = process.umask(0o077);
+});
+afterAll(() => {
+  process.umask(savedUmask);
+});
+
+
 const FIXTURES = path.join(__dirname, 'fixtures', 'keystore');
 const expected = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-identity.json'), 'utf8'));
 

@@ -64,12 +64,24 @@ What to know:
   paying agent's DID. It checks the credential's proof, that the credential is
   about that agent, and that it's inside its validity window. If any of that
   fails, every payment is denied with the reason.
+- **Who the budget is from.** The credential names its issuer, and its proof
+  has to be that issuer's own. Pass the key you looked up for the credential's
+  own issuer as `public_key`. To pin the principal you expect, add
+  `issuer_did=principal.did`. A budget with no issuer is refused with
+  `budget_issuer_missing`. One whose proof does not name a key of its issuer,
+  whose `did:key` issuer is not the key that checked it, or whose issuer is
+  not the one you pinned, is refused with `budget_issuer_mismatch`.
 - **Amounts.** Amounts are exact decimals above zero. Pass money as a string or
-  an integer (`"40.25"`). These are refused: zero, a negative, a NaN, an
-  out-of-range amount, and an amount with more than 30 decimal places. Running
-  totals are added exactly, so an amount a hair over a limit is over it.
+  an integer (`"40.25"`). A string holds the digits 0 to 9 and at most one
+  point, so write `"1000"`, not `"1e3"` or `"1_000"`. These are refused: zero, a
+  negative, a NaN, an out-of-range amount, and an amount with more than 30
+  decimal places. Running totals are added exactly, so an amount a hair over a
+  limit is over it.
 - **Currency and counterparty.** Every payment names its currency. When the
   budget has per-counterparty caps, every payment also names its counterparty.
+- **Set a day limit too.** A cap on one counterparty limits that counterparty
+  only. Any other one can be paid up to the budget's other limits. So set
+  `daily` as well, as in the example above.
 - **How counterparty names are matched.** Names are cleaned up before they're
   compared, so the same party can't dodge its cap by spelling its name another
   way:
@@ -102,11 +114,65 @@ What to know:
   `"payments"`). The credential lists the scopes it grants. A scope it doesn't
   list is refused with `scope_not_granted:<scope>`.
 - **Which call to use.** Spend with `check_and_record`. It checks and records
-  under one lock, so two payments at the same moment can't both use the same
-  room under the limit. `check_payment` only checks, for a dry run.
+  in one step, so two payments at the same moment can't both use the same room
+  under the limit. `check_payment` only checks, for a dry run.
   `record_payment` only records.
-- **Where the total lives.** The running total lives in the process that holds
-  the verifier.
+- **What shares a total.** The day's and the month's total belong to the agent,
+  the issuer, the currency and the scopes. Every `BudgetVerifier` for those
+  shares them, so they carry on when the budget is renewed. To keep two
+  budgets for one agent apart, give each its own scope. A cap on one
+  counterparty counts for the life of one budget.
+- **Where the total lives.** In a limit store. With none given, one store in
+  memory serves the whole process, and it ends with the process. It is for one
+  process. To keep the totals over a restart, or to share them between
+  processes on one computer, pass
+  `store=FileLimitStore("/var/lib/myapp/limits.db")` (new in 4.5.0; not in 4.4.1) (from
+  `vouch.limit_store`). For several computers, write your own store. It has
+  two methods, `read` and `swap`. A payment is allowed only once it is
+  counted. When the store can't answer, the payment is refused
+  (`limit_store_unavailable`).
+- **Give the full path.** Then the program finds the same file from whatever
+  folder it starts in. A new file is logged once, with its path, because every
+  total in it starts at zero. Add `create=False` once the file exists, and a
+  file that is not there is an error.
+- **The file is yours alone.** On Linux and macOS, a file that was there
+  before is used only when it belongs to the user the program runs as and no
+  other user can change it. Its folder has to be yours too, and no other user
+  may add a file to it. No other user may rename anything in the folders
+  above it either (a shared folder such as /tmp is fine), and a file SQLite
+  keeps next to it, such as `limits.db-journal`, has to be yours alone.
+  Otherwise the store stops and shows the command that puts it right. It does
+  the same when you may not write the folder. Folders the store makes are
+  yours alone. On Windows the file store refuses to open, because it cannot
+  make those checks there: use `MemoryLimitStore` or a store of your own. The
+  store keeps to the file it checked. If the file or its
+  folder is replaced while the program runs, each payment is refused
+  (`limit_store_unavailable`) until the same file is back in place, or the
+  program is started again with the right file.
+- **Budgets from principals you do not know.** The store in memory holds up
+  to 100,000 records and 256 MiB. When it is full, a payment is refused with
+  `limit_record_full`. It makes room only by dropping the totals of budgets
+  that have ended, never those of a live one. If your service takes budgets
+  from principals it does not know yet, pass `issuer_did=`, or give each
+  principal's verifiers a store of their own.
+- **If your code keeps its own count.** A new `BudgetVerifier` starts from what
+  the store already holds. So if your code puts earlier payments back with
+  `record_payment` each time it makes one, take that out, or give that
+  verifier `store=MemoryLimitStore()` (from `vouch.limit_store`).
+- **How much one record holds.** One record holds an agent's totals and the
+  caps of its live budgets, up to 1 MiB. That is room for several thousand
+  budgets with capped counterparties. A payment that needs more room is
+  refused with `limit_record_full` until older budgets end.
+- **The clock.** If the computer's clock is set back, payments still count on
+  the latest day already used, and a budget ends by the later of the clock and
+  the last payment counted. A payment refused for that also says
+  `clock_behind_last_payment:<time>`. It passes once the clock reaches that
+  time. If the clock was ahead by mistake, `budget.reset_totals()` starts the
+  totals again at zero, and `record_payment` puts back what was spent. The
+  time a payment is recorded at, and the time of a reset, have to fall inside
+  the budget's dates.
+- **In your tests.** Pass `store=MemoryLimitStore()` (from `vouch.limit_store`)
+  to start each test at zero.
 - **Checking an outside mandate.**
   `verify_mandate_within_budget(credential, mandate, budget_public_key=..., agent_did=...)`
   checks one external payment mandate against the per-transaction and
@@ -117,6 +183,9 @@ What to know:
     `mandate_payer_mismatch`.
   - A `payee` must be a string, or an object whose `id` is a string
     (`counterparty_invalid` otherwise).
+  - A whole-number `amount` with 20 digits or more goes in as text, such as
+    `"10000000000000000500000000"`. A number that JSON can't hold digit for
+    digit is refused with `amount_invalid`.
   - Pass `scope=` to name what the payment is for.
 
 ## Rate limits
@@ -149,6 +218,10 @@ What to know:
 
 - **One process.** `MemoryRateLimiter` uses a sliding window: at most
   `max_requests` in any `window_seconds`. It serves one process.
+- **At most 100,000 keys.** `MemoryRateLimiter` counts at most 100,000 keys at
+  once. While it is full, a key it already counts goes on as before, and a new
+  key is refused with the reason `too_many_keys` until the window of an older
+  one ends.
 - **Many instances.** `RedisRateLimiter(client)` serves many instances. Trim,
   count and add run in one Lua script, so callers at the same moment can't all
   slip through the same gap.
@@ -163,7 +236,7 @@ What to know:
 - **Several limits at once.** `CompositeRateLimiter(base)` applies several named
   limits together, for example one per DID and one per address. `check_all`
   takes a key for every named limit, and a missing key is a denial. A request
-  is counted only when every limit has room.
+  is counted only when every limit has room: under every key, or under none.
 
 ## Audit trails
 
@@ -172,6 +245,8 @@ agent did that nobody can quietly edit.
 
 Each entry holds the hash (a fingerprint) of the entry before it. So if someone
 changes or removes an entry in the middle, the chain breaks.
+
+TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same trail, with the same checks. Writers in every language take turns through a lock file next to the trail, `audit.jsonl.lock`, so a TypeScript writer and a Python writer can share one trail. Containers that share a computer name but not process numbers cannot tell whose lock it is, so give each trail one writer process, or keep its writers in one container.
 
 ```python
 import os, tempfile
@@ -237,26 +312,111 @@ What to know:
   1. `signed_head` signs the entry count and the head hash.
   2. Keep it somewhere the writer can't rewrite.
   3. `verify_against_head` then reports `truncated` or `head_mismatch`.
+     A head covers the trail as it was when the head was signed, so check
+     with the newest head you have.
   4. To check on open, pass `head=` and `head_public_key=` to
      `AuditTrail(path, ...)`.
 - **File safety.** New files are owner-only (mode 0600). Appends take a file
-  lock, and each entry is flushed to disk.
+  lock, on Windows too, and each entry is flushed to disk. A program that reads
+  the trail waits for a write to finish, so it only sees whole entries.
+- **What an entry holds.** The action, actor, resource, decision and timestamp
+  are text. The metadata is a dict of JSON values, up to 124 levels deep. The
+  trail keeps its own copy of it. Anything else is refused before it is
+  written.
+- **Very large amounts.** Write a whole number past 64 bits, such as an amount
+  in wei, as text: `metadata={"wei": "100000000000000000001"}`.
 - **Signed exports.** `signed_export` binds the whole trail to one proof.
   `verify_export` returns `(ok, reasons)`, with reasons such as
   `chain_broken_at_seq:2`, `head_mismatch` or `entry_malformed:1`. The key can
-  be a Multikey string, a JWK or a key object.
+  be a Multikey string, a JWK or a key object. It is the key of the party the
+  export names.
 - **Human oversight.** A human-oversight attestation
   (`build_human_oversight_attestation`) records that its signer named a
   reviewer and a decision. On its own, it doesn't show that the named person
-  reviewed the action.
+  reviewed the action. Check one with
+  `verify_human_oversight_attestation(attestation, key)`, with its issuer's key.
+
+### Every guard records by itself (new in 4.5.0)
+
+Yes, it is automatic. Each guard writes one entry for each decision, allowed or
+refused, before the answer goes back to the caller. Guards in all 8 SDKs and
+the MCP guard (Python and npm) do it.
+
+**Where.** `vouch-audit.jsonl`, next to the policy file, in the same folder as
+the stop list `vouch-revoked.json`. With rules written in code and no policy
+file, it is in the current folder.
+
+**The file.** One JSON line for each decision. Each line holds the hash (a
+fingerprint) of the one before it, so a changed or missing line shows. Several
+server processes can share one file. They take turns through a lock file,
+`vouch-audit.jsonl.lock`.
+
+**An entry holds** the time, the agent's DID, the tool or route, what it acts on,
+the decision (`allowed` or `denied`), the reason for a refusal, the credential's
+id and the policy's id (a SHA-256 of the policy). It never holds the call's
+arguments, a request body or secrets. For an MCP tool with no resource template,
+what it acts on is left out, because it would be the arguments.
+
+```json
+{"seq": 0, "timestamp": "2026-12-27T09:14:05Z", "action": "delete_file", "actor": "did:key:z6Mk...", "resource": "reports/q3.csv", "decision": "denied", "metadata": {"policyId": "sha256:9f2c4b7e...", "verified": true, "reason": "no matching rule", "credentialId": "urn:uuid:3f8a1c2e-..."}, "prev_hash": "0000...", "entry_hash": "227f3e77..."}
+```
+
+**Read it** with `vouch history did:key:z6Mk...`. No flags are needed. It looks
+next to the policy a server there would load (`VOUCH_POLICY` or
+`./vouch-policy.json`), else in the current folder. `vouch policy check --show`
+prints where a guard records.
+
+**Change it** in the policy file:
+
+- `"audit": false` turns it off.
+- `"audit": {"file": "logs/audit.jsonl"}` uses that file. A path that is not
+  whole is read from the policy file's folder.
+- `"audit": {"required": true}` refuses a call whose entry could not be
+  written, with the reason `audit not written`. Use it for strict compliance.
+  A required trail also waits until each entry is saved to disk before the
+  caller gets the answer, so each call takes a few milliseconds longer.
+  Without `required`, the guard hands each entry to the system, which saves
+  it to disk soon after.
+- They combine: `"audit": {"file": "logs/audit.jsonl", "required": true}`.
+
+Or in code, which wins over the policy:
+
+| SDK | Turn it off | Use another file, and require it | Where it records |
+|---|---|---|---|
+| Python | `Guard(policy, audit=False)` | `audit={"file": "logs/audit.jsonl", "required": True}` | `guard.audit_path` |
+| TypeScript | `new Guard(policy, { audit: false })` | `{ audit: { file: 'logs/audit.jsonl', required: true } }` | `guard.auditPath` |
+| Rust | `GuardOptions::new().audit(Audit::off())` | `Audit::file("logs/audit.jsonl").required()` | `guard.audit_path()` |
+| Go | `signer.WithAudit(signer.Audit{Off: true})` | `signer.Audit{File: "logs/audit.jsonl", Required: true}` | `g.AuditPath()` |
+
+C++, .NET, Java and Swift have the same option. In Python, `audit=` also takes a path or an `AuditTrail`.
+
+**At start** the guard logs one line (logger `vouch.audit`, INFO):
+
+```text
+Vouch Protocol records every decision in /srv/app/vouch-audit.jsonl. To change it, set "audit" in the policy file. To read it: vouch history <DID>.
+```
+
+**A warning at start.** If the default place cannot be written, for example in a
+read-only container, the guard keeps serving and warns once:
+
+```text
+Vouch Protocol cannot record decisions in <path> (<reason>). Name a folder it can write with "audit": {"file": "..."} in the policy file, or turn recording off with "audit": false.
+```
+
+If a file you named cannot be written, the guard refuses to start, with the same
+message.
+
+**The agent's side.** The agent keeps its own flight recorder. The server's trail
+is the server owner's record, because an agent's record of itself proves little.
 
 ### Reading one agent's history
 
 `vouch history <did>` shows one agent's past in a single timeline, and checks
 each record. It puts the audit trail next to the agent's other local records:
-flight recorder, transparency receipts, grants, validator journals and session
-vouchers.
+flight recorder, transparency receipts, grants, vitals service journals and session
+live passes.
 
+- With no flags, it reads the trail a guard in that folder writes by default.
 - Pass the trail's signed head with `--audit-head` and the keeper's key with
   `--audit-head-key`.
 - Without a head, an intact entry shows as unchecked (`no_signed_head`),
@@ -285,3 +445,20 @@ score = {"composite": 72.0, "dimensions": {"compliance": 80.0}}
 evaluate_reputation(score, policy, subject="did:key:z6MkExample", allow_unsigned=True)
 # ReputationDecision(allowed=True, composite=72.0, failures=[])
 ```
+
+## The same records in every language
+
+TypeScript, Go, Rust, C++, .NET, Java and Swift can keep the audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it. They can also check the reasons given for an action. Writers in every language take turns through a lock file next to the trail, so they can share one file. New in the next release: these records outside Python.
+
+| What | Python | TypeScript | Go | Rust | C++ | .NET | Java and Swift |
+|---|---|---|---|---|---|---|---|
+| Audit trail | `AuditTrail` | `AuditTrail` | `signer.AuditTrail` | `sdk::AuditTrail` | `vouch::AuditTrail` | `AuditTrail` | `AuditTrail` |
+| Commit to an outcome | `commit_outcome` | `commitOutcome` | `signer.CommitOutcome` | `sdk::commit_outcome` | `vouch::commit_outcome` | `Accountability.CommitOutcome` | `Accountability.commitOutcome` |
+| Make an action wait | `commit_intent` | `commitIntent` | `signer.CommitIntent` | `sdk::commit_intent` | `vouch::commit_intent` | `Reasoning.CommitIntent` | `Reasoning.commitIntent` |
+| Limits on a permission | `verify_capability` | `verifyCapability` | `signer.VerifyCapability` | `sdk::verify_capability` | `vouch::verify_capability` | `Reasoning.VerifyCapability` | `Reasoning.verifyCapability` |
+
+## A governor that restarts carries on
+
+`IssuingEpochs` takes a `store`, such as `FileLimitStore` from `vouch.limit_store`. It writes down each worker's epoch before it publishes it. After a restart, `start` publishes the stored epoch again and returns it, and `cancel` works at once. If the tools turn out to be ahead, `start` goes one epoch after theirs.
+
+`cancel` returns only when every tool says it holds the new epoch. Otherwise it raises `EpochNotConfirmed`, and you call it again. `publish_to(tools, vitals)` from `vouch.profiles.governor.authority` gives each state to every tool first, then to the vitals service, and returns what the tools answered. If one is away, the others still get the state and then it raises. A publish function you write yourself returns what the tools answered. This is in Python. New in the next release.

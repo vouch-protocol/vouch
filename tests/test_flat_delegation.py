@@ -366,7 +366,7 @@ def test_non_expansion_is_against_the_whole_chain(parties):
     g2 = a.sign(intent=_grant_intent(b.did), parent_credential=g1)
     chain = grant_chain(g1, g2)
     assert b.sign(intent=_read(amount=40), parent_credential=chain)
-    with pytest.raises(ValueError, match="non-expansion.*policy"):
+    with pytest.raises(ValueError, match="spends 80, and the parent grant allows at most 50"):
         b.sign(intent=_read(amount=80), parent_credential=chain)
     with pytest.raises(ValueError, match="resource-narrowing"):
         b.sign(intent=_read(resource="https://calendar.example.com"), parent_credential=chain)
@@ -803,3 +803,20 @@ def test_cli_refuses_a_lone_sub_grant_and_shows_a_spliced_chain(parties, _home, 
     not_json.write_text('"a string"')
     assert cli.main(["sign", intent, "--json", "--parent", str(not_json), *_who(b)]) == 1
     assert "not a grant" in capsys.readouterr().err
+
+
+def test_signer_refuses_a_grant_back_to_someone_in_the_chain(parties):
+    root, a, b, c = parties["root"], parties["a"], parties["b"], parties["c"]
+    g1 = root.sign(intent=_grant_intent(a.did))
+    g2 = a.sign(intent=_grant_intent(b.did), parent_credential=g1)
+    handed = grant_chain(g1, g2)
+    # Back to the root, back to an earlier holder, and to the signer itself.
+    for back in (root.did, a.did, b.did):
+        with pytest.raises(ValueError, match="delegation_cycle"):
+            b.sign(intent=_grant_intent(back), parent_credential=handed)
+    # A root grant naming its own issuer.
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        root.sign(intent=_grant_intent(root.did))
+    # Onward to someone new, and the leaf, are still issued.
+    assert b.sign(intent=_grant_intent(c.did), parent_credential=handed)["proof"]
+    assert b.sign(intent=_read(), parent_credential=handed)["proof"]

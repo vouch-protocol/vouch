@@ -77,7 +77,13 @@
                     <a class="function" href="#private_multikey_to_jwk">private_multikey_to_jwk</a>
             </li>
             <li>
+                    <a class="function" href="#check_private_half">check_private_half</a>
+            </li>
+            <li>
                     <a class="function" href="#did_key_for">did_key_for</a>
+            </li>
+            <li>
+                    <a class="function" href="#key_place">key_place</a>
             </li>
             <li>
                     <a class="function" href="#load_private_key">load_private_key</a>
@@ -340,17 +346,56 @@ is the DID of an OS keyring entry),
 
 
                 </section>
+                <section id="check_private_half">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_private_half</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_jwk</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">spec</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#KeySpec">KeySpec</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">option</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'VOUCH_KEY'</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_private_half"></a>
+    
+            <div class="docstring"><p>Raises KeySourceError, saying where the key came from (see
+<code><a href="#key_place">key_place()</a></code>), when the private half (<code>d</code>) is not an Ed25519 key.</p>
+</div>
+
+
+                </section>
                 <section id="did_key_for">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">did_key_for</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">private_jwk</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+        <span class="name">did_key_for</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_jwk</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">spec</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#KeySpec">KeySpec</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">option</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'VOUCH_KEY'</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#did_key_for"></a>
     
-            <div class="docstring"><p>The did:key of a private Ed25519 JWK's public half.</p>
+            <div class="docstring"><p>The did:key of a private Ed25519 JWK's public half. <code>spec</code> and
+<code>option</code> say where the key came from (see <code><a href="#key_place">key_place()</a></code>).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>KeySourceError:</strong>  the public half (<code>x</code>) is missing or broken.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="key_place">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">key_place</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">spec</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#KeySpec">KeySpec</a></span><span class="p">]</span>,</span><span class="param">	<span class="n">option</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'VOUCH_KEY'</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#key_place"></a>
+    
+            <div class="docstring"><p>Where a key came from, for a message: <code>option</code> (<code>VOUCH_KEY</code> or
+<code>--key</code>), or the key file or keyring entry it names.</p>
 </div>
 
 

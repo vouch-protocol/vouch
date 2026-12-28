@@ -1,6 +1,6 @@
 """Tests for the FastAPI route guard example (examples/fastapi_credential_gate.py).
 
-Mirrors the fastapi-test convention used by test_validator_server.py: skip when
+Mirrors the fastapi-test convention used by test_vitals_server.py: skip when
 fastapi is not installed (e.g. on CI, which installs only the `dev` extra), run
 otherwise. The test asserts HTTP behavior only; all verification logic lives in
 Verifier.verify.

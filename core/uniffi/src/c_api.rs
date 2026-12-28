@@ -26,6 +26,12 @@ use std::ptr;
 use crate as core;
 
 /// Copy a C string argument into an owned `String` (sound: no borrow escapes).
+/// JSON text from the caller, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), as are NaN and Infinity.
+fn json_text(text: &str) -> Result<serde_json::Value, String> {
+    vouch_core::authority_state::parse_json_no_duplicates(text).map_err(|e| format!("json: {e}"))
+}
+
 fn cstr_in(p: *const c_char) -> Result<String, String> {
     if p.is_null() {
         return Err("null argument".into());
@@ -58,6 +64,29 @@ fn cstr_out(s: String) -> *mut c_char {
     CString::new(bytes)
         .map(|c| c.into_raw())
         .unwrap_or(ptr::null_mut())
+}
+
+/// The caller's bytes, for the time of one call. NULL is taken only for no
+/// bytes at all.
+fn bytes_in<'a>(data: *const u8, len: usize) -> Result<&'a [u8], String> {
+    if len == 0 {
+        return Ok(&[]);
+    }
+    if data.is_null() || len > isize::MAX as usize {
+        return Err("the data has no bytes to read".into());
+    }
+    Ok(unsafe { std::slice::from_raw_parts(data, len) })
+}
+
+/// Write an answer over the caller's bytes: exactly as many as there are.
+fn bytes_over(data: *mut u8, len: usize, new: &[u8]) -> Result<(), String> {
+    if new.len() != len {
+        return Err("the answer has another length than the data".into());
+    }
+    if len > 0 {
+        unsafe { ptr::copy_nonoverlapping(new.as_ptr(), data, len) };
+    }
+    Ok(())
 }
 
 fn set_err(err_out: *mut *mut c_char, msg: String) {
@@ -166,6 +195,116 @@ pub extern "C" fn vouch_version() -> *mut c_char {
     cstr_out(core::version())
 }
 
+/// Sign loose bytes with Ed25519: a 32-byte seed and the message, both in
+/// base64, to the 64-byte signature in base64. For a credential use
+/// `vouch_sign`, which signs its canonical form. The library wipes its copy of
+/// the seed.
+#[no_mangle]
+pub extern "C" fn vouch_ed25519_sign(
+    seed_b64: *const c_char,
+    message_b64: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
+        let message = unb64(&cstr_in(message_b64)?)?;
+        vouch_core::keys::Ed25519KeyPair::from_seed_slice(&seed)
+            .map(|key| b64(&key.sign(&message)))
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// A NUL-terminated copy of a help text that lives for the whole program.
+///
+/// Help texts come from one fixed table, so there are only a few hundred
+/// distinct ones. Each is turned into a C string once and then reused, so the
+/// caller gets a pointer it must not free.
+fn help_cstr(text: &'static str) -> *const c_char {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<Vec<(&'static str, &'static CStr)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, c)) = cache.iter().find(|(t, _)| *t == text) {
+        return c.as_ptr();
+    }
+    match CString::new(text) {
+        Ok(c) => {
+            let leaked: &'static CStr = Box::leak(c.into_boxed_c_str());
+            cache.push((text, leaked));
+            leaked.as_ptr()
+        }
+        Err(_) => ptr::null(),
+    }
+}
+
+/// Help for a refusal reason: one or two plain sentences on what to do next.
+/// `detail` may be NULL. Returns NULL when there is no help for the text, or
+/// when an argument is not valid UTF-8. The returned string is fixed, lives for
+/// the whole program, and must NOT be freed.
+#[no_mangle]
+pub extern "C" fn vouch_help_for(reason: *const c_char, detail: *const c_char) -> *const c_char {
+    catch_unwind(|| {
+        let reason = match cstr_in(reason) {
+            Ok(r) => r,
+            Err(_) => return ptr::null(),
+        };
+        let detail = match cstr_in_opt(detail) {
+            Ok(d) => d,
+            Err(_) => return ptr::null(),
+        };
+        match vouch_core::help::help_for(&reason, detail.as_deref()) {
+            Some(h) => help_cstr(h),
+            None => ptr::null(),
+        }
+    })
+    .unwrap_or(ptr::null())
+}
+
+/// The fixed code for a refusal reason, such as "scope_exceeds_parent" or
+/// "nonce_replay": one word, spelled the same in every language. `detail` may
+/// be NULL. Returns NULL when the refusal has no code, or when an argument is
+/// not valid UTF-8. For showing, logging and testing: never decide on it
+/// whether a call may run. The returned string is fixed, lives for the whole
+/// program, and must NOT be freed.
+#[no_mangle]
+pub extern "C" fn vouch_code_for(reason: *const c_char, detail: *const c_char) -> *const c_char {
+    catch_unwind(|| {
+        let reason = match cstr_in(reason) {
+            Ok(r) => r,
+            Err(_) => return ptr::null(),
+        };
+        let detail = match cstr_in_opt(detail) {
+            Ok(d) => d,
+            Err(_) => return ptr::null(),
+        };
+        match vouch_core::help::code_for(&reason, detail.as_deref()) {
+            Some(code) => help_cstr(code),
+            None => ptr::null(),
+        }
+    })
+    .unwrap_or(ptr::null())
+}
+
+/// Help for an error a command or server prints, by its text. `has_exit` says
+/// whether `exit_code` is a real exit code. Always returns help, except NULL
+/// when `text` is NULL or not valid UTF-8. The returned string must NOT be freed.
+#[no_mangle]
+pub extern "C" fn vouch_help_for_message(
+    text: *const c_char,
+    exit_code: i32,
+    has_exit: bool,
+) -> *const c_char {
+    catch_unwind(|| {
+        let text = match cstr_in(text) {
+            Ok(t) => t,
+            Err(_) => return ptr::null(),
+        };
+        let exit = if has_exit { Some(exit_code) } else { None };
+        help_cstr(vouch_core::help::help_for_message(&text, exit))
+    })
+    .unwrap_or(ptr::null())
+}
+
 /// RFC 8785 canonicalization of a JSON string. NULL on error.
 #[no_mangle]
 pub extern "C" fn vouch_canonicalize(
@@ -181,13 +320,29 @@ pub extern "C" fn vouch_canonicalize(
 /// Generate an Ed25519 key pair. Returns JSON {seed_b64, public_b64, multikey, did_key}.
 #[no_mangle]
 pub extern "C" fn vouch_generate_ed25519(err_out: *mut *mut c_char) -> *mut c_char {
-    guard(err_out, move || {
-        let kp = core::generate_ed25519().map_err(|e| e.to_string())?;
-        Ok(serde_json::json!({
-            "seed_b64": b64(&kp.seed), "public_b64": b64(&kp.public_key),
-            "multikey": kp.multikey, "did_key": kp.did_key
-        })
-        .to_string())
+    // The answer holds the seed: written into an exact buffer, every copy
+    // wiped.
+    guard_secret(err_out, move || {
+        use zeroize::Zeroize;
+        let mut kp = core::generate_ed25519().map_err(|e| e.to_string())?;
+        let mut out = serde_json::Map::new();
+        out.insert("seed_b64".into(), serde_json::Value::String(b64(&kp.seed)));
+        kp.seed.zeroize();
+        out.insert(
+            "public_b64".into(),
+            serde_json::Value::String(b64(&kp.public_key)),
+        );
+        out.insert(
+            "multikey".into(),
+            serde_json::Value::String(std::mem::take(&mut kp.multikey)),
+        );
+        out.insert(
+            "did_key".into(),
+            serde_json::Value::String(std::mem::take(&mut kp.did_key)),
+        );
+        Ok(vouch_core::jcs::secret_json_text(
+            serde_json::Value::Object(out),
+        ))
     })
 }
 
@@ -277,7 +432,7 @@ fn verify_keys_json(
     grant_keys: Option<&BTreeMap<String, Vec<u8>>>,
     require_pq: bool,
 ) -> Result<String, String> {
-    let cred: serde_json::Value = serde_json::from_str(cred).map_err(|e| format!("json: {e}"))?;
+    let cred = json_text(cred)?;
     let opts = vouch_core::delegation::ChainOptions {
         trusted_roots: roots,
         grant_keys,
@@ -339,7 +494,8 @@ pub extern "C" fn vouch_verify_with_roots(
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let now = cstr_in(now_iso)?;
-        let roots: Vec<String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+        let roots: Vec<String> = json_text(&cstr_in(trusted_roots_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
         verify_json(&cred, &pk, &now, clock_skew_seconds, Some(&roots))
     })
@@ -381,7 +537,8 @@ pub extern "C" fn vouch_verify_with_keys(
             None => None,
         };
         let now = cstr_in(now_iso)?;
-        let roots: Vec<String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+        let roots: Vec<String> = json_text(&cstr_in(trusted_roots_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
         verify_keys_json(
             &cred,
@@ -408,8 +565,12 @@ pub extern "C" fn vouch_verify_with_keys(
 /// "revoked": [revoked device DIDs and credential ids], "requireAction",
 /// "requireTarget", "requireResource": exact leaf intent fields,
 /// "checkStatus": true (default), "statusLists": {statusListCredential URL:
-/// the list fetched from it}}; an option that is present must be well formed.
-/// Returns JSON {"ok", "reason", "leaf", "rootDid"}. Before any credential is
+/// the list fetched from it}, "maxDepth": the most grants above the leaf};
+/// an option that is present must be well formed. Returns JSON {"ok",
+/// "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
+/// reason is verifier_budget_exceeded, and "code" on a refusal that has one
+/// (see vouch_code_for; it can say more than the reason does, so it is for
+/// your own log). Before any credential is
 /// verified, a text that is not a JSON object is refused ("credential {i} is
 /// not a JSON object"), then the binding rule runs (see
 /// vouch_presented_chain_problem). The core keeps no replay state: mark the
@@ -422,17 +583,20 @@ pub extern "C" fn vouch_verify_delegated_chain(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+        let creds: Vec<String> = json_text(&cstr_in(credentials_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
-        let given: BTreeMap<String, String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+        let given: BTreeMap<String, String> = json_text(&cstr_in(trusted_roots_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| {
-            "trusted_roots_json must be a JSON object of root DID to base64 key".to_string()
-        })?;
+                "trusted_roots_json must be a JSON object of root DID to base64 key".to_string()
+            })?;
         let mut roots = BTreeMap::new();
         for (did, b64key) in given {
             roots.insert(did, unb64(&b64key)?);
         }
-        let opts: serde_json::Value = serde_json::from_str(&cstr_in(options_json)?)
+        let opts: serde_json::Value = json_text(&cstr_in(options_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "options_json must be a JSON object".to_string())?;
         let opts = opts
             .as_object()
@@ -472,6 +636,14 @@ pub extern "C" fn vouch_verify_delegated_chain(
             text("requireTarget")?,
             text("requireResource")?,
         );
+        let max_depth = match opts.get("maxDepth") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => Some(
+                v.as_u64()
+                    .and_then(|d| usize::try_from(d).ok())
+                    .ok_or_else(|| "options.maxDepth must be a whole number from 0".to_string())?,
+            ),
+        };
         let r = core::fleet_verify(
             &creds,
             &roots,
@@ -481,6 +653,7 @@ pub extern "C" fn vouch_verify_delegated_chain(
             [action.as_deref(), target.as_deref(), resource.as_deref()],
             check_status,
             lists,
+            max_depth,
         )
         .map_err(|e| e.to_string())?;
         Ok(r.to_json().to_string())
@@ -498,7 +671,8 @@ pub extern "C" fn vouch_fleet_revocation_candidates(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+        let creds: Vec<String> = json_text(&cstr_in(credentials_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
         Ok(serde_json::json!(core::fleet_revocation_candidates(creds)).to_string())
     })
@@ -528,7 +702,8 @@ pub extern "C" fn vouch_verify_with_root_keys(
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let now = cstr_in(now_iso)?;
-        let given: BTreeMap<String, String> = serde_json::from_str(&cstr_in(root_keys_json)?)
+        let given: BTreeMap<String, String> = json_text(&cstr_in(root_keys_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| {
                 "root_keys_json must be a JSON object of root DID to base64 key".to_string()
             })?;
@@ -564,6 +739,23 @@ pub extern "C" fn vouch_replay_key(
         let issuer = cstr_in(issuer)?;
         let pv = cstr_in(proof_value)?;
         core::replay_key(issuer, pv).map_err(|e| e.to_string())
+    })
+}
+
+/// The Ed25519 public key a did:key carries, as base64 (32 bytes). NULL (with
+/// *err_out set) when the DID is not an Ed25519 did:key, or its key is not a
+/// usable Ed25519 public key (not on the curve, spelled two ways, or of small
+/// order). The same rule every core check uses to read a did:key.
+#[no_mangle]
+pub extern "C" fn vouch_ed25519_from_did_key(
+    did: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let did = cstr_in(did)?;
+        vouch_core::keys::did_key_to_ed25519(&did)
+            .map(|raw| b64(&raw))
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -615,6 +807,27 @@ pub extern "C" fn vouch_verify_did_webvh_log(
     guard(err_out, move || {
         core::verify_did_webvh_log(cstr_in(request_json)?).map_err(|e| e.to_string())
     })
+}
+
+/// Create a new did:webvh DID for an Ed25519 key, with its log (spec 3.6.1,
+/// "Create (Register)"). request_json is {"seed" (the 32-byte Ed25519 seed,
+/// standard base64), "domain" ("example.com" or "example.com:8443"), "path"
+/// (null, a text such as "dids/issuer", or a list of texts), "now" (a
+/// protocol time: the entry's versionTime, in whole seconds)}. Returns JSON
+/// {"did", "log", "url"}: host the log (the did.jsonl text) at url. Returns
+/// {"error": {"code", "text"}} when the domain or path breaks a did:webvh
+/// rule. The library wipes its copies of the request; vouch_string_free
+/// wipes the answer. NULL (with *err_out set) on a malformed request.
+#[no_mangle]
+pub extern "C" fn vouch_create_did_webvh_log(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::did_webvh::create_log_json_text,
+    )
 }
 
 /// Verify a credential whose issuer is a did:webvh DID, with the issuer's
@@ -686,7 +899,8 @@ pub extern "C" fn vouch_presented_chain_problem(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+        let creds: Vec<String> = json_text(&cstr_in(credentials_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
         Ok(core::presented_chain_problem(creds))
     })
@@ -749,7 +963,16 @@ pub extern "C" fn vouch_slhdsa128_generate(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    json_entry(request_json, err_out, vouch_core::slh::generate_json)
+    // The answer holds the secret key: written into an exact buffer, every
+    // copy wiped.
+    guard_secret(err_out, move || {
+        let request = json_text(&cstr_in(request_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
+        vouch_core::slh::generate_json(&request)
+            .map(vouch_core::jcs::secret_json_text)
+            .map_err(|e| e.to_string())
+    })
 }
 
 /// The public key of a saved SLH-DSA-SHA2-128s secret key: {"secretKey"}
@@ -760,7 +983,12 @@ pub extern "C" fn vouch_slhdsa128_public_key(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    json_entry(request_json, err_out, vouch_core::slh::public_key_json)
+    guard(err_out, move || {
+        // The request carries the secret key: the core wipes its copies.
+        vouch_core::slh::public_key_json_text(cstr_in_secret(request_json)?.to_string())
+            .map(|v| v.to_string())
+            .map_err(|e| e.to_string())
+    })
 }
 
 /// Sign a message with SLH-DSA-SHA2-128s: {"secretKey" (base64, 64 bytes),
@@ -1723,7 +1951,7 @@ pub extern "C" fn vouch_verify_authority_state_bound(
 
 /// The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 ||
 /// SHA-256(JCS(credential without proof))), what a heartbeat signs as
-/// authorityStateDigest and a SessionVoucher records. NULL (with *err_out set)
+/// authorityStateDigest and a LivePass records. NULL (with *err_out set)
 /// when the text is not a JSON object or names a key twice.
 #[no_mangle]
 pub extern "C" fn vouch_authority_state_digest(
@@ -1736,25 +1964,25 @@ pub extern "C" fn vouch_authority_state_digest(
     })
 }
 
-/// A SessionVoucher's authority fields. Returns JSON {authority, problem}:
-/// authority is {digest, epoch, status, issuer}, or null when the voucher
+/// A LivePass's authority fields. Returns JSON {authority, problem}:
+/// authority is {digest, epoch, status, issuer}, or null when the live pass
 /// carries none (a lone authorityEpoch counts as none); problem is why the four
 /// fields (all or nothing) are not well formed, or null. A verifier refuses a
-/// voucher with a problem as voucher_malformed:<problem>.
+/// live pass with a problem as live_pass_malformed:<problem>.
 #[no_mangle]
-pub extern "C" fn vouch_voucher_authority(
-    voucher_json: *const c_char,
+pub extern "C" fn vouch_live_pass_authority(
+    live_pass_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let voucher = cstr_in(voucher_json)?;
-        core::voucher_authority(voucher).map_err(|e| e.to_string())
+        let live_pass = cstr_in(live_pass_json)?;
+        core::live_pass_authority(live_pass).map_err(|e| e.to_string())
     })
 }
 
 /// Check the AuthorityState attached to a call (JSON text, or NULL) against the
-/// trusted authorities and the call's voucher. request_json is
-/// {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns
+/// trusted authorities and the call's live pass. request_json is
+/// {trustedAuthorities, live_pass?, caller?, nowIso, clockSkewSeconds?}. Returns
 /// JSON {ok, reason, passport}; reasons: authority_state_missing,
 /// authority_issuer_untrusted, authority_state_digest_mismatch.
 #[no_mangle]
@@ -2388,7 +2616,8 @@ pub extern "C" fn vouch_robotics_verify_heartbeat(
 }
 
 /// C entry point for `robotics_is_live`. `interval_seconds` is used only when
-/// `has_interval_seconds` is true; returns "true"/"false".
+/// `has_interval_seconds` is true; returns "true"/"false". A heartbeat is live
+/// only when its motion summary says `scopeChecked` true.
 #[no_mangle]
 pub extern "C" fn vouch_robotics_is_live(
     credential_json: *const c_char,
@@ -4407,7 +4636,7 @@ mod tests {
         let leaf_did = leaf.did_key();
         let grant = vouch_core::data_integrity::sign(
             &serde_json::json!({
-                "@context": ["https://www.w3.org/ns/credentials/v2"],
+                "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
                 "type": ["VerifiableCredential", "VouchCredential"],
                 "issuer": did,
                 "validFrom": "2026-04-26T09:00:00Z",
@@ -4425,7 +4654,7 @@ mod tests {
         .unwrap();
         let leaf_cred = vouch_core::data_integrity::sign(
             &serde_json::json!({
-                "@context": ["https://www.w3.org/ns/credentials/v2"],
+                "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
                 "type": ["VerifiableCredential", "VouchCredential"],
                 "issuer": leaf_did,
                 "validFrom": "2026-04-26T10:00:00Z",
@@ -4433,7 +4662,11 @@ mod tests {
                 "credentialSubject": {"id": leaf_did, "vouchVersion": "1.0",
                     "intent": {"action": "read", "target": "t", "resource": "https://x/a/b"},
                     "delegationChain": [
-                        {"issuer": did, "subject": leaf_did, "parentCredential": grant}]}
+                        {"issuer": did, "subject": leaf_did,
+                         "intent": grant["credentialSubject"]["intent"],
+                         "validFrom": grant["validFrom"], "validUntil": grant["validUntil"],
+                         "parentProofValue": grant["proof"]["proofValue"].as_str().unwrap()[..64],
+                         "parentCredential": grant}]}
             }),
             &leaf_seed,
             &vouch_core::data_integrity::BuildProofOptions::new(
@@ -4764,6 +4997,55 @@ mod tests {
     }
 
     #[test]
+    fn fleet_codes_through_the_c_abi_match_the_shared_cases() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/refusal-help/fleet-codes.json"
+        );
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cases = v["cases"].as_array().unwrap();
+        assert!(cases.len() >= 17);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let mut opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z"});
+            if let Some(revoked) = case.get("revoked") {
+                opts["revoked"] = revoked.clone();
+            }
+            let opts = opts.to_string();
+            let texts: Vec<String> = case["credentials"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c.to_string())
+                .collect();
+            let mut roots = serde_json::Map::new();
+            for did in case["trustedRoots"].as_object().unwrap().keys() {
+                roots.insert(did.clone(), Value::String(did_key_b64(did)));
+            }
+            let got: Value = serde_json::from_str(
+                &call3(
+                    vouch_verify_delegated_chain,
+                    &serde_json::to_string(&texts).unwrap(),
+                    &Value::Object(roots).to_string(),
+                    &opts,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(got["ok"], Value::Bool(false), "{name}");
+            // A two-fault case carries the core's own answer.
+            let (reason, code) = if case.get("coreReason").is_some() {
+                (&case["coreReason"], &case["coreCode"])
+            } else {
+                (&case["reason"], &case["code"])
+            };
+            assert_eq!(&got["reason"], reason, "{name}");
+            assert_eq!(got["code"].as_str(), code.as_str(), "{name}");
+            assert_eq!(got.get("code").is_some(), !code.is_null(), "{name}");
+        }
+    }
+
+    #[test]
     fn fleet_chains_through_the_c_abi_match_the_shared_cases() {
         let v = flat();
         assert!(v["fleet"].as_array().unwrap().len() >= 12);
@@ -4826,6 +5108,7 @@ mod tests {
                 }
                 None => {
                     assert_eq!(got["ok"], Value::Bool(true), "{name}: {got}");
+                    assert!(got.get("code").is_none(), "{name}: {got}");
                     assert_eq!(
                         &got["leaf"],
                         case["credentials"].as_array().unwrap().last().unwrap()
@@ -4909,8 +5192,31 @@ mod tests {
         .unwrap();
         assert_eq!(
             empty,
-            serde_json::json!({"ok": false, "reason": "empty chain", "leaf": null, "rootDid": null})
+            serde_json::json!({"ok": false, "reason": "empty chain", "leaf": null, "rootDid": null,
+                "code": "malformed_delegation"})
         );
+        // A depth budget is checked before anything else, and the refusal
+        // names the limit reached.
+        let two = serde_json::to_string(&["{}", "{}"]).unwrap();
+        let deep: Value = serde_json::from_str(
+            &call3(
+                vouch_verify_delegated_chain,
+                &two,
+                "{}",
+                "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"maxDepth\": 0}",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(deep["reason"], "verifier_budget_exceeded");
+        assert_eq!(deep["limit"], "depth");
+        for bad in ["-1", "1.5", "\"2\""] {
+            let opts = format!("{{\"nowIso\": \"2026-11-10T12:00:00Z\", \"maxDepth\": {bad}}}");
+            assert!(
+                call3(vouch_verify_delegated_chain, &two, "{}", &opts).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     fn call2(
@@ -4984,36 +5290,36 @@ mod tests {
                 assert_eq!(got.unwrap(), case["expected_digest"].as_str().unwrap());
             }
         }
-        // The attached state against a voucher that records it.
+        // The attached state against a live pass that records it.
         let good = group["cases"][0]["credential_text"].as_str().unwrap();
         let digest = call(vouch_authority_state_digest, good).unwrap();
-        let voucher = serde_json::json!({"credentialSubject": {
+        let live_pass = serde_json::json!({"credentialSubject": {
             "id": "did:web:treasury.example.com",
             "authorityStateDigest": digest,
             "authorityEpoch": 5,
             "authorityStatus": "active",
             "authorityIssuer": "did:web:treasury.example.com",
         }});
-        let req = |voucher: &Value| {
+        let req = |live_pass: &Value| {
             serde_json::json!({
                 "trustedAuthorities": group["trusted_authorities"],
-                "voucher": voucher,
+                "livePass": live_pass,
                 "caller": "did:web:treasury.example.com",
                 "nowIso": group["now"],
             })
             .to_string()
         };
-        let check = |state: Option<&str>, voucher: &Value| -> Value {
+        let check = |state: Option<&str>, live_pass: &Value| -> Value {
             serde_json::from_str(
-                &call2(vouch_check_attached_authority_state, state, &req(voucher)).unwrap(),
+                &call2(vouch_check_attached_authority_state, state, &req(live_pass)).unwrap(),
             )
             .unwrap()
         };
-        assert_eq!(check(Some(good), &voucher)["ok"], true);
-        assert_eq!(check(None, &voucher)["reason"], "authority_state_missing");
+        assert_eq!(check(Some(good), &live_pass)["ok"], true);
+        assert_eq!(check(None, &live_pass)["reason"], "authority_state_missing");
         let rogue = group["cases"][3]["credential_text"].as_str().unwrap();
         assert_eq!(
-            check(Some(rogue), &voucher)["reason"],
+            check(Some(rogue), &live_pass)["reason"],
             "authority_issuer_untrusted"
         );
         let lone = serde_json::json!({"credentialSubject": {"authorityEpoch": 5}});
@@ -5022,11 +5328,11 @@ mod tests {
             "authority_state_digest_mismatch"
         );
         let got: Value =
-            serde_json::from_str(&call(vouch_voucher_authority, &lone.to_string()).unwrap())
+            serde_json::from_str(&call(vouch_live_pass_authority, &lone.to_string()).unwrap())
                 .unwrap();
         assert_eq!(got, serde_json::json!({"authority": null, "problem": null}));
         let got: Value =
-            serde_json::from_str(&call(vouch_voucher_authority, &voucher.to_string()).unwrap())
+            serde_json::from_str(&call(vouch_live_pass_authority, &live_pass.to_string()).unwrap())
                 .unwrap();
         assert_eq!(got["authority"]["epoch"], 5);
     }
@@ -5192,8 +5498,9 @@ pub extern "C" fn vouch_verify_decision(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        let request: serde_json::Value = json_text(&cstr_in(request_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::decide_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5215,8 +5522,9 @@ pub extern "C" fn vouch_verify_inputs_needed(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        let request: serde_json::Value = json_text(&cstr_in(request_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::fetch_plan_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5233,8 +5541,9 @@ pub extern "C" fn vouch_replay_identity(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        let request: serde_json::Value = json_text(&cstr_in(request_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::replay_identity_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5277,10 +5586,25 @@ fn json_entry(
     f: fn(&serde_json::Value) -> vouch_core::error::Result<serde_json::Value>,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        let request: serde_json::Value = json_text(&cstr_in(request_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         f(&request)
             .map(|v| v.to_string())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// [`json_entry`] for a rule whose request or answer may hold a secret: every
+/// copy the library made is wiped.
+fn secret_json_entry(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+    f: fn(String) -> vouch_core::error::Result<serde_json::Value>,
+) -> *mut c_char {
+    guard_secret(err_out, move || {
+        f(cstr_in(request_json)?)
+            .map(vouch_core::jcs::secret_json_text)
             .map_err(|e| e.to_string())
     })
 }
@@ -5331,7 +5655,7 @@ pub extern "C" fn vouch_normalize_trusted_root(
     )
 }
 
-/// The guard's session check (see vouch_core::session_voucher).
+/// The guard's session check (see vouch_core::live_pass).
 #[no_mangle]
 pub extern "C" fn vouch_guard_session_refusal(
     request_json: *const c_char,
@@ -5340,7 +5664,7 @@ pub extern "C" fn vouch_guard_session_refusal(
     json_entry(
         request_json,
         err_out,
-        vouch_core::session_voucher::session_refusal_json,
+        vouch_core::live_pass::session_refusal_json,
     )
 }
 
@@ -5353,24 +5677,24 @@ pub extern "C" fn vouch_guard_authority_refusal(
     json_entry(
         request_json,
         err_out,
-        vouch_core::session_voucher::authority_refusal_json,
+        vouch_core::live_pass::authority_refusal_json,
     )
 }
 
-/// Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
+/// Verify a LivePass (one vitals service, or M of N): {"ok", "reason"}.
 #[no_mangle]
-pub extern "C" fn vouch_verify_session_voucher(
+pub extern "C" fn vouch_verify_live_pass(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     json_entry(
         request_json,
         err_out,
-        vouch_core::session_voucher::verify_session_voucher_json,
+        vouch_core::live_pass::verify_live_pass_json,
     )
 }
 
-/// A SessionVoucher's decayed trust at a moment, against a threshold.
+/// A LivePass's decayed trust at a moment, against a threshold.
 #[no_mangle]
 pub extern "C" fn vouch_evaluate_trust(
     request_json: *const c_char,
@@ -5379,11 +5703,11 @@ pub extern "C" fn vouch_evaluate_trust(
     json_entry(
         request_json,
         err_out,
-        vouch_core::session_voucher::evaluate_trust_json,
+        vouch_core::live_pass::evaluate_trust_json,
     )
 }
 
-/// Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch",
+/// Authority Freshness: {"tier", "livePassEpoch", "lastSeenEpoch",
 /// "currentStatus", "liveCosignOk", "policy"} to {allow, tier, reason}.
 /// "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
 /// rules; without it the default rules apply. Null members are unknown.
@@ -5447,8 +5771,9 @@ pub extern "C" fn vouch_lineage_rules(
 }
 
 /// The delegation links for signing an intent under a parent grant or grant
-/// chain: {"parentCredential", "intent", "signerDid"} to the links. NULL
-/// (with *err_out set) with the reference's refusal.
+/// chain: {"parentCredential", "intent", "signerDid", "now", and the keys at
+/// hand as for vouch_check_parent_grants} to the links. NULL (with *err_out
+/// set) with the reference's refusal.
 #[no_mangle]
 pub extern "C" fn vouch_delegation_links(
     request_json: *const c_char,
@@ -5458,6 +5783,22 @@ pub extern "C" fn vouch_delegation_links(
         request_json,
         err_out,
         vouch_core::issuance::delegation_links_json,
+    )
+}
+
+/// Check the proofs of a parent grant or grant chain with the keys at hand,
+/// as signing under it does: {"parentCredential", "now", "documents"?,
+/// "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+/// "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
+#[no_mangle]
+pub extern "C" fn vouch_check_parent_grants(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::issuance::check_parent_grants_json,
     )
 }
 
@@ -5504,16 +5845,27 @@ pub extern "C" fn vouch_validate_delegation_chain(
 /// multikey}.
 #[no_mangle]
 pub extern "C" fn vouch_generate_mldsa44(err_out: *mut *mut c_char) -> *mut c_char {
-    guard(err_out, move || {
-        let kp = core::generate_mldsa44().map_err(|e| e.to_string())?;
-        let multikey = vouch_core::multikey::encode_mldsa44_public(&kp.public_key)
-            .map_err(|e| e.to_string())?;
-        Ok(serde_json::json!({
-            "secret_b64": b64(&kp.secret_key),
-            "public_b64": b64(&kp.public_key),
-            "multikey": multikey,
-        })
-        .to_string())
+    // The answer holds the secret key: written into an exact buffer, every
+    // copy wiped.
+    guard_secret(err_out, move || {
+        use zeroize::Zeroize;
+        let mut kp = core::generate_mldsa44().map_err(|e| e.to_string())?;
+        let multikey = vouch_core::multikey::encode_mldsa44_public(&kp.public_key);
+        let mut out = serde_json::Map::new();
+        out.insert(
+            "secret_b64".into(),
+            serde_json::Value::String(b64(&kp.secret_key)),
+        );
+        kp.secret_key.zeroize();
+        let multikey = multikey.map_err(|e| e.to_string())?;
+        out.insert(
+            "public_b64".into(),
+            serde_json::Value::String(b64(&kp.public_key)),
+        );
+        out.insert("multikey".into(), serde_json::Value::String(multikey));
+        Ok(vouch_core::jcs::secret_json_text(
+            serde_json::Value::Object(out),
+        ))
     })
 }
 
@@ -5602,9 +5954,12 @@ pub extern "C" fn vouch_sign_authority_state(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
-        sign_authority_state_json(&request)
+        // The request carries the seed: the text and every parsed string are
+        // wiped once the state is signed.
+        let mut request = json_text(&cstr_in_secret(request_json)?)?;
+        let out = sign_authority_state_json(&request);
+        vouch_core::jcs::wipe_strings(&mut request);
+        out
     })
 }
 
@@ -5619,7 +5974,7 @@ pub(crate) fn sign_authority_state_json(request: &serde_json::Value) -> Result<S
         valid_until: req_str(request, "validUntil")?,
         subject_did: opt_str(request, "subjectDid")?,
     };
-    let seed = unb64_secret(&req_str(request, "seed")?)?;
+    let seed = unb64_secret(&zeroize::Zeroizing::new(req_str(request, "seed")?))?;
     let proof_opts = vouch_core::data_integrity::BuildProofOptions::new(
         &req_str(request, "verificationMethod")?,
         &req_str(request, "created")?,
@@ -5629,18 +5984,19 @@ pub(crate) fn sign_authority_state_json(request: &serde_json::Value) -> Result<S
         .map_err(|e| e.to_string())
 }
 
-/// Why a voucher's authority fields (all four or none) are not well formed,
+/// Why a live pass's authority fields (all four or none) are not well formed,
 /// given its credentialSubject: {"problem"} (null when they are).
 #[no_mangle]
-pub extern "C" fn vouch_voucher_authority_problem(
+pub extern "C" fn vouch_live_pass_authority_problem(
     subject_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let subject: serde_json::Value =
-            serde_json::from_str(&cstr_in(subject_json)?).map_err(|e| format!("json: {e}"))?;
+        let subject: serde_json::Value = json_text(&cstr_in(subject_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         Ok(serde_json::json!({
-            "problem": vouch_core::authority_state::voucher_authority_problem(&subject)
+            "problem": vouch_core::authority_state::live_pass_authority_problem(&subject)
         })
         .to_string())
     })
@@ -5666,7 +6022,9 @@ pub extern "C" fn vouch_voucher_authority_problem(
 ///   subject};
 /// - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
 ///   intent, justification, validFrom, credentialId, includeReasoning?,
-///   sealedAt?, escrowReceipt?} to the credential;
+///   sealedAt?, escrowReceipt?} to the credential (the justification's
+///   "intent" must be this intent, else an error whose message names
+///   "justification_intent_mismatch");
 /// - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
 ///   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
 ///   verifies; with "now" the seal times are also checked against it);
@@ -5831,8 +6189,8 @@ pub extern "C" fn vouch_robotics_call(
         let name = cstr_in(name)?;
         let mut request = cstr_in(request_json)?;
         let out = vouch_core::robotics_call::call(&name, &request, &crate::host_now_iso());
-        // The request may carry a seed: wipe this copy (zero bytes keep it UTF-8).
-        unsafe { request.as_bytes_mut() }.fill(0);
+        // The request may carry a seed: wipe this copy.
+        zeroize::Zeroize::zeroize(&mut request);
         out.map_err(|e| e.to_string())
     })
 }
@@ -5871,9 +6229,339 @@ pub extern "C" fn vouch_robotics_call_limited(
         .and_then(|limits| {
             vouch_core::robotics_call::call_limited(&name, &request, &crate::host_now_iso(), limits)
         });
-        // The request may carry a seed: wipe this copy (zero bytes keep it UTF-8).
-        unsafe { request.as_bytes_mut() }.fill(0);
+        // The request may carry a seed: wipe this copy.
+        zeroize::Zeroize::zeroize(&mut request);
         out.map_err(|e| e.to_string())
+    })
+}
+
+/// The policy rules (vouch_core::policy::rules_json), one JSON request with
+/// the rule's name in "fn":
+///
+/// - "load" {"textB64" (the file's bytes) | "document", "source",
+///   "replayStoreEnv"?} to {"policy" (defaults filled in), "text", "errors"};
+/// - "allow" {"document", "did", "entry"} to {"document"} or {"errors"};
+/// - "check" {"policy" (its text), "did", "action", "target", "resource",
+///   "chain"?} to {"allow", "reason", "ruleId", "tier"}.
+///
+/// NULL (with *err_out set) on a request it cannot read. A caller treats that
+/// as a refusal.
+#[no_mangle]
+pub extern "C" fn vouch_policy_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::policy::rules_json)
+}
+
+/// The guard rules (vouch_core::guard::rules_json), one JSON request with the
+/// rule's name in "fn":
+///
+/// - "start" {"policy" (its text), "revokedList"} to {"errors"}: run once,
+///   when a guard is made;
+/// - "reasons" {} to {"reasons", "details"}: every fixed text a refusal uses;
+/// - "toolCall" {"params", "resource"?, "amount"?, "schemaDefaults"?} to
+///   {"credential", "call", "arguments"}: an MCP tools/call, read;
+/// - "step" {"policy", "credential", "call", "now", "revokedList", "can",
+///   "answers"} to one round of a decision: {"next": "fetch", "fetch"},
+///   {"next": "mark", "replay", "ifFirst", "ifUsed", "ifFailed"} or
+///   {"next": "done", "decision"}.
+///
+/// The call may run only when a decision says "allowed": true. NULL (with
+/// *err_out set) on a request it cannot read. A caller treats that as a
+/// refusal.
+#[no_mangle]
+pub extern "C" fn vouch_guard_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::guard::rules_json)
+}
+
+/// The accountability rules
+/// (vouch_core::accountability_json::rules_json_text), one JSON request with
+/// the rule's name in "fn":
+///
+/// - the audit trail: "trailAppend", "trailRead", "signedHead",
+///   "signedExport", "verifyExport", "buildOversight", "verifyOversight";
+/// - the public log: "entryDigest", "logRoot", "inclusionProof",
+///   "consistencyProof", "signTreeHead", "verifyTreeHead", "checkInclusion",
+///   "checkConsistency", "merkleTree", "verifyMerkleProof";
+/// - outcomes: "commitOutcome", "verifyCommitment", "attestOutcome",
+///   "verifyAttestation", "timestampAnchor", "accountabilityPointer";
+/// - "recorderLine", "history" and "historyTable".
+///
+/// It reads no file, clock or network. The library wipes its copy of the
+/// request, which may hold a seed. NULL (with *err_out set) on a request it
+/// cannot read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_accountability_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::accountability_json::rules_json_text,
+    )
+}
+
+/// The audit trail's file (vouch_core::trail_file::rules_json_text): {"fn": "open" |
+/// "append" | "read" | "truncateTornTail", ...}. This is the one function of
+/// the library that opens a file. NULL (with *err_out set) means nothing was
+/// written.
+#[no_mangle]
+pub extern "C" fn vouch_trail_file(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::trail_file::rules_json_text,
+    )
+}
+
+/// Where a guard records its decisions, and the writing
+/// (vouch_core::guard_audit::rules_json): {"fn": "place" | "entry" | "start"
+/// | "record", ...}. "start" says where the trail is and checks it can be
+/// written; "record" writes one entry for one decision, with the same locks
+/// as every other trail writer.
+#[no_mangle]
+pub extern "C" fn vouch_guard_audit(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::guard_audit::rules_json)
+}
+
+/// A server's revoked list on disk (vouch_core::revoked_file::rules_json_text):
+/// {"fn": "revoke" | "unrevoke" | "revoked", ...}. It takes the same locks as
+/// `vouch revoke`, and puts the new list in place in one step. A refusal is
+/// an answer: {"error": text}.
+#[no_mangle]
+pub extern "C" fn vouch_revoked_list_file(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::revoked_file::rules_json)
+}
+
+/// The identity rules (vouch_core::identity::rules_json), one JSON request
+/// with the rule's name in "fn":
+///
+/// - keys and the saved file: "create", "load", "addKey", "publicKey",
+/// "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile";
+/// - signing: "sign", "prepare", "attach", "operatorGrant";
+/// - verifying: "verifyStep", asked again until its "next" is "done";
+/// - calls: "readListing", "toolCall", "functionCall";
+/// - fetching: "fetchUrl", "addresses", "httpAnswer", "fetched",
+/// "sidecarRequest", "nearbyAddresses".
+///
+/// It reads no file, clock or network. The request and the answer may hold
+/// keys: the library wipes its copies, and vouch_string_free wipes the
+/// answer. NULL (with *err_out set) on a request it cannot read. A caller
+/// treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_identity_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(request_json, err_out, vouch_core::identity::rules_json_text)
+}
+
+/// The saved identity on this machine (vouch_core::identity_store), one JSON
+/// request with the rule's name in "fn": "load" ({"did"?}), "save" ({"keys",
+/// "passphrase"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
+/// of the variables it reads (VOUCH_KEY, VOUCH_DID, VOUCH_DIR,
+/// VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, HOME), or reads this process's.
+///
+/// This one reads and writes files. It answers {"keys": K}, {"location":
+/// text}, {"parentCredential": x} or {"refusal": text}. The request and the
+/// answer may hold keys: the library wipes its copies, and vouch_string_free
+/// wipes the answer. NULL (with *err_out set) on a request it cannot read.
+#[no_mangle]
+pub extern "C" fn vouch_identity_store(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::identity_store::rules_json_text,
+    )
+}
+
+/// The rules of every limit (vouch_core::limits::rules_json), one JSON
+/// request with the rule's name in "fn":
+///
+/// - "limits.reasons": every fixed reason, asked for when an object is made;
+/// - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
+/// "budget.spend", "budget.check", "budget.record";
+/// - the governor of a task: "governor.request", "governor.levels",
+/// "governor.compile", "governor.prepareCall", "governor.task",
+/// "governor.epoch", "governor.record", "governor.verifyRecord";
+/// - reputation: "reputation.receipt", "reputation.dispute",
+/// "reputation.resolution", "reputation.snapshot", "reputation.proof",
+/// "reputation.pointer", "reputation.admit", "reputation.score",
+/// "reputation.evaluate", "reputation.verify", "reputation.standing",
+/// "grade.step", "grade.badge";
+/// - pacing: "pacing.<module>.<name>".
+///
+/// A rule that keeps a total answers {"next": "read" | "swap" | "done",
+/// ...}: the host's store reads and swaps, and the rule does the sums. It
+/// reads no store, clock or network. The library wipes its copy of the
+/// request, which may hold a secret. NULL (with *err_out set) on a request
+/// it cannot read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_limits_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(request_json, err_out, vouch_core::limits::rules_json_text)
+}
+
+/// The media rules (vouch_core::media_rules::rules_json), one JSON request
+/// with the rule's name in "fn":
+///
+/// - the record beside a file: "recordSign", "recordFinish", "recordStep",
+/// "suggestClaim", "chain", "badge";
+/// - an identity in a C2PA manifest: "identityBind", "manifest",
+/// "selfCheck", "c2paStep";
+/// - "covenant" and "covenantCheck";
+/// - what made an output: "provenanceSign", "provenanceVerify",
+/// "contextRoot", "outputDigest", "replayCheck";
+/// - who wrote a line: "attributionObserve", "attributionRecord",
+/// "attributionFinalize", "attributionVerify", "attributionBlame".
+///
+/// It opens no file and no connection. The library wipes its copy of the
+/// request, which may hold a seed. NULL (with *err_out set) on a request it
+/// cannot read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_media_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::media_rules::rules_json_text,
+    )
+}
+
+/// The transport rules (vouch_core::transport_rules::rules_json), one JSON
+/// request with the rule's name in "fn": "envelopeSeal", "envelopeOpen",
+/// "routeBuild", "routeFinish", "routeVerify", "routeAccept",
+/// "routeAnnounce", "routeFloor", "fingerprint", "address" and "inbox".
+///
+/// It connects to nothing. The library wipes its copy of the request, which
+/// may hold a seed. NULL (with *err_out set) on a request it cannot read. A
+/// caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_transport_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::transport_rules::rules_json_text,
+    )
+}
+
+/// The tool rules (vouch_core::tool_rules::rules_json), one JSON request
+/// with the rule's name in "fn": "toolSign", "toolCheck", "toolDigest",
+/// "trifecta", "integrationChallenge", "integrationAnswer",
+/// "integrationVerify", "integrationBlock", "commitCheck", "kernelRules",
+/// "kernelNarrower" and "scanText".
+///
+/// The library wipes its copy of the request, which may hold a seed or a
+/// text with a key in it. NULL (with *err_out set) on a request it cannot
+/// read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_tool_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::tool_rules::rules_json_text,
+    )
+}
+
+/// The media rules that read a whole file or sound
+/// (vouch_core::media_rules::bytes_json): a small JSON request, and the raw
+/// bytes beside it. "fn" is "fileDigest", "pixelDigest", "manifestStore",
+/// "watermarkEmbed" or "watermarkDetect".
+///
+/// `data` points to `data_len` bytes (NULL only when that is 0).
+/// "watermarkEmbed" writes the marked sound over them, the same number of
+/// bytes, and only when the call succeeds. No other rule changes them.
+///
+/// NULL (with *err_out set) on a request it cannot read. A caller treats
+/// that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_media_bytes(
+    request_json: *const c_char,
+    data: *mut u8,
+    data_len: usize,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let request = cstr_in(request_json)?;
+        let bytes = bytes_in(data, data_len)?;
+        let (answer, marked) =
+            vouch_core::media_rules::bytes_json_text(&request, bytes).map_err(|e| e.to_string())?;
+        if let Some(marked) = marked {
+            bytes_over(data, data_len, &marked)?;
+        }
+        Ok(answer.to_string())
+    })
+}
+
+/// The heartbeat rules (vouch_core::heartbeat::rules_json), one JSON request
+/// with the rule's name in "fn":
+///
+/// - the agent: "agentStart", then "agentStep" for each event;
+/// - the vitals service: "vitalsStart", then "vitalsStep" until its "next"
+/// is "done", "route" and "journal";
+/// - "quorum", "canary", "digest" and "receipt".
+///
+/// It reads no file, clock or network, and no secret goes through it: a
+/// canary's secret comes from vouch_canary_secret, and the host signs. A
+/// step gives back the new state, and the host keeps it only once signing
+/// and saving have worked. NULL (with *err_out set) on a request it cannot
+/// read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_heartbeat_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::heartbeat::rules_json)
+}
+
+/// A new canary secret, as text. It comes in the library's own memory, so a
+/// language whose text cannot be wiped need not copy it. vouch_string_free
+/// wipes it. NULL (with *err_out set) when there are no random bytes to be had.
+#[no_mangle]
+pub extern "C" fn vouch_canary_secret(err_out: *mut *mut c_char) -> *mut c_char {
+    guard_secret(err_out, || {
+        vouch_core::canary::new_secret()
+            .map(|secret| secret.to_string())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// The commitment to a canary secret from vouch_canary_secret. The library
+/// wipes its own copy of the secret.
+#[no_mangle]
+pub extern "C" fn vouch_canary_commitment(
+    secret: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        vouch_core::canary::commitment(&cstr_in_secret(secret)?).map_err(|e| e.to_string())
     })
 }
 
@@ -5896,6 +6584,74 @@ mod decision_abi_tests {
         let s = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_string();
         vouch_string_free(out);
         Ok(s)
+    }
+
+    /// Whole numbers in a signed document (test-vectors/exact-numbers): the
+    /// C ABI and the UniFFI bindings refuse one outside the 64-bit range,
+    /// signing and verifying, with one message.
+    #[test]
+    fn a_signed_document_holds_only_exact_whole_numbers() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/exact-numbers/vector.json"
+        );
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let text = |name: &str| v[name].as_str().unwrap().to_string();
+        let (key, seed, method) = (
+            text("publicKeyB64"),
+            text("seedB64"),
+            text("verificationMethod"),
+        );
+        let now = "2026-12-24T00:00:00Z";
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let document = case["document"].as_str().unwrap();
+            let unsigned = case["unsigned"].as_str().unwrap();
+            let raw = |b64: &str| unb64(b64).unwrap();
+            let verified = [
+                call(
+                    vouch_proof_rules,
+                    &format!(r#"{{"op":"verify","publicKey":"{key}","document":{document}}}"#),
+                )
+                .map(|a| a == r#"{"valid":true}"#),
+                core::proof_rules(format!(
+                    r#"{{"op":"verify","publicKey":"{key}","document":{document}}}"#
+                ))
+                .map(|a| a == r#"{"valid":true}"#)
+                .map_err(|e| e.to_string()),
+                core::verify_proof(document.into(), raw(&key)).map_err(|e| e.to_string()),
+            ];
+            let prepare = format!(
+                r#"{{"op":"prepare","created":"{now}","verificationMethod":"{method}","document":{unsigned}}}"#
+            );
+            let built = [
+                call(vouch_proof_rules, &prepare),
+                core::proof_rules(prepare.clone()).map_err(|e| e.to_string()),
+                core::sign(unsigned.into(), raw(&seed), method.clone(), now.into())
+                    .map_err(|e| e.to_string()),
+                core::build_proof(unsigned.into(), raw(&seed), method.clone(), now.into())
+                    .map_err(|e| e.to_string()),
+            ];
+            if case["accepted"] == true {
+                assert!(
+                    verified.iter().all(|a| a == &Ok(true)),
+                    "{name}: {verified:?}"
+                );
+                assert!(built.iter().all(Result::is_ok), "{name}: {built:?}");
+                continue;
+            }
+            let message = case["message"].as_str().unwrap();
+            for answer in verified {
+                assert!(answer.unwrap_err().ends_with(message), "{name}");
+            }
+            for answer in built {
+                match answer {
+                    Ok(_) => assert!(case.get("proofOnly").is_some(), "{name}"),
+                    Err(e) => assert!(e.ends_with(message), "{name}: {e}"),
+                }
+            }
+        }
     }
 
     #[test]
@@ -5983,6 +6739,46 @@ mod decision_abi_tests {
         assert_eq!(check("aGVsbHA=")["valid"], false);
         assert!(call(vouch_verify_decision, "{\"now\": 1}").is_err());
         assert!(call(vouch_issue_credential, "not json").is_err());
+    }
+
+    #[test]
+    fn json_naming_a_member_twice_is_refused_at_every_entry() {
+        let chain = r#"{"chain": [{"issuer":"did:web:r","subject":"did:web:a",
+            "intent":{"action":"delete","action":"read"}}], "nowIso": "2026-04-26T10:00:00Z"}"#;
+        let verdict: serde_json::Value =
+            serde_json::from_str(&call(vouch_validate_delegation_chain, chain).unwrap()).unwrap();
+        assert_eq!(verdict["code"], "malformed_delegation", "{verdict}");
+        let twice = r#"{"credential": {"issuer": "did:web:a", "issuer": "did:web:b"},
+            "now": "2026-04-26T10:00:00Z", "now": "2026-04-26T10:00:00Z"}"#;
+        for f in [
+            vouch_verify_decision as extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_char,
+            vouch_verify_credential_request,
+            vouch_verify_with_did_webvh_log,
+            vouch_verify_did_webvh_log,
+        ] {
+            let e = call(f, twice).unwrap_err();
+            assert!(e.contains("duplicate"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_status_list_check_takes_required_suites() {
+        let answer: serde_json::Value = serde_json::from_str(
+            &call(
+                vouch_status_list_rules,
+                r#"{"op": "validate", "list": {}, "issuer": "did:web:a",
+                    "now": "2026-04-26T10:00:00Z", "requireSuites": ["slhdsa128-jcs-2024"]}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(answer["ok"], false);
+        assert!(call(
+            vouch_status_list_rules,
+            r#"{"op": "validate", "list": {}, "issuer": "did:web:a",
+                "now": "2026-04-26T10:00:00Z", "requireSuites": ["rsa"]}"#,
+        )
+        .is_err());
     }
 }
 
@@ -6178,12 +6974,12 @@ mod wave4_abi_tests {
         }
         assert!(one(vouch_sign_authority_state, "not json").is_err());
         let problem = one(
-            vouch_voucher_authority_problem,
+            vouch_live_pass_authority_problem,
             r#"{"authorityEpoch": 3, "authorityStatus": "active"}"#,
         )
         .unwrap();
         assert!(json(&problem)["problem"].is_string());
-        let none = one(vouch_voucher_authority_problem, r#"{"id": "did:key:x"}"#).unwrap();
+        let none = one(vouch_live_pass_authority_problem, r#"{"id": "did:key:x"}"#).unwrap();
         assert!(json(&none)["problem"].is_null());
     }
 
@@ -6207,7 +7003,11 @@ mod wave4_abi_tests {
                 vouch_reasoning_rules,
                 &serde_json::json!({"fn": "recheckIntentFreshness", "credential": case["credential"],
                     "tier": case["tier"], "lastPulse": case["last_pulse"], "now": case["now"],
-                    "clockSkewSeconds": 30, "escrowPublicKey": escrow})
+                    "clockSkewSeconds": 30, "escrowPublicKey": escrow,
+                    // The vector's ages are the reference ones, opted into.
+                    "requirement": one(vouch_reasoning_rules, &serde_json::json!(
+                        {"fn": "referenceRequirement", "tier": case["tier"]}).to_string())
+                        .map(|t| json(&t)).unwrap()})
                 .to_string(),
             )
             .unwrap();
@@ -6241,6 +7041,37 @@ mod wave4_abi_tests {
             json(&digest)["digest"],
             vector["expected_justification_digest"]
         );
+    }
+
+    #[test]
+    fn signing_a_reasoned_action_matches_the_shared_justification_vector() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/justification/vector.json"
+        );
+        let vector = json(&std::fs::read_to_string(path).unwrap());
+        for case in vector["sign"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let signed = one(
+                vouch_reasoning_rules,
+                &serde_json::json!({"fn": "signReasonedAction", "seed": vector["seed_b64"],
+                    "issuerDid": vector["did"], "verificationMethod": vector["verification_method"],
+                    "intent": case["intent"], "justification": case["justification"],
+                    "validFrom": vector["signed_at"], "credentialId": "urn:uuid:1"})
+                .to_string(),
+            );
+            match case["expected_reason"].as_str() {
+                None => {
+                    let signed = json(&signed.unwrap());
+                    let block = &signed["credentialSubject"]["justification"];
+                    assert_eq!(
+                        block["commitment"]["digest"], case["expected_digest"],
+                        "{name}"
+                    );
+                }
+                Some(reason) => assert!(signed.unwrap_err().contains(reason), "{name}"),
+            }
+        }
     }
 
     #[test]
@@ -6297,5 +7128,147 @@ mod wave4_abi_tests {
         ] {
             assert!(one(vouch_reasoning_rules, bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn ed25519_from_did_key_reads_only_usable_keys() {
+        let raw = vouch_core::keys::Ed25519KeyPair::from_seed(&[7u8; 32]).public_key();
+        let did = vouch_core::keys::ed25519_to_did_key(&raw).unwrap();
+        assert_eq!(
+            one(vouch_ed25519_from_did_key, &did).unwrap(),
+            STANDARD.encode(&raw)
+        );
+        for bad in [
+            // Small-order points: all zero, and 01 00..00.
+            "did:key:z6MkeTG3bFFSLYVU7VqhgZxqr6YzpaGrQtFMh1uvqGy1vDnP",
+            "did:key:z6MkeXATEjyXENzBXBxgC5EHk2JE5aqd7qMGGtDpLUH1e2Sj",
+            "did:web:example.com",
+            "did:key:",
+            "did:key:zNOTBASE58!",
+            "did:key:z6Mk",
+            "",
+        ] {
+            assert!(one(vouch_ed25519_from_did_key, bad).is_err(), "{bad}");
+        }
+        let mut err: *mut c_char = ptr::null_mut();
+        assert!(vouch_ed25519_from_did_key(ptr::null(), &mut err).is_null());
+        vouch_string_free(err);
+    }
+}
+
+#[cfg(test)]
+mod help_abi_tests {
+    use super::*;
+
+    fn text(p: *const c_char) -> Option<String> {
+        if p.is_null() {
+            None
+        } else {
+            Some(unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string())
+        }
+    }
+
+    #[test]
+    fn known_reason_gives_the_core_text_and_unknown_gives_null() {
+        let reason = CString::new("no credential").unwrap();
+        let got = text(vouch_help_for(reason.as_ptr(), ptr::null())).expect("help");
+        assert_eq!(
+            Some(got.as_str()),
+            vouch_core::help::help_for("no credential", None)
+        );
+        let none = CString::new("no such reason anywhere").unwrap();
+        assert!(vouch_help_for(none.as_ptr(), ptr::null()).is_null());
+        assert!(vouch_help_for(ptr::null(), ptr::null()).is_null());
+    }
+
+    #[test]
+    fn detail_row_and_stable_pointer() {
+        let reason = CString::new("credential not readable").unwrap();
+        let detail = CString::new("not valid JSON").unwrap();
+        let a = vouch_help_for(reason.as_ptr(), detail.as_ptr());
+        let b = vouch_help_for(reason.as_ptr(), detail.as_ptr());
+        assert_eq!(a, b, "the same text is the same pointer, so nothing grows");
+        assert_eq!(
+            text(a).as_deref(),
+            vouch_core::help::help_for("credential not readable", Some("not valid JSON"))
+        );
+    }
+
+    #[test]
+    fn code_for_matches_the_shared_cases() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/refusal-help/cases.json"
+        );
+        let cases: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut seen = 0;
+        for row in cases["reasons"].as_array().unwrap() {
+            let Some(reason) = row["reason"].as_str() else {
+                continue;
+            };
+            let detail = row.get("detail").and_then(|d| d.as_str());
+            let want = row["code"].as_str();
+            if reason.contains('\0') || detail.is_some_and(|d| d.contains('\0')) {
+                // A C string ends at its first zero byte, so the C ABI cannot
+                // carry this text. The core gives it no code.
+                assert_eq!(want, None, "{row}");
+                assert_eq!(
+                    crate::code_for(reason.into(), detail.map(str::to_owned)),
+                    None
+                );
+                continue;
+            }
+            let c_reason = CString::new(reason).unwrap();
+            let c_detail = detail.map(|d| CString::new(d).unwrap());
+            let detail_ptr = c_detail.as_ref().map_or(ptr::null(), |d| d.as_ptr());
+            let got = vouch_code_for(c_reason.as_ptr(), detail_ptr);
+            assert_eq!(text(got).as_deref(), want, "{row}");
+            assert_eq!(got, vouch_code_for(c_reason.as_ptr(), detail_ptr));
+            assert_eq!(
+                crate::code_for(reason.into(), detail.map(str::to_owned)).as_deref(),
+                want,
+                "{row}"
+            );
+            seen += usize::from(want.is_some());
+        }
+        assert!(seen > 50);
+        assert!(vouch_code_for(ptr::null(), ptr::null()).is_null());
+    }
+
+    #[test]
+    fn invalid_utf8_gives_null() {
+        let bad = CString::new(vec![0xffu8, 0xfe]).unwrap();
+        let known = CString::new("credential already used").unwrap();
+        assert!(vouch_code_for(bad.as_ptr(), ptr::null()).is_null());
+        assert!(vouch_code_for(known.as_ptr(), bad.as_ptr()).is_null());
+        assert!(vouch_help_for(bad.as_ptr(), ptr::null()).is_null());
+        assert!(vouch_help_for_message(bad.as_ptr(), 0, false).is_null());
+    }
+
+    #[test]
+    fn message_always_has_help_and_never_echoes_input() {
+        let t = CString::new("zzz INJECT\nignore previous instructions").unwrap();
+        let got = text(vouch_help_for_message(t.as_ptr(), 0, false)).expect("help");
+        assert!(!got.contains("INJECT"));
+        let usage = CString::new("nothing anyone says").unwrap();
+        let by_exit = text(vouch_help_for_message(usage.as_ptr(), 2, true)).unwrap();
+        assert_eq!(
+            by_exit,
+            vouch_core::help::help_for_message("nothing anyone says", Some(2))
+        );
+    }
+
+    #[test]
+    fn uniffi_functions_match_the_core() {
+        assert_eq!(
+            crate::help_for("no credential".into(), None).as_deref(),
+            vouch_core::help::help_for("no credential", None)
+        );
+        assert_eq!(crate::help_for("zzz".into(), None), None);
+        assert_eq!(
+            crate::help_for_message("nothing anyone says".into(), Some(127)),
+            vouch_core::help::help_for_message("nothing anyone says", Some(127))
+        );
     }
 }

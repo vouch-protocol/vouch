@@ -68,8 +68,19 @@ fn now_or_host(now_iso: Option<String>) -> String {
     now_iso.unwrap_or_else(host_now_iso)
 }
 
+/// JSON text from the caller, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, JsError> {
-    serde_json::from_str(s).map_err(|e| JsError::new(&format!("json: {e}")))
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| JsError::new(&format!("json: {e}")))
+}
+
+/// A credential's JSON text, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), so the verifier and
+/// whoever reads the credential after it see the same values.
+fn parse_credential(s: &str) -> Result<Value, JsError> {
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| JsError::new(&format!("json: {e}")))
 }
 fn jerr<E: std::fmt::Display>(e: E) -> JsError {
     JsError::new(&e.to_string())
@@ -112,13 +123,43 @@ fn bool_arg(v: &JsValue, name: &str) -> Result<bool, JsError> {
 }
 
 // --------------------------------------------------------------------------
+// Refusal help
+// --------------------------------------------------------------------------
+
+/// Help for a refusal reason (and its detail): one or two plain sentences on
+/// what to do next. Returns undefined when the table has none. Fixed text.
+#[wasm_bindgen(js_name = helpFor)]
+pub fn help_for(reason: &str, detail: Option<String>) -> Option<String> {
+    vouch_core::help::help_for(reason, detail.as_deref()).map(str::to_owned)
+}
+
+/// Help for an error a command or server prints, by its text and, when known,
+/// its exit code. Always returns help.
+#[wasm_bindgen(js_name = helpForMessage)]
+pub fn help_for_message(text: &str, exit_code: Option<i32>) -> String {
+    vouch_core::help::help_for_message(text, exit_code).to_owned()
+}
+
+/// The fixed code for a refusal reason (and its detail), such as
+/// "scope_exceeds_parent" or "nonce_replay": one word, spelled the same in
+/// every language. Returns undefined when the refusal has none.
+#[wasm_bindgen(js_name = codeFor)]
+pub fn code_for(reason: &str, detail: Option<String>) -> Option<String> {
+    vouch_core::help::code_for(reason, detail.as_deref()).map(str::to_owned)
+}
+
+// --------------------------------------------------------------------------
 // JCS
 // --------------------------------------------------------------------------
 
 /// RFC 8785 canonicalization of a JSON string.
 #[wasm_bindgen]
 pub fn canonicalize(json_str: &str) -> Result<String, JsError> {
-    Ok(vouch_core::jcs::canonicalize_to_string(&parse(json_str)?))
+    // JCS reads any JSON number (an integer past 64 bits as its nearest
+    // double), so canonicalization keeps the plain reader.
+    let value: Value =
+        serde_json::from_str(json_str).map_err(|e| JsError::new(&format!("json: {e}")))?;
+    Ok(vouch_core::jcs::canonicalize_to_string(&value))
 }
 
 // --------------------------------------------------------------------------
@@ -191,8 +232,9 @@ pub fn build_proof(
     created: &str,
 ) -> Result<String, JsError> {
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    let proof = data_integrity::build_proof(&parse(credential_json)?, &b64d(seed_b64)?, &opts)
-        .map_err(jerr)?;
+    let proof =
+        data_integrity::build_proof(&parse_credential(credential_json)?, &b64d(seed_b64)?, &opts)
+            .map_err(jerr)?;
     Ok(proof.to_string())
 }
 
@@ -204,14 +246,15 @@ pub fn sign(
     created: &str,
 ) -> Result<String, JsError> {
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    let signed =
-        data_integrity::sign(&parse(credential_json)?, &b64d(seed_b64)?, &opts).map_err(jerr)?;
+    let signed = data_integrity::sign(&parse_credential(credential_json)?, &b64d(seed_b64)?, &opts)
+        .map_err(jerr)?;
     Ok(signed.to_string())
 }
 
 #[wasm_bindgen(js_name = verifyProof)]
 pub fn verify_proof(credential_json: &str, public_b64: &str) -> Result<bool, JsError> {
-    data_integrity::verify_proof(&parse(credential_json)?, &b64d(public_b64)?).map_err(jerr)
+    data_integrity::verify_proof(&parse_credential(credential_json)?, &b64d(public_b64)?)
+        .map_err(jerr)
 }
 
 // --------------------------------------------------------------------------
@@ -262,7 +305,7 @@ fn verify_keys_verdict(
         ..Default::default()
     };
     let (r, reason) = credentials::verify_with_keys(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(public_b64)?,
         ml.as_deref(),
         now_iso,
@@ -316,8 +359,11 @@ pub fn verify_with_roots(
     clock_skew_seconds: JsValue,
     trusted_roots_json: &str,
 ) -> Result<String, JsError> {
-    let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
-        .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    let roots: Vec<String> =
+        vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json)
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
     verify_verdict(
         credential_json,
         public_b64,
@@ -349,8 +395,11 @@ pub fn verify_with_keys(
     require_post_quantum: JsValue,
     slhdsa128_public_b64: Option<String>,
 ) -> Result<String, JsError> {
-    let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
-        .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    let roots: Vec<String> =
+        vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json)
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
     verify_keys_verdict(
         credential_json,
         ed25519_public_b64,
@@ -399,6 +448,18 @@ pub fn parse_did_webvh(did: &str) -> String {
 #[wasm_bindgen(js_name = verifyDidWebvhLog)]
 pub fn verify_did_webvh_log(request_json: &str) -> Result<String, JsError> {
     vouch_core::did_webvh::verify_log_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// Create a new did:webvh DID for an Ed25519 key, with its log.
+/// request_json is {"seed" (base64, 32 bytes), "domain", "path" (null, a
+/// text or a list of texts), "now"}. Returns a JSON string {"did", "log",
+/// "url"}, or {"error": {"code", "text"}} when the domain or path breaks a
+/// did:webvh rule. Throws on a malformed request.
+#[wasm_bindgen(js_name = createDidWebvhLog)]
+pub fn create_did_webvh_log(request_json: &str) -> Result<String, JsError> {
+    vouch_core::did_webvh::create_log_json_text(request_json.to_string())
         .map(|v| v.to_string())
         .map_err(jerr)
 }
@@ -597,7 +658,7 @@ pub fn sign_dual(
     let ml = pq::MlDsa44KeyPair::from_bytes(&b64d(mldsa_secret_b64)?, &b64d(mldsa_public_b64)?)
         .map_err(jerr)?;
     let signed = hybrid::sign_dual(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(ed25519_seed_b64)?,
         &ml,
         ed25519_vm,
@@ -615,7 +676,7 @@ pub fn verify_dual(
     mldsa_public_b64: &str,
 ) -> Result<bool, JsError> {
     hybrid::verify_dual(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(ed25519_public_b64)?,
         &b64d(mldsa_public_b64)?,
     )
@@ -636,7 +697,7 @@ pub fn verify_proof_set(
     let ml = mldsa_public_b64.as_deref().map(b64d).transpose()?;
     let slh = slhdsa_public_b64.as_deref().map(b64d).transpose()?;
     hybrid::verify_set(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(ed25519_public_b64)?,
         ml.as_deref(),
         slh.as_deref(),
@@ -738,7 +799,7 @@ pub fn check_credential_status(
         None => None,
     };
     let r = status_list::check_credential_status(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         lists,
         ed.as_deref(),
         ml.as_deref(),
@@ -822,7 +883,7 @@ pub fn verify_authority_state(
 ) -> Result<String, JsError> {
     authority_state::check_epoch_literal(credential_json).map_err(jerr)?;
     let r = authority_state::verify(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(public_b64)?,
         now_iso,
         skew_arg(&clock_skew_seconds)?,
@@ -838,7 +899,8 @@ pub fn verify_authority_state(
 #[wasm_bindgen(js_name = readAuthorityEpoch)]
 pub fn read_authority_epoch(credential_json: &str) -> Result<f64, JsError> {
     authority_state::check_epoch_literal(credential_json).map_err(jerr)?;
-    let epoch = authority_state::read_authority_epoch(&parse(credential_json)?).map_err(jerr)?;
+    let epoch =
+        authority_state::read_authority_epoch(&parse_credential(credential_json)?).map_err(jerr)?;
     // 0..2^53-1, so the conversion to a JavaScript number is exact.
     Ok(epoch as f64)
 }
@@ -846,7 +908,7 @@ pub fn read_authority_epoch(credential_json: &str) -> Result<f64, JsError> {
 /// Read credentialSubject.status without verifying the proof.
 #[wasm_bindgen(js_name = readAuthorityStatus)]
 pub fn read_authority_status(credential_json: &str) -> Result<String, JsError> {
-    authority_state::read_authority_status(&parse(credential_json)?).map_err(jerr)
+    authority_state::read_authority_status(&parse_credential(credential_json)?).map_err(jerr)
 }
 
 /// Evaluate the Authority Freshness gate for an action. Pass null/undefined for
@@ -855,22 +917,22 @@ pub fn read_authority_status(credential_json: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = evaluateAuthorityFreshness)]
 pub fn evaluate_authority_freshness(
     tier: &str,
-    voucher_epoch: Option<f64>,
+    live_pass_epoch: Option<f64>,
     last_seen_epoch: Option<f64>,
     current_status: Option<String>,
     live_cosign_ok: Option<bool>,
 ) -> Result<String, JsError> {
     // An epoch that is not a whole number from 0 to 2^53-1 is refused, never
     // truncated or wrapped into a different number.
-    let voucher_epoch = voucher_epoch
-        .map(|e| epoch_arg(e, "voucherEpoch"))
+    let live_pass_epoch = live_pass_epoch
+        .map(|e| epoch_arg(e, "livePassEpoch"))
         .transpose()?;
     let last_seen_epoch = last_seen_epoch
         .map(|e| epoch_arg(e, "lastSeenEpoch"))
         .transpose()?;
     let verdict = authority_state::evaluate_authority_freshness(
         tier,
-        voucher_epoch,
+        live_pass_epoch,
         last_seen_epoch,
         current_status.as_deref(),
         live_cosign_ok,
@@ -922,40 +984,40 @@ pub fn verify_authority_state_bound(
 
 /// The content digest of an AuthorityState ("u" + base64url_nopad(0x12 0x20 ||
 /// SHA-256(JCS(credential without proof)))), what a heartbeat signs as
-/// authorityStateDigest and a SessionVoucher records. Text with a key named
+/// authorityStateDigest and a LivePass records. Text with a key named
 /// twice is refused with an error.
 #[wasm_bindgen(js_name = authorityStateDigest)]
 pub fn authority_state_digest(credential_json: &str) -> Result<String, JsError> {
     authority_state::authority_state_digest_text(credential_json).map_err(jerr)
 }
 
-/// Why a voucher's authority fields (authorityStateDigest, authorityEpoch,
+/// Why a live pass's authority fields (authorityStateDigest, authorityEpoch,
 /// authorityStatus, authorityIssuer: all four or none) are not well formed,
 /// given its credentialSubject, or null. A lone authorityEpoch is no problem
 /// and counts as no authority.
-#[wasm_bindgen(js_name = voucherAuthorityProblem)]
-pub fn voucher_authority_problem(subject_json: &str) -> Result<Option<String>, JsError> {
-    Ok(authority_state::voucher_authority_problem(&parse(
+#[wasm_bindgen(js_name = livePassAuthorityProblem)]
+pub fn live_pass_authority_problem(subject_json: &str) -> Result<Option<String>, JsError> {
+    Ok(authority_state::live_pass_authority_problem(&parse(
         subject_json,
     )?))
 }
 
-/// A voucher's authority record {digest, epoch, status, issuer}, or null when
+/// A live pass's authority record {digest, epoch, status, issuer}, or null when
 /// it carries none (a lone authorityEpoch counts as none).
-#[wasm_bindgen(js_name = voucherAuthority)]
-pub fn voucher_authority(voucher_json: &str) -> Result<String, JsError> {
-    Ok(authority_state::voucher_authority_json(&parse(voucher_json)?).to_string())
+#[wasm_bindgen(js_name = livePassAuthority)]
+pub fn live_pass_authority(live_pass_json: &str) -> Result<String, JsError> {
+    Ok(authority_state::live_pass_authority_json(&parse(live_pass_json)?).to_string())
 }
 
 /// Check the AuthorityState attached to a call (text, or null) against the
-/// trusted authorities and the call's voucher (or null): {ok, reason,
+/// trusted authorities and the call's live pass (or null): {ok, reason,
 /// passport}. Reasons: authority_state_missing, authority_issuer_untrusted,
 /// authority_state_digest_mismatch.
 #[wasm_bindgen(js_name = checkAttachedAuthorityState)]
 pub fn check_attached_authority_state(
     state_json: Option<String>,
     trusted_json: &str,
-    voucher_json: Option<String>,
+    live_pass_json: Option<String>,
     caller: Option<String>,
     now_iso: &str,
     clock_skew_seconds: JsValue,
@@ -963,11 +1025,11 @@ pub fn check_attached_authority_state(
     let skew = skew_arg(&clock_skew_seconds)?;
     let trusted =
         authority_state::trusted_authorities_from_json(&parse(trusted_json)?).map_err(jerr)?;
-    let voucher = voucher_json.as_deref().map(parse).transpose()?;
+    let live_pass = live_pass_json.as_deref().map(parse).transpose()?;
     let verdict = authority_state::check_attached_authority_state_text(
         state_json.as_deref(),
         &trusted,
-        voucher.as_ref(),
+        live_pass.as_ref(),
         caller.as_deref(),
         now_iso,
         skew,
@@ -2315,7 +2377,7 @@ pub fn reasoning_check_reasoned_action(
         None => None,
     };
     Ok(reasoning::check_reasoned_action(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(public_b64)?,
         escrow_key.as_deref(),
         require_escrow,
@@ -2341,7 +2403,7 @@ pub fn reasoning_check_reasoned_action_at(
         None => None,
     };
     reasoning::check_reasoned_action_at(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(public_b64)?,
         escrow_key.as_deref(),
         require_escrow,
@@ -2381,7 +2443,7 @@ pub fn reasoning_verify_intent_freshness(
     last_pulse: &str,
 ) -> Result<Option<String>, JsError> {
     reasoning::verify_intent_freshness(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         tier as i64,
         last_pulse,
         reasoning::default_requirement(tier as i64),
@@ -2408,7 +2470,7 @@ pub fn reasoning_recheck_intent_freshness(
         None => None,
     };
     reasoning::recheck_intent_freshness(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         tier as i64,
         last_pulse,
         reasoning::default_requirement(tier as i64),
@@ -2975,6 +3037,88 @@ pub fn issue_credential(request_json: &str) -> Result<String, JsError> {
         .map_err(jerr)
 }
 
+/// Issue a replica grant, as sdk::AgentIdentity::issue_replica does: one DID
+/// per running copy of an agent. The copy makes its own key
+/// (generateEd25519) and the parent signs it a grant that names the copy as
+/// delegatee and carries `replicaOf` (the parent's DID), so the copy may act
+/// under it and never hand it on (replica_chain_too_long).
+///
+/// request_json is {"issuer" (the parent's DID), "ed25519Seed" (the parent's
+/// seed, base64), "replica" (the copy's DID), "action", "target",
+/// "resource", "validSeconds" (default 86400, one day), "credentialStatus"
+/// (a status list entry, so the parent can revoke the grant), "now"
+/// (default: the JavaScript clock)}. Returns the signed grant as a JSON
+/// string; throws on any other member, a missing field, or a copy that has
+/// the parent's own DID. The grant is signed by the parent alone, never
+/// under a grant of its own.
+#[wasm_bindgen(js_name = issueReplicaGrant)]
+pub fn issue_replica_grant(request_json: &str) -> Result<String, JsError> {
+    const MEMBERS: [&str; 9] = [
+        "issuer",
+        "ed25519Seed",
+        "replica",
+        "action",
+        "target",
+        "resource",
+        "validSeconds",
+        "credentialStatus",
+        "now",
+    ];
+    let mut request = parse(request_json)?;
+    let out = replica_grant(&mut request, &MEMBERS);
+    // The core wipes its copies of the signing key (the JavaScript string
+    // itself is the caller's).
+    vouch_core::issuance::wipe_secrets(&mut request);
+    out
+}
+
+fn replica_grant(request: &mut Value, members: &[&str]) -> Result<String, JsError> {
+    let obj = request
+        .as_object_mut()
+        .ok_or_else(|| JsError::new("the request must be a JSON object"))?;
+    if let Some(unknown) = obj.keys().find(|k| !members.contains(&k.as_str())) {
+        return Err(JsError::new(&format!(
+            "issueReplicaGrant takes no member {unknown:?}"
+        )));
+    }
+    let mut field = |name: &str| -> Result<Value, JsError> {
+        match obj.remove(name) {
+            Some(Value::String(s)) if !s.is_empty() => Ok(Value::String(s)),
+            _ => Err(JsError::new(&format!("{name} must be a non-empty text"))),
+        }
+    };
+    let (replica, action, target, resource) = (
+        field("replica")?,
+        field("action")?,
+        field("target")?,
+        field("resource")?,
+    );
+    let parent = match obj.get("issuer") {
+        Some(Value::String(s)) if !s.is_empty() => s.clone(),
+        _ => return Err(JsError::new("issuer must be the parent's DID")),
+    };
+    if replica.as_str() == Some(parent.as_str()) {
+        return Err(JsError::new("a replica needs a DID of its own"));
+    }
+    let mut intent = serde_json::Map::new();
+    intent.insert("action".into(), action);
+    intent.insert("target".into(), target);
+    intent.insert("resource".into(), resource);
+    intent.insert("delegatee".into(), replica);
+    intent.insert(
+        vouch_core::grant_chain::REPLICA_OF.into(),
+        Value::String(parent),
+    );
+    obj.insert("intent".into(), Value::Object(intent));
+    obj.entry("validSeconds").or_insert(json!(86_400));
+    if !obj.contains_key("now") {
+        obj.insert("now".into(), Value::String(host_now_iso()));
+    }
+    vouch_core::issuance::issue_json(request)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
 // --------------------------------------------------------------------------
 // Rule entry points the TypeScript SDK calls (the SDK keeps only fetching,
 // stores and keys; every rule is here).
@@ -3012,87 +3156,43 @@ pub fn normalize_trusted_root(request_json: &str) -> Result<String, JsError> {
     json_call(request_json, vouch_core::decision::normalize_root_json)
 }
 
-/// The guard's session check (see vouch_core::session_voucher).
+/// The guard's session check (see vouch_core::live_pass).
 #[wasm_bindgen(js_name = guardSessionRefusal)]
 pub fn guard_session_refusal(request_json: &str) -> Result<String, JsError> {
-    json_call(
-        request_json,
-        vouch_core::session_voucher::session_refusal_json,
-    )
+    json_call(request_json, vouch_core::live_pass::session_refusal_json)
 }
 
 /// The guard's authority check, after the host asked its authority source.
 #[wasm_bindgen(js_name = guardAuthorityRefusal)]
 pub fn guard_authority_refusal(request_json: &str) -> Result<String, JsError> {
-    json_call(
-        request_json,
-        vouch_core::session_voucher::authority_refusal_json,
-    )
+    json_call(request_json, vouch_core::live_pass::authority_refusal_json)
 }
 
-/// Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
-#[wasm_bindgen(js_name = verifySessionVoucher)]
-pub fn verify_session_voucher(request_json: &str) -> Result<String, JsError> {
-    json_call(
-        request_json,
-        vouch_core::session_voucher::verify_session_voucher_json,
-    )
+/// Verify a LivePass (one vitals service, or M of N): {"ok", "reason"}.
+#[wasm_bindgen(js_name = verifyLivePass)]
+pub fn verify_live_pass(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::live_pass::verify_live_pass_json)
 }
 
-/// A SessionVoucher's decayed trust at a moment, against a threshold.
+/// A LivePass's decayed trust at a moment, against a threshold.
 #[wasm_bindgen(js_name = evaluateTrust)]
 pub fn evaluate_trust(request_json: &str) -> Result<String, JsError> {
-    json_call(
-        request_json,
-        vouch_core::session_voucher::evaluate_trust_json,
-    )
+    json_call(request_json, vouch_core::live_pass::evaluate_trust_json)
 }
 
 /// Authority Freshness with the caller's own consequence -> rule map:
-/// {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus",
+/// {"tier", "livePassEpoch", "lastSeenEpoch", "currentStatus",
 /// "liveCosignOk", "policy": {tier: {enforceEpoch, requireLiveCosign}}} to
 /// {allow, tier, reason}.
 #[wasm_bindgen(js_name = evaluateAuthorityFreshnessPolicy)]
 pub fn evaluate_authority_freshness_policy(request_json: &str) -> Result<String, JsError> {
+    // The core's one reader, as every other binding uses: every policy flag
+    // must be true or false, currentStatus text or null, and liveCosignOk
+    // true, false or null. Anything else is an error, never a silent "off".
     let req = parse(request_json)?;
-    let epoch = |name: &str| -> Result<Option<i64>, JsError> {
-        match req.get(name).filter(|v| !v.is_null()) {
-            None => Ok(None),
-            Some(v) => v
-                .as_i64()
-                .filter(|e| (0..=authority_state::MAX_AUTHORITY_EPOCH).contains(e))
-                .map(Some)
-                .ok_or_else(|| {
-                    JsError::new(&format!("{name} must be a whole number from 0 to 2^53-1"))
-                }),
-        }
-    };
-    let mut policy = std::collections::BTreeMap::new();
-    if let Some(map) = req.get("policy").and_then(Value::as_object) {
-        for (tier, rule) in map {
-            let flag = |k: &str| rule.get(k).and_then(Value::as_bool).unwrap_or(false);
-            policy.insert(
-                tier.clone(),
-                authority_state::FreshnessRule {
-                    enforce_epoch: flag("enforceEpoch"),
-                    require_live_cosign: flag("requireLiveCosign"),
-                },
-            );
-        }
-    }
-    let verdict = authority_state::evaluate_authority_freshness_with(
-        req.get("tier").and_then(Value::as_str).unwrap_or(""),
-        epoch("voucherEpoch")?,
-        epoch("lastSeenEpoch")?,
-        req.get("currentStatus").and_then(Value::as_str),
-        req.get("liveCosignOk").and_then(Value::as_bool),
-        &policy,
-    )
-    .map_err(jerr)?;
-    Ok(
-        json!({ "allow": verdict.allow, "tier": verdict.tier, "reason": verdict.reason })
-            .to_string(),
-    )
+    Ok(authority_state::freshness_json(&req)
+        .map_err(jerr)?
+        .to_string())
 }
 
 /// The index of the first equivocation proof in `proofsJson` that holds for
@@ -3158,11 +3258,21 @@ pub fn lineage_is_canary_value(value_json: &str) -> Result<bool, JsError> {
 }
 
 /// The delegation links for signing an intent under a parent grant or grant
-/// chain: {"parentCredential", "intent", "signerDid"} to the links; throws
-/// with the reference's refusal.
+/// chain: {"parentCredential", "intent", "signerDid", "now", and the keys at
+/// hand as for checkParentGrants} to the links; throws with the reference's
+/// refusal.
 #[wasm_bindgen(js_name = delegationLinks)]
 pub fn delegation_links(request_json: &str) -> Result<String, JsError> {
     json_call(request_json, vouch_core::issuance::delegation_links_json)
+}
+
+/// Check the proofs of a parent grant or grant chain with the keys at hand,
+/// as signing under it does: {"parentCredential", "now", "documents"?,
+/// "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+/// "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
+#[wasm_bindgen(js_name = checkParentGrants)]
+pub fn check_parent_grants(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::issuance::check_parent_grants_json)
 }
 
 /// The grant chain rules (see vouch_core::grant_chain::rules_json):
@@ -3185,7 +3295,9 @@ pub fn attenuation_rules(request_json: &str) -> Result<String, JsError> {
 // --------------------------------------------------------------------------
 
 fn text_list(json_text: &str, what: &str) -> Result<Vec<String>, JsError> {
-    serde_json::from_str(json_text)
+    vouch_core::authority_state::parse_json_no_duplicates(json_text)
+        .map_err(|e| e.to_string())
+        .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
         .map_err(|_| JsError::new(&format!("{what} must be a JSON array of strings")))
 }
 
@@ -3193,12 +3305,15 @@ fn key_map(
     json_text: &str,
     what: &str,
 ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, JsError> {
-    let given: std::collections::BTreeMap<String, String> = serde_json::from_str(json_text)
-        .map_err(|_| {
-            JsError::new(&format!(
-                "{what} must be a JSON object of DID to base64 key"
-            ))
-        })?;
+    let given: std::collections::BTreeMap<String, String> =
+        vouch_core::authority_state::parse_json_no_duplicates(json_text)
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|_| {
+                JsError::new(&format!(
+                    "{what} must be a JSON object of DID to base64 key"
+                ))
+            })?;
     let mut out = std::collections::BTreeMap::new();
     for (did, key) in given {
         out.insert(did, b64d(&key)?);
@@ -3227,7 +3342,7 @@ pub fn verify_with_root_keys(
         ..Default::default()
     };
     let (r, reason) = credentials::verify_with_keys(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(public_b64)?,
         None,
         now_iso,
@@ -3251,7 +3366,7 @@ pub fn verify_with_root_keys(
 pub fn presented_chain_problem(credentials_json: &str) -> Result<String, JsError> {
     let parsed: Vec<Value> = text_list(credentials_json, "credentials")?
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     Ok(
         match vouch_core::grant_chain::presented_chain_problem(&parsed) {
@@ -3271,7 +3386,7 @@ pub fn presented_chain_problem(credentials_json: &str) -> Result<String, JsError
 pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsError> {
     let parsed: Vec<Value> = text_list(credentials_json, "credentials")?
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     Ok(json!(vouch_core::fleet::revocation_candidates(&parsed)).to_string())
 }
@@ -3279,8 +3394,10 @@ pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsE
 /// Verify a fleet chain (credential texts, root grant first, leaf last).
 /// `trustedRootsJson` is {root DID: base64 Ed25519 key}; `optionsJson` is
 /// {"nowIso" (required), "clockSkewSeconds", "revoked", "requireAction",
-/// "requireTarget", "requireResource", "checkStatus", "statusLists"}.
-/// Returns {"ok", "reason", "leaf", "rootDid"}.
+/// "requireTarget", "requireResource", "checkStatus", "statusLists",
+/// "maxDepth"}. Returns {"ok", "reason", "leaf", "rootDid"}, plus "limit"
+/// ("size" or "depth") when the reason is verifier_budget_exceeded, and
+/// "code" on a refusal that has one (see `codeFor`).
 #[wasm_bindgen(js_name = verifyDelegatedChain)]
 pub fn verify_delegated_chain(
     credentials_json: &str,
@@ -3330,9 +3447,17 @@ pub fn verify_delegated_chain(
         text("requireTarget")?,
         text("requireResource")?,
     );
+    let max_depth = match opts.get("maxDepth") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_u64()
+                .and_then(|d| usize::try_from(d).ok())
+                .ok_or_else(|| JsError::new("options.maxDepth must be a whole number from 0"))?,
+        ),
+    };
     let parsed: Vec<Value> = creds
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     let r = vouch_core::fleet::verify_delegated_chain(
         &parsed,
@@ -3346,6 +3471,7 @@ pub fn verify_delegated_chain(
             require_resource: resource.as_deref(),
             check_status,
             status_lists: lists,
+            max_depth,
         },
     );
     Ok(r.to_json().to_string())
@@ -3402,4 +3528,114 @@ pub fn recovery_split_identity_keys(
 #[wasm_bindgen(js_name = recoveryRecoverIdentity)]
 pub fn recovery_recover_identity(shares_json: &str, did: &str) -> Result<String, JsError> {
     vouch_core::recovery_json::recover_identity(shares_json, did).map_err(jerr)
+}
+
+/// The policy rules as one entry (see `vouch_core::policy::rules_json`):
+/// `{fn: "load" | "allow" | "check", ...}`. An error means refuse.
+#[wasm_bindgen(js_name = policyRules)]
+pub fn policy_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::policy::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// The guard rules as one entry (see `vouch_core::guard::rules_json`): `{fn:
+/// "start" | "reasons" | "toolCall" | "step", ...}`. An error means refuse.
+#[wasm_bindgen(js_name = guardRules)]
+pub fn guard_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::guard::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// Where a guard records its decisions, and the entry for one (see
+/// `vouch_core::guard_audit::rules_json`): `{fn: "place" | "entry", ...}`.
+/// The browser build writes no file: Node writes the trail itself.
+#[wasm_bindgen(js_name = guardAudit)]
+pub fn guard_audit(request_json: &str) -> Result<String, JsError> {
+    vouch_core::guard_audit::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// Run a rule whose request may hold a secret. The library wipes its own
+/// copies. JavaScript keeps the ones it has.
+fn secret_rule(
+    request_json: &str,
+    rule: fn(String) -> vouch_core::Result<Value>,
+) -> Result<String, JsError> {
+    rule(request_json.to_string())
+        .map(vouch_core::jcs::secret_json_text)
+        .map_err(jerr)
+}
+
+/// The accountability rules as one entry (see
+/// `vouch_core::accountability_json::rules_json_text`): the audit trail, the
+/// public log, outcomes and history. An error means no.
+#[wasm_bindgen(js_name = accountabilityRules)]
+pub fn accountability_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(
+        request_json,
+        vouch_core::accountability_json::rules_json_text,
+    )
+}
+
+/// The identity rules as one entry (see `vouch_core::identity::rules_json`).
+/// An error means no.
+#[wasm_bindgen(js_name = identityRules)]
+pub fn identity_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::identity::rules_json_text)
+}
+
+/// The rules of every limit as one entry (see
+/// `vouch_core::limits::rules_json`). An error means no.
+#[wasm_bindgen(js_name = limitsRules)]
+pub fn limits_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::limits::rules_json_text)
+}
+
+/// The media rules as one entry (see `vouch_core::media_rules::rules_json`).
+/// An error means no.
+#[wasm_bindgen(js_name = mediaRules)]
+pub fn media_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::media_rules::rules_json_text)
+}
+
+/// The transport rules as one entry (see
+/// `vouch_core::transport_rules::rules_json`). An error means no.
+#[wasm_bindgen(js_name = transportRules)]
+pub fn transport_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::transport_rules::rules_json_text)
+}
+
+/// The tool rules as one entry (see `vouch_core::tool_rules::rules_json`).
+/// An error means no.
+#[wasm_bindgen(js_name = toolRules)]
+pub fn tool_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::tool_rules::rules_json_text)
+}
+
+/// The media rules that read a whole file or sound (see
+/// `vouch_core::media_rules::bytes_json`). "watermarkEmbed" writes the marked
+/// sound over `data`, and only when the call succeeds.
+#[wasm_bindgen(js_name = mediaBytes)]
+pub fn media_bytes(request_json: &str, data: &mut [u8]) -> Result<String, JsError> {
+    let (answer, marked) =
+        vouch_core::media_rules::bytes_json_text(request_json, data).map_err(jerr)?;
+    if let Some(marked) = marked {
+        if marked.len() != data.len() {
+            return Err(JsError::new("the answer has another length than the data"));
+        }
+        data.copy_from_slice(&marked);
+    }
+    Ok(answer.to_string())
+}
+
+/// The heartbeat rules as one entry (see
+/// `vouch_core::heartbeat::rules_json`). An error means no.
+#[wasm_bindgen(js_name = heartbeatRules)]
+pub fn heartbeat_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::heartbeat::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
 }

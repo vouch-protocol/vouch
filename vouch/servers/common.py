@@ -3,7 +3,7 @@ What the Python servers share: the identity a server signs as, durations,
 and which addresses count as this machine.
 
 The signing sidecar itself is the Go binary (see `vouch.servers.sidecar`);
-the heartbeat validator and the other Python servers use these helpers.
+the heartbeat vitals service and the other Python servers use these helpers.
 """
 
 from __future__ import annotations
@@ -22,11 +22,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from vouch.keys import (
     MLDSA44,
     IdentityDamagedError,
+    IdentityExposedError,
     IdentityLockedError,
     KeyManager,
     WrongPasswordError,
     generate_identity,
     passphrase_from_env,
+    with_key_advice,
 )
 from vouch.keys import IdentityError, _JSONProblem, _load_json_text
 
@@ -48,18 +50,27 @@ KEY_EPHEMERAL = "ephemeral"
 
 
 class SetupError(ValueError):
-    """A problem with how a server was configured or started."""
+    """A problem with how a server was configured or started. ``help`` says
+    what to do next, or is None when the help table has nothing for it."""
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, or None. Fixed text, found from the message."""
+        from vouch._help import help_for_group, help_for_message
+
+        found = help_for_message(str(self))
+        return None if found == help_for_group("unexpected-error") else found
 
 
 # ---------------------------------------------------------------------------
 # Durations
 # ---------------------------------------------------------------------------
 
-_DURATION_PART = re.compile(r"(\d+)([hms])")
+_DURATION_PART = re.compile(r"(\d+)([dhms])")
 
 
 def parse_duration(text: str) -> int:
-    """Turn ``"90"``, ``"90s"``, ``"5m"`` or ``"1h30m"`` into whole seconds.
+    """Turn ``"90"``, ``"90s"``, ``"5m"``, ``"1h30m"`` or ``"30d"`` into whole seconds.
 
     Raises:
       SetupError: the text is not a duration.
@@ -69,8 +80,8 @@ def parse_duration(text: str) -> int:
         return int(raw)
     parts = _DURATION_PART.findall(raw)
     if not parts or "".join(n + unit for n, unit in parts) != raw:
-        raise SetupError(f"{text!r} is not a duration. Use a form such as 30s, 5m or 1h")
-    scale = {"h": 3600, "m": 60, "s": 1}
+        raise SetupError(f"{text!r} is not a duration. Use a form such as 30s, 5m, 1h or 30d")
+    scale = {"d": 86400, "h": 3600, "m": 60, "s": 1}
     return sum(int(n) * scale[unit] for n, unit in parts)
 
 
@@ -207,7 +218,8 @@ def _identity_from_keystore(
     stored = sorted({entry["did"] for entry in km.list_identities()})
     if not did:
         if not stored:
-            raise _no_key_error(None)
+            problem = km.file_problem()
+            raise _no_key_error(None) if problem is None else SetupError(with_key_advice(problem))
         if len(stored) > 1:
             raise SetupError(
                 f"several identities found ({', '.join(stored)}): choose one with --did"
@@ -217,10 +229,13 @@ def _identity_from_keystore(
         stored = km._read_file(did)
     except FileNotFoundError:
         raise _no_key_error(did) from None
+    except IdentityExposedError as e:
+        raise SetupError(str(e)) from None
     except IdentityDamagedError as e:
         raise SetupError(f"the identity for {did} is damaged: {e}") from None
-    except ValueError:  # a DID that makes no usable file name
-        raise _no_key_error(did) from None
+    except ValueError:  # its file is a link, or the DID makes no usable file name
+        problem = km.file_problem(did)
+        raise (SetupError(with_key_advice(problem)) if problem else _no_key_error(did)) from None
     except OSError as e:
         raise SetupError(f"cannot read the identity for {did}: {e.strerror or e}") from None
     if stored.get("id") != did:
@@ -247,8 +262,8 @@ def _identity_from_keystore(
         raise SetupError(f"wrong passphrase for {did}") from None
     except IdentityDamagedError as e:
         raise SetupError(f"the identity for {did} is damaged: {e}") from None
-    if keys.did != did:
-        raise SetupError(f"the keystore file for {did} names a different identity")
+    except IdentityError as e:  # the file is not the one that was read above
+        raise SetupError(str(e)) from None
     added = False
     if need_post_quantum and keys.key_for(MLDSA44) is None:
         # An identity from before post-quantum keys were saved gains one here,
@@ -333,9 +348,9 @@ def _resolve_identity(
     if spec is not None:
         try:
             jwk, file_did = load_private_key(spec, env.get(PASSPHRASE_ENV) or None)
+            chosen = did or env.get(DID_ENV) or file_did or did_key_for(jwk, spec)
         except KeySourceError as e:
             raise SetupError(str(e)) from None
-        chosen = did or env.get(DID_ENV) or file_did or did_key_for(jwk)
         return ResolvedIdentity(chosen, _checked_private_jwk(jwk), KEY_FROM_ENV)
 
     if dev:

@@ -67,7 +67,7 @@ func TestDelegationChainVector(t *testing.T) {
 			if chainRootDID(cred) != "" && err != nil && !errors.Is(err, ErrChainRootsRequired) {
 				t.Fatalf("verify without roots: err = %v, want ErrChainRootsRequired", err)
 			}
-			ok, _, err := VerifyWith(cred, WithPublicKey(key), WithNow(now), WithTrustedRoots(roots...), WithoutReplayStore())
+			ok, _, err := VerifyWith(cred, WithPublicKey(key), WithNow(now), namedRoots(roots), WithoutReplayStore())
 			if err != nil {
 				t.Fatalf("verify: %v", err)
 			}

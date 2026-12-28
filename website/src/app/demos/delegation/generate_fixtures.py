@@ -2,7 +2,8 @@
 """
 Generate fixtures.json for the delegation chain demo.
 
-The story is the one in examples/ccg_demo/01_delegation.py. Every key is
+The story is the one in examples/ccg_demo/01_delegation.py. Under a spend cap
+every action states what it spends (``amount``), zero for a read. Every key is
 generated fresh by this script and held in memory only (never printed or
 written out). The output holds only public data: DIDs and signed credentials.
 The browser verifies all of it live with the WASM core, so nothing in the
@@ -57,8 +58,21 @@ def try_sign(signer: Signer, intent, parent) -> str:
 
 
 def hand_built(signer: Signer, intent, chain):
-    """A credential a dishonest holder signs itself, skipping the signer's checks."""
-    return signer.sign(intent=intent, delegation_chain=copy.deepcopy(chain), valid_from=NOW)
+    """A credential a dishonest holder signs itself, skipping the signer's checks
+    (the builder's chain checks too: the chain goes in after it is built)."""
+    credential = vc.build_vouch_credential(
+        issuer_did=signer.did,
+        intent=intent,
+        valid_seconds=signer.default_expiry,
+        valid_from=NOW,
+    )
+    credential["credentialSubject"]["delegationChain"] = copy.deepcopy(chain)
+    credential["proof"] = data_integrity.build_proof(
+        credential,
+        private_key=signer._raw_priv,
+        verification_method=signer.verification_method_id(),
+    )
+    return credential
 
 
 root_grant = alice.sign(
@@ -85,10 +99,10 @@ sub_grant = assistant.sign(
     valid_seconds=3600,
 )
 # The sub-agent is handed the grant chain: a list of grants, root first. The
-# assistant's grant is bare and names Alice's grant by a digest.
+# AI assistant's grant is bare and names Alice's grant by a digest.
 grants = grant_chain(root_grant, sub_grant)
 chain = sub_agent.sign(
-    intent={"action": "read", "target": "calendar", "resource": CALENDAR},
+    intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0},
     parent_credential=grants,
     valid_from=NOW,
 )["credentialSubject"]["delegationChain"]
@@ -111,7 +125,7 @@ def add(case_id, label, holder, expected, credential, refusal=None, tamper=None)
 
 
 def sub_agent_leaf(extra):
-    intent = {"action": "read", "target": "calendar", "resource": CALENDAR}
+    intent = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0}
     intent.update(extra)
     return sub_agent.sign(intent=intent, parent_credential=grants, valid_from=NOW)
 
@@ -125,7 +139,7 @@ add(
 )
 add("b", "Spend $15 (cap is $20)", sub_agent, "ALLOWED", sub_agent_leaf({"amount": 15}))
 
-update = {"action": "update", "target": "calendar", "resource": CALENDAR}
+update = {"action": "update", "target": "calendar", "resource": CALENDAR, "amount": 0}
 add(
     "c",
     "Update the calendar (granted read only)",
@@ -170,7 +184,7 @@ for case_id, label, extra, act in (
     wide = regrant(extra)
     refusal = try_sign(sub_agent, wide, grants)
     # A grant the sub-agent signs itself, skipping the signer's checks. It is
-    # bare and names the assistant's grant by its digest, like any sub-grant.
+    # bare and names the AI assistant's grant by its digest, like any sub-grant.
     wide_grant = vc.build_vouch_credential(
         issuer_did=sub_agent.did,
         intent=wide,
@@ -183,7 +197,7 @@ for case_id, label, extra, act in (
         private_key=sub_agent._raw_priv,
         verification_method=sub_agent.verification_method_id(),
     )
-    g_intent = {"action": "read", "target": "calendar", "resource": CALENDAR}
+    g_intent = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0}
     g_intent.update(act)
     link = {
         "issuer": sub_agent.did,
@@ -199,11 +213,11 @@ for case_id, label, extra, act in (
     )
     add(case_id, label, grandchild, "DENIED", leaf, refusal=refusal)
 
-# f) a valid credential; the page edits the assistant's grant (the last grant in
+# f) a valid credential; the page edits the AI assistant's grant (the last grant in
 # the chain) after the fact.
 add(
     "f",
-    "The assistant's grant is edited after it was signed",
+    "The AI assistant's grant is edited after it was signed",
     sub_agent,
     "DENIED",
     sub_agent_leaf({}),
@@ -211,9 +225,10 @@ add(
 )
 
 # g) a grant that claims to be Alice's but is signed with Mallory's key. A
-# Signer refuses to sign as a did:key with another key, so Mallory signs the
-# grant as herself and then rewrites it to name Alice.
-forged_root = mallory.sign(
+# Signer refuses to sign as a did:key with another key, so Mallory builds the
+# grant in Alice's name and signs it with her own key.
+forged_root = vc.build_vouch_credential(
+    issuer_did=alice.did,
     intent={
         "action": ["read", "update", "delete"],
         "target": "calendar",
@@ -221,22 +236,33 @@ forged_root = mallory.sign(
         "delegatee": mallory.did,
         "policy": {"maxSpend": 1000},
     },
-    valid_from=T0,
     valid_seconds=3600,
+    valid_from=T0,
 )
-forged_root["issuer"] = alice.did
-forged_root["credentialSubject"]["id"] = alice.did
-forged_root["proof"]["verificationMethod"] = root_grant["proof"]["verificationMethod"]
-forged_leaf = mallory.sign(
-    intent={"action": "delete", "target": "calendar", "resource": CALENDAR},
-    parent_credential=forged_root,
-    valid_from=NOW,
+forged_root["proof"] = data_integrity.build_proof(
+    forged_root,
+    private_key=mallory._raw_priv,
+    verification_method=root_grant["proof"]["verificationMethod"],
 )
+# A signer checks the signature of a grant it signs under when the issuer's key
+# is at hand (a did:key always is), so Mallory builds the leaf herself, with the
+# same one-link chain a signer would have made.
+forged_intent = {"action": "delete", "target": "calendar", "resource": CALENDAR, "amount": 0}
+forged_link = {
+    "issuer": alice.did,
+    "subject": mallory.did,
+    "intent": forged_intent,
+    "validFrom": forged_root["validFrom"],
+    "validUntil": forged_root["validUntil"],
+    "parentProofValue": forged_root["proof"]["proofValue"][:64],
+    "parentCredential": forged_root,
+}
+forged_leaf = hand_built(mallory, forged_intent, [forged_link])
 add(
     "g", "A grant that claims to be Alice's, signed by someone else", mallory, "DENIED", forged_leaf
 )
 
-# h) the assistant's grant is valid and signed, but it was made under a second,
+# h) the AI assistant's grant is valid and signed, but it was made under a second,
 # separate grant from Alice, so its digest names that grant and not the one above
 # it in this chain. Every signature, window and scope checks out; only the
 # binding to the grant above fails.
@@ -264,12 +290,12 @@ other_sub = assistant.sign(
     valid_seconds=3600,
 )
 other_chain = sub_agent.sign(
-    intent={"action": "read", "target": "calendar", "resource": CALENDAR},
+    intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0},
     parent_credential=grant_chain(other_root, other_sub),
     valid_from=NOW,
 )["credentialSubject"]["delegationChain"]
 moved = [chain[0], other_chain[1]]
-read = {"action": "read", "target": "calendar", "resource": CALENDAR}
+read = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0}
 add(
     "h",
     "A grant moved under another parent",
@@ -277,6 +303,41 @@ add(
     "DENIED",
     hand_built(sub_agent, read, moved),
     refusal=try_sign(sub_agent, read, [root_grant, other_sub]),
+)
+
+# i) the sub-agent hands the authority back to the AI assistant, which already
+# holds it higher up the chain. Every signature and scope checks out; the chain
+# visits the AI assistant twice, so it is refused as delegation_cycle.
+back = regrant({"delegatee": assistant.did})
+back_refusal = try_sign(sub_agent, back, grants)
+back_grant = vc.build_vouch_credential(
+    issuer_did=sub_agent.did,
+    intent=back,
+    valid_seconds=sub_agent.default_expiry,
+    valid_from=NOW,
+    parent_grant_digest=grant_digest(sub_grant),
+)
+back_grant["proof"] = data_integrity.build_proof(
+    back_grant,
+    private_key=sub_agent._raw_priv,
+    verification_method=sub_agent.verification_method_id(),
+)
+back_link = {
+    "issuer": sub_agent.did,
+    "subject": assistant.did,
+    "intent": dict(read),
+    "validFrom": back_grant["validFrom"],
+    "validUntil": back_grant["validUntil"],
+    "parentProofValue": back_grant["proof"]["proofValue"][:64],
+    "parentCredential": back_grant,
+}
+add(
+    "i",
+    "The sub-agent hands the grant back to the AI assistant",
+    assistant,
+    "DENIED",
+    hand_built(assistant, read, list(chain) + [back_link]),
+    refusal=None if back_refusal == "issued" else back_refusal,
 )
 
 fixtures = {

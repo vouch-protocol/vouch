@@ -10,7 +10,7 @@ Callers that use their own HTTP client disable redirects so a public host cannot
 302 to an internal one; `fetch_bytes` and `fetch_json` follow redirects
 themselves, validate every hop, pin the connection to the validated address, and
 bound the response size and the total time. The same fetch serves did:web
-resolution and the heartbeat validator's key lookups.
+resolution and the heartbeat vitals service's key lookups.
 """
 
 from __future__ import annotations
@@ -85,6 +85,8 @@ def _checked_ips(url: str, *, allow_http: bool = False) -> List[str]:
     scheme = (parsed.scheme or "").lower()
     if scheme != "https" and not (allow_http and scheme == "http"):
         raise SSRFError(f"scheme not allowed: {scheme!r}")
+    if "@" in parsed.netloc:
+        raise SSRFError("a URL with a user name or password is not fetched")
     host = parsed.hostname
     if not host:
         raise SSRFError("URL has no host")
@@ -103,6 +105,7 @@ def validate_url(url: str, *, allow_http: bool = False) -> None:
     Validate that `url` is safe to fetch. Raises SSRFError otherwise.
 
     - Scheme must be https (http only if allow_http is explicitly set).
+    - The URL carries no user name or password.
     - The host must resolve exclusively to public, routable IP addresses.
       Every resolved address is checked to defend against a hostname that
       resolves to a mix of public and private addresses.
@@ -128,6 +131,18 @@ _ANSWER_ALLOWANCE_BYTES = 32 * 1024
 # documents, agent cards and status lists stay far below this; the identity
 # file limit in vouch.keys (64) is tighter because those files are tiny.
 MAX_JSON_DEPTH = 512
+# How many values a fetched status list may hold. It is one long text and some
+# twenty short values; millions of tiny ones take seconds, and gigabytes, to
+# read and check.
+MAX_LIST_VALUES = 10_000
+# The same for a DID document, which may list many keys.
+MAX_DOCUMENT_VALUES = 100_000
+
+
+def _too_many_values(body: bytes, most: int = MAX_LIST_VALUES) -> bool:
+    """Whether JSON text holds more than ``most`` values, counted before it is
+    parsed, by the commas and brackets in it."""
+    return sum(body.count(mark) for mark in (b",", b"[", b"{")) > most
 
 
 class FetchError(Exception):
@@ -314,9 +329,18 @@ def _read_head(reader: _AnswerReader) -> Tuple[int, Dict[str, str]]:
         headers[key] = value.strip().decode("latin-1")
 
 
-def _read_body(reader: _AnswerReader, headers: Dict[str, str], max_bytes: int) -> bytes:
+#: Why an answer that must say where it ends, and does not, is refused.
+_UNFRAMED = "the answer has no Content-Length and is not chunked"
+
+
+def _read_body(
+    reader: _AnswerReader, headers: Dict[str, str], max_bytes: int, framed: bool = False
+) -> bytes:
     """The body: by Content-Length, chunked, or up to the end of the
-    connection. Any other transfer encoding is refused."""
+    connection. Any other transfer encoding is refused. When ``framed`` is
+    set (a did:webvh log, a status list), the end of the connection is not
+    taken as the end of the body: an answer cut short by a dropped connection
+    then cannot pass as a whole one."""
     encoding = headers.get("transfer-encoding")
     length = headers.get("content-length")
     if encoding is not None:
@@ -329,6 +353,8 @@ def _read_body(reader: _AnswerReader, headers: Dict[str, str], max_bytes: int) -
         if int(length) > max_bytes:
             raise FetchError(f"the document is larger than {max_bytes} bytes")
         return reader.exactly(int(length))
+    if framed:
+        raise FetchError(_UNFRAMED)
     return reader.rest(max_bytes)
 
 
@@ -361,9 +387,10 @@ class _Answer:
     the first `read`. Offers what the fetch loop uses of http.client's
     HTTPResponse."""
 
-    def __init__(self, reader: _AnswerReader, max_bytes: int) -> None:
+    def __init__(self, reader: _AnswerReader, max_bytes: int, framed: bool = False) -> None:
         self._reader = reader
         self._max_bytes = max_bytes
+        self._framed = framed
         self.status, self._headers = _read_head(reader)
         self._body: Optional[bytes] = None
 
@@ -372,7 +399,7 @@ class _Answer:
 
     def read(self, amt: Optional[int] = None) -> bytes:
         if self._body is None:
-            self._body = _read_body(self._reader, self._headers, self._max_bytes)
+            self._body = _read_body(self._reader, self._headers, self._max_bytes, self._framed)
         size = len(self._body) if amt is None or amt < 0 else amt
         out, self._body = self._body[:size], self._body[size:]
         return out
@@ -389,6 +416,7 @@ class _StrictAnswers:
     watchdog: Optional[_Watchdog] = None
     max_bytes: int = DEFAULT_MAX_BYTES
     verify: bool = True
+    framed: bool = False
 
     def _watch(self, sock: Any) -> None:
         if self.watchdog is not None:
@@ -402,6 +430,7 @@ class _StrictAnswers:
         return _Answer(
             _AnswerReader(sock, self.watchdog, self.max_bytes + _ANSWER_ALLOWANCE_BYTES),
             self.max_bytes,
+            self.framed,
         )
 
 
@@ -444,6 +473,7 @@ def _get_once(
     lookup: Optional[Callable[[str, float], List[str]]],
     connection: Optional[Callable[[str, int, str, float], Any]],
     verify: bool,
+    framed: bool = False,
 ) -> Tuple[int, Optional[str], bytes]:
     """One GET: look the host up (one lookup, every address checked), then try
     each checked address in turn within the time left. Returns the status,
@@ -465,6 +495,7 @@ def _get_once(
             conn.watchdog = watchdog
             conn.max_bytes = max_bytes
             conn.verify = verify
+            conn.framed = framed
             opener = getattr(conn, "connect", None)
             if opener is not None:
                 try:
@@ -513,10 +544,11 @@ def _fetch(
     lookup: Optional[Callable[[str, float], List[str]]] = None,
     connection: Optional[Callable[[str, int, str, float], Any]] = None,
     verify: bool = True,
+    framed: bool = False,
 ) -> bytes:
     """GET `url` with the SSRF guard on every hop, and return the body of the
     200 answer. The one implementation behind `fetch_bytes`, the heartbeat
-    validator's key fetch and did:web resolution.
+    vitals service's key fetch and did:web resolution.
 
     - One deadline covers all of it, redirects included: each DNS lookup,
       connecting, the TLS handshake, and reading every answer. A watchdog
@@ -530,6 +562,9 @@ def _fetch(
     - Redirects are followed up to `max_redirects`, and each target is
       checked and pinned again. `max_redirects=0` refuses them.
 
+    `framed` refuses an answer that gives no Content-Length and is not
+    chunked, so one cut short by a dropped connection cannot pass as whole.
+
     `lookup(url, timeout)` and `connection(host, port, ip, timeout)` replace
     the DNS lookup and the connection, for tests.
 
@@ -542,7 +577,7 @@ def _fetch(
     try:
         for _hop in range(max_redirects + 1):
             status, location, body = _get_once(
-                current, watchdog, max_bytes, accept, lookup, connection, verify
+                current, watchdog, max_bytes, accept, lookup, connection, verify, framed
             )
             if status == 200:
                 if watchdog.expired.is_set():
@@ -577,6 +612,7 @@ def fetch_bytes(
     max_bytes: int = DEFAULT_MAX_BYTES,
     max_redirects: int = DEFAULT_MAX_REDIRECTS,
     accept: str = "application/json",
+    framed: bool = False,
 ) -> bytes:
     """GET `url` with the SSRF guard applied to every hop.
 
@@ -588,6 +624,7 @@ def fetch_bytes(
       must finish within three times `timeout`, and no single wait is longer
       than the time left.
     - The body is read up to `max_bytes`; anything larger is refused.
+    - With `framed`, the answer must give a Content-Length or come in chunks.
 
     Raises SSRFError for an unsafe URL and FetchError for any other failure.
     """
@@ -597,6 +634,7 @@ def fetch_bytes(
         max_bytes=max_bytes,
         max_redirects=max_redirects,
         accept=accept,
+        framed=framed,
     )
 
 

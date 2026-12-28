@@ -1312,6 +1312,28 @@ ALL CHECKS PASSED, log size 20
 
 Each verdict line is printed only after every check above it passed. The script stops with an error at the first check that does not behave as described, so the walkthrough doubles as a test (`tests/test_pacing_walkthrough.py`).
 
+## Running it as a service
+
+**Keep state over a restart.** These objects live in memory. Save their state and pass it back when your service starts again:
+
+- `AdmissionController`: save `tally` and `admitted`, so the custody total carries on.
+- `NonceLedger`: save `remaining` and `consumed`, so a spent receipt stays spent.
+- `LivenessChain`: save `commitment` and `last_seen`. A new chain has had no sign of life yet, so it cannot lapse. To count the author's silence from the registration, start it with `LivenessChain(last_seen=registered_at)`.
+
+Saved state of the wrong shape, or totals that do not add up, are refused with a `PacingError`.
+
+**Threads may share one `AdmissionController` or one `NonceLedger`.** Every admission is counted. `authorize_step` checks the ratio and the class floors and spends the receipts in one go. If another step spent part of the same receipts in between, a step that the rest no longer covers is refused, and nothing is spent.
+
+**The pace in force is the same in any order.** When several pace records carry one epoch number, `select_epoch` takes the faster rate for each class. Run `verify_epoch` on every record first. Pass the record it gave you last time as `last_accepted`, and it stays in force until a higher number replaces it.
+
+**A grant counts from its start.** `effective_standing` is 0.0 before `anchored_at`. `check_load` refuses a load before `anchoredAt` with the reason `not_yet_anchored`.
+
+**A sign of life is dated by your own clock.** Give `pulse` the time your service got it. A time with no timezone, or one more than two minutes ahead of your clock, is refused with a `PacingError`, and the chain stays as it was.
+
+**Equal values share a place.** When several participants share the highest value, `evaluate_predicate` gives `None` as the result and names them all in `tied`.
+
+`human_distance` measures a chain of artifacts of any length.
+
 ## Adopting it in stages
 
 Nobody has to adopt all of this at once. Each stage stands on its own, and each one makes the next easier.

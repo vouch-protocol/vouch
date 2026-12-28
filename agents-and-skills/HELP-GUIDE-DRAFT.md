@@ -39,7 +39,7 @@ the binary from a `sidecar-v*` release on GitHub (one per platform, with a
 
 The post-quantum proof set is `POST /sign/hybrid`, and `signing.hybrid` in the
 policy turns it on for the sidecar. Each sidecar process signs as one DID.
-Heartbeat session validation runs in a separate service, `vouch validator`.
+Heartbeat session validation runs in a separate service, `vouch vitals`.
 
 ## The HTTP API
 
@@ -93,9 +93,9 @@ already use; all four route to the same canonical documentation.
 - Your team lives in ChatGPT → **OpenAI Custom GPT**
 - Your team lives in Google Workspace → **Gemini Gem**
 
-## What the assistants can walk you through (robotics)
+## What the AI assistants can walk you through (robotics)
 
-All four assistants carry the same robotics knowledge, including the two
+All four AI assistants carry the same robotics knowledge, including the two
 worked accountability flows:
 
 - **Regulatory evidence pack**: assemble a robot's signed credentials
@@ -136,7 +136,7 @@ in the list.
 ### When it triggers
 
 The skill watches for phrases like `vouch-protocol`, `did:web`,
-`eddsa-jcs-2022`, `BitstringStatusList`, `SessionVoucher`. When any of
+`eddsa-jcs-2022`, `BitstringStatusList`, `LivePass`. When any of
 those (or natural-language variants) appear in your prompt, Claude
 opens the matching `reference/*.md` file before answering.
 
@@ -218,7 +218,7 @@ page and on the homepage. On the mobile app, it's the Help tab.
 2. Type "Share the Python quickstart with me by email at me@example.com".
 3. The agent summarises the intent (action, target, resource) and asks
    you to confirm.
-4. On confirmation, the assistant signs the credential, shows you the
+4. On confirmation, the AI assistant signs the credential, shows you the
    `proofValue`, and only then sends the email.
 5. Click "Show raw JSON" on the credential card to copy and verify it
    yourself with `vouch verify` or the SDK.

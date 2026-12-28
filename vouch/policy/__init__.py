@@ -27,10 +27,11 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from vouch._paths import path_as_written
 from vouch.exceptions import PolicyError
 
 from vouch.policy._file import (
@@ -43,7 +44,18 @@ from vouch.policy._file import (
     schema_path,
     vouch_dir,
 )
-from vouch.policy.rules import ANY, TIERS, RuleError, RuleSet, load_policy_rules, normalize_pattern
+from vouch.policy.rules import (
+    ANY,
+    TIERS,
+    RuleError,
+    RuleSet,
+    block_did_problem,
+    except_list_problem,
+    load_policy_rules,
+    normalize_except,
+    normalize_pattern,
+    pattern_problem,
+)
 
 __all__ = [
     "Policy",
@@ -58,18 +70,24 @@ __all__ = [
     "NetworkPolicy",
     "HeartbeatPolicy",
     "HeartbeatClientPolicy",
-    "ValidatorPolicy",
+    "VitalsPolicy",
     "SigningPolicy",
     "RoboticsPolicy",
+    "AuditPolicy",
     "load_policy",
+    "Rules",
     "check_signer",
-    "check_validator",
+    "check_vitals",
     "resolve_policy",
     "cli_policy_path",
     "vouch_dir",
     "policy_schema",
     "DEFAULT_MAX_LIFETIME",
     "DEFAULT_POLICY_FILES",
+    "grant_too_long",
+    "revoke",
+    "unrevoke",
+    "revoked",
 ]
 
 #: The longest validity window a single-use call accepts by default, in seconds.
@@ -80,6 +98,10 @@ MAX_LIFETIME_LIMIT = 12 * 3600
 #: The default and the limit of ``credential.maxPresentationLifetime``.
 DEFAULT_MAX_PRESENTATION_LIFETIME = 30 * 86400
 MAX_PRESENTATION_LIFETIME_LIMIT = 366 * 86400
+#: The bounds of ``credential.maxGrantLifetime``, the longest a grant may last:
+#: one minute to 400 days. No default: without it, a grant may last any time.
+MIN_GRANT_LIFETIME = 60
+MAX_GRANT_LIFETIME_LIMIT = 400 * 86400
 #: The default ``credential.maxBytes`` (256 KiB).
 DEFAULT_MAX_BYTES = 262144
 #: The default ``robotics.maxInputBytes``: the largest log or history the
@@ -96,11 +118,12 @@ _DURATION = re.compile(r"^(0|[1-9][0-9]{0,8})([smhd])$")
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 #: Per-tier defaults: (statusMaxAge, trustThreshold, enforceEpoch, requireLiveCosign,
-#: intentSealMaxAge).
+#: intentSealMaxAge). No tier asks for an intent seal unless the policy file
+#: sets intentSealMaxAge for it.
 _TIER_DEFAULTS = {
     "routine": (30 * 86400, 0.5, False, False, None),
-    "sensitive": (86400, 0.75, True, False, 300),
-    "critical": (3600, 0.9, True, True, 60),
+    "sensitive": (86400, 0.75, True, False, None),
+    "critical": (3600, 0.9, True, True, None),
 }
 
 
@@ -121,8 +144,11 @@ class TrustPolicy:
 
     Attributes:
       issuers: DIDs whose credentials are accepted.
-      keys: pinned keys by DID. A DID here is trusted and its DID document is
-        never fetched.
+      keys: pinned keys by DID. A DID here is trusted, and its Ed25519
+        signature is checked with the pinned key. Its DID document is still
+        read when lookups are on, so a post-quantum key listed there is asked
+        for too. A Go guard reads it only when it is given a DID document
+        fetcher.
       roots: the trusted starting points of delegation chains. A root may also
         sign a call itself.
       accept_delegates: accept an issuer that is not listed when its
@@ -166,6 +192,10 @@ class CredentialPolicy:
     # the order written. Empty: no such rule.
     require_suites: Tuple[str, ...] = ()
     max_bytes: int = DEFAULT_MAX_BYTES
+    #: The longest a grant may last (``maxGrantLifetime``), in seconds, or
+    #: None for no limit. With it, every grant in a chain must end, and end
+    #: at most this long after it starts.
+    max_grant_lifetime: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -175,6 +205,9 @@ class ChecksPolicy:
     revocation: bool = True
     chain: str = "auto"
     require_resource: bool = True
+    #: The file ``vouch revoke`` keeps, when the policy names it. A name
+    #: without a folder is in the policy's own.
+    revoked_list: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -260,19 +293,19 @@ class NetworkPolicy:
 class HeartbeatClientPolicy:
     """The agent side of the heartbeat: where to send and how often."""
 
-    validator: Optional[str] = None
+    vitals: Optional[str] = None
     interval: float = 60.0
 
 
 @dataclass(frozen=True)
-class ValidatorPolicy:
-    """What ``vouch validator`` accepts and issues. Durations in seconds."""
+class VitalsPolicy:
+    """What ``vouch vitals`` accepts and issues. Durations in seconds."""
 
     agents: Tuple[str, ...] = ()
     accept_any_did_key: bool = False
     interval: float = 60.0
     max_missed: int = 2
-    voucher_validity: float = 120.0
+    live_pass_validity: float = 120.0
     require_audience: bool = True
     quorum_members: Tuple[str, ...] = ()
     initial_trust: float = 1.0
@@ -285,11 +318,11 @@ class ValidatorPolicy:
 
 @dataclass(frozen=True)
 class HeartbeatPolicy:
-    trusted_validators: Tuple[str, ...] = ()
+    trusted_vitals: Tuple[str, ...] = ()
     quorum: int = 1
     client: HeartbeatClientPolicy = field(default_factory=HeartbeatClientPolicy)
-    #: None when the policy has no ``heartbeat.validator`` section.
-    validator: Optional[ValidatorPolicy] = None
+    #: None when the policy has no ``heartbeat.vitalsService`` section.
+    vitals_service: Optional[VitalsPolicy] = None
 
 
 @dataclass(frozen=True)
@@ -313,6 +346,24 @@ class RoboticsPolicy:
 
     max_input_bytes: int = DEFAULT_ROBOTICS_MAX_INPUT_BYTES
     max_items: int = DEFAULT_ROBOTICS_MAX_ITEMS
+
+
+@dataclass(frozen=True)
+class AuditPolicy:
+    """Where a guard records each decision (``audit``, new in 4.5.0).
+
+    Recording is on by default, in ``vouch-audit.jsonl`` next to the policy
+    file. ``"audit": false`` turns it off, ``{"file": ...}`` names the file,
+    and ``{"required": true}`` refuses a call whose entry could not be
+    written. A required trail waits until each entry is saved to disk; any
+    other hands it to the system, which saves it soon after."""
+
+    on: bool = True
+    #: The file as the policy names it; None means ``vouch-audit.jsonl``.
+    file: Optional[str] = None
+    required: bool = False
+    #: Whether the policy wrote ``audit`` at all.
+    written: bool = False
 
 
 @dataclass(frozen=True)
@@ -345,7 +396,11 @@ class Policy:
     heartbeat: HeartbeatPolicy = field(default_factory=HeartbeatPolicy)
     signing: SigningPolicy = field(default_factory=SigningPolicy)
     robotics: RoboticsPolicy = field(default_factory=RoboticsPolicy)
+    audit: AuditPolicy = field(default_factory=AuditPolicy)
     source: str = "<memory>"
+    #: The whole path of the file it was loaded from, also when the program
+    #: has since gone to another folder. None for a policy built in code.
+    file: Optional[str] = field(default=None, compare=False, repr=False)
 
     def chain_required(self) -> bool:
         """True when every credential, a root's own included, must carry a
@@ -430,6 +485,7 @@ class Policy:
                             "target": r.target,
                             "resource": r.resource,
                             **({"tier": r.tier} if r.tier else {}),
+                            **({"except": list(r.excepts)} if r.excepts else {}),
                         }
                         for r in entries
                     ],
@@ -437,21 +493,21 @@ class Policy:
             )
         hb = self.heartbeat
         heartbeat: Dict[str, Any] = {
-            "trustedValidators": list(hb.trusted_validators),
+            "vitals": list(hb.trusted_vitals),
             "quorum": hb.quorum,
             "client": {
-                **({"validator": hb.client.validator} if hb.client.validator else {}),
+                **({"vitals": hb.client.vitals} if hb.client.vitals else {}),
                 "interval": _human(hb.client.interval),
             },
         }
-        if hb.validator is not None:
-            v = hb.validator
-            heartbeat["validator"] = {
+        if hb.vitals_service is not None:
+            v = hb.vitals_service
+            heartbeat["vitalsService"] = {
                 "agents": list(v.agents),
                 "acceptAnyDidKey": v.accept_any_did_key,
                 "interval": _human(v.interval),
                 "maxMissed": v.max_missed,
-                "voucherValidity": _human(v.voucher_validity),
+                "livePassValidity": _human(v.live_pass_validity),
                 "requireAudience": v.require_audience,
                 "quorumMembers": list(v.quorum_members),
                 "initialTrust": v.initial_trust,
@@ -484,13 +540,27 @@ class Policy:
                         else {}
                     ),
                     "maxBytes": self.credential.max_bytes,
+                    **(
+                        {"maxGrantLifetime": _human(self.credential.max_grant_lifetime)}
+                        if self.credential.max_grant_lifetime is not None
+                        else {}
+                    ),
                 },
                 "checks": {
                     "revocation": self.checks.revocation,
                     "chain": self.checks.chain,
                     "requireResource": self.checks.require_resource,
+                    **(
+                        {"revokedList": self.checks.revoked_list}
+                        if self.checks.revoked_list is not None
+                        else {}
+                    ),
                 },
-                "rules": rules,
+                # Only a policy with rules writes a rules section: a policy
+                # without one reads back the same (see RuleSet.present). Rules
+                # that did not load allow nothing, and so does the empty
+                # section written for them.
+                **({"rules": rules} if self.rules.present else {}),
                 "freshness": {
                     "defaultTier": self.freshness.default_tier,
                     "authorityEpochMaxStep": self.freshness.authority_epoch_max_step,
@@ -522,13 +592,58 @@ class Policy:
                 },
             }
         )
+        # Written out only when the policy says it, as the core does.
+        audit = self.audit
+        if audit.written:
+            if not audit.on:
+                out["audit"] = False
+            elif audit.file is None and not audit.required:
+                out["audit"] = True
+            else:
+                section: Dict[str, Any] = {}
+                if audit.file is not None:
+                    section["file"] = audit.file
+                if audit.required:
+                    section["required"] = True
+                out["audit"] = section
         return out
 
+    def signer_rules(self, did: str, *, root: Optional[str] = None) -> RuleSet:
+        """The rules a signer with this DID is held to.
+
+        A rule that names the DID always counts. A ``"*"`` rule is for the
+        callers ``trust`` accepts, so it counts for a signer that is one of
+        them: its DID is an issuer, a pinned key or a root (or
+        ``trust.allowAnyIssuer`` is set), or it signs under a grant that
+        starts at a root (``root``: that root, once the grant's signatures
+        are checked).
+        """
+        by_grant = self.trust.delegates_accepted and root in self.trust.roots
+        if by_grant or self._is_a_caller(did) or ANY not in self.rules.by_did:
+            return self.rules
+        return self.rules_naming(did)
+
+    def rules_naming(self, did: str) -> RuleSet:
+        """The rules that name ``did``, without the ``"*"`` ones."""
+        own = self.rules.by_did.get(did) if did != ANY else None
+        # Every block's excepts still hold where a check names its block.
+        return replace(self.rules, by_did={did: own} if own else {}, fences=self.rules.fence_map())
+
+    def _is_a_caller(self, did: str) -> bool:
+        """True when ``trust`` accepts calls ``did`` signs on its own."""
+        trust = self.trust
+        return trust.allow_any_issuer or any(
+            did in known for known in (trust.issuers, trust.keys, trust.roots)
+        )
+
     def signer_may_sign(self, did: str) -> bool:
-        """True when the rules name ``did`` (or have a ``"*"`` block), or
-        ``signing.allowAnyAction`` is set."""
-        return self.signing.allow_any_action or bool(
-            self.rules.by_did.get(did) or self.rules.by_did.get(ANY)
+        """True when a signer with this DID may sign something: the rules name
+        it, a ``"*"`` rule counts for it or would under a grant (see
+        :meth:`signer_rules`), or ``signing.allowAnyAction`` is set."""
+        if self.signing.allow_any_action or self.rules.by_did.get(did):
+            return True
+        return bool(self.rules.by_did.get(ANY)) and (
+            self._is_a_caller(did) or self.trust.delegates_accepted
         )
 
 
@@ -547,6 +662,20 @@ _ORIGIN_RE = re.compile(
 _MULTIKEY_RE = re.compile(r"^z[1-9A-HJ-NP-Za-km-z]+$")
 _SLHDSA128_MULTIKEY_RE = re.compile(r"^u[A-Za-z0-9_-]{46}$")
 _REPLAY_RE = re.compile(r"^(memory|(redis|rediss|unix)://.+)$", re.DOTALL)
+
+
+def _as_a_browser_sends(origin: str) -> str:
+    """``origin`` in small letters, and its port as a browser writes it: left
+    out when it goes without saying."""
+    origin = origin.lower()
+    scheme, _, rest = origin.partition("://")
+    host, colon, port = rest.partition(":")
+    if not colon:
+        return origin
+    usual = int(port) == {"http": 80, "https": 443}.get(scheme)
+    return f"{scheme}://{host}" if usual else f"{scheme}://{host}:{int(port)}"
+
+
 _URL_RE = re.compile(r"^https?://")
 _NAME_MAX = 256
 _LIST_MAX = 10000
@@ -560,13 +689,14 @@ _DAY = 86400
 _LIMITS = {
     "maxLifetime": (1, MAX_LIFETIME_LIMIT),
     "maxPresentationLifetime": (1, MAX_PRESENTATION_LIFETIME_LIMIT),
+    "maxGrantLifetime": (MIN_GRANT_LIFETIME, MAX_GRANT_LIFETIME_LIMIT),
     "clockSkew": (0, 120),
     "statusMaxAge": (0, 366 * _DAY),
     "intentSealMaxAge": (1, _DAY),
     "fetchBudget": (1, 300),
     "clientInterval": (1, _DAY),
-    "validatorInterval": (1, _DAY),
-    "voucherValidity": (1, 30 * _DAY),
+    "vitalsInterval": (1, _DAY),
+    "livePassValidity": (1, 30 * _DAY),
     "maxTtl": (1, 30 * _DAY),
     "maxRequestAge": (1, _DAY),
     "defaultValidity": (1, MAX_LIFETIME_LIMIT),
@@ -599,7 +729,7 @@ class _Reader:
         self.errors: List[str] = []
 
     def err(self, pointer: str, message: str) -> None:
-        line = f"{self.source}: {pointer}: {message}"
+        line = f"{self.source}: {pointer}: {message}" if pointer else f"{self.source}: {message}"
         if line not in self.errors:
             self.errors.append(line)
 
@@ -653,8 +783,8 @@ class _Reader:
         if key not in section:
             return default
         value = section[key]
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            self.err(f"{pointer}/{key}", "must be a number")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            self.err(f"{pointer}/{key}", "must be a number")  # value != value: NaN
             return default
         if (value <= lo if above_lo else value < lo) or value > hi:
             low = f"more than {_num(lo)}" if above_lo else _num(lo)
@@ -797,8 +927,8 @@ class _Reader:
             if not isinstance(item, str) or not _ORIGIN_RE.fullmatch(item):
                 self.err(f"{pointer}/{key}/{i}", 'is not an origin like "https://app.example.com"')
                 continue
-            out.append(item)
-        return tuple(out)
+            out.append(_as_a_browser_sends(item))
+        return tuple(dict.fromkeys(out))
 
     def multikey(self, value: Any, pointer: str, kind: str) -> Optional[str]:
         from vouch.crypto.ed25519_check import WeakKeyError
@@ -844,11 +974,14 @@ class _Reader:
             "heartbeat",
             "signing",
             "robotics",
+            "audit",
         )
         self.obj(document, "", top)
         version = document.get("version")
         if "version" not in document:
             self.err("/version", "version is required")
+        elif version == "1":
+            self.err("/version", 'must be the number 1, not the text "1": take the quotes away')
         elif version != 1 or isinstance(version, bool) or not isinstance(version, int):
             self.err(
                 "/version", f"unsupported version {_cut(version)}; this loader reads version 1"
@@ -868,6 +1001,7 @@ class _Reader:
         heartbeat = self.heartbeat(document.get("heartbeat"))
         signing = self.signing(document.get("signing"))
         robotics = self.robotics(document.get("robotics"))
+        audit = self.audit(document.get("audit"), "audit" in document)
 
         if checks.chain == "required" and not trust.roots:
             self.err(
@@ -876,8 +1010,10 @@ class _Reader:
             )
         if trust.accept_delegates and not trust.roots:
             self.err("/trust/acceptDelegates", "accepting delegates needs trust.roots")
-        if heartbeat.quorum > max(1, len(heartbeat.trusted_validators)):
-            self.err("/heartbeat/quorum", "quorum is larger than the number of trusted validators")
+        if heartbeat.quorum > max(1, len(heartbeat.trusted_vitals)):
+            self.err(
+                "/heartbeat/quorum", "quorum is larger than the number of trusted vitals services"
+            )
         if self.errors:
             raise PolicyError("\n".join(self.errors))
         return Policy(
@@ -892,7 +1028,31 @@ class _Reader:
             heartbeat=heartbeat,
             signing=signing,
             robotics=robotics,
+            audit=audit,
             source=self.source,
+        )
+
+    def audit(self, value: Any, written: bool) -> AuditPolicy:
+        """``audit``: false, true, or ``{"file"?, "required"?}``."""
+        p = "/audit"
+        written = written and value is not None
+        if value is None or isinstance(value, bool):
+            return AuditPolicy(on=value is not False, written=written)
+        if not isinstance(value, dict):
+            self.err(p, 'must be false, true, or an object with "file" and "required"')
+            return AuditPolicy(written=written)
+        section = self.obj(value, p, ("file", "required"))
+        file: Optional[str] = None
+        if "file" in section:
+            given = section["file"]
+            if not isinstance(given, str) or not given:
+                self.err(f"{p}/file", "must be a non-empty string")
+            elif len(given) > 4096 or any(c < " " or c == "\x7f" for c in given):
+                self.err(f"{p}/file", "must be at most 4096 characters, with no control characters")
+            else:
+                file = given
+        return AuditPolicy(
+            file=file, required=self.boolean(section, "required", p, False), written=written
         )
 
     def trust(self, value: Any) -> TrustPolicy:
@@ -958,6 +1118,7 @@ class _Reader:
                 "requirePostQuantum",
                 "requireSuites",
                 "maxBytes",
+                "maxGrantLifetime",
             ),
         )
         return CredentialPolicy(
@@ -973,11 +1134,12 @@ class _Reader:
             require_post_quantum=self.boolean(s, "requirePostQuantum", p, False),
             require_suites=self.suites(s, "requireSuites", p),
             max_bytes=self.integer(s, "maxBytes", p, DEFAULT_MAX_BYTES, 1024, 4194304),
+            max_grant_lifetime=self.seconds(s, "maxGrantLifetime", p, None, "maxGrantLifetime"),
         )
 
     def checks(self, value: Any) -> ChecksPolicy:
         p = "/checks"
-        s = self.obj(value, p, ("revocation", "chain", "requireResource"))
+        s = self.obj(value, p, ("revocation", "chain", "requireResource", "revokedList"))
         chain = s.get("chain", "auto")
         if chain not in ("auto", "required", "optional"):
             self.err(f"{p}/chain", 'must be "auto", "required" or "optional"')
@@ -986,6 +1148,9 @@ class _Reader:
             revocation=self.boolean(s, "revocation", p, True),
             chain=chain,
             require_resource=self.boolean(s, "requireResource", p, True),
+            revoked_list=(
+                self.name(s["revokedList"], f"{p}/revokedList") if "revokedList" in s else None
+            ),
         )
 
     def rules(
@@ -1010,16 +1175,21 @@ class _Reader:
                 continue
             self.obj(block, bp, ("did", "allow"))
             did = block.get("did")
-            if did != ANY and (
+            not_a_did = did != ANY and (
                 not isinstance(did, str)
                 or len(did) > 2048
                 or not _DID_RE.fullmatch(did)
                 or not did.isprintable()
-            ):
+            )
+            if not_a_did:
                 self.err(f"{bp}/did", 'must be a DID or "*"')
             if "allow" not in block or not isinstance(block["allow"], list):
                 self.err(f"{bp}/allow", "must be a list")
                 continue
+            fenced = any(isinstance(e, dict) and "except" in e for e in block["allow"])
+            problem = block_did_problem(did) if fenced and not not_a_did else None
+            if problem is not None:
+                self.err(f"{bp}/did", problem)
             if len(block["allow"]) > _LIST_MAX:
                 self.err(f"{bp}/allow", f"must have at most {_LIST_MAX} items")
                 continue
@@ -1028,27 +1198,25 @@ class _Reader:
                 if not isinstance(entry, dict):
                     self.err(ep, "must be an object")
                     continue
-                self.obj(entry, ep, ("id", "action", "target", "resource", "tier"))
+                self.obj(entry, ep, ("id", "action", "target", "resource", "tier", "except"))
                 for key in ("action", "target"):
                     if key in entry or key == "action":
                         self.name(entry.get(key), f"{ep}/{key}")
                 if "target" not in entry and target is None and not target_written:
                     self.err(ep, "has no target and the policy has no top-level target")
                 resource = entry.get("resource")
+                normalised: Optional[str] = None
                 if not isinstance(resource, str) or not resource:
                     self.err(f"{ep}/resource", "must be a non-empty string")
                 elif len(resource) > 4096:
                     self.err(f"{ep}/resource", "must be at most 4096 characters")
                 else:
                     try:
-                        normalize_pattern(resource)
+                        normalised = normalize_pattern(resource)
                     except RuleError as exc:
-                        message = (
-                            "pattern has more than 64 segments"
-                            if "too many segments" in str(exc)
-                            else "pattern is not a valid resource pattern"
-                        )
-                        self.err(f"{ep}/resource", message)
+                        self.err(f"{ep}/resource", pattern_problem(exc))
+                if "except" in entry:
+                    self.excepts(entry["except"], f"{ep}/except", normalised)
                 if "id" in entry and (not isinstance(entry["id"], str) or len(entry["id"]) > 256):
                     self.err(f"{ep}/id", "must be a string of at most 256 characters")
                 if "tier" in entry and entry["tier"] not in TIERS:
@@ -1060,6 +1228,19 @@ class _Reader:
         except RuleError as exc:  # pragma: no cover - every case is checked above
             self.err("/rules", str(exc))
             return RuleSet()
+
+    def excepts(self, value: Any, p: str, resource: Optional[str]) -> None:
+        """Check an allow entry's ``except`` list. ``resource`` is the entry's
+        own pattern, normalised, or None when it does not load."""
+        problem = except_list_problem(value)
+        if problem is not None:
+            self.err(p, problem)
+            return
+        for k, pattern in enumerate(value):
+            try:
+                normalize_except(pattern, resource)
+            except RuleError as exc:
+                self.err(f"{p}/{k}", str(exc))
 
     def freshness(self, value: Any) -> FreshnessPolicy:
         p = "/freshness"
@@ -1164,29 +1345,29 @@ class _Reader:
 
     def heartbeat(self, value: Any) -> HeartbeatPolicy:
         p = "/heartbeat"
-        s = self.obj(value, p, ("trustedValidators", "quorum", "client", "validator"))
+        s = self.obj(value, p, ("vitals", "quorum", "client", "vitalsService"))
         cp = f"{p}/client"
-        c = self.obj(s.get("client"), cp, ("validator", "interval"))
-        url = self.string(c, "validator", cp, 2048)
+        c = self.obj(s.get("client"), cp, ("vitals", "interval"))
+        url = self.string(c, "vitals", cp, 2048)
         if url is not None and not _URL_RE.match(url):
-            self.err(f"{cp}/validator", "must be an http:// or https:// URL")
+            self.err(f"{cp}/vitals", "must be an http:// or https:// URL")
             url = None
         client = HeartbeatClientPolicy(
-            validator=url,
+            vitals=url,
             interval=self.seconds(c, "interval", cp, 60.0, "clientInterval"),
         )
-        validator: Optional[ValidatorPolicy] = None
-        if s.get("validator") is not None or "validator" in s:
-            validator = self.validator(s.get("validator"))
+        vitals_service: Optional[VitalsPolicy] = None
+        if s.get("vitalsService") is not None or "vitalsService" in s:
+            vitals_service = self.vitals_service(s.get("vitalsService"))
         return HeartbeatPolicy(
-            trusted_validators=self.did_list(s, "trustedValidators", p, max_items=16),
+            trusted_vitals=self.did_list(s, "vitals", p, max_items=16),
             quorum=self.integer(s, "quorum", p, 1, 1, 16),
             client=client,
-            validator=validator,
+            vitals_service=vitals_service,
         )
 
-    def validator(self, value: Any) -> ValidatorPolicy:
-        p = "/heartbeat/validator"
+    def vitals_service(self, value: Any) -> VitalsPolicy:
+        p = "/heartbeat/vitalsService"
         s = self.obj(
             value,
             p,
@@ -1195,7 +1376,7 @@ class _Reader:
                 "acceptAnyDidKey",
                 "interval",
                 "maxMissed",
-                "voucherValidity",
+                "livePassValidity",
                 "requireAudience",
                 "quorumMembers",
                 "initialTrust",
@@ -1206,14 +1387,14 @@ class _Reader:
                 "requireActionLeafHashes",
             ),
         )
-        d = ValidatorPolicy()
+        d = VitalsPolicy()
         members = self.did_list(s, "quorumMembers", p, max_items=16)
         if (
             "quorumMembers" in s
             and isinstance(s["quorumMembers"], list)
             and len(s["quorumMembers"]) == 1
         ):
-            self.err(f"{p}/quorumMembers", "must name no validators, or 2 to 16")
+            self.err(f"{p}/quorumMembers", "must name no vitals services, or 2 to 16")
         scope = d.scope
         if "scope" in s:
             items = self.list_of(s, "scope", p, 64)
@@ -1222,16 +1403,16 @@ class _Reader:
             names = [self.name(item, f"{p}/scope/{i}") for i, item in enumerate(items)]
             if items and all(n is not None for n in names):
                 scope = tuple(n for n in names if n is not None)
-        interval = self.seconds(s, "interval", p, d.interval, "validatorInterval")
-        voucher = self.seconds(s, "voucherValidity", p, d.voucher_validity, "voucherValidity")
-        if voucher < interval:
-            self.err(f"{p}/voucherValidity", "a voucher must last at least one interval")
-        return ValidatorPolicy(
+        interval = self.seconds(s, "interval", p, d.interval, "vitalsInterval")
+        live_pass = self.seconds(s, "livePassValidity", p, d.live_pass_validity, "livePassValidity")
+        if live_pass < interval:
+            self.err(f"{p}/livePassValidity", "a live pass must last at least one interval")
+        return VitalsPolicy(
             agents=self.did_list(s, "agents", p, max_items=100000),
             accept_any_did_key=self.boolean(s, "acceptAnyDidKey", p, d.accept_any_did_key),
             interval=interval,
             max_missed=self.integer(s, "maxMissed", p, d.max_missed, 0, 1000),
-            voucher_validity=voucher,
+            live_pass_validity=live_pass,
             require_audience=self.boolean(s, "requireAudience", p, d.require_audience),
             quorum_members=members,
             initial_trust=self.number(s, "initialTrust", p, d.initial_trust, 0, 1),
@@ -1393,7 +1574,8 @@ def load_policy(
     if file is None:
         raise PolicyError(no_policy_message(cli=cli))
     document, problems = read_policy_document(file)
-    return Policy.from_dict(document, source=file, env=source_env, _problems=problems)
+    policy = Policy.from_dict(document, source=file, env=source_env, _problems=problems)
+    return replace(policy, file=path_as_written(file))
 
 
 def resolve_policy(
@@ -1401,14 +1583,57 @@ def resolve_policy(
 ) -> Policy:
     """A :class:`Policy` from what a component was given: a Policy as it is,
     a path (or None) through :func:`load_policy`, a dict through
-    :meth:`Policy.from_dict`."""
+    :meth:`Policy.from_dict`, and :class:`Rules` through the same loader."""
     if isinstance(policy, Policy):
         return policy
+    if isinstance(policy, Rules):
+        return policy.policy(env=env)
     if isinstance(policy, Mapping):
         return Policy.from_dict(policy, env=env)
     if policy is None or isinstance(policy, (str, os.PathLike)):
         return load_policy(None if policy is None else os.fspath(policy), env=env, cli=cli)
-    raise PolicyError(f"a policy is a Policy, a path or a dict, not {type(policy).__name__}")
+    raise PolicyError(f"a policy is a Policy, Rules, a path or a dict, not {type(policy).__name__}")
+
+
+def grant_too_long(windows: Any, limit: Optional[float]) -> Optional[int]:
+    """Which grant breaks ``credential.maxGrantLifetime``.
+
+    ``windows`` holds one ``(validFrom, validUntil)`` pair per grant, root
+    first. A grant breaks the limit when it lasts longer than ``limit``
+    seconds, or when its start or end is missing or unreadable, because then
+    nobody can say how long it lasts. A grant that lasts exactly ``limit`` is
+    fine. The test vectors in ``test-vectors/grant-lifetime`` hold every
+    language to the same answers.
+
+    Args:
+      windows: the grants' validity windows, root first.
+      limit: the policy's ``max_grant_lifetime`` in seconds, or None.
+
+    Returns:
+      The index of the first grant that breaks the limit, or None when every
+      grant keeps it (always None when there is no limit).
+
+    Example:
+      ```python
+      from vouch.policy import grant_too_long
+
+      windows = [("2026-01-01T00:00:00Z", "2026-03-01T00:00:00Z")]
+      print(grant_too_long(windows, 30 * 86400))  # 0
+      ```
+    """
+    if limit is None:
+        return None
+    from vouch.timefmt import parse_protocol_time_ns
+
+    most = int(limit) * 1_000_000_000
+    for index, (valid_from, valid_until) in enumerate(windows):
+        try:
+            span = parse_protocol_time_ns(valid_until) - parse_protocol_time_ns(valid_from)
+        except ValueError:  # a window that cannot be read has no known length
+            return index
+        if span > most:
+            return index
+    return None
 
 
 def check_signer(policy: Policy, did: str) -> None:
@@ -1419,21 +1644,28 @@ def check_signer(policy: Policy, did: str) -> None:
         ``signing.allowAnyAction`` is off, so it would refuse everything.
     """
     if not policy.signer_may_sign(did):
+        shown = _cut(did)
+        star = (
+            ' (a "*" rule is for the callers in "trust", and this DID is not one)'
+            if policy.rules.by_did.get(ANY)
+            else ""
+        )
         raise PolicyError(
-            f"the signer has no rules for its own DID {_cut(did)}; add rules or set "
-            "signing.allowAnyAction"
+            f"the signer has no rules for its own DID {shown}{star}. Add what it may sign to "
+            f'"rules", for example {{"did": "{shown}", "allow": [{{"action": "read_report", '
+            '"target": "files", "resource": "reports/**"}]}'
         )
 
 
-def check_validator(policy: Policy) -> ValidatorPolicy:
-    """The start-up check of ``vouch validator``.
+def check_vitals(policy: Policy) -> VitalsPolicy:
+    """The start-up check of ``vouch vitals``.
 
     Raises:
-      PolicyError: the policy has no ``heartbeat.validator`` section.
+      PolicyError: the policy has no ``heartbeat.vitalsService`` section.
     """
-    if policy.heartbeat.validator is None:
-        raise PolicyError("the validator needs heartbeat.validator")
-    return policy.heartbeat.validator
+    if policy.heartbeat.vitals_service is None:
+        raise PolicyError("the vitals service needs heartbeat.vitalsService")
+    return policy.heartbeat.vitals_service
 
 
 def policy_schema() -> Dict[str, Any]:
@@ -1485,3 +1717,31 @@ def replay_store_for(policy: Policy) -> Optional[Any]:
 
 def _json(document: Any) -> str:  # pragma: no cover - debugging aid
     return json.dumps(document, indent=2, sort_keys=True)
+
+
+# Rules writes a policy document and reads it with Policy.from_dict above.
+from vouch.policy._builder import Rules  # noqa: E402
+
+
+def revoke(what: Any, *, policy: Any = None) -> Any:
+    """Stop an agent, or one grant, at the server of ``policy``, from its next
+    call on (new in 4.5.0). See :func:`vouch.policy.revoking.revoke`."""
+    from vouch.policy.revoking import revoke as stop
+
+    return stop(what, policy=policy)
+
+
+def unrevoke(what: Any, *, policy: Any = None) -> Any:
+    """Let an agent or a grant in again at the server of ``policy`` (new in
+    4.5.0). See :func:`vouch.policy.revoking.unrevoke`."""
+    from vouch.policy.revoking import unrevoke as let_in
+
+    return let_in(what, policy=policy)
+
+
+def revoked(*, policy: Any = None) -> Any:
+    """What the server of ``policy`` has revoked (new in 4.5.0). See
+    :func:`vouch.policy.revoking.revoked`."""
+    from vouch.policy.revoking import revoked as listed
+
+    return listed(policy=policy)

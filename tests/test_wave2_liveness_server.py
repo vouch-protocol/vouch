@@ -1,6 +1,6 @@
-"""`vouch validator` over HTTP: refusals as 4xx with reasons, short echoes,
+"""`vouch vitals` over HTTP: refusals as 4xx with reasons, short echoes,
 JSON only, a Host check, revocation checked right before signing, signing only
-as one of the coordinator's validators, and revocations kept across a restart."""
+as one of the coordinator's vitals services, and revocations kept across a restart."""
 
 from __future__ import annotations
 
@@ -20,15 +20,15 @@ from vouch import Signer, generate_identity
 from vouch.crypto import multikey
 from vouch.crypto import data_integrity
 from vouch.heartbeat.session import HeartbeatSession
-from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.vitals import HeartbeatVitals
 from vouch.keys import KeyManager  # noqa: E402
 from vouch.crypto.merkle import compute_action_merkle_root  # noqa: E402
-from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumValidator  # noqa: E402
-from vouch.heartbeat.voucher import verify_session_voucher_quorum
-from vouch.servers.validator import server as validator_server
-from vouch.servers.validator.server import create_validator_app  # noqa: E402
+from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumVitals  # noqa: E402
+from vouch.heartbeat.live_pass import verify_live_pass_quorum
+from vouch.servers.vitals import server as vitals_server
+from vouch.servers.vitals.server import create_vitals_app  # noqa: E402
 
-VALIDATOR_DID = "did:web:validator.example.com"
+VITALS_DID = "did:web:vitals.example.com"
 REVOKE_TOKEN = "test-only-revoke-token"  # test value, not a secret
 LOCAL = "http://127.0.0.1:8088"
 
@@ -51,22 +51,22 @@ def keystore(tmp_path, monkeypatch):
         "VOUCH_PRIVATE_KEY",
         "VOUCH_KEY_PASSPHRASE",
         "VOUCH_DID",
-        validator_server.VALIDATOR_REVOKE_TOKEN_ENV,
-        validator_server.VALIDATOR_HOST_ENV,
-        validator_server.VALIDATOR_DATA_DIR_ENV,
+        vitals_server.VITALS_REVOKE_TOKEN_ENV,
+        vitals_server.VITALS_HOST_ENV,
+        vitals_server.VITALS_DATA_DIR_ENV,
     ):
         monkeypatch.delenv(name, raising=False)
     return keys
 
 
 def parse(*argv):
-    from _validator_args import parse_validator_args
+    from _vitals_args import parse_vitals_args
 
-    return parse_validator_args(validator_server.add_arguments, list(argv))
+    return parse_vitals_args(vitals_server.add_arguments, list(argv))
 
 
 def dev(*extra):
-    return validator_server.build_validator(parse("--dev", "--did", VALIDATOR_DID, *extra))
+    return vitals_server.build_vitals(parse("--dev", "--did", VITALS_DID, *extra))
 
 
 def did_key_signer() -> Signer:
@@ -123,7 +123,7 @@ def test_a_refused_heartbeat_is_a_4xx_with_reasons(keystore):
     again = client.post("/heartbeat", json=request)  # a replay
     assert again.status_code == 422
     body = again.json()
-    assert body["ok"] is False and body["session_voucher"] is None
+    assert body["ok"] is False and body["live_pass"] is None
     assert any(r.startswith("stale_interval_index") for r in body["reasons"])
     assert agent.did  # the agent's own session is unaffected
 
@@ -172,14 +172,12 @@ def test_reasons_are_cut_short(keystore):
     r = TestClient(app).post("/heartbeat", json=raw_beat(did_key_signer(), version="x" * 500_000))
     assert r.status_code == 422
     assert len(r.content) < 2000
-    assert all(
-        len(reason) <= validator_server.MAX_REASON_CHARS + 3 for reason in r.json()["reasons"]
-    )
+    assert all(len(reason) <= vitals_server.MAX_REASON_CHARS + 3 for reason in r.json()["reasons"])
 
 
 @pytest.mark.parametrize("content_type", ["text/plain", "application/x-www-form-urlencoded", None])
 def test_only_json_bodies_are_read(keystore, monkeypatch, content_type):
-    monkeypatch.setenv(validator_server.VALIDATOR_REVOKE_TOKEN_ENV, REVOKE_TOKEN)
+    monkeypatch.setenv(vitals_server.VITALS_REVOKE_TOKEN_ENV, REVOKE_TOKEN)
     app, _ = dev()
     client = TestClient(app)
     headers = {"content-type": content_type} if content_type else {}
@@ -195,7 +193,7 @@ def test_only_json_bodies_are_read(keystore, monkeypatch, content_type):
     assert ok.status_code == 200
 
 
-def test_a_local_validator_answers_only_local_host_names(keystore):
+def test_a_local_vitals_answers_only_local_host_names(keystore):
     app, _ = dev()
     client = TestClient(app)
     for host in ("evil.example", "evil.example:8088", "127.0.0.1.evil.example", "[::1%25lo]"):
@@ -210,10 +208,9 @@ def test_a_local_validator_answers_only_local_host_names(keystore):
 
 
 def test_allowed_hosts_open_a_name_and_close_the_rest(keystore):
-    app, _ = dev("--allowed-host", "validator.example.com")
+    app, _ = dev("--allowed-host", "vitals.example.com")
     assert (
-        _TestClient(app, base_url="https://validator.example.com").get("/healthz").status_code
-        == 200
+        _TestClient(app, base_url="https://vitals.example.com").get("/healthz").status_code == 200
     )
     assert TestClient(app).get("/healthz").status_code == 200  # still this machine
     assert _TestClient(app, base_url="http://evil.example").get("/healthz").status_code == 403
@@ -222,14 +219,14 @@ def test_allowed_hosts_open_a_name_and_close_the_rest(keystore):
     assert _TestClient(open_app, base_url="http://other.example").get("/healthz").status_code == 403
 
 
-def test_a_reachable_validator_with_no_allowed_hosts_takes_any_host(keystore):
+def test_a_reachable_vitals_with_no_allowed_hosts_takes_any_host(keystore):
     app, _ = dev("--host", "0.0.0.0", "--accept-any-did-key")
     assert _TestClient(app, base_url="http://anything.example").get("/healthz").status_code == 200
 
 
 def test_help_says_tls_goes_in_front_and_dev_needs_did():
     parser = argparse.ArgumentParser()
-    validator_server.add_arguments(parser)
+    vitals_server.add_arguments(parser)
     text = " ".join(parser.format_help().split())
     assert "--dev" in text and "Needs --did" in text
     assert "TLS" in text
@@ -237,7 +234,7 @@ def test_help_says_tls_goes_in_front_and_dev_needs_did():
 
 
 # ---------------------------------------------------------------------------
-# L8: revocation is checked again right before the voucher is signed
+# L8: revocation is checked again right before the live pass is signed
 # ---------------------------------------------------------------------------
 
 
@@ -252,39 +249,37 @@ class _RevokedDuringValidation:
         return self.calls > 1
 
 
-def test_a_revocation_during_validation_stops_the_voucher():
-    validator = Signer(private_key=generate_identity().private_key_jwk, did=VALIDATOR_DID)
-    coordinator = HeartbeatValidator(validator_did=VALIDATOR_DID)
+def test_a_revocation_during_validation_stops_the_live_pass():
+    vitals = Signer(private_key=generate_identity().private_key_jwk, did=VITALS_DID)
+    coordinator = HeartbeatVitals(vitals_did=VITALS_DID)
     registry = _RevokedDuringValidation()
-    app = create_validator_app(coordinator=coordinator, signer=validator, revocation=registry)
+    app = create_vitals_app(coordinator=coordinator, signer=vitals, revocation=registry)
     agent = did_key_signer()
     request = beat(agent)
     r = _TestClient(app).post("/heartbeat", json=request)
     assert r.status_code == 403 and r.json() == {"ok": False, "revoked": True}
     assert registry.calls == 2
-    assert app.state.voucher_store.get(agent.did, request["session_id"]) is None
+    assert app.state.live_pass_store.get(agent.did, request["session_id"]) is None
 
 
 # ---------------------------------------------------------------------------
-# L7: the server signs only as one of the coordinator's validators
+# L7: the server signs only as one of the coordinator's vitals services
 # ---------------------------------------------------------------------------
 
 
 def test_a_signer_outside_the_coordinator_is_refused():
     outsider = Signer(private_key=generate_identity().private_key_jwk, did="did:web:other.example")
-    with pytest.raises(ValueError, match="must be the validator's DID"):
-        create_validator_app(
-            coordinator=HeartbeatValidator(validator_did=VALIDATOR_DID), signer=outsider
-        )
+    with pytest.raises(ValueError, match="must be the vitals service's DID"):
+        create_vitals_app(coordinator=HeartbeatVitals(vitals_did=VITALS_DID), signer=outsider)
     quorum = HeartbeatQuorum(
-        validators=[
-            QuorumValidator(validator=HeartbeatValidator(validator_did=f"did:web:v{i}.example"))
+        vitals_services=[
+            QuorumVitals(vitals=HeartbeatVitals(vitals_did=f"did:web:v{i}.example"))
             for i in range(3)
         ],
         threshold=2,
     )
     with pytest.raises(ValueError):
-        create_validator_app(coordinator=quorum, signer=outsider)
+        create_vitals_app(coordinator=quorum, signer=outsider)
 
 
 def test_a_quorum_the_server_did_not_approve_is_not_signed():
@@ -292,43 +287,41 @@ def test_a_quorum_the_server_did_not_approve_is_not_signed():
         Signer(private_key=generate_identity().private_key_jwk, did=f"did:web:v{i}.example")
         for i in range(3)
     ]
-    validators = [HeartbeatValidator(validator_did=s.did) for s in signers]
+    vitals_services = [HeartbeatVitals(vitals_did=s.did) for s in signers]
     quorum = HeartbeatQuorum(
-        validators=[QuorumValidator(validator=v) for v in validators], threshold=2
+        vitals_services=[QuorumVitals(vitals=v) for v in vitals_services], threshold=2
     )
-    app = create_validator_app(coordinator=quorum, signer=signers[0])
+    app = create_vitals_app(coordinator=quorum, signer=signers[0])
     client = _TestClient(app)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     first = session.build_request().to_dict()
-    # The server's own validator has already moved past this interval.
-    validators[0].validate(first)
-    validators[0].validate(session.build_request().to_dict())
+    # The server's own vitals service has already moved past this interval.
+    vitals_services[0].validate(first)
+    vitals_services[0].validate(session.build_request().to_dict())
     r = client.post("/heartbeat", json=first)
     assert r.status_code == 422
-    assert r.json()["reasons"] == ["this_validator_did_not_approve"]
-    assert r.json()["session_voucher"] is None
+    assert r.json()["reasons"] == ["this_vitals_did_not_approve"]
+    assert r.json()["live_pass"] is None
 
 
-def test_co_signers_give_a_voucher_with_m_of_n_proofs():
+def test_co_signers_give_a_live_pass_with_m_of_n_proofs():
     signers = [
         Signer(private_key=generate_identity().private_key_jwk, did=f"did:web:v{i}.example")
         for i in range(3)
     ]
     quorum = HeartbeatQuorum(
-        validators=[
-            QuorumValidator(validator=HeartbeatValidator(validator_did=s.did)) for s in signers
-        ],
+        vitals_services=[QuorumVitals(vitals=HeartbeatVitals(vitals_did=s.did)) for s in signers],
         threshold=2,
     )
-    app = create_validator_app(coordinator=quorum, signer=signers[0], co_signers=signers[1:])
+    app = create_vitals_app(coordinator=quorum, signer=signers[0], co_signers=signers[1:])
     agent = did_key_signer()
     audience = [s.did for s in signers]
     r = _TestClient(app).post("/heartbeat", json=beat(agent, audience=audience))
     assert r.status_code == 200, r.text
-    voucher = r.json()["session_voucher"]
+    live_pass = r.json()["live_pass"]
     keys = {s.did: s.get_public_key_multikey() for s in signers}
-    assert verify_session_voucher_quorum(voucher, keys, 3) == (True, "voucher_ok")
+    assert verify_live_pass_quorum(live_pass, keys, 3) == (True, "live_pass_ok")
 
 
 # ---------------------------------------------------------------------------
@@ -345,31 +338,31 @@ def _revoke(client, did):
 
 
 def test_a_revocation_survives_a_restart(keystore, monkeypatch, tmp_path):
-    monkeypatch.setenv(validator_server.VALIDATOR_REVOKE_TOKEN_ENV, REVOKE_TOKEN)
+    monkeypatch.setenv(vitals_server.VITALS_REVOKE_TOKEN_ENV, REVOKE_TOKEN)
     agent = did_key_signer()
     app, _ = dev("--agent", agent.did)
     client = TestClient(app)
     assert client.post("/heartbeat", json=beat(agent)).json()["ok"]
     assert _revoke(client, agent.did).status_code == 200
     path = app.state.revocation_file
-    assert path == str(tmp_path / "validator" / validator_server.REVOCATION_FILE_NAME)
+    assert path == str(tmp_path / "vitals" / vitals_server.REVOCATION_FILE_NAME)
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     assert [n for n in os.listdir(os.path.dirname(path)) if n.endswith(".tmp")] == []
 
     # Restart: a new app on the same data directory.
-    monkeypatch.setenv(validator_server.VALIDATOR_REVOKE_TOKEN_ENV, REVOKE_TOKEN)
+    monkeypatch.setenv(vitals_server.VITALS_REVOKE_TOKEN_ENV, REVOKE_TOKEN)
     restarted, _ = dev("--agent", agent.did)
     r = TestClient(restarted).post("/heartbeat", json=beat(agent))
     assert r.status_code == 403 and r.json()["revoked"] is True
 
 
 def test_the_data_dir_flag_and_env_choose_the_folder(keystore, monkeypatch, tmp_path):
-    monkeypatch.setenv(validator_server.VALIDATOR_REVOKE_TOKEN_ENV, REVOKE_TOKEN)
+    monkeypatch.setenv(vitals_server.VITALS_REVOKE_TOKEN_ENV, REVOKE_TOKEN)
     folder = tmp_path / "state"
     app, _ = dev("--data-dir", str(folder))
     agent = did_key_signer()
     assert _revoke(TestClient(app), agent.did).status_code == 200
-    monkeypatch.setenv(validator_server.VALIDATOR_DATA_DIR_ENV, str(folder))
+    monkeypatch.setenv(vitals_server.VITALS_DATA_DIR_ENV, str(folder))
     again, _ = dev()
     assert again.state.revocation_file.startswith(str(folder))
     assert TestClient(again).post("/heartbeat", json=beat(agent)).status_code == 403
@@ -379,8 +372,8 @@ def test_the_data_dir_flag_and_env_choose_the_folder(keystore, monkeypatch, tmp_
     "content", [b"{not json", b'{"revocations": 5}', b'{"revocations": [{"did": 1}]}', b"[]"]
 )
 def test_an_unreadable_revocation_file_stops_the_start(keystore, tmp_path, content):
-    folder = tmp_path / "validator"
+    folder = tmp_path / "vitals"
     folder.mkdir()
-    (folder / validator_server.REVOCATION_FILE_NAME).write_bytes(content)
-    with pytest.raises(validator_server.ValidatorSetupError, match="revocation file"):
+    (folder / vitals_server.REVOCATION_FILE_NAME).write_bytes(content)
+    with pytest.raises(vitals_server.VitalsSetupError, match="revocation file"):
         dev()

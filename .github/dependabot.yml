@@ -12,6 +12,14 @@ updates:
       - "python"
     commit-message:
       prefix: "deps"
+    ignore:
+      # transformers, tokenizers and timm are pinned to the versions the
+      # OpenVLA checkpoint's own model code is written against (see the
+      # comment above the `openvla` extra in pyproject.toml). Do not bump them
+      # on their own.
+      - dependency-name: "transformers"
+      - dependency-name: "tokenizers"
+      - dependency-name: "timm"
     groups:
       dev-dependencies:
         patterns:

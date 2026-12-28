@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/attenuation"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/jcs"
 )
@@ -102,7 +104,7 @@ func verifyAll(t *testing.T, cred map[string]any, holder *Signer, roots []string
 		if got := VerifyDelegationChain(c, nowISO(), 30, nil, roots); got != reason {
 			t.Fatalf("%s: chain verdict %q, built %q", form, got, reason)
 		}
-		ok, _, err := VerifyWith(c, WithPublicKey(holder.PublicKeyEd25519()), WithTrustedRoots(roots...), WithoutReplayStore())
+		ok, _, err := VerifyWith(c, WithPublicKey(holder.PublicKeyEd25519()), namedRoots(roots), WithoutReplayStore())
 		if err != nil {
 			t.Fatalf("%s: verify: %v", form, err)
 		}
@@ -425,7 +427,21 @@ func TestSignHybridUnderAGrantChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := VerifyDelegationChain(jsonRoundTrip(t, leaf), nowISO(), 30, nil, []string{p.root.DID()}); got != "" {
+	// Every proof on a grant verifies with a key the verifier knows: with no
+	// ML-DSA-44 keys the hybrid grants are refused, and with them they pass.
+	cfg := chainConfig{now: time.Now(), skew: 30, rootDIDs: []string{p.root.DID()}}
+	if got, _ := verifyDelegationChainCfg(jsonRoundTrip(t, leaf), cfg); got != reasonSignatureInvalid {
+		t.Fatalf("hybrid grants with no ML-DSA-44 keys known: %q", got)
+	}
+	cfg.mldsaResolver = func(did string) (*mldsa44.PublicKey, error) {
+		for _, s := range []*Signer{p.root, p.a, p.b} {
+			if s.DID() == did {
+				return s.PublicKeyMLDSA44(), nil
+			}
+		}
+		return nil, errors.New("unknown")
+	}
+	if got, _ := verifyDelegationChainCfg(jsonRoundTrip(t, leaf), cfg); got != "" {
 		t.Fatalf("refused: %s", got)
 	}
 }
@@ -506,7 +522,7 @@ func TestNonExpansionIsAgainstTheWholeChain(t *testing.T) {
 	chain := mustGrantChain(t, []map[string]any{g1}, g2)
 	mustSign(t, p.b, SignOptions{Intent: readIntent(map[string]any{"amount": 40}), ParentChain: chain})
 	_, err := p.b.Sign(SignOptions{Intent: readIntent(map[string]any{"amount": 80}), ParentChain: chain})
-	wantErrContaining(t, err, "non-expansion", "policy")
+	wantErrContaining(t, err, "and the parent grant allows at most", "(maxSpend)")
 	_, err = p.b.Sign(SignOptions{Intent: readIntent(map[string]any{"resource": "https://calendar.example.com"}), ParentChain: chain})
 	wantErrContaining(t, err, "resource-narrowing")
 	_, err = p.a.Sign(SignOptions{Intent: grantTo(p.b.DID(), map[string]any{"action": "delete"}), ParentCredential: g1})
@@ -959,9 +975,15 @@ func TestPresentedChainProblemEdges(t *testing.T) {
 	if i, code := presentedChainProblem([]map[string]any{f.g1, f.leaf, f.g2}); i != 1 || code != ReasonParentMismatch {
 		t.Fatalf("got (%d, %q)", i, code)
 	}
-	// Credentials with neither binding are read as before.
-	plain := mustSign(t, p.b, SignOptions{Intent: readIntent(nil)})
-	if i, code := presentedChainProblem([]map[string]any{f.g1, plain, plain}); i != -1 || code != "" {
+	// Credentials with neither binding are read as before. Each comes from
+	// a different principal, so the chain revisits none.
+	plainB := mustSign(t, p.b, SignOptions{Intent: readIntent(nil)})
+	plainC := mustSign(t, p.c, SignOptions{Intent: readIntent(nil)})
+	if i, code := presentedChainProblem([]map[string]any{f.g1, plainB, plainC}); i != -1 || code != "" {
+		t.Fatalf("got (%d, %q)", i, code)
+	}
+	// The same principal twice is a cycle, reported where it comes back.
+	if i, code := presentedChainProblem([]map[string]any{f.g1, plainB, plainB}); i != 2 || code != "delegation_cycle" {
 		t.Fatalf("got (%d, %q)", i, code)
 	}
 }
@@ -978,4 +1000,21 @@ func TestFleetReadsACredentialWithoutADigestAsBefore(t *testing.T) {
 	if r := VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutReplay: true}); !r.OK {
 		t.Fatalf("refused: %s", r.Reason)
 	}
+}
+
+func TestTheSignerRefusesAGrantBackToSomeoneInTheChain(t *testing.T) {
+	p := newFlatParties(t)
+	c := newFlatChain(t, p)
+	// Back to the root, back to an earlier holder, and to the signer itself.
+	for _, back := range []string{p.root.DID(), p.a.DID(), p.b.DID()} {
+		_, err := p.b.Sign(SignOptions{Intent: grantTo(back, nil), ParentChain: c.bChain})
+		wantErrContaining(t, err, "delegation_cycle")
+		_, err = p.b.SignHybrid(SignOptions{Intent: grantTo(back, nil), ParentChain: c.bChain})
+		wantErrContaining(t, err, "delegation_cycle")
+	}
+	_, err := p.root.Sign(SignOptions{Intent: grantTo(p.root.DID(), nil)})
+	wantErrContaining(t, err, "delegation_cycle")
+	// Onward to someone new, and the leaf, are still issued.
+	mustSign(t, p.b, SignOptions{Intent: grantTo(p.c.DID(), nil), ParentChain: c.bChain})
+	mustSign(t, p.b, SignOptions{Intent: readIntent(nil), ParentChain: c.bChain})
 }

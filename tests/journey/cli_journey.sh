@@ -8,7 +8,8 @@
 #
 # init, whoami, sign, verify, tamper refused, another machine refusing an
 # unnamed did:key until `vouch trust`, a forged signer, expiry, delegate, sign under the grant,
-# verify with the root trusted, out-of-grant refused, then `vouch sidecar`
+# verify with the root trusted, out-of-grant refused, the grant from
+# VOUCH_GRANT, the agent stopped with `vouch revoke`, then `vouch sidecar`
 # downloads the release binary (checked against its SHA-256), runs it, signs
 # through it, and the CLI verifies what it signed. Exits 1 on the first
 # answer a user would not expect. Taken from the demo guide's CLI check.
@@ -88,6 +89,16 @@ if helper sign --json '{"action":"close_account","target":"payments","resource":
   --parent grant.json > out1.json 2>&1; then fail "signed an action outside the grant"; fi
 if helper sign --json '{"action":"pay_invoice","target":"payments","resource":"vendors/globex"}' \
   --parent grant.json > out2.json 2>&1; then fail "signed a resource outside the grant"; fi
+
+step "one setting signs under the grant, and one command stops the agent"
+mkdir server
+(cd server && $VOUCH policy init --root "$LEAD_DID" --target payments) > policy.log 2>&1 || { cat policy.log; fail "vouch policy init"; }
+VOUCH_GRANT=grant.json helper sign --json "$INTENT" > gcred.json || fail "signing with VOUCH_GRANT"
+$VOUCH verify --policy server/vouch-policy.json gcred.json || fail "the server's policy did not accept the call"
+(cd server && $VOUCH revoke "$HELPER_DID") > revoke.log 2>&1 || { cat revoke.log; fail "vouch revoke"; }
+if $VOUCH verify --policy server/vouch-policy.json gcred.json; then fail "a stopped agent was let in"; fi
+(cd server && $VOUCH revoke --undo "$HELPER_DID") > undo.log 2>&1 || { cat undo.log; fail "vouch revoke --undo"; }
+$VOUCH verify --policy server/vouch-policy.json gcred.json || fail "the agent was not let in again"
 
 if [ "${JOURNEY_SIDECAR:-1}" = "1" ]; then
   step "the sidecar downloads, checks and runs"

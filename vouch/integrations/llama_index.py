@@ -14,6 +14,10 @@ grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's output and the run goes on. Pass
 ``on_refused="raise"`` to raise :class:`SigningRefusedError` instead.
 
+A function you signed yourself with ``@signed``, passed with no settings of
+its own, is left as it is: it signs, or refuses, each call itself, and the
+agent gives the model its refusal as an error result.
+
 Example::
 
     from llama_index.core.agent.workflow import FunctionAgent
@@ -31,12 +35,15 @@ Install with ``pip install "vouch-protocol[llama-index]"``.
 from __future__ import annotations
 
 import copy
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from llama_index.core.tools import FunctionTool, ToolOutput
+from llama_index.core.tools.function_tool import async_to_sync, sync_to_async
 from llama_index.core.tools.types import AsyncBaseTool, BaseTool, ToolMetadata
 
-from vouch.autosign import AmountField, IntentField, OnSigned
+from vouch._person import offer_identity_soon
+from vouch._wrapped import is_signed
+from vouch.autosign import AmountField, IntentField, OnSigned, to_wrap
 from vouch.integrations._toolsign import (
     ActionField,
     CallSigner,
@@ -98,6 +105,8 @@ class SignedTool(AsyncBaseTool):
         return self._tool(*args, **kwargs)
 
     async def acall(self, *args: Any, **kwargs: Any) -> ToolOutput:
+        signing = self._signing
+        await offer_identity_soon(self.metadata.get_name(), signing.signer, signing.parent)
         refused = self._sign(args, kwargs)
         if refused is not None:
             return refused
@@ -150,9 +159,11 @@ def sign_tools(
         post_quantum=post_quantum,
     )
     out: List[BaseTool] = []
+    options = signing.has_options
     for t in tools:
         if isinstance(t, SignedTool):
-            t = t._tool
+            out.append(SignedTool(t._tool, signing.over(t._signing)) if options else t)
+            continue
         if not isinstance(t, BaseTool):
             if callable(t) and not isinstance(t, type):
                 t = FunctionTool.from_defaults(fn=t)
@@ -169,8 +180,35 @@ def sign_tools(
 
 
 def _sign_function_tool(tool: FunctionTool, signing: CallSigner) -> FunctionTool:
+    sync, asynchronous = tool._fn, tool._async_fn
+    # LlamaIndex makes the missing one of the two from the other, which hides
+    # a signed function in it. Made again from the unsigned one, it is signed
+    # once, like the other.
+    if _made_by(sync_to_async, asynchronous) and is_signed(sync):
+        unsigned = to_wrap(sync, signing.has_options)
+        if unsigned is None:
+            return tool
+        signing = signing.over(sync)
+        sync, asynchronous = unsigned, sync_to_async(unsigned)
+    elif _made_by(async_to_sync, sync) and is_signed(asynchronous):
+        unsigned = to_wrap(asynchronous, signing.has_options)
+        if unsigned is None:
+            return tool
+        signing = signing.over(asynchronous)
+        sync, asynchronous = async_to_sync(unsigned), unsigned
     name = tool.metadata.get_name()
     signed = copy.copy(tool)
-    signed._fn = wrap_callable(tool._fn, name, signing, is_context=_is_context)
-    signed._async_fn = wrap_callable(tool._async_fn, name, signing, is_context=_is_context)
+    signed._fn = wrap_callable(sync, name, signing, is_context=_is_context)
+    signed._async_fn = wrap_callable(asynchronous, name, signing, is_context=_is_context)
+    # The function the tool was made from, which CodeActAgent calls itself.
+    real = getattr(tool, "_real_fn", None)
+    if real is not None and real is tool._fn:
+        signed._real_fn = signed._fn
+    elif real is not None and real is tool._async_fn:
+        signed._real_fn = signed._async_fn
     return signed
+
+
+def _made_by(maker: Callable[[Any], Any], fn: Any) -> bool:
+    """True when ``fn`` is what LlamaIndex's ``maker`` returns."""
+    return getattr(fn, "__code__", None) is maker(_made_by).__code__

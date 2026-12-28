@@ -197,6 +197,12 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "valid": outcome.valid,
         "reason": outcome.reason,
+        # For a host's log: which proof a grant or a status list was refused
+        # over, or whether the signature of a credential refused for its time
+        # window holds.
+        **({"cause": outcome.cause} if outcome.cause else {}),
+        # The signed time, only when that signature holds.
+        **({"windowTime": outcome.window_time} if outcome.window_time else {}),
         "passport": _passport(outcome.passport),
         "replay": replay,
     }
@@ -536,6 +542,21 @@ def build_cases():
     add("did:web issuer, no document", web_cred)
     doc_bad_id = dict(web.document(), id="did:web:someone.example")
     add("did:web document of another DID", web_cred, documents={web.did: doc_bad_id})
+    # Handing over the issuer's key does not make up for a document that
+    # names another DID; a document that is not at hand changes nothing.
+    doc_no_id = {k: v for k, v in web.document().items() if k != "id"}
+    for what, documents in (
+        ("a document of another DID", {web.did: doc_bad_id}),
+        ("a document with no id", {web.did: doc_no_id}),
+        ("a document whose id is not text", {web.did: dict(web.document(), id=[web.did])}),
+        ("no document", {}),
+    ):
+        add(
+            f"did:web issuer, its key handed over, {what}",
+            web_cred,
+            publicKey=web.multikey,
+            documents=documents,
+        )
     doc_no_assert = dict(web.document(), assertionMethod=[])
     add("did:web key not listed for assertions", web_cred, documents={web.did: doc_no_assert})
     add("did:web issuer, resolver answers", web_cred, resolvedKeys={web.did: web.multikey})
@@ -819,10 +840,18 @@ def build_cases():
         status_list_credential=url, status_list_index=7, status_purpose="suspension"
     )
     with frozen_clock():
-        signed_active = agent.signer().sign_status_list(lst, valid_from=_start(-3600))
-        signed_revoked = agent.signer().sign_status_list(revoked_list, valid_from=_start(-3600))
-        signed_suspended = agent.signer().sign_status_list(suspended, valid_from=_start(-3600))
-        signed_by_other = other.signer().sign_status_list(lst, valid_from=_start(-3600))
+        signed_active = agent.signer().sign_status_list(
+            lst, valid_from=_start(-3600), post_quantum=True
+        )
+        signed_revoked = agent.signer().sign_status_list(
+            revoked_list, valid_from=_start(-3600), post_quantum=True
+        )
+        signed_suspended = agent.signer().sign_status_list(
+            suspended, valid_from=_start(-3600), post_quantum=True
+        )
+        signed_by_other = other.signer().sign_status_list(
+            lst, valid_from=_start(-3600), post_quantum=True
+        )
     with_status = sign(agent, credential_status=entry)
     add("status active", with_status, statusLists={url: signed_active})
     add("status revoked", with_status, statusLists={url: signed_revoked})
@@ -878,11 +907,15 @@ def build_cases():
     rurl = "https://root.example/status/1"
     with frozen_clock():
         root_list_c = root.signer().sign_status_list(
-            status_list.StatusList(status_list_id=rurl), valid_from=_start(-3600)
+            status_list.StatusList(status_list_id=rurl),
+            valid_from=_start(-3600),
+            post_quantum=True,
         )
         revoked_root = status_list.StatusList(status_list_id=rurl)
         revoked_root.revoke(3)
-        root_list_revoked = root.signer().sign_status_list(revoked_root, valid_from=_start(-3600))
+        root_list_revoked = root.signer().sign_status_list(
+            revoked_root, valid_from=_start(-3600), post_quantum=True
+        )
     grant_with_status = sign(
         root,
         grant_intent,
@@ -1014,7 +1047,7 @@ def build_cases():
         trustedKeys={"agent.example": web.jwk_public},
     )
     add(
-        "trusted key with a DID that is not a root is dropped",
+        "trusted key named by something that is not a DID or a domain is refused",
         web_cred,
         trustedKeys={"https://agent.example": web.jwk_public},
         documents={web.did: web.document()},

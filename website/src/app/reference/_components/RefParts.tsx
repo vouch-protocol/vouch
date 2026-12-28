@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import type { Released } from './types';
 
 /** The reference's own sections, in the order the tabs show them. */
 export const REFERENCE_TABS: { href: string; label: string; external?: boolean }[] = [
@@ -52,6 +53,66 @@ export function RefHero({
                 </nav>
             </div>
         </section>
+    );
+}
+
+/**
+ * A small "new in 4.5.0" mark for an entry the last release did not have.
+ * The number comes from the generated data (scripts/reference/released.json).
+ */
+export function NewBadge({ version, className = 'ml-2' }: { version?: string; className?: string }) {
+    if (!version) return null;
+    return (
+        <span className={`inline-block align-middle ${className} px-1.5 py-px border border-burgundy text-burgundy font-mono font-normal uppercase text-[0.62rem] tracking-[0.12em] leading-normal whitespace-nowrap`}>
+            new in {version}
+        </span>
+    );
+}
+
+const PACKAGE_NAMES: [string, string][] = [
+    ['python', 'Python'],
+    ['typescript', 'the TypeScript SDK'],
+    ['dotnet', '.NET'],
+    ['swift', 'Swift'],
+    ['jvm', 'the JVM package'],
+];
+
+/** "and" between the last two names of a list. */
+function joined(names: string[]): string {
+    return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * "the released packages yet (4.4.1 for Python, 5.4.1 for the TypeScript
+ * SDK, 4.4.0 for .NET and Swift; the JVM package has no release yet)", from
+ * the numbers in scripts/reference/released.json.
+ */
+export function releasedPackages(released?: Released): string {
+    const packages = released?.packages ?? {};
+    const byVersion = new Map<string, string[]>();
+    const none: string[] = [];
+    for (const [key, name] of PACKAGE_NAMES) {
+        const version = packages[key];
+        if (!version) none.push(name);
+        else byVersion.set(version, [...(byVersion.get(version) ?? []), name]);
+    }
+    if (byVersion.size === 0) return `${released?.version ?? 'the last release'} yet`;
+    const parts = [...byVersion].map(([version, names]) => `${version} for ${joined(names)}`);
+    const last = none.length ? `; ${joined(none)} ${none.length > 1 ? 'have' : 'has'} no release yet` : '';
+    return `the released packages yet (${parts.join(', ')}${last})`;
+}
+
+/**
+ * One sentence for a page lede: what the "new in" mark means. Shown only
+ * when the page has a marked entry.
+ */
+export function NewNote({ released, marked, not = releasedPackages(released) }: { released?: Released; marked: boolean; not?: string }) {
+    if (!released || !marked) return null;
+    return (
+        <>
+            {' '}
+            Anything marked &quot;new in {released.next}&quot; is not in {not}.
+        </>
     );
 }
 

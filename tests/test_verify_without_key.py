@@ -195,7 +195,7 @@ def test_an_open_hasura_webhook_rejects_a_credential_nobody_signed():
 
     forged = _forged(reputationScore=99)
     resource = forged["credentialSubject"]["intent"]["resource"]
-    hook = HasuraWebhook(guard({"allowAnyIssuer": True}, target=None), resource=resource)
+    hook = HasuraWebhook(guard({"allowAnyIssuer": True}), resource=resource)
     ok, session = hook.authenticate({"Vouch-Credential": json.dumps(forged)})
     assert ok is False
     assert "X-Hasura-Role" not in session

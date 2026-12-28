@@ -87,7 +87,7 @@
               }
             ]
           },
-          "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its DID document is never fetched. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
+          "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its Ed25519 signature is checked with this key. Its DID document is still read when lookups are on (network.didResolution), so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
           "examples": [
             {
               "did:web:agents.acme.com:nightly": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
@@ -141,6 +141,13 @@
           "description": "The longest validity window for a credential checked as a published document, such as an A2A Agent Card, which is not marked as used.",
           "examples": [
             "7d"
+          ]
+        },
+        "maxGrantLifetime": {
+          "$ref": "#/$defs/duration",
+          "description": "The longest a grant may last, from its validFrom to its validUntil: from 1 minute to 400 days. When set, a call is refused if any grant in its delegation chain lasts longer or has no end date, and a grant that lasts longer is refused when it is checked or made. Not set: no such limit.",
+          "examples": [
+            "30d"
           ]
         },
         "clockSkew": {
@@ -215,6 +222,15 @@
           "description": "Refuse a credential whose intent.resource is empty or \"unspecified\", in signers and in vouch.verify with a policy. Guards always compare the resource exactly, so this setting cannot loosen a guard.",
           "examples": [
             false
+          ]
+        },
+        "revokedList": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The file with the agents and grants this server has revoked, kept by the vouch revoke command and read again for each call. A name without a folder is in the policy's own folder. Without this setting vouch-revoked.json there is read when it exists. Once it is set, a missing file refuses every call.",
+          "examples": [
+            "vouch-revoked.json"
           ]
         }
       },
@@ -293,14 +309,30 @@
                   "examples": [
                     "sensitive"
                   ]
+                },
+                "except": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "description": "Parts of this entry's resource to leave out, written like resource. Each covers the names it matches and everything under them. What they cover is refused for this entry's action and target, whatever any other entry allows: in this block, in the \"*\" block, and in the block of every DID in the caller's grant. Each must lie inside resource, must not be all of it, and must be a path of letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address with a host name, an IPv4 address or \"*\" and no user name, query or fragment. A call this entry's action and target cover must then be a plain path such as reports/q3.txt or an https address with a host name such as https://api.example/items, and anything else is refused. Section 10.7 of the specification gives both forms. Letters compare in either case, and a web address covers every scheme but file: and every port unless it names one.",
+                  "examples": [
+                    [
+                      "invoices/archive/**"
+                    ]
+                  ]
                 }
               }
             },
-            "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id and a tier."
+            "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id, a tier and an except list."
           }
         }
       },
-      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call; nothing else does."
+      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call, unless an except covers it; nothing else does."
     },
     "freshness": {
       "type": "object",
@@ -370,7 +402,7 @@
           },
           "uniqueItems": true,
           "maxItems": 1000,
-          "description": "When not empty, DID documents and status lists are fetched only from these hosts. The fetch rules always apply too: https only, public addresses only, no redirects, size limits.",
+          "description": "When not empty, DID documents and status lists are fetched only from these hosts. Each entry is matched exactly, host and port; a subdomain or another port is outside the list. The fetch rules always apply too: https only, public addresses only, no redirects, size limits.",
           "examples": [
             [
               "agents.acme.com",
@@ -380,7 +412,7 @@
         },
         "fetchBudget": {
           "$ref": "#/$defs/duration",
-          "description": "The most time one check may spend fetching DID documents and status lists, all fetches together.",
+          "description": "The most time one check may spend fetching DID documents and status lists, all fetches together. In Go, a fetch that has already started runs to its end, so give your fetch function its own time limit.",
           "examples": [
             "10s"
           ]
@@ -392,7 +424,7 @@
           },
           "uniqueItems": true,
           "maxItems": 1000,
-          "description": "The Host header names a server answers to (the validator, the sidecar, the MCP signer over HTTP). Empty means: on a loopback address only loopback names, elsewhere any name.",
+          "description": "The Host header names a server answers to (the vitals service, the sidecar, the MCP signer over HTTP, a guarded Python MCP server). Empty means: on a loopback address only loopback names, elsewhere any name.",
           "examples": [
             [
               "signer.internal.acme.com"
@@ -407,7 +439,7 @@
           },
           "uniqueItems": true,
           "maxItems": 1000,
-          "description": "The browser origins allowed to call the sidecar, such as a web app or a browser extension.",
+          "description": "The browser origins allowed to call the sidecar or a guarded Python MCP server, such as a web app or a browser extension.",
           "examples": [
             [
               "https://app.acme.com"
@@ -451,17 +483,17 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "trustedValidators": {
+        "vitals": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/did"
           },
           "uniqueItems": true,
           "maxItems": 16,
-          "description": "The DIDs of validators whose SessionVouchers a guard accepts. Their keys come from trust.keys when pinned there, otherwise from the DID.",
+          "description": "The DIDs of vitals services whose LivePasses a guard accepts. Their keys come from trust.keys when pinned there, otherwise from the DID.",
           "examples": [
             [
-              "did:web:validator.acme.com"
+              "did:web:vitals.acme.com"
             ]
           ]
         },
@@ -469,7 +501,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 16,
-          "description": "How many trusted validators must have signed a session voucher. At most the number of trusted validators.",
+          "description": "How many trusted vitals services must have signed a live pass. At most the number of trusted vitals services.",
           "examples": [
             1
           ]
@@ -478,12 +510,12 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "validator": {
+            "vitals": {
               "type": "string",
               "pattern": "^https?://",
-              "description": "The validator's URL, which the agent sends heartbeats to.",
+              "description": "The vitals service's URL, which the agent sends heartbeats to.",
               "examples": [
-                "https://validator.acme.com"
+                "https://vitals.acme.com"
               ]
             },
             "interval": {
@@ -496,7 +528,7 @@
           },
           "description": "The agent side: where the agent sends its heartbeats and how often."
         },
-        "validator": {
+        "vitalsService": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -507,7 +539,7 @@
               },
               "uniqueItems": true,
               "maxItems": 100000,
-              "description": "The agent DIDs this validator accepts heartbeats from.",
+              "description": "The agent DIDs this vitals service accepts heartbeats from.",
               "examples": [
                 [
                   "did:web:agents.acme.com:nightly"
@@ -516,7 +548,7 @@
             },
             "acceptAnyDidKey": {
               "type": "boolean",
-              "description": "Accept heartbeats from any did:key agent, without listing it in agents. For tests and open validators.",
+              "description": "Accept heartbeats from any did:key agent, without listing it in agents. For tests and open vitals services.",
               "examples": [
                 true
               ]
@@ -537,16 +569,16 @@
                 3
               ]
             },
-            "voucherValidity": {
+            "livePassValidity": {
               "$ref": "#/$defs/duration",
-              "description": "How long a SessionVoucher the validator issues lasts. At least one interval.",
+              "description": "How long a LivePass the vitals service issues lasts. At least one interval.",
               "examples": [
                 "5m"
               ]
             },
             "requireAudience": {
               "type": "boolean",
-              "description": "Heartbeats must name this validator as their audience, so a heartbeat sent to one validator cannot be replayed to another.",
+              "description": "Heartbeats must name this vitals service as their audience, so a heartbeat sent to one vitals service cannot be replayed to another.",
               "examples": [
                 false
               ]
@@ -566,7 +598,7 @@
                   "maxItems": 16
                 }
               ],
-              "description": "The other validators in a quorum with this one: none, or 2 to 16 DIDs.",
+              "description": "The other vitals services in a quorum with this one: none, or 2 to 16 DIDs.",
               "examples": [
                 [
                   "did:web:v1.acme.com",
@@ -606,7 +638,7 @@
               },
               "minItems": 1,
               "maxItems": 64,
-              "description": "The scopes a SessionVoucher from this validator covers.",
+              "description": "The scopes a LivePass from this vitals service covers.",
               "examples": [
                 [
                   "agent_actions",
@@ -623,16 +655,16 @@
             },
             "requireActionLeafHashes": {
               "type": "boolean",
-              "description": "Heartbeats must carry the hashes of the actions the agent took since the last one, so the validator can check them later.",
+              "description": "Heartbeats must carry the hashes of the actions the agent took since the last one, so the vitals service can check them later.",
               "examples": [
                 false
               ]
             }
           },
-          "description": "The validator side, read by vouch validator: which agents it serves and how it scores them."
+          "description": "The vitals service side, read by vouch vitals: which agents it serves and how it scores them."
         }
       },
-      "description": "Live sessions: which validators' SessionVouchers count, how an agent reaches its validator, and how a validator decides."
+      "description": "Live sessions: which vitals services' LivePasses count, how an agent reaches its vitals service, and how a vitals service decides."
     },
     "signing": {
       "type": "object",
@@ -672,7 +704,7 @@
         },
         "allowAnyAction": {
           "type": "boolean",
-          "description": "Sign any intent without asking the rules. For local development only.",
+          "description": "Sign any intent without asking the rules, but for what an except leaves out. For local development only.",
           "examples": [
             true
           ]
@@ -711,6 +743,44 @@
         }
       },
       "description": "Limits for the robotics log checks and the fork check: how much one call may read. A longer log is checked in segments, whose memory does not grow with the log."
+    },
+    "audit": {
+      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 4.5.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "The trail's file. A path that is not whole is read from the folder of this policy file. A guard whose named file cannot be written does not start.",
+              "examples": [
+                "logs/audit.jsonl"
+              ]
+            },
+            "required": {
+              "type": "boolean",
+              "default": false,
+              "description": "Refuse a call whose entry could not be written, with the reason \"audit not written\". For strict compliance.",
+              "examples": [
+                true
+              ]
+            }
+          }
+        }
+      ],
+      "examples": [
+        {
+          "file": "logs/audit.jsonl",
+          "required": true
+        },
+        false
+      ]
     }
   },
   "$defs": {
@@ -777,7 +847,7 @@
         },
         "requireSession": {
           "type": "boolean",
-          "description": "A call in this tier must come with a valid SessionVoucher, which shows the caller has a live session with a trusted validator.",
+          "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service.",
           "examples": [
             true
           ]
@@ -786,7 +856,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "description": "The lowest trust score, from the session voucher after decay, a call in this tier accepts. From 0 to 1.",
+          "description": "The lowest trust score, from the live pass after decay, a call in this tier accepts. From 0 to 1.",
           "examples": [
             0.8
           ]

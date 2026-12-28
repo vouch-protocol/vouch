@@ -217,3 +217,21 @@ export async function migrateToPq(
 ): Promise<Record<string, unknown>> {
   return signPq(credential, signer);
 }
+
+// The names every Vouch Protocol SDK shares for a robot credential's
+// post-quantum signatures. Each is the same function under a second name:
+// both give the same answer. signRobotPostQuantum always makes two signatures
+// (Ed25519 and ML-DSA-44) on a credential you already built. It is a
+// different call from Signer.signHybrid, which makes a new credential.
+
+/** {@link signPq} by its shared name. */
+export const signRobotPostQuantum = signPq;
+
+/** {@link verifyPq} by its shared name. */
+export const verifyRobotPostQuantum = verifyPq;
+
+/** {@link isPq} by its shared name. */
+export const isPostQuantum = isPq;
+
+/** {@link migrateToPq} by its shared name. */
+export const migrateToPostQuantum = migrateToPq;

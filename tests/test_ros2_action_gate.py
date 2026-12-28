@@ -13,12 +13,14 @@ on sys.path for the duration of the test module.
 """
 
 import ast
+import asyncio
 import json
 import os
 import re
 import sys
 import tempfile
 import unittest
+from functools import partial
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -288,6 +290,19 @@ class TestProvenance(unittest.TestCase):
         self.assertEqual(scope_from_credential(credential), SCOPE)
         with self.assertRaises(ActionGateError):
             scope_from_credential({"credentialSubject": {}})
+
+    def test_a_scope_with_a_misspelt_limit_is_not_signed(self):
+        signer, did, _ = load_signer()
+        for bad in ({"maxForceNN": 20, "maxSpeedMps": 0.5}, {}, {"maxForceN": "20"}):
+            with self.assertRaises(ActionGateError):
+                build_scope_credential(signer, subject_did=did, scope=bad)
+
+    def test_a_missing_field_is_listed_once(self):
+        core = make_core()
+        decision = core.evaluate({"actionId": "a1", "task": "pick", "speedMps": 0.1})
+        self.assertFalse(decision.allowed)
+        self.assertEqual(len(decision.reasons), len(set(decision.reasons)))
+        self.assertIn("field_missing: force_n", decision.reasons)
 
 
 class TestBlackBox(unittest.TestCase):
@@ -1189,7 +1204,19 @@ class TestReplayAcrossRestarts(unittest.TestCase):
         self.assertTrue(store.check_and_mark_sync("a", 2000.0))
         self.assertTrue(store.check_and_mark_sync("old", 1001.0))
         self.assertFalse(store.check_and_mark_sync("a", 2000.0))
-        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        if os.name == "nt":  # Windows decides by access list, not by mode bits
+            from vouch_ros2 import _winacl
+
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                self.assertIsNone(_winacl.problem(fd))
+                self.assertEqual(
+                    _winacl.entries(fd), [(0, 0, _winacl.ALL_ACCESS, _winacl.current_user())]
+                )
+            finally:
+                os.close(fd)
+        else:
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         with open(path, "a", encoding="utf-8") as handle:
             handle.write('{"k": "ab')
         store.close()
@@ -1341,6 +1368,92 @@ class TestReplayStoreStaysSmallAndSafe(unittest.TestCase):
         with self.assertRaises(NonceStoreFullError):
             store.check_and_mark_sync("k3", 2000.0)
         self.assertFalse(store.check_and_mark_sync("k0", 2000.0))
+        store.close()
+
+    def test_after_the_clock_is_set_back_the_store_does_not_guess(self):
+        """The clock jumps ahead, entries are dropped, and it is set back, with
+        and without a restart in between."""
+        from vouch.replay import NonceStoreError
+        from vouch_ros2.replaystore import FileReplayStore
+
+        for restarts in (False, True):
+            moment = [1000.0]
+            opened = partial(FileReplayStore, self._path(), clock=lambda m=moment: m[0])
+            store = opened()
+            self.assertTrue(store.check_and_mark_sync("used", 1300.0))
+            moment[0] = 9000.0
+            if restarts:
+                store.close()
+                store = opened()
+            self.assertTrue(store.check_and_mark_sync("ahead", 9100.0))
+            for now in (1000.0, 1010.0, 1300.0):
+                moment[0] = now
+                if restarts:
+                    store.close()
+                    store = opened()
+                for key in ("used", "new"):
+                    with self.assertRaisesRegex(NonceStoreError, "clock"):
+                        store.check_and_mark_sync(key, 1600.0)
+                self.assertFalse(store.check_and_mark_sync("ahead", 9100.0))
+            moment[0] = 1301.0
+            self.assertTrue(store.check_and_mark_sync("new", 1600.0))
+            self.assertFalse(store.check_and_mark_sync("new", 1600.0))
+            store.close()
+
+    def test_a_clock_that_is_set_back_a_little_changes_nothing(self):
+        from vouch_ros2.replaystore import FileReplayStore
+
+        moment = [1000.0]
+        store = FileReplayStore(self._path(), clock=lambda: moment[0])
+        self.assertTrue(store.check_and_mark_sync("used", 1030.0))
+        moment[0] = 1060.0
+        self.assertTrue(store.check_and_mark_sync("other", 2000.0))
+        moment[0] = 1029.0
+        self.assertFalse(store.check_and_mark_sync("used", 1030.0))
+        self.assertTrue(store.check_and_mark_sync("third", 2000.0))
+        store.close()
+
+    def test_cleaning_up_by_hand_keeps_what_ended_a_moment_ago(self):
+        """Setting the clock back by a second after a clean-up changes nothing,
+        also after a restart."""
+        from vouch_ros2.replaystore import FileReplayStore
+
+        moment = [1000.0]
+        path = self._path()
+        store = FileReplayStore(path, clock=lambda: moment[0])
+        self.assertTrue(store.check_and_mark_sync("c", 1001.0))
+        moment[0] = 1002.0
+        self.assertEqual(asyncio.run(store.cleanup_expired()), 0)
+        store.close()
+        moment[0] = 1001.0
+        store = FileReplayStore(path, clock=lambda: moment[0])
+        self.assertTrue(store.check_and_mark_sync("d", 1300.0))
+        self.assertFalse(store.check_and_mark_sync("c", 1001.0))
+        moment[0] = 1200.0
+        self.assertEqual(asyncio.run(store.cleanup_expired()), 1)
+        store.close()
+
+    def test_an_ended_request_does_not_stop_the_next_one(self):
+        """One shown just after its end is kept like any other, so setting the
+        clock back by a second changes nothing."""
+        from vouch_ros2.replaystore import FileReplayStore
+
+        store = FileReplayStore(self._path(), clock=lambda: 1000.0)
+        self.assertTrue(store.check_and_mark_sync("a" * 64, 999.0))
+        self.assertTrue(store.check_and_mark_sync("b" * 64, 1300.0, now=998.0))
+        self.assertFalse(store.check_and_mark_sync("a" * 64, 999.0, now=998.0))
+        store.close()
+
+    def test_a_check_at_another_time_does_not_stop_live_ones(self):
+        """A check at a moment far ahead drops nothing the store's own clock
+        still holds."""
+        from vouch_ros2.replaystore import FileReplayStore
+
+        store = FileReplayStore(self._path(), clock=lambda: 1000.0)
+        self.assertTrue(store.check_and_mark_sync("live", 4600.0))
+        self.assertTrue(store.check_and_mark_sync("ahead", 90000.0, now=86400.0))
+        self.assertTrue(store.check_and_mark_sync("next", 1300.0))
+        self.assertFalse(store.check_and_mark_sync("live", 4600.0))
         store.close()
 
     def test_a_half_written_line_does_not_block_the_next_start(self):
@@ -1709,8 +1822,11 @@ class TestAmentPackageMetadata(unittest.TestCase):
         manifest = ElementTree.parse(ROS2_PKG_DIR / "package.xml").getroot()
         self.assertEqual(manifest.get("format"), "3")
         self.assertEqual(manifest.findtext("name"), "vouch_ros2")
-        self.assertEqual(manifest.findtext("buildtool_depend"), "ament_python")
         self.assertEqual(manifest.findtext("export/build_type"), "ament_python")
+        # rosdep and bloom have no key for ament_python, so naming it as a
+        # dependency stops `rosdep install`; the build type above is enough.
+        buildtool = {el.text for el in manifest.findall("buildtool_depend")}
+        self.assertNotIn("ament_python", buildtool)
         exec_depends = {el.text for el in manifest.findall("exec_depend")}
         for dependency in ("rclpy", "std_msgs", "launch", "launch_ros", "ament_index_python"):
             self.assertIn(dependency, exec_depends)

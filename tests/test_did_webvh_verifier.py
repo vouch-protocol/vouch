@@ -257,13 +257,16 @@ def test_a_delegation_chain_can_start_at_a_did_webvh_root(served):
 
 
 def test_a_did_webvh_issuer_can_be_pinned_by_a_trusted_root_key(served):
-    log = gen.basic()  # not published: the pinned key is used, nothing is fetched
+    # Not published: the pinned key checks the signature. The log is still
+    # looked for (a pinned key does not hide published post-quantum keys) and
+    # is not found, so the pinned key decides.
+    log = gen.basic()
     verifier = Verifier(
         trusted_roots={log.did: _public_jwk(100)}, require_trusted_issuer=True, replay_store=False
     )
     ok, _ = verifier.check_vouch_credential(_signer(log.did).sign(intent=INTENT))
     assert ok is True
-    assert served.fetched == []
+    assert [u for u in served.fetched if u.endswith("/did.jsonl")] == served.fetched
     other = Verifier(trusted_roots={"example.com": _public_jwk(100)}, require_trusted_issuer=True)
     ok, _ = other.check_vouch_credential(_signer(log.did).sign(intent=INTENT))
     assert ok is False
@@ -370,12 +373,12 @@ def test_hasura_maps_a_did_webvh_issuer_by_its_exact_did():
 
 
 def test_the_guard_counts_a_did_webvh_issuer_under_its_host():
-    from vouch.guard._engine import _did_web_host
+    from vouch.net.hosts import did_host
 
     did = gen.basic("agents.acme.com").did
-    assert _did_web_host(did) == "agents.acme.com"
-    assert _did_web_host(did, pinned={did}) is None
-    assert _did_web_host("did:webvh:not-a-did") is None
+    assert did_host(did) == "agents.acme.com"
+    assert did_host(did, pinned={did}) is None
+    assert did_host("did:webvh:not-a-did") is None
 
 
 def test_robot_trust_policy_reads_the_did_webvh_domain():

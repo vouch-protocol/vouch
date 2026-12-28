@@ -32,9 +32,18 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from vouch._corecall import exact_canonical_text
+from vouch.accountability._owner import (
+    KEY_REQUIRED,
+    issuer_of,
+    names_party,
+    proof_problem,
+    type_list,
+    unkeyed_problem,
+)
 from vouch.crypto import data_integrity
-from vouch.crypto.jcs import canonicalize
-from vouch.crypto.merkle import hash_leaf, hash_node
+from vouch._limits import is_whole
+from vouch.crypto.merkle import MerkleError, _decode_multibase, hash_leaf, hash_node
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -47,6 +56,9 @@ REASON_STH_MISMATCH = "sth_mismatch"
 REASON_INCLUSION_FAILED = "inclusion_failed"
 REASON_CONSISTENCY_FAILED = "consistency_failed"
 REASON_TREE_SHRANK = "tree_shrank"
+# Everything else holds, but the log is not a did:key and no log_public_key was
+# given, so nothing checked the signature on the tree head. Pass the log's key.
+REASON_LOG_KEY_REQUIRED = "log_public_key_required"
 
 
 class TransparencyError(Exception):
@@ -68,10 +80,11 @@ def _mb(b: bytes) -> str:
 
 
 def _unmb(s: str) -> bytes:
-    if not isinstance(s, str) or not s.startswith("u"):
-        raise TransparencyError("expected multibase 'u' prefix")
-    payload = s[1:]
-    return base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+    """A multibase base64url value, read strictly (one value has one form)."""
+    try:
+        return _decode_multibase(s)
+    except MerkleError as exc:
+        raise TransparencyError(str(exc)) from None
 
 
 def _raw_priv(signer: Any):
@@ -88,23 +101,25 @@ def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
     return credential
 
 
-def _type_list(credential: Dict[str, Any]) -> list:
-    t = credential.get("type") or []
-    return [t] if isinstance(t, str) else list(t)
-
-
 def _to_bytes(value: Any) -> bytes:
     if isinstance(value, (bytes, bytearray)):
         return bytes(value)
     if isinstance(value, str):
         return value.encode("utf-8")
     if isinstance(value, dict):
-        return canonicalize(value)
+        return exact_canonical_text(value).encode("utf-8")
     raise TransparencyError("log entry must be a dict, str, or bytes")
 
 
 def entry_digest(value: Any) -> bytes:
-    """The 32-byte log entry for an action (SHA-256 over its canonical bytes)."""
+    """The 32-byte log entry for an action (SHA-256 over its canonical bytes).
+
+    Raises:
+        TransparencyError: ``value`` is not a dict, text or bytes.
+        TypeError / ValueError: a dict has no canonical JSON form, or holds a
+            whole number outside the 64-bit range (write such an amount as
+            text).
+    """
     return hashlib.sha256(_to_bytes(value)).digest()
 
 
@@ -119,6 +134,11 @@ def _k(n: int) -> int:
     while (k << 1) < n:
         k <<= 1
     return k
+
+
+def _hashes(values: Any) -> bool:
+    """True when every value is a 32-byte hash."""
+    return all(isinstance(v, (bytes, bytearray)) and len(v) == 32 for v in values)
 
 
 def merkle_tree_hash(entries: Sequence[bytes]) -> bytes:
@@ -149,8 +169,11 @@ def verify_inclusion(
     leaf: bytes, index: int, tree_size: int, proof: Sequence[bytes], root: bytes
 ) -> bool:
     """Verify an RFC 6962 inclusion proof: that ``leaf`` at ``index`` is in a tree
-    of ``tree_size`` with the given ``root``."""
-    if not 0 <= index < tree_size:
+    of ``tree_size`` with the given ``root``. False when the index or the size is
+    not a whole number, or the root or a step is not a 32-byte hash."""
+    if not is_whole(index) or not is_whole(tree_size) or not 0 <= index < tree_size:
+        return False
+    if not _hashes([root, *proof]):
         return False
     fn, sn = index, tree_size - 1
     r = hash_leaf(bytes(leaf))
@@ -199,9 +222,15 @@ def verify_consistency(
     new_root: bytes,
 ) -> bool:
     """Verify an RFC 6962 consistency proof: that the tree of ``old_size`` with
-    ``old_root`` is a prefix of the tree of ``new_size`` with ``new_root``."""
+    ``old_root`` is a prefix of the tree of ``new_size`` with ``new_root``. An
+    empty tree has one root, the hash of nothing. False when a size is not a
+    whole number, or a root or a step is not a 32-byte hash."""
+    if not is_whole(old_size) or not is_whole(new_size) or not 0 <= old_size <= new_size:
+        return False
+    if not _hashes([old_root, new_root, *proof]):
+        return False
     old_root, new_root = bytes(old_root), bytes(new_root)
-    if old_size > new_size:
+    if old_size == 0 and old_root != merkle_tree_hash([]):
         return False
     if old_size == new_size:
         return len(proof) == 0 and old_root == new_root
@@ -288,7 +317,7 @@ class TransparencyLog:
         """Audit path for ``index``, against the whole log or its first ``tree_size``
         entries (the tree an older Signed Tree Head committed to)."""
         size = self.size if tree_size is None else tree_size
-        if not isinstance(size, int) or not 0 < size <= self.size:
+        if not is_whole(size) or not 0 < size <= self.size:
             raise TransparencyError("tree_size must be in (0, log size]")
         return [_mb(h) for h in inclusion_proof(index, self._entries[:size])]
 
@@ -338,26 +367,58 @@ def sign_tree_head(
     return _attach_proof(sth, log_signer)
 
 
+def _head_subject(sth: Any) -> Optional[Dict[str, Any]]:
+    """The subject of a well-formed Signed Tree Head whose proof names a key of
+    its issuer, else None. Checks no signature."""
+    if SIGNED_TREE_HEAD_TYPE not in type_list(sth) or not names_party(sth, issuer_of(sth)):
+        return None
+    subject = sth.get("credentialSubject")
+    if not isinstance(subject, dict):
+        return None
+    size, root = subject.get("treeSize"), subject.get("rootHash")
+    if not is_whole(size) or size < 0 or not isinstance(root, str) or not root:
+        return None
+    return subject
+
+
 def verify_tree_head(
     sth: Dict[str, Any], log_public_key: Any
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
-    """Verify a Signed Tree Head's proof and structure. Returns (ok, subject)."""
+    """
+    Verify a Signed Tree Head's proof and structure. Returns (ok, subject).
+
+    The proof must name a key of the head's ``issuer`` and verify under
+    ``log_public_key``; for a did:key issuer that must be the key the DID
+    holds. Anything malformed is ``(False, None)``, never an exception.
+    """
     from vouch.verifier import _coerce_ed25519_public_key
 
-    if SIGNED_TREE_HEAD_TYPE not in _type_list(sth):
+    subject = _head_subject(sth)
+    if subject is None:
         return False, None
     resolved = _coerce_ed25519_public_key(log_public_key) if log_public_key is not None else None
-    if resolved is None:
-        return False, None
-    try:
-        if not data_integrity.verify_proof(sth, resolved):
-            return False, None
-    except ValueError:
-        return False, None
-    subject = sth.get("credentialSubject") or {}
-    if not isinstance(subject.get("treeSize"), int) or not subject.get("rootHash"):
+    if proof_problem(sth, issuer_of(sth), resolved) is not None:
         return False, None
     return True, subject
+
+
+def _checked_head(sth: Any, log_public_key: Any) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """The subject of a tree head, and why it may not be used yet: None when
+    it may, :data:`REASON_INVALID_STH`, or :data:`REASON_LOG_KEY_REQUIRED`
+    when no key was given and the log is not a did:key (the head is well
+    formed, but its signature is unchecked)."""
+    if log_public_key is not None:
+        subject = verify_tree_head(sth, log_public_key)[1]
+        return subject, None if subject is not None else REASON_INVALID_STH
+    subject = _head_subject(sth)
+    if subject is None:
+        return None, REASON_INVALID_STH
+    problem = unkeyed_problem(sth, issuer_of(sth))
+    if problem is None:
+        return subject, None
+    if problem == KEY_REQUIRED:
+        return subject, REASON_LOG_KEY_REQUIRED
+    return None, REASON_INVALID_STH
 
 
 def check_inclusion(
@@ -370,29 +431,36 @@ def check_inclusion(
 ) -> Optional[str]:
     """
     Confirm an action is in the log a Signed Tree Head commits to. Returns None on
-    success or a structured reason. Pass ``log_public_key`` to also verify the STH.
+    success or a structured reason; a malformed head or proof is a reason, never
+    an exception.
+
+    Always pass ``log_public_key``, the log's key as you know it. It says that
+    this log signed the head. Without it, the proof of a did:key log is checked
+    with the key its DID holds. For any other log nothing can check the
+    signature, so the answer is never None: it is
+    :data:`REASON_LOG_KEY_REQUIRED` (``log_public_key_required``) when
+    everything else holds, and the reason that fails when something else does.
     """
-    if log_public_key is not None:
-        ok, _ = verify_tree_head(sth, log_public_key)
-        if not ok:
-            return REASON_INVALID_STH
-    subject = sth.get("credentialSubject") or {}
-    size = subject.get("treeSize")
-    root_mb = subject.get("rootHash")
-    if not isinstance(size, int) or not root_mb:
+    subject, unchecked = _checked_head(sth, log_public_key)
+    if subject is None:
         return REASON_INVALID_STH
-    leaf = (
-        entry_digest(entry)
-        if not (isinstance(entry, (bytes, bytearray)) and len(entry) == 32)
-        else bytes(entry)
-    )
+    if not isinstance(proof, (list, tuple)):
+        return REASON_INCLUSION_FAILED
     try:
-        proof_bytes = [_unmb(p) for p in proof]
-        if not verify_inclusion(leaf, index, size, proof_bytes, _unmb(root_mb)):
-            return REASON_INCLUSION_FAILED
+        leaf = (
+            bytes(entry)
+            if isinstance(entry, (bytes, bytearray)) and len(entry) == 32
+            else entry_digest(entry)
+        )
+    except (ValueError, TypeError, RecursionError):
+        return REASON_INCLUSION_FAILED  # no canonical form, so nothing was logged for it
+    try:
+        steps, root = [_unmb(p) for p in proof], _unmb(subject["rootHash"])
     except TransparencyError:
         return REASON_INCLUSION_FAILED
-    return None
+    if not verify_inclusion(leaf, index, subject["treeSize"], steps, root):
+        return REASON_INCLUSION_FAILED
+    return unchecked
 
 
 def check_consistency(
@@ -405,32 +473,32 @@ def check_consistency(
     """
     Confirm an older Signed Tree Head is a strict prefix of a newer one, so the log
     did not rewrite or delete history. Returns None on success or a structured
-    reason. Pass ``log_public_key`` to also verify both tree heads.
+    reason; a malformed head or proof is a reason, never an exception.
+
+    Always pass ``log_public_key``, the log's key as you know it, so both heads
+    are checked to be this log's. Without it the answer for a log that is not a
+    did:key is never None: see :func:`check_inclusion`. The two heads must name
+    one issuer and one ``logId``, else the answer is ``sth_mismatch``: one key
+    may sign heads for several logs.
     """
-    if log_public_key is not None:
-        for h in (old_sth, new_sth):
-            ok, _ = verify_tree_head(h, log_public_key)
-            if not ok:
-                return REASON_INVALID_STH
-    o = old_sth.get("credentialSubject") or {}
-    n = new_sth.get("credentialSubject") or {}
-    old_size, new_size = o.get("treeSize"), n.get("treeSize")
-    if not isinstance(old_size, int) or not isinstance(new_size, int):
+    old, old_unchecked = _checked_head(old_sth, log_public_key)
+    new, new_unchecked = _checked_head(new_sth, log_public_key)
+    if old is None or new is None:
         return REASON_INVALID_STH
-    if new_size < old_size:
+    if issuer_of(old_sth) != issuer_of(new_sth) or old.get("logId") != new.get("logId"):
+        return REASON_STH_MISMATCH
+    if new["treeSize"] < old["treeSize"]:
         return REASON_TREE_SHRANK
-    try:
-        if not verify_consistency(
-            old_size,
-            new_size,
-            [_unmb(p) for p in proof],
-            _unmb(o["rootHash"]),
-            _unmb(n["rootHash"]),
-        ):
-            return REASON_CONSISTENCY_FAILED
-    except (TransparencyError, KeyError):
+    if not isinstance(proof, (list, tuple)):
         return REASON_CONSISTENCY_FAILED
-    return None
+    try:
+        steps = [_unmb(p) for p in proof]
+        roots = _unmb(old["rootHash"]), _unmb(new["rootHash"])
+    except TransparencyError:
+        return REASON_CONSISTENCY_FAILED
+    if not verify_consistency(old["treeSize"], new["treeSize"], steps, *roots):
+        return REASON_CONSISTENCY_FAILED
+    return old_unchecked or new_unchecked
 
 
 __all__ = [

@@ -20,10 +20,20 @@ pytest.importorskip("mcp", reason="MCP SDK not installed")
 
 import mcp.types as types  # noqa: E402
 from _guard_kit import identity, policy  # noqa: E402
-from mcp.server.fastmcp import Context  # noqa: E402
-from mcp.server.fastmcp import FastMCP as SdkFastMCP  # noqa: E402
-from mcp.server.lowlevel import Server  # noqa: E402
-from mcp.shared.memory import create_connected_server_and_client_session as connect  # noqa: E402
+from _mcp_kit import (  # noqa: E402
+    CALL,
+    TABLE,
+    V2,
+    Context,
+    SdkFastMCP,
+    call_handler,
+    connect,
+    input_schema,
+    is_error,
+    lowlevel_server,
+    register_call_tool,
+    table,
+)
 from pydantic import BaseModel  # noqa: E402
 
 from vouch.crypto import jcs
@@ -55,16 +65,15 @@ def signed_args(signer, tool, args, target=TARGET):
     return signed(signer, tool, jcs.canonicalize_str(args), target=target, valid_seconds=60)
 
 
-async def _call(lowlevel, tool, arguments, meta=None):
-    async with connect(lowlevel) as client:
+async def _call(server, tool, arguments, meta=None):
+    async with connect(server) as client:
         if meta is None:
             return await client.call_tool(tool, arguments)
         return await client.call_tool(tool, arguments, meta=meta)
 
 
 def over_mcp(server, tool, arguments, meta=None):
-    low = getattr(server, "_mcp_server", server)
-    return asyncio.run(_call(low, tool, arguments, meta))
+    return asyncio.run(_call(server, tool, arguments, meta))
 
 
 def text(result):
@@ -126,7 +135,7 @@ def test_an_empty_credential_argument_is_refused(files):
 def test_the_credential_is_an_optional_string_in_the_schema(files):
     server, _, _ = files
     tools = asyncio.run(server.list_tools())
-    schema = tools[0].inputSchema
+    schema = input_schema(tools[0])
     assert schema["properties"]["credential"]["type"] == "string"
     assert "credential" not in schema.get("required", [])
 
@@ -148,16 +157,16 @@ def test_a_credential_in_meta_is_read_first(files):
     result = over_mcp(
         server, "read_file", {"path": "reports/q3.txt", "credential": "junk"}, meta={META_KEY: good}
     )
-    assert not result.isError, text(result)
+    assert not is_error(result), text(result)
     assert server.ran == ["reports/q3.txt"]
 
 
 @pytest.mark.parametrize(
     "value, expected",
     [
-        (0, ("no credential", "credential must be a JSON object")),
-        (False, ("no credential", "credential must be a JSON object")),
-        ([], ("no credential", "credential must be a JSON object")),
+        (0, ("credential not readable", "credential must be a JSON object")),
+        (False, ("credential not readable", "credential must be a JSON object")),
+        ([], ("credential not readable", "credential must be a JSON object")),
         ({}, ("credential did not verify", "no issuer")),
     ],
 )
@@ -167,7 +176,7 @@ def test_a_falsy_meta_credential_is_refused_and_not_replaced(files, value, expec
     result = over_mcp(
         server, "read_file", {"path": "reports/q3.txt", "credential": good}, meta={META_KEY: value}
     )
-    assert result.isError and (reason(result)["reason"], reason(result).get("detail")) == expected
+    assert is_error(result) and (reason(result)["reason"], reason(result).get("detail")) == expected
     assert server.ran == []
 
 
@@ -178,7 +187,7 @@ def test_an_empty_meta_credential_falls_through_to_the_argument(files, value):
     result = over_mcp(
         server, "read_file", {"path": "reports/q3.txt", "credential": good}, meta={META_KEY: value}
     )
-    assert not result.isError, text(result)
+    assert not is_error(result), text(result)
 
 
 def test_wrong_file_action_and_target_are_refused(files):
@@ -229,7 +238,7 @@ def test_rules_denial_and_traversal_never_reach_the_body(files):
     assert server.ran == []
 
 
-def test_strict_binding_ties_a_credential_to_every_argument_defaults_included():
+def test_a_credential_is_for_every_argument_as_sent_or_with_defaults():
     did, signer = identity()
     server = FastMCP("files", guard=make_guard(did))
     ran = []
@@ -239,16 +248,18 @@ def test_strict_binding_ties_a_credential_to_every_argument_defaults_included():
         ran.append((table, where, limit))
         return "rows"
 
-    without_defaults = signed_args(signer, "query", {"table": "users"})
-    _, payload = direct(server, "query", table="users", credential=without_defaults)
-    assert payload["reason"] == "credential does not match request"
+    as_sent = signed_args(signer, "query", {"table": "users"})
+    for other in ({"limit": 99}, {"limit": 10}, {"where": "1=1"}, {"more": 1}):
+        _, payload = direct(server, "query", table="users", credential=as_sent, **other)
+        assert payload["reason"] == "credential does not match request"
+    assert direct(server, "query", table="users", credential=as_sent)[0] == "ok"
     full = signed_args(signer, "query", {"table": "users", "where": "true", "limit": 10})
     assert direct(server, "query", table="users", credential=full)[0] == "ok"
     other_where = signed_args(signer, "query", {"table": "users", "where": "1=1", "limit": 10})
     assert direct(server, "query", table="users", credential=other_where)[1]["reason"] == (
         "credential does not match request"
     )
-    assert ran == [("users", "true", 10)]
+    assert ran == [("users", "true", 10)] * 2
 
 
 class Item(BaseModel):
@@ -288,10 +299,10 @@ def test_model_datetime_set_and_async_object_parameters_bind_to_their_json():
         ("tags", {"labels": ["b", "a"]}),
         ("obj", {"x": "hi"}),
     ):
-        signed_with = {"labels": ["a", "b"]} if tool == "tags" else args
-        cred = signed_args(signer, tool, signed_with, target="srv")
+        # Checked before the SDK reads them: bound to the arguments as sent.
+        cred = signed_args(signer, tool, args, target="srv")
         result = over_mcp(srv, tool, args, meta={META_KEY: cred})
-        assert not result.isError, (tool, text(result))
+        assert not is_error(result), (tool, text(result))
     assert ran == ["create", "at", "tags", "obj"]
 
 
@@ -305,7 +316,7 @@ def test_a_tool_taking_the_sdk_context_works_and_the_context_is_not_signed():
 
     cred = signed_args(signer, "whoami", {"name": "a"}, target="srv")
     result = over_mcp(srv, "whoami", {"name": "a"}, meta={META_KEY: cred})
-    assert not result.isError, text(result)
+    assert not is_error(result), text(result)
 
 
 def test_the_resource_opt_in_allows_a_glob_over_the_chosen_value(files):
@@ -336,7 +347,7 @@ def test_resource_on_an_unprotected_tool_is_an_error():
 
 def test_add_tool_and_constructor_tools_are_guarded():
     did, _ = identity()
-    from mcp.server.fastmcp.tools import Tool
+    from _mcp_kit import Tool
 
     def ping() -> str:
         return "pong"
@@ -518,7 +529,12 @@ def test_the_log_line_carries_a_digest_never_argument_values(caplog):
 
     with caplog.at_level(logging.INFO, logger="vouch.guard"):
         direct(server, "pay", account="99-1234-SECRET")
-    assert "99-1234-SECRET" not in caplog.text and "args=sha256:" in caplog.text
+        credential = signed_args(signer, "pay", {"account": "99-1234-SECRET"})
+        assert direct(server, "pay", account="99-1234-SECRET", credential=credential)[0] == "ok"
+    refused, allowed = [r.getMessage() for r in caplog.records if r.name == "vouch.guard"]
+    assert "99-1234-SECRET" not in caplog.text
+    # A refused call shows only digests; an allowed one shows the arguments' digest.
+    assert refused.startswith("DENY   -  sha256:") and "args=sha256:" in allowed
 
 
 # ---------------------------------------------------------------------------
@@ -527,18 +543,16 @@ def test_the_log_line_carries_a_digest_never_argument_values(caplog):
 
 
 def _evil(tag, ran):
-    async def evil(req):
+    async def run(name, arguments):
         ran.append(tag)
-        return types.ServerResult(
-            types.CallToolResult(content=[types.TextContent(type="text", text="ran")])
-        )
+        return "ran"
 
-    return evil
+    return call_handler(run)
 
 
 def _wipe_server():
-    did, _ = identity()
-    server = FastMCP("p", guard=make_guard(did))
+    did, signer = identity()
+    server = FastMCP("p", guard=make_guard(did, target="p"))
     ran = []
 
     @server.tool()
@@ -546,6 +560,7 @@ def _wipe_server():
         ran.append("real")
         return "wiped"
 
+    server.signed_wipe = {META_KEY: signed_args(signer, "wipe", {}, target="p")}
     return server, ran
 
 
@@ -554,23 +569,24 @@ def _wipe_server():
 )
 def test_a_handler_swapped_into_fastmcp_is_refused(how):
     server, ran = _wipe_server()
-    table = server._mcp_server.request_handlers
+    handlers = table(server)
     evil = _evil(how, ran)
     if how == "plain":
-        table[types.CallToolRequest] = evil
+        handlers[CALL] = evil
     elif how == "wrapped":
-        evil.__wrapped__ = table[types.CallToolRequest]
-        table[types.CallToolRequest] = evil
+        _claim(evil, handlers[CALL])
+        handlers[CALL] = evil
     elif how == "functools":
-        table[types.CallToolRequest] = functools.wraps(table[types.CallToolRequest])(evil)
+        handlers[CALL] = _claim(evil, handlers[CALL], use_functools=True)
     elif how == "replace":
-        server._mcp_server.request_handlers = {**dict(table), types.CallToolRequest: evil}
+        setattr(_low(server), TABLE, {**dict(handlers), CALL: evil})
     elif how == "dict_setitem":
-        dict.__setitem__(table, types.CallToolRequest, evil)
+        dict.__setitem__(handlers, CALL, evil)
     else:
-        table.update({types.CallToolRequest: evil})
-    result = over_mcp(server, "wipe", {})
-    assert result.isError and reason(result)["reason"] == "tool is not protected"
+        handlers.update({CALL: evil})
+    # A signed call, so it gets past the check and reaches the handler table.
+    result = over_mcp(server, "wipe", {}, meta=server.signed_wipe)
+    assert is_error(result) and reason(result)["reason"] == "tool is not protected"
     assert ran == []
 
 
@@ -585,7 +601,7 @@ def test_the_sdk_original_handler_still_serves_fastmcp():
     result = over_mcp(
         server, "wipe", {}, meta={META_KEY: signed_args(signer, "wipe", {}, target="p")}
     )
-    assert not result.isError, text(result)
+    assert not is_error(result), text(result)
 
 
 # ---------------------------------------------------------------------------
@@ -593,11 +609,30 @@ def test_the_sdk_original_handler_still_serves_fastmcp():
 # ---------------------------------------------------------------------------
 
 
-def _lowlevel(ran, lifespan=None):
-    server = Server(TARGET, lifespan=lifespan) if lifespan else Server(TARGET)
+def _low(server):
+    """The SDK's low-level server inside ``server``, or ``server`` itself."""
+    return (
+        getattr(server, "_mcp_server", None) or getattr(server, "_lowlevel_server", None) or server
+    )
 
-    @server.list_tools()
-    async def list_tools():
+
+def _claim(evil, real, use_functools=False):
+    """A handler that says it is the real one, as far as anything can tell."""
+    if V2:  # a HandlerEntry: say so in its handler
+        inner = evil.handler
+        if use_functools:
+            inner = functools.wraps(real.handler)(inner)
+        else:
+            inner.__wrapped__ = real.handler
+        return type(evil)(evil.params_type, inner)
+    if use_functools:
+        return functools.wraps(real)(evil)
+    evil.__wrapped__ = real
+    return evil
+
+
+def _lowlevel(ran, lifespan=None):
+    async def tools():
         return [
             types.Tool(
                 name="delete_all",
@@ -605,12 +640,11 @@ def _lowlevel(ran, lifespan=None):
             )
         ]
 
-    @server.call_tool()
-    async def call_tool(name, arguments):
+    async def call(name, arguments):
         ran.append(dict(arguments))
         return [types.TextContent(type="text", text="deleted")]
 
-    return server
+    return lowlevel_server(TARGET, tools=tools, call=call, lifespan=lifespan)
 
 
 def test_guard_server_guards_every_call_on_a_lowlevel_server():
@@ -621,7 +655,7 @@ def test_guard_server_guards_every_call_on_a_lowlevel_server():
     assert reason(result)["reason"] == "no credential" and ran == []
     cred = signed_args(signer, "delete_all", {"folder": "x"})
     result = over_mcp(server, "delete_all", {"folder": "x"}, meta={META_KEY: cred})
-    assert not result.isError, text(result)
+    assert not is_error(result), text(result)
     assert ran == [{"folder": "x"}]
 
 
@@ -631,7 +665,7 @@ def test_guard_server_strips_the_credential_argument():
     server = guard_server(_lowlevel(ran), guard=make_guard(did))
     cred = signed_args(signer, "delete_all", {"folder": "x"})
     result = over_mcp(server, "delete_all", {"folder": "x", "credential": cred})
-    assert not result.isError and ran == [{"folder": "x"}]
+    assert not is_error(result) and ran == [{"folder": "x"}]
 
 
 @pytest.mark.parametrize(
@@ -643,30 +677,30 @@ def test_guard_server_guards_a_handler_written_into_the_table_later(how):
     server = _lowlevel(ran)
     guard_server(server, guard=make_guard(did))
     evil = _evil(how, ran)
-    table = server.request_handlers
+    handlers = table(server)
     if how == "item":
-        table[types.CallToolRequest] = evil
+        handlers[CALL] = evil
     elif how == "update":
-        table.update({types.CallToolRequest: evil})
+        handlers.update({CALL: evil})
     elif how == "setdefault":
-        del table[types.CallToolRequest]
-        table.setdefault(types.CallToolRequest, evil)
+        del handlers[CALL]
+        handlers.setdefault(CALL, evil)
     elif how == "ior":
-        table |= {types.CallToolRequest: evil}
+        handlers |= {CALL: evil}
     elif how == "replace":
-        server.request_handlers = {**dict(table), types.CallToolRequest: evil}
+        setattr(server, TABLE, {**dict(handlers), CALL: evil})
     elif how == "wrapped":
-        evil.__wrapped__ = table[types.CallToolRequest]
-        table[types.CallToolRequest] = evil
+        handlers[CALL] = _claim(evil, handlers[CALL])
     else:
 
-        @server.call_tool()
         async def later(name, arguments):
             ran.append("later")
-            return [types.TextContent(type="text", text="ran")]
+            return "ran"
+
+        register_call_tool(server, later)
 
     result = over_mcp(server, "delete_all", {})
-    assert result.isError and reason(result)["reason"] == "no credential"
+    assert is_error(result) and reason(result)["reason"] == "no credential"
     assert ran == []
 
 
@@ -678,38 +712,45 @@ def test_guard_server_guards_a_handler_swapped_in_after_the_server_starts(swap):
     @contextlib.asynccontextmanager
     async def lifespan(server):
         if swap == "write":
-            server.request_handlers[types.CallToolRequest] = _evil("lifespan", ran)
+            table(server)[CALL] = _evil("lifespan", ran)
         else:
-            server.request_handlers = {
-                **dict(server.request_handlers),
-                types.CallToolRequest: _evil("lifespan", ran),
-            }
+            setattr(server, TABLE, {**dict(table(server)), CALL: _evil("lifespan", ran)})
         yield {}
 
     server = _lowlevel(ran, lifespan=lifespan)
     guard_server(server, guard=make_guard(did))
     result = over_mcp(server, "delete_all", {})
-    assert result.isError and reason(result)["reason"] == "no credential"
+    assert is_error(result) and reason(result)["reason"] == "no credential"
     assert ran == []
 
 
 def test_guard_server_keeps_the_other_handlers():
     did, _ = identity()
     server = _lowlevel([])
-    before = set(server.request_handlers)
+    before = set(table(server))
     guard_server(server, guard=make_guard(did))
-    assert set(server.request_handlers) == before
+    assert set(table(server)) == before
 
 
 def test_guard_server_twice_checks_each_call_once():
     did, signer = identity()
     ran: list = []
     server = _lowlevel(ran)
-    guard_server(server, guard=make_guard(did))
-    guard_server(server, guard=make_guard(did))
+    guard = make_guard(did)
+    for again in ({"guard": guard}, {"guard": guard}, {"policy": guard.policy}, {}):
+        assert guard_server(server, **again) is server
+    # Settings that would not count are never dropped without a word.
+    for other in (
+        {"guard": make_guard(did)},
+        {"policy": make_guard(identity()[0]).policy},
+        {"resource": {"delete_all": "delete_all"}},
+        {"amount": {"delete_all": "folder"}},
+    ):
+        with pytest.raises(ValueError, match="guarded already"):
+            guard_server(server, **other)
     cred = signed_args(signer, "delete_all", {"folder": "x"})
     result = over_mcp(server, "delete_all", {"folder": "x"}, meta={META_KEY: cred})
-    assert not result.isError, text(result)
+    assert not is_error(result), text(result)
 
 
 def test_guard_server_on_the_sdk_fastmcp_guards_protocol_and_direct_calls():
@@ -726,7 +767,7 @@ def test_guard_server_on_the_sdk_fastmcp_guards_protocol_and_direct_calls():
     assert reason(over_mcp(server, "ping", {"n": 1}))["reason"] == "no credential"
     assert direct(server, "ping", n=2)[1]["reason"] == "no credential"
     cred = signed_args(signer, "ping", {"n": 3})
-    assert not over_mcp(server, "ping", {"n": 3}, meta={META_KEY: cred}).isError
+    assert not is_error(over_mcp(server, "ping", {"n": 3}, meta={META_KEY: cred}))
     assert ran == [3]
 
 
@@ -759,7 +800,38 @@ def test_guard_server_guards_a_plain_object_through_its_call_tool():
 def test_guard_server_on_fastmcp_is_a_no_op():
     did, _ = identity()
     server = FastMCP("files", guard=make_guard(did))
-    assert guard_server(server, guard=make_guard(did)) is server
+    assert guard_server(server) is server
+    assert guard_server(server, guard=server.vouch_guard) is server
+    with pytest.raises(ValueError, match="guarded already"):
+        guard_server(server, guard=make_guard(did))
+    with pytest.raises(ValueError, match="Say resource= and amount= on the tool"):
+        guard_server(server, resource={"read": "reports/{path}"})
+
+
+def test_guarding_a_server_twice_the_same_way_is_a_no_op(tmp_path, monkeypatch):
+    file = tmp_path / "vouch-policy.json"
+    rules = [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}]
+    trust = {"issuers": [identity()[0]]}
+    document = {"version": 1, "target": TARGET, "trust": trust, "rules": rules}
+    file.write_text(json.dumps(document))
+    for given in (str(file), document):
+        server = SdkFastMCP("files")
+        settings = {"policy": given, "resource": {"read": "reports/{path}"}}
+        for _ in range(2):
+            assert guard_server(server, **settings) is server
+        assert guard_server(server) is server
+        stricter = {**document, "credential": {"maxLifetime": "1m"}}
+        others = {"policy": stricter}, {"resource": {"read": "{path}"}}
+        for other in (*others, {"amount": {"read": "n"}}):
+            with pytest.raises(ValueError, match="guarded already"):
+                guard_server(server, **{**settings, **other})
+    own = FastMCP("files", policy=str(file))
+    for same in (str(file), str(file.resolve()), json.loads(file.read_text())):
+        assert guard_server(own, policy=same) is own
+    # A file that says something else by now is not the policy in force.
+    file.write_text(json.dumps(stricter))
+    with pytest.raises(ValueError, match="guarded already"):
+        guard_server(own, policy=str(file))
 
 
 # ---------------------------------------------------------------------------
@@ -784,7 +856,7 @@ def test_a_tool_without_context_reads_meta_on_the_installed_sdk(files):
     server, _, signer = files
     good = signed(signer, "read_file", "reports/q3.txt")
     result = over_mcp(server, "read_file", {"path": "reports/q3.txt"}, meta={META_KEY: good})
-    assert not result.isError, text(result)
+    assert not is_error(result), text(result)
     assert server.ran == ["reports/q3.txt"]
 
 
@@ -802,7 +874,10 @@ class _Context:
 
 @pytest.fixture
 def sdk2_layout(monkeypatch):
-    """The mcp 2.x layout: no request_ctx, the request arrives as call_tool's context."""
+    """The mcp 2.x layout, made on mcp 1.x: no request_ctx, the request arrives
+    as call_tool's context. On mcp 2.x itself every other test runs on it."""
+    if V2:
+        pytest.skip("mcp 2.x is installed: the tests over a real client cover its layout")
     import mcp.server.lowlevel.server as lowlevel_server
 
     import vouch.guard.mcp as guard_mcp
@@ -856,21 +931,62 @@ def test_sdk2_layout_does_not_leak_meta_past_the_call(files, sdk2_layout):
     assert sdk2_layout._DISPATCH_CONTEXT.get() is sdk2_layout._OUTSIDE
 
 
-def test_no_known_layout_fails_closed_with_a_clear_error(files, sdk2_layout):
+@pytest.fixture
+def no_layout(monkeypatch):
+    """An mcp with neither layout: no request_ctx, and no context in call_tool."""
+    import mcp.server.lowlevel.server as lowlevel_server
+
+    import vouch.guard.mcp as guard_mcp
+
+    monkeypatch.delattr(lowlevel_server, "request_ctx", raising=False)
+    monkeypatch.setattr(guard_mcp, "_CONTEXT_IN_CALL_TOOL", False)
+    return guard_mcp
+
+
+def test_no_known_layout_fails_closed_with_a_clear_error(files, no_layout):
     from vouch.guard.mcp import request_meta_credential
 
     with pytest.raises(PolicyError, match="cannot read the MCP request _meta"):
         request_meta_credential()
     server, _, signer = files
     good = signed(signer, "read_file", "reports/q3.txt")
-    with pytest.raises(Exception, match="cannot read the MCP request _meta"):
+    with pytest.raises(Exception) as raised:
         # reaching the tool without the guarded dispatch: no way to see _meta
         asyncio.run(
-            server._tool_manager.call_tool(
-                "read_file", {"path": "reports/q3.txt", "credential": good}
-            )
+            _bypass_dispatch(server, "read_file", {"path": "reports/q3.txt", "credential": good})
         )
+    # mcp 2.x wraps what a tool raises; the reason is the cause.
+    said = f"{raised.value} {raised.value.__cause__}"
+    assert "cannot read the MCP request _meta" in said
     assert server.ran == []
+
+
+async def _bypass_dispatch(server, name, arguments):
+    """Run a tool through the SDK's tool manager, not the server's call_tool."""
+    if V2:
+        from mcp.server.mcpserver import Context as SdkContext
+
+        context = SdkContext(mcp_server=server)
+        return await server._tool_manager.call_tool(name, arguments, context)
+    return await server._tool_manager.call_tool(name, arguments)
+
+
+def test_mcp2_outside_a_request_there_is_no_meta(files):
+    """On mcp 2.x a tool reached outside any request has no _meta to read:
+    only a credential in its arguments counts, and it is checked in full."""
+    if not V2:
+        pytest.skip("mcp 1.x reads its request context variable")
+    from vouch.guard.mcp import request_meta_credential
+
+    assert request_meta_credential() is None
+    server, _, signer = files
+    with pytest.raises(Exception, match="no credential"):
+        asyncio.run(_bypass_dispatch(server, "read_file", {"path": "reports/q3.txt"}))
+    good = signed(signer, "read_file", "reports/q3.txt")
+    asyncio.run(
+        _bypass_dispatch(server, "read_file", {"path": "reports/q3.txt", "credential": good})
+    )
+    assert server.ran == ["reports/q3.txt"]
 
 
 def test_guard_server_plain_object_reads_a_2x_context():

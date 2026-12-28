@@ -64,7 +64,7 @@ def keys():
 def test_inline_jwk_in_key_is_refused_without_echo(home, keys, command):
     args = list(command)
     if command[0] == "delegate":
-        args += ["--action", "read", "--resource", "calendar:*"]
+        args += ["--action", "read", "--resource", "calendar"]
     done = _vouch(home, *args, "--key", keys.private_key_jwk)
     assert done.returncode == 1 and done.stdout == ""
     assert "--key takes where the key is, never the key itself" in done.stderr
@@ -118,6 +118,7 @@ def test_key_file_path_signs_as_the_did_it_names(home, keys):
 def test_bare_jwk_file_in_key_signs_with_did(home, keys):
     path = home / "agent.jwk"
     path.write_text(keys.private_key_jwk)
+    os.chmod(path, 0o600)
     done = _vouch(home, "sign", "read", "--key", str(path), "--did", keys.did)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["issuer"] == keys.did

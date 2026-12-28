@@ -46,6 +46,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
@@ -108,8 +109,16 @@ func grantRule(request map[string]any) (any, error) {
 }
 
 // plainJSON returns an error naming the kind of problem (the Python
-// reference's exception names) when value has no JSON form.
+// reference's exception names) when value has no JSON form. A whole float
+// outside the 64-bit range is refused with the core's message
+// (core.CheckExactJSON).
 func plainJSON(value any) error {
+	return plainJSONWith(value, core.CheckExactJSON)
+}
+
+// plainJSONWith is plainJSON with the walk given: core.CheckExactJSON, or
+// core.CheckUTF8Only to leave out the whole-number rule.
+func plainJSONWith(value any, check func(any) error) error {
 	if _, err := core.Marshal(value); err != nil {
 		var unsupportedType *json.UnsupportedTypeError
 		if errors.As(err, &unsupportedType) {
@@ -118,7 +127,11 @@ func plainJSON(value any) error {
 		// A non-finite number, a number that cannot be read.
 		return errNotPlainJSON("ValueError")
 	}
-	if err := checkUTF8(value); err != nil {
+	if err := check(value); err != nil {
+		var wide *core.WholeNumberError
+		if errors.As(err, &wide) {
+			return err
+		}
 		return errNotPlainJSON("UnicodeEncodeError")
 	}
 	return nil
@@ -137,13 +150,18 @@ func errNotPlainJSON(kind string) error { return &notPlainJSON{kind: kind} }
 // "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ" ("u" and 46 base64url
 // characters).
 //
+// A revoked list holds another digest, of the grant without its proof: write
+// it with "vouch revoke grant.json".
+//
 // It returns an error wrapping ErrGrantDigest when the grant is nil (not a
 // JSON object) or has no JCS form.
 func GrantDigest(grant map[string]any) (string, error) {
 	if grant == nil {
 		return "", fmt.Errorf("%w: a grant must be a JSON object", ErrGrantDigest)
 	}
-	if err := plainJSON(grant); err != nil {
+	// The digest is over the bytes Go writes, so a float64 such as 1e+21
+	// has one, as the shared vector says.
+	if err := plainJSONWith(grant, core.CheckUTF8Only); err != nil {
 		return "", fmt.Errorf("%w: %s", ErrGrantDigest, err.Error())
 	}
 	answer, err := core.GrantChainRules(map[string]any{"fn": "grantDigest", "grant": grant})
@@ -247,6 +265,23 @@ func presentedChainProblem(credentials []map[string]any) (int, string) {
 	i, _ := pair[0].(float64)
 	reason, _ := pair[1].(string)
 	return int(i), reason
+}
+
+// grantResourceProblem says why a grant for resource would cover less than
+// its maker means, with the fix, or "". In a grant * and ** are ordinary
+// characters, so a grant for reports/** covers only that text and never
+// reports/q3. Wildcards belong in policy rules. A grant already covers
+// everything under its resource, so the fix is what stands before the first *.
+func grantResourceProblem(resource string) (string, error) {
+	if !strings.Contains(resource, "*") {
+		return "", nil
+	}
+	ok, err := grantRule(map[string]any{"fn": "grantResourceProblem", "resource": resource})
+	if err != nil {
+		return "", err
+	}
+	s, _ := ok.(string)
+	return s, nil
 }
 
 // isGrantIntent reports whether an intent names a delegatee (a grant).

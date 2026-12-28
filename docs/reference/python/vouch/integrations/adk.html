@@ -695,7 +695,8 @@ when <code>enable_cloud_logging=True</code></li>
 
 <p>A call that cannot be signed (no identity, a call outside the grant, a
 key that fails) is not run: <code>SigningRefusedError</code> is raised. A tool
-never runs unsigned.</p>
+never runs unsigned on its own: only the computer's admin account can let
+such calls run (see <code>vouch unsigned</code>), and never under a grant.</p>
 
 <p>The tool gets <code>_vouch_signature</code> (the credential) and
 <code>_vouch_risk_level</code> only when it declares those parameters (or
@@ -747,7 +748,7 @@ leaves the process unless you turn it on.</li>
 a template such as <code>"calendar:{user}"</code> filled from the
 call's arguments, or a function of the arguments. Default:
 the granted target under <code>parent</code>, else <code>"adk:tool"</code>.</li>
-<li><strong>signer:</strong>  A Signer to use. Without one (and without a key), the
+<li><strong>signer:</strong>  A Signer or an Agent to use. Without one (and without a key), the
 identity <code>vouch init</code> saved is used.</li>
 <li><strong>parent:</strong>  A delegation grant (or the grant chain this agent was
 handed). Every call is signed under it, and a call outside it

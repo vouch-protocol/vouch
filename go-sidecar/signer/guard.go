@@ -7,16 +7,22 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net"
+	neturl "net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
@@ -24,6 +30,7 @@ import (
 // (vouch/guard/_engine.py) and the TypeScript SDK's.
 const (
 	GuardReasonNoCredential           = "no credential"
+	GuardReasonNotReadable            = "credential not readable"
 	GuardReasonUntrustedIssuer        = "untrusted issuer"
 	GuardReasonDidNotVerify           = "credential did not verify"
 	GuardReasonMismatch               = "credential does not match request"
@@ -36,12 +43,18 @@ const (
 	GuardReasonGrantStatusUnavailable = "grant status unavailable"
 	GuardReasonNoSession              = "no live session"
 	GuardReasonLowTrust               = "trust below threshold"
+	GuardReasonIntentNotFresh         = "intent not fresh"
+	GuardReasonAuthorityNotFresh      = "authority not fresh"
+	// GuardReasonAuditNotWritten: the policy requires an audit entry for
+	// every call, and this call's could not be written.
+	GuardReasonAuditNotWritten = "audit not written"
 
 	GuardDetailNotJSON          = "not valid JSON"
 	GuardDetailTooDeep          = "nested too deeply"
 	GuardDetailNotObject        = "credential must be a JSON object"
 	GuardDetailTooLarge         = "credential too large"
 	GuardDetailNoIssuer         = "no issuer"
+	GuardDetailNoTarget         = "the policy has no target, the name callers sign for"
 	GuardDetailFailed           = "signature, issuer binding, or validity window failed"
 	GuardDetailChainRequired    = "delegation chain required"
 	GuardDetailChainUntrusted   = "delegation chain is not trusted"
@@ -50,10 +63,21 @@ const (
 	GuardDetailGrantNotYetValid = "a delegating grant is not valid yet"
 	GuardDetailGrantWindow      = "validity window reaches outside the delegating grant's"
 	GuardDetailLifetime         = "validity window is longer than this server accepts"
+	GuardDetailGrantLifetime    = "a grant in the chain lasts longer than this server accepts"
 	GuardDetailStoreUnavailable = "replay store unavailable"
 	GuardDetailGrant            = "a delegation grant is not a call credential"
 	GuardDetailResource         = "intent.resource does not match these arguments"
-	guardMaxNesting             = 64
+	GuardDetailAmount           = "intent.amount does not match the amount this call spends"
+	GuardDetailCallAmount       = "the call's amount is not a finite number the guard can compare"
+	GuardDetailGrantEpoch       = "a delegating grant is not under its delegate's current authority epoch"
+	// GuardDetailNoWorkspaceCheck: the server reads which workspace a call
+	// comes from, and its guard was built without WithGuardPeerCheck.
+	GuardDetailNoWorkspaceCheck = "this server does not check which workspace a call comes from"
+	// Details for a refusal by this server's own revoked list.
+	GuardDetailRevokedAgent = "this server revoked the agent, or one above it"
+	GuardDetailRevokedGrant = "this server revoked it"
+	GuardDetailRevokedList  = "this server's revoked list cannot be used"
+	guardMaxNesting         = 64
 )
 
 var guardStatusRefusals = map[string]string{
@@ -64,11 +88,26 @@ var guardStatusRefusals = map[string]string{
 	"delegation_suspended":             GuardReasonGrantSuspended,
 	"delegation_status_unavailable":    GuardReasonGrantStatusUnavailable,
 	"this credential was already used": GuardReasonAlreadyUsed,
+	RevokedAgent:                       GuardReasonRevoked,
+	RevokedGrant:                       GuardReasonGrantRevoked,
+	RevokedListUnavailable:             GuardReasonStatusUnavailable,
+}
+
+var guardRevokedDetails = map[string]string{
+	RevokedAgent:           GuardDetailRevokedAgent,
+	RevokedGrant:           GuardDetailRevokedGrant,
+	RevokedListUnavailable: GuardDetailRevokedList,
 }
 
 // RuleCheck answers whether a DID may take one action: the policy's rules
 // (policy.RuleSet.Check). tier is the rule's freshness tier, or "".
 type RuleCheck func(did, action, target, resource string) (allow bool, reason, ruleID, tier string)
+
+// ChainRuleCheck is RuleCheck that also takes the DIDs of the caller's
+// delegation chain, whose blocks' except lists hold for the call too
+// (policy.RuleSet.CheckChain). note says which except refused the call and
+// why (policy.Decision.FenceNote), or "", for the server's own log only.
+type ChainRuleCheck func(did string, chain []string, action, target, resource string) (allow bool, reason, ruleID, tier, note string)
 
 // GuardKey is a pinned key: Multikey text. A pinned post-quantum key makes
 // that suite's proof required of the issuer.
@@ -83,12 +122,17 @@ type GuardTier struct {
 	RequireSession bool
 	TrustThreshold float64
 	// StatusMaxAge is the oldest status list (by its validFrom) the tier
-	// accepts, in seconds; 0 means the tier's default (routine 30 days,
-	// sensitive 1 day, critical 1 hour, as in every SDK).
-	StatusMaxAge int64
-	// IntentSealMaxAge is the tier's intentSealMaxAge in seconds (0: not
-	// set). Carried for parity; the Go guard does not check intent seals.
-	IntentSealMaxAge int64
+	// accepts, in seconds; nil means the tier's default (routine 30 days,
+	// sensitive 1 day, critical 1 hour, as in every SDK). Seconds(0) is
+	// exactly zero.
+	StatusMaxAge *int64
+	// IntentSealMaxAge is the tier's intentSealMaxAge in seconds, or nil
+	// when the tier asks for no intent seal. When set, every call on the
+	// tier must carry a justification (credentialSubject.justification)
+	// whose escrow receipt verifies under the guard's escrow key
+	// (WithGuardEscrowKey) and is at most this old (Section 11.9); a call
+	// without one is refused.
+	IntentSealMaxAge *int64
 	// Authority is the tier's written authority-state settings, nil when
 	// none are written. The Go guard has no authority source, so NewGuard
 	// refuses a tier that turns one of them on, as Python and TypeScript do
@@ -110,6 +154,20 @@ var guardTierDefaultStatusMaxAge = map[string]int64{
 	"critical":  3600,
 }
 
+// Seconds returns a pointer to n, for the guard settings where nil means
+// "the default" and 0 means exactly zero.
+func Seconds(n int64) *int64 {
+	return &n
+}
+
+// guardTierDefaultTrustThreshold is each tier's trustThreshold for a tier
+// the policy does not list (the shared defaults).
+var guardTierDefaultTrustThreshold = map[string]float64{
+	"routine":   0.5,
+	"sensitive": 0.75,
+	"critical":  0.9,
+}
+
 // tierSettings is the settings of a tier by name. An unknown name is the
 // strictest tier, critical, as in every SDK: a rule or a call naming a tier
 // this policy does not know never gets looser settings.
@@ -119,17 +177,43 @@ func (p GuardPolicy) tierSettings(name string) (GuardTier, string) {
 	}
 	settings, ok := p.Tiers[name]
 	if !ok {
-		settings = GuardTier{TrustThreshold: 0.5}
-		if name == "critical" {
-			settings.TrustThreshold = 0.9
-		} else if name == "sensitive" {
-			settings.TrustThreshold = 0.75
-		}
+		settings = GuardTier{TrustThreshold: guardTierDefaultTrustThreshold[name]}
 	}
-	if settings.StatusMaxAge == 0 {
-		settings.StatusMaxAge = guardTierDefaultStatusMaxAge[name]
+	if settings.StatusMaxAge == nil {
+		settings.StatusMaxAge = Seconds(guardTierDefaultStatusMaxAge[name])
 	}
 	return settings, name
+}
+
+// postQuantumRequired reports whether the policy requires a post-quantum
+// proof of issuer: requirePostQuantum, a pinned post-quantum key, or a
+// requireSuites entry other than eddsa-jcs-2022.
+func (p GuardPolicy) postQuantumRequired(issuer string) bool {
+	if p.RequirePostQuantum {
+		return true
+	}
+	if pin := p.Keys[issuer]; pin.MLDSA44 != "" || pin.SLHDSA128 != "" {
+		return true
+	}
+	for _, suite := range p.RequireSuites {
+		if suite != "eddsa-jcs-2022" {
+			return true
+		}
+	}
+	return false
+}
+
+// carriesPostQuantumProof reports whether the credential carries a proof of a
+// suite other than eddsa-jcs-2022, as the core counts its proofs
+// (ProofSuites). Proofs the core counts none of are read as one that does.
+func carriesPostQuantumProof(credential map[string]any) bool {
+	suites := ProofSuites(credential)
+	for _, suite := range suites {
+		if suite != CryptosuiteEddsaJcs2022 {
+			return true
+		}
+	}
+	return len(suites) == 0
 }
 
 // GuardPolicy is what a Guard decides by. A loaded policy file gives one
@@ -143,18 +227,55 @@ type GuardPolicy struct {
 	AllowAnyIssuer          bool
 	ChainRequired           bool
 	Revocation              bool
-	MaxLifetime             int64 // seconds, for a call (default 3600)
-	MaxPresentationLifetime int64 // seconds, for a presentation (Consume false)
-	ClockSkew               int64 // seconds (default 30)
+	MaxLifetime             int64  // seconds, for a call (default 3600)
+	MaxPresentationLifetime int64  // seconds, for a presentation (Consume false)
+	MaxGrantLifetime        int64  // seconds, the longest any grant in a chain may last (1m to 400d); 0 is no limit
+	ClockSkew               *int64 // seconds; nil is the 30 second default, Seconds(0) is exactly zero
 	RequirePostQuantum      bool
 	RequireSuites           []string // credential.requireSuites
 	MaxBytes                int64    // default 256 KiB
-	DefaultTier             string
-	Tiers                   map[string]GuardTier
-	TrustedValidators       []string
-	Quorum                  int64
-	Rules                   RuleCheck
-	Source                  string
+	// FetchHosts is network.fetchHosts: when it lists any host, a DID
+	// document is looked up, and a status list fetched, only from a listed
+	// host (lower case, with its port when it has one; a name with no port
+	// and the same name on port 443 are one host). Empty means no limit.
+	FetchHosts []string
+	// NoDIDResolution is network.didResolution false: no DID document or
+	// did:webvh log is fetched, whatever fetchers the guard was given.
+	NoDIDResolution bool
+	// FetchBudget is network.fetchBudget, in seconds (default 20, at most
+	// 300). No fetch is started once this much time has passed in a check,
+	// so a DID document or a status list not asked for by then counts as one
+	// that could not be fetched. A fetch already started runs to its end and
+	// its answer is used: your fetch function sets its own time limit.
+	FetchBudget   int64
+	DefaultTier   string
+	Tiers         map[string]GuardTier
+	TrustedVitals []string
+	Quorum        int64
+	Rules         RuleCheck
+	// ChainRules, when set, is asked in place of Rules, with the DIDs of the
+	// caller's delegation chain (policy.Policy.GuardPolicy sets both). It is
+	// asked first with none, before the chain is verified. A Rules on its own
+	// is never told the chain: policy.RuleSet.Check then holds the excepts of
+	// every block.
+	ChainRules ChainRuleCheck
+	Source     string
+	// Revoked is the server's own list of revoked agents and grants, or nil
+	// for none. It is asked for every call.
+	Revoked GuardRevokedList
+	// ReplayStore is network.replayStore: "" or "memory" for the in-memory
+	// store, else a Redis URL. This package does not open a Redis store, so
+	// NewGuard refuses a Redis URL unless WithGuardReplayStore gives a
+	// shared store.
+	ReplayStore string
+	// PolicyText is the policy's JSON text (policy.Policy.GuardPolicy sets
+	// it). Its "audit" member says where the guard records each decision,
+	// and the trail names the policy by a hash of it. Empty for a policy
+	// built here in code: the guard then records with the defaults.
+	PolicyText string
+	// PolicyFile is the whole path of the policy's file, or "" for none. The
+	// guard records next to it, else in the current folder.
+	PolicyFile string
 }
 
 // GuardCall is one call, as the guard sees it.
@@ -165,30 +286,78 @@ type GuardCall struct {
 	Target string
 	// Tier overrides the rule's freshness tier.
 	Tier string
-	// SessionVoucher is the voucher that came with the call (a JSON object,
+	// LivePass is the live pass that came with the call (a JSON object,
 	// or a list of copies), or nil.
-	SessionVoucher any
+	LivePass any
 	// Presentation marks a credential that is shown again and again (an
 	// agent card): it is not marked used, and the presentation lifetime cap
 	// applies.
 	Presentation bool
 	// PeerSpiffeID is the caller's SPIFFE ID, read from its verified mTLS
-	// certificate (spiffe.PeerID). Used only by a guard given
-	// WithGuardPeerCheck.
+	// certificate (spiffe.PeerID). A guard built without WithGuardPeerCheck
+	// does not check it, so it refuses the call.
 	PeerSpiffeID string
+	// PeerRead says that the server read this call's workspace, whatever it
+	// found (spiffe.PeerReader.CallFromRequest sets it). A guard built without
+	// WithGuardPeerCheck refuses the call then too.
+	PeerRead bool
 	// SpiffeBinding is a VouchSpiffeBinding that came with the call. Used
 	// only by a peer check that accepts presented bindings.
 	SpiffeBinding any
+	// Amount is what this call really spends, read by the tool from its own
+	// arguments. When set, the credential's intent.amount must equal it, so
+	// an agent cannot state a small amount and spend a large one. A finite
+	// number of at most 2^53 - 1 in size either way; anything else refuses
+	// the call. Nil compares nothing; a spend cap in the grant still needs
+	// the amount stated.
+	Amount *float64
+	// AmountFunc, when set, gives the amount in place of Amount. It is called
+	// only for a credential that passed every other check, so a refused call
+	// asks for nothing. An error, or a number Amount would refuse, refuses the
+	// call.
+	AmountFunc func() (float64, error)
+	// Transport is how the call came, for the trace span: "mcp", "http",
+	// "function", "hasura", "a2a" or "openai". "" is "function".
+	Transport string
+
+	// then runs on a call that is otherwise allowed, before the credential is
+	// marked used: a decision it returns is the answer instead.
+	then func(allowed GuardDecision) *GuardDecision
+	// What the log line shows in place of Resource: a text of the server's own
+	// (logResource), and the digest of the call's arguments, shown on a refused
+	// line as it is (logArgs).
+	logResource, logArgs string
+	// resourceError says why no resource could be made of the call's arguments.
+	resourceError string
 }
 
 // PeerCheck is an extra check on who is calling, run after the credential
 // has verified and before it is marked used. spiffe.Bindings is one: it
 // requires the caller's mTLS SPIFFE ID to be the one the credential's
 // verified issuer bound itself to. Refusal returns "" to allow, or a fixed
-// detail; the guard then refuses with "untrusted issuer".
+// detail; the guard then refuses with "untrusted issuer". binding is the one
+// that came with the call, nil for none (one that cannot count for this issuer
+// is something that is no binding). issuerKey is the Ed25519 key the credential
+// was checked with.
 type PeerCheck interface {
-	Refusal(issuer, peerSpiffeID string, binding any, now time.Time) string
+	Refusal(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, now time.Time) string
 }
+
+// peerCheckUntil is a PeerCheck that reads the guard's clock and, with a
+// yes, says the last moment the binding that counted still counts.
+// spiffe.Bindings is one. The guard judges that moment again before and
+// after it marks the credential used.
+type peerCheckUntil interface {
+	RefusalUntil(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, clock func() time.Time) (string, time.Time)
+}
+
+// guardDetailBindingEnded is the peer check's detail for a binding that ended
+// during the check (spiffe.DetailBindingInvalid).
+const guardDetailBindingEnded = "the SPIFFE binding did not verify"
+
+// notCounted stands in for a binding that came with a call and cannot count,
+// so the peer check answers as for any other that does not verify.
+type notCounted struct{}
 
 // GuardDecision is a guard's answer for one call.
 type GuardDecision struct {
@@ -199,6 +368,19 @@ type GuardDecision struct {
 	Issuer   string
 	RuleID   string
 	Passport *CredentialPassport
+	// Help is one or two plain sentences on what to do next, fixed text from
+	// the help table. Empty when the call is allowed or the table has none
+	// for this reason. It is never built from what the caller sent.
+	Help string
+	// Code is the exact fixed code when a chain of grants was refused or the
+	// credential was already used, spelled the same in every language, such as
+	// "scope_exceeds_parent" or "nonce_replay" (help.RefusalCodes lists them).
+	// It can say more than Reason and Detail do, so it is for this server's own
+	// use and its log. To a caller send help.CodeFor(d.Reason, d.Detail), the
+	// code of the text the caller gets. "" when the call is allowed or the
+	// refusal has no code. Read Allowed to decide, never the code. It is left
+	// out when the decision is written as JSON.
+	Code string `json:"-"`
 }
 
 // GuardOption configures NewGuard.
@@ -215,10 +397,64 @@ func WithGuardClock(now func() time.Time) GuardOption {
 	return func(g *Guard) { g.now = now }
 }
 
-// WithGuardKeyResolver resolves the key of a DID that is neither pinned nor
-// a did:key (for example a did:web the host resolves itself).
+// WithGuardKeyResolver resolves the key of a DID that is not pinned (for
+// example a did:web the host resolves itself). It is asked only after the
+// credential's delegation chain, if any, has verified. Return nil, nil for a
+// DID it does not know; an error refuses the DID (see KeyResolver).
+//
+// It gives the guard one key, so the guard checks one signature with it. An
+// agent can publish a post-quantum key in its DID document as well. Use
+// WithGuardDIDDocumentFetcher, and the guard reads that document and checks both
+// signatures.
+//
+// A guard with both options asks this one only for a DID of a method it has no
+// fetcher for. With WithGuardDIDDocumentFetcher that is never a did:web DID,
+// and with WithGuardDIDLogFetcher never a did:webvh DID: those keys come from
+// the document alone. So a did:web agent that is not pinned is refused when
+// its document cannot be fetched, and when the policy sets
+// network.didResolution to false.
 func WithGuardKeyResolver(resolver KeyResolver) GuardOption {
 	return func(g *Guard) { g.resolver = resolver }
+}
+
+// WithGuardDIDDocumentFetcher lets the guard read an agent's DID document: fetch
+// returns the JSON object at a URL, and the guard works out the URL from the
+// did:web DID (DIDWebDocumentURL). The agent's keys then come from its document,
+// so did:web agents and grant issuers need no key resolver. When a document
+// lists a post-quantum key for signing, the guard asks for that signature too,
+// on the credential and on every grant. A pinned DID's document is read for
+// that as well.
+//
+//	g, err := signer.NewGuard(p, signer.WithGuardDIDDocumentFetcher(getJSON), signer.WithGuardStatusFetcher(getJSON))
+//
+// The guard asks fetch only for the document of a DID the policy accepts, only
+// for a URL on a host in FetchHosts, and never with NoDIDResolution. The fetch
+// itself is yours, and so are its rules: use HTTPS only, follow no redirects,
+// reach public addresses only, set a time limit and a size limit, and refuse a
+// document that names a member twice (see DIDDocumentFetcher). The guard
+// starts no fetch once the policy's FetchBudget is spent; a fetch already
+// started is bounded only by your own time limit.
+//
+// fetch is asked once for each DID in a call, so keep a document for a short
+// while when calls come often, and for at most 300 seconds, as the other
+// guards do: a key removed from a document is then refused within five
+// minutes. A DID is refused when its document is not its
+// own: one with another id, or with none. When a document cannot be fetched, a
+// DID that is not pinned is refused, and a pinned one is checked with the keys
+// that are pinned: pin its post-quantum key too (GuardKey) to ask for that
+// signature every time.
+func WithGuardDIDDocumentFetcher(fetch DIDDocumentFetcher) GuardOption {
+	return func(g *Guard) { g.didDocs = fetch }
+}
+
+// WithGuardDIDLogFetcher does for did:webvh what WithGuardDIDDocumentFetcher
+// does for did:web: fetch returns the bytes of the log at a URL
+// (DIDWebVHLogURL), and the guard checks the log and reads the agent's keys from
+// its latest state (see WithDIDLogFetcher). The fetch keeps the same rules:
+// HTTPS only, no redirects, public addresses only, a time limit and a size
+// limit (see DIDLogFetcher).
+func WithGuardDIDLogFetcher(fetch DIDLogFetcher) GuardOption {
+	return func(g *Guard) { g.didLogs = fetch }
 }
 
 // WithGuardStatusFetcher fetches status lists when the policy checks
@@ -226,6 +462,22 @@ func WithGuardKeyResolver(resolver KeyResolver) GuardOption {
 // refused under checks.revocation (fail closed).
 func WithGuardStatusFetcher(fetch StatusListFetcher) GuardOption {
 	return func(g *Guard) { g.status = fetch }
+}
+
+// WithGuardEscrowKey is the escrow's Ed25519 key, which a tier's
+// intentSealMaxAge checks intent seals with: the seal time is the escrow
+// receipt's depositedAt, and the receipt must verify under this key. Without
+// it, every call on a tier that sets intentSealMaxAge is refused.
+func WithGuardEscrowKey(key ed25519.PublicKey) GuardOption {
+	return func(g *Guard) { g.escrowKey = append(ed25519.PublicKey(nil), key...) }
+}
+
+// WithGuardLastPulse tells the guard when the caller's last heartbeat pulse
+// boundary was (a protocol time), so a seal made before it is refused as
+// stale (Section 11.9). It returns "" when the host does not know. Without
+// it, a seal is checked against the tier's intentSealMaxAge alone.
+func WithGuardLastPulse(lastPulse func(issuer string) string) GuardOption {
+	return func(g *Guard) { g.lastPulse = lastPulse }
 }
 
 // WithGuardPeerCheck adds a check on the caller after verification (for
@@ -245,13 +497,41 @@ func WithGuardLog(logf func(line string, decision GuardDecision)) GuardOption {
 // TypeScript guards. The verification itself runs in the Rust core.
 type Guard struct {
 	policy   GuardPolicy
+	skew     int64
 	store    ReplayStore
 	now      func() time.Time
 	resolver KeyResolver
 	status   StatusListFetcher
+	didDocs  DIDDocumentFetcher
+	didLogs  DIDLogFetcher
 	logf     func(string, GuardDecision)
 	logSet   bool
 	peer     PeerCheck
+	registry RevocationChecker
+	// wall is the clock the fetch budget runs on. It is the real one, also
+	// when now is a clock of the host's own.
+	wall func() time.Time
+
+	escrowKey ed25519.PublicKey
+	lastPulse func(issuer string) string
+	epochs    GuardEpochSource
+
+	// The actions sayUncounted has spoken of.
+	uncounted     map[string]bool
+	uncountedLock sync.Mutex
+
+	// The notes the rules gave about an except (policy.Decision.FenceNote):
+	// they name the policy's own rule, so a refused log line shows them as
+	// written.
+	fenceNotes sync.Map
+	// How many fenceNotes holds, so rules of an embedder's own that return a
+	// new note for every call cannot grow it without end.
+	fenceNoteCount atomic.Int64
+
+	// audit is the setting WithAudit gave, nil for the policy's.
+	audit *Audit
+	// recording is where the guard records each decision, nil when off.
+	recording *recording
 }
 
 // ErrGuardPolicy is a policy a guard cannot protect anything with.
@@ -259,17 +539,29 @@ var ErrGuardPolicy = errors.New("guard policy")
 
 // NewGuard builds a guard. It refuses a policy that cannot protect anything
 // as written (nobody trusted, no rules, a chain required with no roots, a
-// tier that needs a session with no validators).
+// tier that needs a session with no vitals services).
 func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	if len(p.Issuers) == 0 && len(p.Keys) == 0 && len(p.Roots) == 0 && !p.AllowAnyIssuer {
-		return nil, fmt.Errorf("%w: the guard needs to know who may call it: set trust.issuers, trust.keys or "+
-			"trust.roots, or trust.allowAnyIssuer for an open endpoint", ErrGuardPolicy)
+		return nil, fmt.Errorf("%w: the guard needs to know who may call it, and the policy trusts nobody yet: run "+
+			"vouch trust yourcompany.com (or set trust.issuers, trust.keys or trust.roots, or trust.allowAnyIssuer "+
+			"for an open endpoint)", ErrGuardPolicy)
 	}
-	if p.Rules == nil {
+	if p.Rules == nil && p.ChainRules == nil {
 		return nil, fmt.Errorf("%w: the guard has no rules, so it would refuse every call", ErrGuardPolicy)
 	}
 	if p.ChainRequired && len(p.Roots) == 0 {
 		return nil, fmt.Errorf("%w: a chain is required but trust.roots is empty, so nothing says where a chain may start", ErrGuardPolicy)
+	}
+	if p.Revoked != nil {
+		// A list that cannot be used stops the start; later it refuses every
+		// call.
+		text, listed, err := p.Revoked.Read()
+		if err == nil && listed {
+			_, _, err = RevokedMatch(text)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: the revoked list cannot be used: %v", ErrGuardPolicy, err)
+		}
 	}
 	if p.MaxLifetime == 0 {
 		p.MaxLifetime = 3600
@@ -280,14 +572,24 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	if p.MaxPresentationLifetime == 0 {
 		p.MaxPresentationLifetime = 30 * 86400
 	}
-	if p.ClockSkew == 0 {
-		p.ClockSkew = 30
+	if p.MaxGrantLifetime != 0 && (p.MaxGrantLifetime < MinGrantLifetime || p.MaxGrantLifetime > MaxGrantLifetimeLimit) {
+		return nil, fmt.Errorf("%w: credential.maxGrantLifetime must be between 1m and 400d", ErrGuardPolicy)
 	}
-	if err := timefmt.CheckSkew(p.ClockSkew); err != nil {
+	skew := int64(30)
+	if p.ClockSkew != nil {
+		skew = *p.ClockSkew
+	}
+	if err := timefmt.CheckSkew(skew); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrGuardPolicy, err)
 	}
 	if p.MaxBytes == 0 {
 		p.MaxBytes = 262144
+	}
+	if p.FetchBudget == 0 {
+		p.FetchBudget = 20
+	}
+	if p.FetchBudget < 1 || p.FetchBudget > 300 {
+		return nil, fmt.Errorf("%w: network.fetchBudget must be between 1s and 5m", ErrGuardPolicy)
 	}
 	if p.Quorum == 0 {
 		p.Quorum = 1
@@ -295,15 +597,24 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	if p.DefaultTier == "" {
 		p.DefaultTier = "routine"
 	}
+	hosts := make([]string, 0, len(p.FetchHosts))
+	for _, h := range p.FetchHosts {
+		hosts = append(hosts, strings.ToLower(h))
+	}
+	p.FetchHosts = hosts
 	for _, name := range []string{"routine", "sensitive", "critical"} {
 		tier, ok := p.Tiers[name]
 		if ok && tier.Authority != nil && (tier.Authority.EnforceEpoch || tier.Authority.RequireLiveCosign) {
 			return nil, fmt.Errorf("%w: freshness tier %q checks authority state but this component has no authority source", ErrGuardPolicy, name)
 		}
 	}
-	// A pinned post-quantum key that does not decode would be no key at all,
-	// and its proof would never be required: refuse the policy instead.
+	// A pinned key that does not decode would be no key at all (and a
+	// pinned post-quantum key's proof would never be required): refuse the
+	// policy instead.
 	for did, key := range p.Keys {
+		if alg, raw, err := MultikeyDecode(key.Ed25519); err != nil || alg != "Ed25519" || len(raw) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("%w: the pinned ed25519 key of %s is not an Ed25519 Multikey", ErrGuardPolicy, did)
+		}
 		if key.MLDSA44 != "" {
 			alg, raw, err := MultikeyDecode(key.MLDSA44)
 			var pk mldsa44.PublicKey
@@ -322,32 +633,55 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		if tier.Authority != nil && (tier.Authority.EnforceEpoch || tier.Authority.RequireLiveCosign) {
 			return nil, fmt.Errorf("%w: freshness tier %q checks authority state but this component has no authority source", ErrGuardPolicy, name)
 		}
-		if tier.RequireSession && len(p.TrustedValidators) == 0 {
-			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.trustedValidators is empty", ErrGuardPolicy, name)
+		if tier.RequireSession && len(p.TrustedVitals) == 0 {
+			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.vitals is empty", ErrGuardPolicy, name)
 		}
 	}
-	g := &Guard{policy: p, now: time.Now}
+	g := &Guard{policy: p, skew: skew, now: time.Now, wall: time.Now}
 	for _, opt := range opts {
 		opt(g)
 	}
 	if isNilStore(g.store) {
+		if p.ReplayStore != "" && p.ReplayStore != "memory" {
+			// Never echo the value: a Redis URL can carry a password.
+			return nil, fmt.Errorf("%w: network.replayStore names a Redis store, which this package cannot open by itself: "+
+				"pass a shared store in code (signer.WithGuardReplayStore)", ErrGuardPolicy)
+		}
 		// One store for every guard in the process, as in Python and
 		// TypeScript, so two guards never both accept one credential.
 		g.store = DefaultReplayStore()
+	}
+	if err := g.startRecording(); err != nil {
+		return nil, err
 	}
 	return g, nil
 }
 
 // Check decides one call. It never panics and logs exactly one line.
 func (g *Guard) Check(credential any, call GuardCall) (decision GuardDecision) {
+	end := startGuardSpan(call)
 	defer func() {
 		if r := recover(); r != nil {
 			decision = guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 			decision.Note = "panic"
 		}
+		// Every refusal gets its help, the one a panic turned into too, and
+		// the code of its reason and detail unless the verifier gave the exact
+		// one.
+		if !decision.Allowed {
+			if decision.Help == "" {
+				decision.Help, _ = help.For(decision.Reason, decision.Detail)
+			}
+			if decision.Code == "" {
+				decision.Code, _ = help.CodeFor(decision.Reason, decision.Detail)
+			}
+		}
+		decision = g.recorded(decision, auditCall{action: call.Action, resource: call.Resource})
 		g.log(decision, call)
+		end(decision)
 	}()
-	return g.decide(credential, call)
+	decision = g.decide(credential, call)
+	return decision
 }
 
 func guardDeny(reason, detail string) GuardDecision {
@@ -364,11 +698,14 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	// 1. Read the credential.
 	credential, text, problem := g.parse(raw)
 	if credential == nil {
-		return guardDeny(GuardReasonNoCredential, problem)
+		if problem != "" {
+			return guardDeny(GuardReasonNotReadable, problem)
+		}
+		return guardDeny(GuardReasonNoCredential, "")
 	}
 
 	// 2. The claimed issuer, before anything is fetched.
-	claimed := strictIssuerOf(credential)
+	claimed, _ := credential["issuer"].(string)
 	if obj, ok := credential["issuer"].(map[string]any); ok {
 		claimed, _ = obj["id"].(string)
 	}
@@ -377,22 +714,55 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	}
 	shown := printableDID(claimed)
 	if !g.issuerAccepted(claimed, credential) {
-		d := guardDeny(GuardReasonUntrustedIssuer, shown)
+		detail := shown
+		if shown != "" && len(g.policy.Roots) > 0 {
+			// What is missing is a grant, not a line in this server's policy.
+			detail += guardNoGrant
+		}
+		d := guardDeny(GuardReasonUntrustedIssuer, detail)
 		d.Issuer = shown
+		if g.policy.DelegatesAccepted && len(g.policy.Roots) > 0 && !hasDelegationChain(credential) {
+			// The verifier's code for a credential that needs a chain, only
+			// when this guard takes delegates and this one came with none.
+			d.Code = "delegation_chain_required"
+		}
 		return d
 	}
 
 	// 3. and 4. The claimed intent, lifetime and chain.
+	if call.AmountFunc != nil {
+		call.Amount = nil // asked for later, and compared then
+	}
+	if call.resourceError != "" {
+		d := resourceRefusal(call.resourceError)
+		d.Issuer = shown
+		return d
+	}
 	subject, _ := credential["credentialSubject"].(map[string]any)
 	if d, refused := g.claimRefusal(subject["intent"], credential["validFrom"], credential["validUntil"], claimed, hasDelegationChain(credential), call, target, false); refused {
 		d.Issuer = shown
 		return d
 	}
+	if len(p.FetchHosts) > 0 {
+		for _, host := range guardWebHosts(claimed, credential, p.Keys) {
+			if !hostListed(host, p.FetchHosts) {
+				d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
+				d.Issuer, d.Note = shown, "host not in fetchHosts"
+				return d
+			}
+		}
+	}
+
+	// This server's revoked list: read once, so that the whole call is decided
+	// on one reading of it.
+	listed := readRevokedList(p.Revoked)
 
 	// 5. The rules on the claimed values. A credential they refuse is still
 	// verified (without being used up), so a forged one gets its
-	// verification failure, never the rules' reason.
-	allow, reason, ruleID, tier := p.Rules(claimed, call.Action, target, call.Resource)
+	// verification failure, never the rules' reason. The excepts of the DIDs
+	// in its chain wait for step 7, once the chain is verified.
+	allow, reason, ruleID, tier, note := p.rules(claimed, nil, call.Action, target, call.Resource)
+	g.keepFenceNote(note)
 	// The tier whose statusMaxAge applies to the status lists fetched while
 	// verifying, as step 8 will pick it.
 	statusTier := tier
@@ -403,17 +773,19 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		statusTier = p.DefaultTier
 	}
 	if !allow {
-		failed, passport := g.verified(credential, text, claimed, statusTier)
+		failed, passport, _ := g.verified(credential, text, claimed, statusTier, listed, map[string]time.Time{})
 		if failed == nil {
-			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport}
+			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 		}
 		failed.Issuer = shown
-		failed.Note = "rules before verification: " + reason
+		failed.Note = guardRulesFirst + reason
 		return *failed
 	}
 
-	// 6. Verify, without marking.
-	failed, passport := g.verified(credential, text, claimed, statusTier)
+	// 6. Verify, without marking. listEnds keeps, for each status list used,
+	// the last moment it counts, to judge it again below.
+	listEnds := map[string]time.Time{}
+	failed, passport, issuerKey := g.verified(credential, text, claimed, statusTier, listed, listEnds)
 	if failed != nil {
 		failed.Issuer = shown
 		return *failed
@@ -424,9 +796,25 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		d.Issuer, d.Passport = shown, passport
 		return d
 	}
-	allow, reason, ruleID, tier = p.Rules(passport.Issuer, call.Action, target, call.Resource)
+	// credential.maxGrantLifetime, on the verified grants: their windows come
+	// from the signed grants, so a forged one has already failed.
+	if g.policy.MaxGrantLifetime != 0 {
+		windows := make([][2]any, len(passport.DelegationChain))
+		for i, link := range passport.DelegationChain {
+			windows[i] = [2]any{link.ValidFrom, link.ValidUntil}
+		}
+		if GrantTooLong(windows, g.policy.MaxGrantLifetime) >= 0 {
+			return GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailGrantLifetime, Issuer: shown, Passport: passport}
+		}
+	}
+	var chain []string
+	for _, link := range passport.DelegationChain {
+		chain = append(chain, link.Issuer, link.Subject)
+	}
+	allow, reason, ruleID, tier, note = p.rules(passport.Issuer, chain, call.Action, target, call.Resource)
+	g.keepFenceNote(note)
 	if !allow {
-		return GuardDecision{Reason: reason, Issuer: shown, Passport: passport}
+		return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 	}
 	if call.Tier != "" {
 		tier = call.Tier
@@ -435,50 +823,173 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		tier = p.DefaultTier
 	}
 
-	// 8. Freshness for the tier: a session voucher when the tier needs one
+	// 8. Freshness for the tier: a live pass when the tier needs one
 	// (or one came), and its decayed trust, decided by the core.
-	if reason, note := g.sessionRefusal(tier, call, passport.Issuer); reason != "" {
+	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
 		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
 	}
+	// The last pulse is asked for once: the checks after the look-ups reuse it.
+	pulse := &onePulse{}
+	if note := g.sealRefusal(tier, credential, passport.Issuer, listed, pulse); note != "" {
+		return GuardDecision{Reason: GuardReasonIntentNotFresh, Note: note, Issuer: shown, Passport: passport}
+	}
+	// Grant epochs, on every tier, when the guard was given an epoch source:
+	// each grant that records its delegate's epoch (the last one always)
+	// holds the epoch the source knows.
+	if g.epochs != nil && len(passport.DelegationChain) > 0 {
+		if note := grantEpochRefusal(passport.DelegationChain, epochsThatCount(g.epochs, listed)); note != "" {
+			return GuardDecision{Reason: GuardReasonAuthorityNotFresh, Detail: GuardDetailGrantEpoch, Note: note, Issuer: shown, Passport: passport}
+		}
+	}
+	if g.registry != nil {
+		if reason, note := g.registryRefusal(passport); reason != "" {
+			return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
+		}
+	}
+	var bindingUntil time.Time
 	if g.peer != nil {
 		// The caller's workload must be the one the verified issuer bound
 		// itself to (spiffe.Bindings).
 		// A binding carries the Ed25519 proof alone: for an issuer whose
 		// credentials must carry a post-quantum proof (pinned post-quantum
-		// key, or requirePostQuantum), only a configured binding counts, never
-		// one that came with the call.
+		// key, requirePostQuantum, or a required suite other than
+		// eddsa-jcs-2022), only a configured binding counts, never one that
+		// came with the call. The same holds when the credential carries such
+		// a proof: its issuer signs with that key too.
 		presented := call.SpiffeBinding
-		if pin := p.Keys[passport.Issuer]; p.RequirePostQuantum || pin.MLDSA44 != "" || pin.SLHDSA128 != "" {
-			presented = nil
+		if presented != nil && (p.postQuantumRequired(passport.Issuer) || carriesPostQuantumProof(credential)) {
+			presented = notCounted{}
 		}
-		if detail := g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, g.now().UTC()); detail != "" {
+		var detail string
+		if timed, ok := g.peer.(peerCheckUntil); ok {
+			// The end of the binding that counted, to judge it again below.
+			detail, bindingUntil = timed.RefusalUntil(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, func() time.Time { return g.now().UTC() })
+		} else {
+			detail = g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, g.now().UTC())
+		}
+		if detail != "" {
 			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: detail, Issuer: shown, Passport: passport}
+		}
+	} else if call.PeerRead || call.PeerSpiffeID != "" {
+		// The server read the caller's workspace, and nothing here checks it.
+		return GuardDecision{
+			Reason: GuardReasonUntrustedIssuer, Detail: GuardDetailNoWorkspaceCheck,
+			Note: "build the guard with signer.WithGuardPeerCheck(spiffe bindings)", Issuer: shown, Passport: passport,
 		}
 	}
 
-	// 9. Mark it used, last.
+	if call.AmountFunc != nil {
+		if d, refused := amountRefusal(call.AmountFunc, passport.Intent); refused {
+			d.Issuer, d.Passport = shown, passport
+			return d
+		}
+	}
+
+	// The look-ups take time, and so does the store: a credential, grant,
+	// status list, live pass, intent seal or workspace binding that
+	// ended meanwhile no longer counts. Nothing is fetched again.
+	ended := GuardDecision{
+		Reason: GuardReasonDidNotVerify, Detail: GuardDetailFailed,
+		Note: noteEnded, Issuer: shown, Passport: passport,
+	}
+	late := func() (GuardDecision, bool) {
+		if hasEnded(credential, g.skew, g.now()) {
+			return ended, true
+		}
+		if reason := statusRefusal(credential, listEnds, g.now()); reason != "" {
+			d := guardVerifyRefusal(reason)
+			d.Note, d.Issuer, d.Passport = noteListEnded, shown, passport
+			return d, true
+		}
+		if call.LivePass != nil {
+			if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
+				return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}, true
+			}
+		}
+		if note := g.sealRefusal(tier, credential, passport.Issuer, listed, pulse); note != "" {
+			return GuardDecision{Reason: GuardReasonIntentNotFresh, Note: note, Issuer: shown, Passport: passport}, true
+		}
+		if !bindingUntil.IsZero() && g.now().After(bindingUntil) {
+			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: guardDetailBindingEnded, Issuer: shown, Passport: passport}, true
+		}
+		return GuardDecision{}, false
+	}
+	if d, refused := late(); refused {
+		return d
+	}
+
+	if call.then != nil {
+		if d := call.then(GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}); d != nil {
+			return *d
+		}
+	}
+
+	// 9. Mark it used, last. A store keeps a key until its credential ends, so
+	// its answer counts only up to then.
 	if !call.Presentation {
-		if refusal := rememberOnce(passport, g.store, p.ClockSkew, g.now().UTC()); refusal != "" {
+		if refusal := rememberOnce(passport, g.store, g.skew, g.now); refusal != "" {
 			switch refusal {
 			case ErrCredentialAlreadyUsed.Error():
 				return GuardDecision{Reason: GuardReasonAlreadyUsed, Issuer: shown, Passport: passport}
+			case reasonExpired:
+				return ended
 			default:
 				return GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailStoreUnavailable, Note: refusal, Issuer: shown, Passport: passport}
 			}
 		}
+		if d, refused := late(); refused {
+			return d
+		}
 	}
 
 	// 10. Allow.
+	if call.Amount == nil && call.AmountFunc == nil {
+		g.sayUncounted(call.Action, credential)
+	}
 	return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
 }
 
+// sayUncounted tells the owner, once for each action, that a grant caps what a
+// call spends and nothing tells this guard what that is.
+func (g *Guard) sayUncounted(action string, credential map[string]any) {
+	subject, _ := credential["credentialSubject"].(map[string]any)
+	chain, _ := subject["delegationChain"].([]any)
+	capped := false
+	for _, link := range chain {
+		policy, _ := link.(map[string]any)
+		for _, name := range []string{"parentCredential", "credentialSubject", "intent", "policy"} {
+			policy, _ = policy[name].(map[string]any)
+		}
+		capped = capped || policy["maxSpend"] != nil
+	}
+	if !capped {
+		return
+	}
+	g.uncountedLock.Lock()
+	defer g.uncountedLock.Unlock()
+	if g.uncounted[action] || len(g.uncounted) >= 1000 {
+		return
+	}
+	if g.uncounted == nil {
+		g.uncounted = map[string]bool{}
+	}
+	g.uncounted[action] = true
+	log.Printf("Vouch Protocol: a grant caps what %q may spend, and this guard is not told what a call spends, so it "+
+		"takes the caller's word. Set GuardCall.Amount to what the call spends", action)
+}
+
 // parse reads the credential and returns it with the JSON text it came from.
+// No credential and no detail: none was sent. A detail: what was sent cannot
+// be used.
 func (g *Guard) parse(raw any) (map[string]any, []byte, string) {
 	var text []byte
 	switch v := raw.(type) {
 	case nil:
 		return nil, nil, ""
 	case map[string]any:
+		if v == nil {
+			return nil, nil, ""
+		}
 		encoded, err := json.Marshal(v)
 		if err != nil {
 			return nil, nil, GuardDetailNotObject
@@ -522,6 +1033,33 @@ func (g *Guard) issuerAccepted(claimed string, credential map[string]any) bool {
 		containsDID(p.Roots, claimed) || p.AllowAnyIssuer
 }
 
+// guardMaxSafeAmount is the largest integer every language holds exactly
+// (2^53 - 1).
+const guardMaxSafeAmount = 9007199254740991
+
+// comparableAmount is value as a float64 when it is an amount every guard
+// compares the same way: a JSON number (never a bool), finite, and at most
+// 2^53 - 1 in size, where a float64 holds every integer exactly.
+func comparableAmount(value any) (float64, bool) {
+	var f float64
+	switch v := value.(type) {
+	case float64:
+		f = v
+	case json.Number:
+		parsed, err := strconv.ParseFloat(string(v), 64)
+		if err != nil {
+			return 0, false
+		}
+		f = parsed
+	default:
+		return 0, false
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) || math.Abs(f) > guardMaxSafeAmount {
+		return 0, false
+	}
+	return f, true
+}
+
 func hasDelegationChain(credential map[string]any) bool {
 	subject, _ := credential["credentialSubject"].(map[string]any)
 	chain, _ := subject["delegationChain"].([]any)
@@ -537,15 +1075,23 @@ func (g *Guard) claimRefusal(rawIntent, validFrom, validUntil any, issuer string
 	if a, _ := intent["action"].(string); a != call.Action || intent["action"] == nil {
 		return guardDeny(GuardReasonMismatch, fmt.Sprintf("intent.action is %s, called %s", shortRepr(intent["action"]), pyQuote(call.Action))), true
 	}
-	if t, _ := intent["target"].(string); target == "" || t != target || intent["target"] == nil {
-		shownTarget := "None"
-		if target != "" {
-			shownTarget = pyQuote(target)
-		}
-		return guardDeny(GuardReasonMismatch, fmt.Sprintf("intent.target is %s, this server is %s", shortRepr(intent["target"]), shownTarget)), true
+	if target == "" {
+		return guardDeny(GuardReasonMismatch, GuardDetailNoTarget), true
+	}
+	if t, _ := intent["target"].(string); t != target {
+		return guardDeny(GuardReasonMismatch, fmt.Sprintf("intent.target is %s, this server is %s", shortRepr(intent["target"]), pyQuote(target))), true
 	}
 	if r, ok := intent["resource"].(string); !ok || r != call.Resource {
 		return guardDeny(GuardReasonMismatch, GuardDetailResource), true
+	}
+	if call.Amount != nil {
+		spends, ok := comparableAmount(*call.Amount)
+		if !ok {
+			return guardDeny(GuardReasonMismatch, GuardDetailCallAmount), true
+		}
+		if stated, ok := comparableAmount(intent["amount"]); !ok || stated != spends {
+			return guardDeny(GuardReasonMismatch, GuardDetailAmount), true
+		}
 	}
 	from, errFrom := timefmt.ParseAny(validFrom)
 	until, errUntil := timefmt.ParseAny(validUntil)
@@ -603,13 +1149,39 @@ func (g *Guard) pinnedPostQuantum() (map[string]*mldsa44.PublicKey, map[string][
 	return ml, slh
 }
 
-func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string) (*GuardDecision, *CredentialPassport) {
+// noteEnded is the log note for a credential that ended while it was being
+// checked.
+const noteEnded = "the credential ended while it was being checked"
+
+// noteListEnded is the log note when a status list stops counting while the
+// call is checked.
+const noteListEnded = "a status list stopped counting while the call was being checked"
+
+// endReasons are what the verifier says when a credential, a proof or a
+// grant has ended.
+var endReasons = map[string]bool{reasonExpired: true, "a proof expired": true, "delegation_expired": true}
+
+// windowCauses are the verifier's causes for a refusal over the validity
+// window: whether the signature holds. A credential that ended during the
+// check keeps its own note.
+var windowCauses = map[string]bool{"the signature holds": true, "the signature does not hold": true}
+
+// verified checks a credential without marking it used: the refusal, or its
+// passport and the Ed25519 key it was checked with.
+//
+// listEnds is filled with the last moment each status list used still counts:
+// its own end, or the tier's statusMaxAge, whichever comes first.
+func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading, listEnds map[string]time.Time) (*GuardDecision, *CredentialPassport, ed25519.PublicKey) {
 	p := g.policy
+	// The moment each list handed on becomes older than the tier accepts, and
+	// each list's own end.
+	aged, ends := map[string]time.Time{}, map[string]time.Time{}
 	opts := []VerifyOption{
 		// The core decides on the text as received, not on Go's reading of it.
 		WithCredentialText(text),
-		WithNow(formatProtocolTime(g.now())),
-		WithClockSkew(p.ClockSkew),
+		// Every date is read from this guard's own clock.
+		withClock(g.now),
+		WithClockSkew(g.skew),
 		WithoutReplayStore(),
 		// The guard decides issuer trust itself (step 2).
 		WithoutPinnedDidKey(),
@@ -620,21 +1192,32 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 				}
 				return key, nil
 			}
-			if g.resolver != nil {
+			if g.resolver != nil && !g.hasFetcherFor(did) {
+				if !g.mayFetchDID(did) {
+					return nil, errors.New("the DID's host is not in network.fetchHosts")
+				}
 				return g.resolver(did)
 			}
-			return nil, errors.New("no key for this DID")
+			// Not known here: a did:key uses its own key, a DID whose method
+			// has a fetcher the keys its document lists, and anything else has
+			// no key and is refused.
+			return nil, nil
 		}),
 	}
+	// One time budget for every fetch of this check (network.fetchBudget).
+	budgetEnds := g.wall().Add(time.Duration(p.FetchBudget) * time.Second)
+	spent := func() bool { return !g.wall().Before(budgetEnds) }
+	opts = append(opts, g.didFetchers(spent)...)
+	// The claimed issuer's key comes from a pin, through the key resolver
+	// above, or from its DID document. VerifyWithReason asks for the last two
+	// only after the delegation chain has verified from its trusted root down:
+	// a DID no trusted party named is never looked up.
 	if key, named := g.pinnedKey(claimed); named && key != nil {
 		opts = append(opts, WithPublicKey(key))
-	} else if !named && !strings.HasPrefix(claimed, "did:key:") && g.resolver != nil {
-		if key, err := g.resolver(claimed); err == nil && key != nil {
-			opts = append(opts, WithPublicKey(key))
-		}
 	}
 	if roots := g.chainRoots(); len(roots) > 0 {
-		opts = append(opts, WithTrustedRoots(roots...))
+		// Who needs a chain at all is decided by claimRefusal, as in every SDK.
+		opts = append(opts, WithTrustedRoots(roots...), WithChainOutsideRoots())
 	}
 	ml, slh := g.pinnedPostQuantum()
 	opts = append(opts,
@@ -653,53 +1236,325 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	if len(p.RequireSuites) > 0 {
 		opts = append(opts, WithRequireSuites(p.RequireSuites...))
 	}
+	// Why a status list was not used, for the log only.
+	unusable, handedOn := "", false
+	refuse := func(why string) (map[string]any, error) {
+		if unusable == "" {
+			unusable = why
+		}
+		return nil, errors.New(why)
+	}
 	if p.Revocation {
 		fetch := g.status
 		if fetch == nil {
-			fetch = func(string) (map[string]any, error) { return nil, errors.New("no status list fetcher") }
+			fetch = func(string) (map[string]any, error) {
+				return refuse("nothing fetches status lists here: give the guard WithGuardStatusFetcher")
+			}
 		}
 		// A status list older than the tier's statusMaxAge (by its
 		// validFrom) is not used, as in every SDK.
 		settings, _ := p.tierSettings(tier)
-		maxAge := time.Duration(settings.StatusMaxAge) * time.Second
+		maxAge := time.Duration(*settings.StatusMaxAge) * time.Second
 		base := fetch
+		asks := g.status != nil
 		fetch = func(url string) (map[string]any, error) {
+			if asks && spent() {
+				// No time left in this check: the list is not asked for.
+				return refuse("the status list could not be fetched")
+			}
+			if !plainHTTPSURL(url) {
+				return refuse("a status list URL is https with no user name or password")
+			}
+			if !g.mayFetchURL(url) {
+				return refuse("the status list host is not in network.fetchHosts")
+			}
 			list, err := base(url)
 			if err != nil || list == nil {
+				_, _ = refuse("the status list could not be fetched")
 				return list, err
 			}
 			// A list with no readable validFrom could be any age, so the
 			// tier's statusMaxAge cannot be met.
 			from, ok := list["validFrom"].(string)
 			if !ok {
-				return nil, errors.New("the status list has no validFrom, so its age is not known")
+				return refuse("the status list has no validFrom, so its age is not known")
 			}
 			issued, perr := parseISO8601(from)
 			if perr != nil {
-				return nil, errors.New("the status list has no validFrom, so its age is not known")
+				return refuse("the status list has no validFrom, so its age is not known")
 			}
 			if g.now().Sub(issued) > maxAge {
-				return nil, errors.New("the status list is older than this tier accepts")
+				return refuse("the status list is older than this tier accepts")
 			}
+			kept := issued.Add(maxAge)
+			if old, there := aged[url]; !there || kept.Before(old) {
+				aged[url] = kept
+			}
+			handedOn = true
 			return list, nil
 		}
 		opts = append(opts, WithStatusFetcher(fetch))
 	}
-	ok, passport, reason, err := VerifyWithReason(credential, opts...)
+	if listed.there {
+		opts = append(opts, WithRevokedList(listed.text))
+	}
+	opts = append(opts, func(c *verifyConfig) { c.listEnds = ends })
+	started := g.now()
+	outcome, err := verifyWithOutcome(credential, opts...)
+	ok, passport, reason := outcome.Valid, outcome.Passport, outcome.Reason
 	if err != nil && reason == "" {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
-		d.Note = "error"
-		return &d, nil
+		// A post-quantum proof of a pinned issuer with no key to check it is a
+		// credential that did not verify, as it is for an issuer that is not
+		// pinned. Anything else is a fault of the check itself.
+		if !errors.Is(err, ErrMissingMLDSA44Key) {
+			d.Note = "error"
+		}
+		return &d, nil, nil
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
-		return &d, nil
+		// The exact code stays with the decision, for this server and its log.
+		d.Code = outcome.Code
+		// The help says which check failed when the verifier's answer shows it
+		// (a window refusal only when the signature was checked too).
+		if name, found := help.VerifierCase(reason, outcome.Cause); found {
+			// The signed time, which the core gives only when the signature holds.
+			d.Help, _ = help.ForCaseAt(d.Reason, d.Detail, name, outcome.WindowTime)
+		}
+		// Which proof a grant or a status list was refused over, for the log
+		// only.
+		d.Note = outcome.Cause
+		if reason == RevokedListUnavailable && listed.problem != "" {
+			d.Note = "revoked_list:" + listed.problem
+		} else if outcome.RevokedEntry != "" {
+			d.Note = "revoked_list:" + outcome.RevokedEntry
+		} else if d.Note == "" && (d.Reason == GuardReasonStatusUnavailable || d.Reason == GuardReasonGrantStatusUnavailable) {
+			d.Note = unusable
+			if unusable == "" && handedOn {
+				d.Note = "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list"
+			}
+		}
+		// The log says it ended during the check only when that is why it
+		// was refused.
+		if (d.Note == "" || windowCauses[d.Note]) && endReasons[reason] && !hasEnded(credential, g.skew, started) {
+			d.Note = noteEnded
+		}
+		return &d, nil, nil
 	}
 	if passport.Issuer != claimed {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
-		return &d, nil
+		return &d, nil, nil
 	}
-	return nil, passport
+	for _, found := range []map[string]time.Time{ends, aged} {
+		for url, end := range found {
+			if kept, there := listEnds[url]; !there || end.Before(kept) {
+				listEnds[url] = end
+			}
+		}
+	}
+	algorithm, key, err := MultikeyDecode(outcome.IssuerKey)
+	if err != nil || algorithm != "Ed25519" {
+		key = nil
+	}
+	return nil, passport, key
+}
+
+// hasFetcherFor reports whether the guard was given a fetcher for did's
+// method. The DID document is then the one place the keys of a DID that is not
+// pinned come from, and the key resolver is never asked for it: not when the
+// document cannot be fetched, and not when the policy turns lookups off (the
+// DID then has no key, and is refused).
+func (g *Guard) hasFetcherFor(did string) bool {
+	return fetcherFor(did, g.didDocs, g.didLogs)
+}
+
+// didFetchers is the DID document and did:webvh log fetchers for one check,
+// kept to network.fetchHosts (a pinned DID's document too, which the check of
+// the credential's hosts leaves out) and to the check's fetch budget: once
+// spent reports true, nothing more is asked for.
+func (g *Guard) didFetchers(spent func() bool) []VerifyOption {
+	if g.policy.NoDIDResolution {
+		return nil
+	}
+	listed := func(url string) error {
+		if spent() {
+			return errors.New("the fetch time of this check is used up")
+		}
+		if !g.mayFetchURL(url) {
+			return errors.New("the DID document host is not in network.fetchHosts")
+		}
+		return nil
+	}
+	var opts []VerifyOption
+	if g.didDocs != nil {
+		opts = append(opts, WithDIDDocumentFetcher(func(url string) (map[string]any, error) {
+			if err := listed(url); err != nil {
+				return nil, err
+			}
+			return g.didDocs(url)
+		}))
+	}
+	if g.didLogs != nil {
+		opts = append(opts, WithDIDLogFetcher(func(url string) ([]byte, error) {
+			if err := listed(url); err != nil {
+				return nil, err
+			}
+			return g.didLogs(url)
+		}))
+	}
+	return opts
+}
+
+// mayFetchDID reports whether did's document may be looked up under
+// network.fetchHosts: always for a DID that is not did:web or did:webvh, and
+// for one of those only when its host is listed. A did:web or did:webvh DID
+// whose host cannot be read is not looked up.
+func (g *Guard) mayFetchDID(did string) bool {
+	hosts := g.policy.FetchHosts
+	if len(hosts) == 0 {
+		return true
+	}
+	if !strings.HasPrefix(did, "did:web:") && !strings.HasPrefix(did, "did:webvh:") {
+		return true
+	}
+	host, ok := didWebHost(did)
+	return ok && hostListed(host, hosts)
+}
+
+// mayFetchURL reports whether url may be fetched under network.fetchHosts:
+// always when the policy lists no hosts, and otherwise only when the URL's
+// host is listed. DID documents, did:webvh logs and status lists all go by
+// this one rule.
+func (g *Guard) mayFetchURL(url string) bool {
+	hosts := g.policy.FetchHosts
+	if len(hosts) == 0 {
+		return true
+	}
+	host, ok := urlHost(url)
+	return ok && hostListed(host, hosts)
+}
+
+// didWebHost is the host a did:web document or did:webvh log is fetched
+// from: lower case, percent-decoded once, with its port when it has one.
+func didWebHost(did string) (string, bool) {
+	parts := strings.Split(did, ":")
+	var host string
+	switch {
+	case strings.HasPrefix(did, "did:webvh:") && len(parts) > 3:
+		host = parts[3]
+	case strings.HasPrefix(did, "did:web:") && len(parts) > 2:
+		host = parts[2]
+	default:
+		return "", false
+	}
+	decoded, err := neturl.PathUnescape(host)
+	if err != nil || decoded == "" {
+		return "", false
+	}
+	return strings.ToLower(decoded), true
+}
+
+// keepFenceNote remembers a note the rules gave about an except, so the log
+// shows it as written. It names a rule of the policy, so there are at most
+// two for each rule with an except.
+//
+// Only the two shapes policy.Decision.FenceNote writes are kept, and at most
+// maxFenceNotes of them: any other note is logged in fixed words.
+func (g *Guard) keepFenceNote(note string) {
+	if !strings.HasPrefix(note, fenceNoteStart) && !strings.HasPrefix(note, fenceNoteStrictStart) {
+		return
+	}
+	if _, known := g.fenceNotes.Load(note); known || g.fenceNoteCount.Load() >= maxFenceNotes {
+		return
+	}
+	if _, had := g.fenceNotes.LoadOrStore(note, true); !had {
+		g.fenceNoteCount.Add(1)
+	}
+}
+
+// The start of each note policy.Decision.FenceNote writes, and how many
+// notes a guard keeps (two for each rule with an except).
+const (
+	fenceNoteStart       = "an except in rule "
+	fenceNoteStrictStart = "the resource is not in a strict form, which the except in rule "
+	maxFenceNotes        = 2 * 4096
+)
+
+// rules asks ChainRules when it is set, else Rules, which takes no chain.
+func (p GuardPolicy) rules(did string, chain []string, action, target, resource string) (bool, string, string, string, string) {
+	if p.ChainRules != nil {
+		return p.ChainRules(did, chain, action, target, resource)
+	}
+	allow, reason, ruleID, tier := p.Rules(did, action, target, resource)
+	return allow, reason, ruleID, tier, ""
+}
+
+// guardWebHosts is every did:web or did:webvh host a check of credential
+// may fetch from, once each: the claimed issuer's, and each delegation
+// link's issuer and subject. A pinned DID is left out here: its document is
+// kept to the listed hosts where it is fetched (didFetchers).
+func guardWebHosts(claimed string, credential map[string]any, pinned map[string]GuardKey) []string {
+	dids := []any{claimed}
+	subject, _ := credential["credentialSubject"].(map[string]any)
+	chain, _ := subject["delegationChain"].([]any)
+	for _, l := range chain {
+		if link, ok := l.(map[string]any); ok {
+			dids = append(dids, link["issuer"], link["subject"])
+		}
+	}
+	var out []string
+	for _, d := range dids {
+		did, ok := d.(string)
+		if !ok {
+			continue
+		}
+		if _, isPinned := pinned[did]; isPinned {
+			continue
+		}
+		if host, ok := didWebHost(did); ok && !containsDID(out, host) {
+			out = append(out, host)
+		}
+	}
+	return out
+}
+
+// urlHost is a URL's host as network.fetchHosts lists hosts: lower case,
+// with its port when it has one.
+func urlHost(raw string) (string, bool) {
+	u, err := neturl.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	if port := u.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
+	}
+	return host, true
+}
+
+// plainHTTPSURL reports whether raw is an https URL with a host and no user
+// name or password.
+func plainHTTPSURL(raw string) bool {
+	u, err := neturl.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" {
+		return false
+	}
+	// Any "@" in the authority, even with an empty name, sets User.
+	return u.User == nil && u.Opaque == ""
+}
+
+// hostListed reports whether host (lower case, with its port when it has
+// one) is in hosts exactly. A name with no port and the same name on port
+// 443 are one host; a subdomain or any other port is a different one.
+func hostListed(host string, hosts []string) bool {
+	if containsDID(hosts, host) {
+		return true
+	}
+	if name, port, err := net.SplitHostPort(host); err == nil {
+		return port == "443" && containsDID(hosts, name)
+	}
+	return containsDID(hosts, net.JoinHostPort(host, "443"))
 }
 
 func (g *Guard) chainRoots() []string {
@@ -718,7 +1573,7 @@ func (g *Guard) chainRoots() []string {
 
 func guardVerifyRefusal(reason string) GuardDecision {
 	if r, ok := guardStatusRefusals[reason]; ok {
-		return guardDeny(r, "")
+		return guardDeny(r, guardRevokedDetails[reason])
 	}
 	switch {
 	case reason == ErrReplayStore.Error():
@@ -741,37 +1596,46 @@ func guardVerifyRefusal(reason string) GuardDecision {
 
 // sessionRefusal is step 8's session part, decided by the core
 // (vouch_guard_session_refusal): ("", "") when the call may go on.
-func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string) (string, string) {
+// verifiedKey is the key the credential was checked with.
+func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading) (string, string) {
+	// As VerifyLivePass: a live pass read with json.Unmarshal that holds a
+	// whole float outside the 64-bit range has no exact reading, so the
+	// signature would be checked over another number than its text holds.
+	if call.LivePass != nil && core.CheckExactJSON(call.LivePass) != nil {
+		return GuardReasonNoSession, "live_pass_malformed:ValueError"
+	}
 	p := g.policy
 	settings, _ := p.tierSettings(tier)
-	validators := map[string]any{}
-	for _, did := range p.TrustedValidators {
+	vitalsServices := map[string]any{}
+	for _, did := range p.TrustedVitals {
 		if key, pinned := p.Keys[did]; pinned {
-			validators[did] = key.Ed25519
+			vitalsServices[did] = key.Ed25519
 		} else {
-			validators[did] = nil
+			vitalsServices[did] = nil
 		}
 	}
 	var issuerKey any
-	if key, named := p.Keys[issuer]; named {
-		issuerKey = key.Ed25519
-	} else if strings.HasPrefix(issuer, "did:key:") {
-		issuerKey = issuer
+	if text := keyText(verifiedKey); text != "" {
+		issuerKey = text
 	}
 	request := map[string]any{
 		"requireSession":   settings.RequireSession,
 		"trustThreshold":   settings.TrustThreshold,
-		"voucher":          call.SessionVoucher,
+		"livePass":         call.LivePass,
 		"issuer":           issuer,
 		"issuerKey":        issuerKey,
-		"validators":       validators,
+		"vitals":           vitalsServices,
 		"quorum":           p.Quorum,
 		"now":              formatProtocolTime(g.now()),
-		"clockSkewSeconds": p.ClockSkew,
+		"clockSkewSeconds": g.skew,
+	}
+	if listed.there {
+		// A vitals service this server revoked does not count.
+		request["revokedList"] = listed.text
 	}
 	answer, err := core.GuardSessionRefusal(request)
 	if err != nil {
-		return GuardReasonNoSession, "voucher_malformed:ValueError"
+		return GuardReasonNoSession, "live_pass_malformed:ValueError"
 	}
 	var out struct {
 		Refusal *struct {
@@ -780,7 +1644,7 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string) (stri
 		} `json:"refusal"`
 	}
 	if err := core.Into(answer, &out); err != nil {
-		return GuardReasonNoSession, "voucher_malformed:ValueError"
+		return GuardReasonNoSession, "live_pass_malformed:ValueError"
 	}
 	if out.Refusal == nil {
 		return "", ""
@@ -788,31 +1652,128 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string) (stri
 	return out.Refusal.Reason, out.Refusal.Note
 }
 
+// guardSealTier is the consequence tier number a freshness tier's seal
+// check reports (Section 11.9: high is 3, critical is 4).
+var guardSealTier = map[string]int{"routine": TierRoutine, "sensitive": TierHigh, "critical": TierCritical}
+
+// noPulseKnown stands for "no pulse boundary known": every seal is after it,
+// so only the receipt and the tier's intentSealMaxAge decide.
+const noPulseKnown = "1970-01-01T00:00:00Z"
+
+// onePulse holds an issuer's last pulse, asked for at most once per call.
+type onePulse struct {
+	read  bool
+	value string
+}
+
+// sealRefusal is step 8's intent seal part: when the tier sets
+// intentSealMaxAge, the verified credential must carry an escrow receipt
+// that verifies under the guard's escrow key and is fresh enough (the Rust
+// core's intent recheck). It returns "" when the call may go on, else the
+// core's reason, for the log, or "escrow_revoked" for an escrow this server
+// revoked: by the did:key of its key, by the DID its receipt names, or by a
+// DID the policy pins that key for. pulse keeps the last pulse once it has
+// been asked for.
+func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer string, listed revokedReading, pulse *onePulse) string {
+	settings, name := g.policy.tierSettings(tier)
+	if settings.IntentSealMaxAge == nil {
+		return ""
+	}
+	if !pulse.read {
+		if g.lastPulse != nil {
+			pulse.value = g.lastPulse(issuer)
+		}
+		pulse.read = true
+	}
+	last := pulse.value
+	if last == "" {
+		last = noPulseKnown
+	}
+	req := FreshnessRequirement{RequireFreshSeal: true, MaxAgeSeconds: *settings.IntentSealMaxAge}
+	reason, err := VerifyIntentFreshness(credential, guardSealTier[name], last, req, g.escrowKey, formatProtocolTime(g.now()), g.skew)
+	if err != nil {
+		return "intent_recheck_error"
+	}
+	if reason != "" || !listed.there {
+		return reason
+	}
+	own, keyErr := EncodeEd25519Public(g.escrowKey)
+	if keyErr != nil {
+		return "escrow_receipt_invalid"
+	}
+	names := []map[string]any{{"issuer": "did:key:" + own}}
+	subject, _ := credential["credentialSubject"].(map[string]any)
+	justification, _ := subject["justification"].(map[string]any)
+	if receipt, there := justification["escrowReceipt"].(map[string]any); there {
+		names = append(names, receipt)
+	}
+	for did, pin := range g.policy.Keys {
+		if pin.Ed25519 == own {
+			names = append(names, map[string]any{"issuer": did})
+		}
+	}
+	if listed.names(names...) {
+		return "escrow_revoked"
+	}
+	return ""
+}
+
 func (g *Guard) log(decision GuardDecision, call GuardCall) {
 	if g.logSet && g.logf == nil {
 		return
 	}
-	verdict := "ALLOW"
-	detail := ""
-	if !decision.Allowed {
-		verdict = "DENY "
-		detail = decision.Reason
-		if decision.Detail != "" {
-			detail += " (" + decision.Detail + ")"
+	var line string
+	if decision.Allowed {
+		// What the credential was verified for.
+		issuer := decision.Issuer
+		if issuer == "" {
+			issuer = "-"
+		}
+		resource := call.Resource
+		if len(resource) > 128 || !printableASCII(resource) {
+			resource = "-"
+		}
+		if call.logResource != "" {
+			resource = cutTo(call.logResource, 300)
+			if strings.IndexFunc(resource, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+				resource = "<unprintable>"
+			}
+		}
+		line = strings.TrimRight(fmt.Sprintf("ALLOW  %s  %s  %s", loggable(issuer), loggable(call.Action), resource), " ")
+	} else {
+		// A refused call's claimed issuer, action and resource are the
+		// caller's own words, so each is a short digest. An issuer this policy
+		// names is the owner's own text.
+		issuer := shown.Digest(decision.Issuer)
+		if decision.Issuer != "" && g.names(decision.Issuer) {
+			issuer = loggable(decision.Issuer)
+		}
+		// The detail and the note are shown only in fixed words.
+		detail := loggable(decision.Reason)
+		if fixed := refusedDetail(decision.Reason, decision.Detail); fixed != "" {
+			detail += " (" + fixed + ")"
 		}
 		if decision.Note != "" {
-			detail += " [" + decision.Note + "]"
+			note := refusedNote(decision.Note)
+			if _, owners := g.fenceNotes.Load(decision.Note); owners {
+				note = decision.Note
+			}
+			detail += " [" + loggable(note) + "]"
 		}
+		// The exact code, only when it says more than the reason and the
+		// detail do.
+		if sent, _ := help.CodeFor(decision.Reason, decision.Detail); decision.Code != "" && decision.Code != sent {
+			detail += " code=" + decision.Code
+		}
+		resource := shown.Digest(call.Resource)
+		if call.logResource != "" {
+			resource = shown.Digest(call.logResource)
+		}
+		if call.logArgs != "" {
+			resource = call.logArgs
+		}
+		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, shown.Digest(call.Action), resource, detail), " ")
 	}
-	issuer := decision.Issuer
-	if issuer == "" {
-		issuer = "-"
-	}
-	shown := call.Resource
-	if len(shown) > 128 || !printableASCII(shown) {
-		shown = "-"
-	}
-	line := strings.TrimRight(fmt.Sprintf("%s  %s  %s  %s  %s", verdict, issuer, call.Action, shown, detail), " ")
 	if g.logf != nil {
 		func() {
 			defer func() { _ = recover() }()
@@ -823,9 +1784,55 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 	log.Print(line)
 }
 
+// names reports whether this guard's policy names did: in trust.issuers,
+// trust.keys or trust.roots.
+func (g *Guard) names(did string) bool {
+	if _, pinned := g.policy.Keys[did]; pinned {
+		return true
+	}
+	return containsDID(g.policy.Issuers, did) || containsDID(g.policy.Roots, did)
+}
+
+// cutTo is text of at most limit characters.
+func cutTo(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit-3]) + "..."
+	}
+	return text
+}
+
+// loggable is a caller's text for a log line, cut when it is long. Text with a
+// newline or a control code in it, which could forge a line, is left out.
+func loggable(text string) string {
+	for _, r := range text {
+		if !unicode.IsPrint(r) {
+			return "<unprintable>"
+		}
+	}
+	if runes := []rune(text); len(runes) > 160 {
+		return string(runes[:157]) + "..."
+	}
+	return text
+}
+
 func printableASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// shownResource is the core's rule for whether an audit entry shows a
+// resource a template made: at most 128 printable characters, letters of any
+// language included (test-vectors/guard-audit, "shown").
+func shownResource(s string) bool {
+	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
 			return false
 		}
 	}

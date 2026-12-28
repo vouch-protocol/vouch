@@ -78,17 +78,182 @@ finds it in this order:
    that is logged loudly),
 3. the on-disk keystore at `~/.vouch/keys`: the only saved identity, or the one `VOUCH_DID` names. With several saved and none named, the call is refused with a list of them.
 
-If no identity is found, calls run **unsigned** with a warning rather than
-crashing the agent - fail-open on availability, never silent on security.
-A key that is only meant for tests is always explicit now: nothing makes up an
+A call that cannot be signed does **not run**. It raises
+`vouch.autosign.SigningRefusedError` before the function body starts, and the message
+says what to do. With no identity saved, it reads:
+
+```text
+search was not run: there is no identity to sign it (no identity is saved: run `vouch init`)
+```
+
+The same happens when the identity is locked and `VOUCH_KEY_PASSPHRASE` is not
+set, when it is damaged, when several are saved and `VOUCH_DID` names none, and
+when `VOUCH_KEY` holds a broken key. Then the message says the call could not be
+signed, and why. When the signer itself fails, or looking for the identity
+fails, the message says the call cannot be signed, and gives the error. After
+a look that failed, every call gets that same message until the next look,
+two seconds later. This
+holds for `@signed`, `sign_tools` and every framework helper, LangChain MCP's
+`SignEachCall` included. A generator tool is refused when it is called, so
+none of its body runs. Put `@signed` directly on the function, under your
+other decorators, so it signs the arguments the function gets and nothing
+runs before the call is signed. On the outside of a decorator that passes
+every argument on, such as `functools.lru_cache`, pydantic's
+`validate_call`, a retry or a tracing decorator, `@signed` reads the
+arguments the way the function inside names them. Arguments passed by
+keyword sign what the caller passes. The function gets the same values
+unless a decorator between them changes or converts them, as a validation
+decorator such as pydantic's `validate_call` does. To sign what the
+function gets, put `@signed` directly on it. Arguments passed by position
+sign what the function gets only when `@signed` sits directly on the
+function, or the decorator around it keeps the function's signature, as
+`functools.lru_cache` does. Through a decorator that takes `*args`, pass
+the arguments by name: a call that passes them by position is refused, with
+a grant or without, and the message says to pass them by name or to put
+`@signed` on the function. A method gets `self` by position, so when what
+it signs comes from its arguments, a method signed outside such a decorator
+refuses every call, and the message says to put the signing directly on the
+method. OpenAI's `signed_tool` and the Google ADK integrator sign every call
+from its arguments. A decorator that takes other
+arguments by name of its own is read the way the caller passes them. When Python cannot read a function's arguments at all
+and what is signed comes from them, it stops with an error when the
+function is wrapped.
+
+The helpers that answer the model with a refusal (Pydantic AI, LlamaIndex,
+Agent Framework, Strands, the Claude Agent SDK, an OpenAI `FunctionTool`)
+still do, so the model reads that the tool did not run. A function you signed
+yourself with `@signed` keeps signing for itself inside them: a helper given
+no settings of its own leaves it as it is, so it signs exactly the arguments
+it gets. Its refusal is an error from inside the tool, and with their default
+settings the frameworks report it like this:
+
+- Pydantic AI stops the run with `SigningRefusedError`.
+- A LlamaIndex agent gives the model the message as an error result.
+- Agent Framework gives the model "Error: Function failed." Turn on
+  `include_detailed_errors` in its function invocation settings to pass the
+  message on.
+- An OpenAI Agents SDK `FunctionTool` gives the model "An error occurred
+  while running the tool." Give `function_tool` a `failure_error_function`
+  to pass the message on.
+- Strands gives the model "Error: SigningRefusedError - " and the message.
+- The Claude Agent SDK gives the model the message as an error result.
+
+A refusal from inside a tool's body, such as a tool that calls another signed
+function outside its grant, comes out the same way.
+
+### With no identity saved, it asks once
+
+When no identity is saved at all and you run the program yourself at a
+terminal, the first signed call asks you, on the terminal:
+
+```text
+No Vouch Protocol identity is saved on this computer, so pay can't be signed. Create one now and carry on? [y/N]
+```
+
+- Type `y`: the identity is made right there, the way `vouch init` makes it
+  without questions: in files only you can read, locked with
+  `VOUCH_KEY_PASSPHRASE` when that is set. A short note says its DID, where it
+  is saved and which files to back up. The call then signs and runs, and
+  later calls sign too.
+- Press Enter alone, type anything else, end the input, or give no answer
+  within 60 seconds: the call is refused as before. So is a call whose
+  identity could not be saved, and the note says why. The program never
+  asks again until it restarts.
+- Press Ctrl-C: the program stops, as it always does, and the call does
+  not run.
+- A call that comes while the question is open is refused at once.
+- An async call asks from a thread of its own, so the event loop keeps
+  running while you decide.
+- To type a passphrase, run `vouch init` first, and the question never
+  comes.
+
+It asks only when a person can answer: standard input and standard error are
+both a terminal, the program runs in the terminal's foreground (not a job
+sent to the background with `&`), the terminal reads whole lines (a
+full-screen program that reads each key itself is not asked), and `CI` is not
+set. Anything typed before the question appears is thrown away, so an early
+`y` does not answer it, and a line typed after the 60 seconds never answers
+it either. It never asks under a grant, from a signal handler, from a call
+made while the identity is being looked for, or from a call that would stop
+an event loop by waiting: a sync call made under asyncio, trio or another
+loop that runs coroutines, from a Tk callback, or while a Qt event loop
+runs. It never asks when an identity is saved but can't be used (locked,
+damaged, or several saved and none named) or when `VOUCH_KEY` or `VOUCH_DID`
+is set: a new identity would hide that problem.
+The question goes to the terminal and never into the refusal, so a model
+that reads the refusal can't answer it. It is not asked on Windows or in a
+Jupyter notebook, where there is no terminal to wait on, or in a container
+(Docker, Podman, Kubernetes), where nobody may be typing at the terminal: run
+`vouch init` there.
+
+If the admin account let calls run unsigned (below) and you answer no, the
+call runs unsigned.
+
+### Letting calls run unsigned is the admin's choice
+
+Refusing is the default. Only your computer's admin account can turn it on:
+`vouch unsigned run` prints the one line to run with `sudo`. No code argument
+and no environment variable turns it on.
+
+```bash
+vouch unsigned          # prints refuse or run, and where the choice is kept
+vouch unsigned run      # prints the line that turns it on, to run with sudo
+vouch unsigned refuse   # prints the line that turns it off again
+```
+
+None of the three changes anything itself. The choice is the file
+`/etc/vouch/unsigned-calls/<your user name>`, which holds the one word `run`.
+Your user name is the one the kernel and your system's user list give, so
+`VOUCH_DIR`, `HOME` and `USER` do not move it. It is read for programs that
+run as your real user in the computer's own user namespace. Elsewhere, such
+as in a container with a user namespace of its own, `vouch unsigned` says why
+the program cannot use the file there and what to do. The file is used
+only when it is a plain file (not a link) that the admin account owns and
+that nobody else can change, and when `/etc/vouch` and
+`/etc/vouch/unsigned-calls` are folders (not links) that the admin account
+owns and that nobody else can change.
+When the file is missing, calls are refused. When it is there but cannot be
+used, calls are refused, and a warning says why. While the file or one of the
+folders is a link, or someone else can change it, `vouch unsigned run` and
+`vouch unsigned refuse` say so and print no line. On Windows such calls are
+always refused.
+
+The file only covers a call that has no identity or no working signer to sign
+it. A call under a grant is still refused, and so is a call refused for its
+own arguments, such as a path with a `..` part or an amount below zero.
+
+Once it is on, a signed call that cannot be signed runs with no credential:
+`current_credential()` is `None`, and `on_signed` is not called. The log gets
+one warning for each kind of reason, for example no identity saved or a signer
+that fails, however many calls it covers. A call under a
+grant (`parent=` or `VOUCH_GRANT`) is still refused, because a grant needs the
+signature to mean anything. Every Python framework helper does the same as
+`@signed`. The TypeScript helpers always refuse.
+
+A key that is only meant for tests is always explicit: nothing makes up an
 identity unless you ask for `VOUCH_KEY=ephemeral`.
 
-When an identity is saved but cannot be used (several saved and `VOUCH_DID` names
-none, a locked identity with no `VOUCH_KEY_PASSPHRASE` set, or a damaged file),
-`sign_tools` signs nothing and logs the reason. Ask for it in code with
-`vouch.autosign.identity_problem()`, which returns the sentence to show the person
-running the agent ("no identity is saved: run `vouch init`" when there is none), or
-`None` when an identity was found:
+You do not have to restart a running agent after `vouch init`. While no
+identity is saved, the agent looks again at most every two seconds, so a call
+made about two seconds after `vouch init` is signed. When looking for the
+identity fails with an error (an OS keyring that `VOUCH_KEY` names and that
+cannot be read yet, because it is still locked, say), the agent also looks
+again two seconds later. Fixed another problem (a locked or damaged
+identity, several saved and none named, a `VOUCH_DID` that names none of
+them, a broken `VOUCH_KEY`)? Restart the agent and it signs.
+
+Calls never wait for each other while the identity is looked up, and a
+reload (`reset_default_signer()`) takes effect on the next call. To switch
+identities in a running app, change `VOUCH_KEY` and `VOUCH_DID` together, in
+one step, and then call `reset_default_signer()`. A key file that names its
+own DID makes that one step: point `VOUCH_KEY` at the new file.
+
+Ask for the reason in code with `vouch.autosign.identity_problem()`, which
+returns the sentence to show the person running the agent ("no identity is
+saved: run `vouch init`" when there is none), or `None` when an identity was
+found. When looking for the identity fails (a keyring that cannot be read
+yet, say), it returns "looking for the identity failed (...)", and the next
+look comes two seconds later:
 
 ```python
 from vouch.autosign import identity_problem
@@ -102,8 +267,11 @@ if problem:
 earlier credential is never mistaken for this call's.
 
 `sign_tools` signs sync and async tools alike, and an `async def` tool stays async.
-Each call is signed under the tool's own name, for its own arguments, whether
-they arrive by position or by keyword.
+Each call is signed under the tool's own name. Arguments that come by keyword
+sign what the caller passes, which is what the function gets unless a
+decorator between them changes or converts it; by position, they sign what
+the function gets when `sign_tools` wraps the function itself, and through a
+decorator that takes `*args` such a call is refused.
 
 ## Getting the signed credential
 
@@ -142,7 +310,10 @@ For a tool signed by `sign_tools` in LangChain or LangGraph,
 or `await tool.ainvoke(...)`. Inside an agent or a graph, the framework runs each
 tool in a copy of the caller's context, so `current_credential()` there stays
 `None` after the call. Pass `on_signed=` to `sign_tools` to receive each credential
-as it is signed:
+as it is signed. It must be a plain function: nothing awaits it, so an async
+one is refused when the tool is made. If it returns a coroutine anyway, the
+call is refused, and the coroutine is closed. A task it starts with
+`asyncio.create_task` is left to run, and the call runs.
 
 ```python
 seen = []
@@ -197,14 +368,17 @@ Inside LangChain's `create_agent`, the refusal raises out of `agent.invoke` and
 around the invoke call. `parent=` works on `sign_tools`,
 `@signed`, and `sign_intent` alike. See `examples/05_integrations/04_delegation.py`.
 
+You can also leave the agent's code as it is. Save the grant in a file and start the agent with
+`VOUCH_GRANT=grant.json`. Every call it signs is then signed under that grant, by the same rules.
+
 ## Server side: one guard
 
 The production counterpart to `sign_tools()`. Instead of hand-writing header
 parsing + `verify` + 401 in every endpoint, write a policy that says who may call
 and what they may do, and put one guard in front of the service.
 
-`vouch-policy.json` (`vouch policy init` writes a starter, `vouch policy check`
-lists its problems):
+`vouch-policy.json` (`vouch policy init --root yourcompany.com` writes one, `vouch
+policy check` lists its problems):
 
 ```json
 {
@@ -223,11 +397,10 @@ Then, in FastAPI (`pip install "vouch-protocol[fastapi]"`):
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI
-from vouch import Guard, load_policy
 from vouch.guard.fastapi import RouteGuard
 
 app = FastAPI()
-route_guard = RouteGuard(Guard(load_policy()))      # ./vouch-policy.json, or the file VOUCH_POLICY names
+route_guard = RouteGuard()      # ./vouch-policy.json, or the file VOUCH_POLICY names
 
 @app.get("/invoices/{invoice_id}")
 async def charge(passport: Annotated[Any, Depends(route_guard(action="charge"))]):
@@ -263,12 +436,11 @@ adapter, so a plain function, an MCP server, the Hasura webhook, an A2A card and
 OpenAI tool call all take the same guard:
 
 ```python
-from vouch import Guard, load_policy
-from vouch.guard import Refused, require
+from vouch.guard import Guard, Refused, require
 
-guard = Guard(load_policy())
+guard = Guard()
 
-@require(guard, resource=lambda args: args["invoice_id"])
+@require(guard, resource="{invoice_id}")
 def charge(invoice_id: str):
     ...
 
@@ -282,7 +454,13 @@ A credential is single use. A guard remembers each credential it accepts, so a
 second use is refused with `credential already used`. By default that memory is
 one store per process, shared by every guard in it. With several workers, set
 `VOUCH_REPLAY_STORE=redis://...` (or `network.replayStore` in the policy), or pass
-`replay_store=RedisNonceTracker(...)` from `vouch.replay`.
+`replay_store=RedisReplayStore(...)` from `vouch.replay`.
+
+A refusal also has a fixed `code` when a credential was already used
+(`nonce_replay`), or when a chain of grants is the problem (for example
+`scope_exceeds_parent`). Read it from `refusal.code`. It is spelled the same in
+every language, so your program can match on it. For your own log,
+`refusal.decision.code` has the exact code.
 
 ## Runtime protection for the tools you grant
 
@@ -320,6 +498,7 @@ request's `_meta` under `com.vouch-protocol/credential`; in LangChain and
 LangGraph, `SignEachCall(session, target=...)` does that for every tool call, or
 `SignEachCall(connections=...)` with `MultiServerMCPClient`. It needs
 `langchain-mcp-adapters>=0.3,<0.4`, and its `target=` and `resource=` must match
-the server policy's `target` and `resource=` function (a server's `resource=`
-function is not published). See
+the server policy's `target` and the tool's `resource=` template, which the server
+shows in the tool's description (`use_published_resource=True` takes it from there,
+for a server you trust to describe its own tools). See
 `claude-skill/skills/vouch-protocol/reference/integrations.md`.

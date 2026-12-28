@@ -75,13 +75,14 @@ class TestAuthorize(unittest.TestCase):
             granted_at=T0,
         )
 
-    def _request(self, operation="open", resource="door-3"):
+    def _request(self, operation="open", resource="door-3", zone="cell-3"):
         return build_access_request(
             self.robot,
             robot_did=self.robot_did,
             resource=resource,
             operation=operation,
             requested_at=IN_WINDOW,
+            zone=zone,
         )
 
     def test_permitted_operation_authorized(self):

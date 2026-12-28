@@ -27,8 +27,8 @@ impl Ed25519KeyPair {
     /// this is the JS crypto API via the getrandom "js" feature in the wasm
     /// wrapper crate).
     pub fn generate() -> Result<Self> {
-        let mut seed = [0u8; ED25519_SEED_LEN];
-        crate::random::fill(&mut seed).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
+        let mut seed = zeroize::Zeroizing::new([0u8; ED25519_SEED_LEN]);
+        crate::random::fill(&mut seed[..]).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
         Ok(Self::from_seed(&seed))
     }
 
@@ -42,11 +42,12 @@ impl Ed25519KeyPair {
 
     /// Build a key pair from a seed slice, validating its length.
     pub fn from_seed_slice(seed: &[u8]) -> Result<Self> {
-        let arr: [u8; ED25519_SEED_LEN] =
-            seed.try_into().map_err(|_| CoreError::InvalidKeyLength {
+        // The copy is wiped when it goes: it is the private key.
+        let arr: zeroize::Zeroizing<[u8; ED25519_SEED_LEN]> =
+            zeroize::Zeroizing::new(seed.try_into().map_err(|_| CoreError::InvalidKeyLength {
                 expected: ED25519_SEED_LEN,
                 got: seed.len(),
-            })?;
+            })?);
         Ok(Self::from_seed(&arr))
     }
 

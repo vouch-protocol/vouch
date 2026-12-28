@@ -192,4 +192,5 @@ def test_verify_fails_closed_when_key_unresolvable(monkeypatch):
     # A key passed by the caller does not stand in for the issuer's own key.
     rejected = server.verify(out, public_key=other.public_key_jwk)
     assert rejected.startswith("REJECTED")
-    assert rejected.endswith(server.KEY_NOT_USED_NOTE)
+    # The note ends the verdict; the server's help line may follow it.
+    assert rejected.split(f"\n{server.HELP_PREFIX}")[0].endswith(server.KEY_NOT_USED_NOTE)

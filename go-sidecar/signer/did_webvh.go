@@ -452,7 +452,7 @@ func verifyWebvhLog(did string, log []byte, now time.Time, opts DIDWebVHOptions,
 	if opts.SeenVersionID != nil {
 		options["seenVersionId"] = *opts.SeenVersionID
 	}
-	if err := checkUTF8(options); err != nil {
+	if err := core.CheckExactJSON(options); err != nil {
 		return nil, err
 	}
 	if err := checkWebvhDeadline(deadline); err != nil {

@@ -1,7 +1,7 @@
 //! `vouch._core`: the Vouch Protocol core for Python.
 //!
 //! The protocol's rules (the verifier's decision, issuance, delegation
-//! chains, capability attenuation, authority state, session vouchers,
+//! chains, capability attenuation, authority state, live passes,
 //! heartbeat lineage, trusted roots, JCS) live once, in the `vouch-core`
 //! crate. This module hands them to Python the same way the C ABI hands them
 //! to Go and the WASM build hands them to TypeScript: JSON text in, JSON
@@ -14,7 +14,7 @@
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyString;
+use pyo3::types::{PyBytes, PyString};
 use serde_json::{json, Value};
 use vouch_core::error::{CoreError as RustError, Result};
 
@@ -104,19 +104,19 @@ fn verify_authority_state_bound(request: &Value) -> Result<Value> {
     }))
 }
 
-/// {"voucher"} to {"authority", "problem"}.
-fn voucher_authority(request: &Value) -> Result<Value> {
-    let voucher = request.get("voucher").unwrap_or(&Value::Null);
-    let problem = voucher
+/// {"livePass"} to {"authority", "problem"}.
+fn live_pass_authority(request: &Value) -> Result<Value> {
+    let live_pass = request.get("livePass").unwrap_or(&Value::Null);
+    let problem = live_pass
         .get("credentialSubject")
-        .and_then(vouch_core::authority_state::voucher_authority_problem);
+        .and_then(vouch_core::authority_state::live_pass_authority_problem);
     Ok(json!({
-        "authority": vouch_core::authority_state::voucher_authority_json(voucher),
+        "authority": vouch_core::authority_state::live_pass_authority_json(live_pass),
         "problem": problem,
     }))
 }
 
-/// {"state": JSON text or null, "trustedAuthorities", "voucher"?, "caller"?,
+/// {"state": JSON text or null, "trustedAuthorities", "livePass"?, "caller"?,
 /// "nowIso", "clockSkewSeconds"?} to {"ok", "reason", "passport"}.
 fn check_attached_authority_state(request: &Value) -> Result<Value> {
     let (trusted, now, skew) = authority_request(request)?;
@@ -125,7 +125,7 @@ fn check_attached_authority_state(request: &Value) -> Result<Value> {
     let verdict = vouch_core::authority_state::check_attached_authority_state_text(
         request.get("state").and_then(Value::as_str),
         &trusted,
-        request.get("voucher").filter(|v| !v.is_null()),
+        request.get("livePass").filter(|v| !v.is_null()),
         request.get("caller").and_then(Value::as_str),
         &now,
         skew,
@@ -173,27 +173,32 @@ fn entry(name: &str) -> Option<Entry> {
         "normalize_trusted_root" => vouch_core::decision::normalize_root_json,
         // SLH-DSA-SHA2-128s: the public half of a saved key, and verify. A
         // request with a secret key to sign with goes to slhdsa128_sign.
-        "slhdsa128_public_key" => vouch_core::slh::public_key_json,
         "slhdsa128_verify" => vouch_core::slh::verify_json,
         // Without a key: {"prepare": true} for the unsigned credential and
         // its signing input. A request with a key goes to issue_credential.
         "issue_credential_prepare" => issue_prepare,
         "delegation_links" => vouch_core::issuance::delegation_links_json,
+        "check_parent_grants" => vouch_core::issuance::check_parent_grants_json,
         "grant_chain_rules" => vouch_core::grant_chain::rules_json,
+        "revoked_list_file" => vouch_core::revoked_file::rules_json,
+        "guard_audit" => vouch_core::guard_audit::rules_json,
         "attenuation_rules" => vouch_core::attenuation::rules_json,
         "lineage_rules" => vouch_core::lineage::rules_json,
-        "guard_session_refusal" => vouch_core::session_voucher::session_refusal_json,
-        "guard_authority_refusal" => vouch_core::session_voucher::authority_refusal_json,
-        "verify_session_voucher" => vouch_core::session_voucher::verify_session_voucher_json,
-        "evaluate_trust" => vouch_core::session_voucher::evaluate_trust_json,
+        "guard_session_refusal" => vouch_core::live_pass::session_refusal_json,
+        "guard_authority_refusal" => vouch_core::live_pass::authority_refusal_json,
+        "verify_live_pass" => vouch_core::live_pass::verify_live_pass_json,
+        "evaluate_trust" => vouch_core::live_pass::evaluate_trust_json,
         "evaluate_authority_freshness" => vouch_core::authority_state::freshness_json,
         "authority_state_rules" => vouch_core::authority_state::rules_json,
         "authority_state_digest" => authority_state_digest,
         "verify_authority_state_bound" => verify_authority_state_bound,
-        "voucher_authority" => voucher_authority,
+        "live_pass_authority" => live_pass_authority,
         "check_attached_authority_state" => check_attached_authority_state,
         "status_list_rules" => vouch_core::status_list::rules_json,
         "time_rules" => vouch_core::time_json::rules_json,
+        "policy_rules" => vouch_core::policy::rules_json,
+        "guard_rules" => vouch_core::guard::rules_json,
+        "heartbeat_rules" => vouch_core::heartbeat::rules_json,
         "verify_did_webvh_log" => vouch_core::did_webvh::verify_log_json,
         "parse_did_webvh" => parse_did_webvh,
         _ => return None,
@@ -212,13 +217,30 @@ fn refused(e: impl ToString) -> PyErr {
 /// base64, maps and key objects as JSON objects). Answers in JSON text. The
 /// request holds secrets (key shares, nonces): its text is not kept.
 #[pyfunction]
-fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<String> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    use vouch_core::threshold_json as tj;
+fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<Py<PyString>> {
     let request = zeroize::Zeroizing::new(request);
     let op = op.to_string();
-    py.detach(move || -> std::result::Result<String, String> {
-        let v: Value = serde_json::from_str(&request).map_err(|e| format!("json: {e}"))?;
+    // The answer may hold secrets (key shares, nonces): its text is wiped
+    // once Python has its own copy, and so is every parsed request string.
+    let text = py
+        .detach(
+            move || -> std::result::Result<zeroize::Zeroizing<String>, String> {
+                let mut v: Value = vouch_core::authority_state::parse_json_no_duplicates(&request)
+                    .map_err(|e| format!("json: {e}"))?;
+                let out = threshold_op(&op, &v);
+                vouch_core::jcs::wipe_strings(&mut v);
+                out.map(zeroize::Zeroizing::new)
+            },
+        )
+        .map_err(refused)?;
+    Ok(PyString::new(py, &text).unbind())
+}
+
+/// One threshold operation over its parsed request (see [`threshold`]).
+fn threshold_op(op: &str, v: &Value) -> std::result::Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use vouch_core::threshold_json as tj;
+    {
         let text = |k: &str| -> std::result::Result<String, String> {
             match v.get(k) {
                 Some(Value::String(s)) => Ok(s.clone()),
@@ -238,7 +260,7 @@ fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<String> {
                 .ok_or_else(|| format!("{k} must be a whole number"))
         };
         let e = |x: RustError| x.to_string();
-        match op.as_str() {
+        match op {
             "generate_key" => {
                 tj::generate_key(number("minSigners")?, number("maxSigners")?).map_err(e)
             }
@@ -266,8 +288,7 @@ fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<String> {
             }
             other => Err(format!("no threshold operation named {other:?}")),
         }
-    })
-    .map_err(refused)
+    }
 }
 
 /// Run one JSON entry point of the core: `call("verify_decision", text)`.
@@ -287,9 +308,21 @@ fn call(py: Python<'_>, name: &str, request: &str) -> PyResult<String> {
             })
             .map_err(refused);
     }
+    if name == "slhdsa128_public_key" {
+        // The request carries a secret key: the core wipes its copies.
+        let request = request.to_string();
+        return py
+            .detach(|| {
+                vouch_core::slh::public_key_json_text(request)
+                    .map(|v| v.to_string())
+                    .map_err(|e| e.to_string())
+            })
+            .map_err(refused);
+    }
     let f = entry(name).ok_or_else(|| refused(format!("no core entry point named {name:?}")))?;
     py.detach(|| {
-        let request: Value = serde_json::from_str(request).map_err(|e| format!("json: {e}"))?;
+        let request: Value = vouch_core::authority_state::parse_json_no_duplicates(request)
+            .map_err(|e| format!("json: {e}"))?;
         f(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -299,7 +332,8 @@ fn call(py: Python<'_>, name: &str, request: &str) -> PyResult<String> {
 
 /// Run one rule entry whose request may carry a secret (a seed, an ML-DSA-44
 /// secret key, recovery shares): `call_secret("proof_rules", text)`, also
-/// "recovery_rules" and "reasoning_rules". The core wipes its copy of the
+/// "recovery_rules", "reasoning_rules" and the entries of the newer areas, such
+/// as "accountability_rules". The core wipes its copy of the
 /// request once it is parsed. Answers in JSON text.
 #[pyfunction]
 fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyString>> {
@@ -307,6 +341,12 @@ fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyStr
         "proof_rules" => vouch_core::proof_json::rules_json_text,
         "recovery_rules" => vouch_core::recovery_json::rules_json_text,
         "reasoning_rules" => vouch_core::reasoning_json::rules_json_text,
+        "accountability_rules" => vouch_core::accountability_json::rules_json_text,
+        "tool_rules" => vouch_core::tool_rules::rules_json_text,
+        "transport_rules" => vouch_core::transport_rules::rules_json_text,
+        "media_rules" => vouch_core::media_rules::rules_json_text,
+        "limits_rules" => vouch_core::limits::rules_json_text,
+        "identity_rules" => vouch_core::identity::rules_json_text,
         other => return Err(refused(format!("no core entry point named {other:?}"))),
     };
     // The answer may hold a secret: its text is wiped once Python has its
@@ -322,6 +362,26 @@ fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyStr
         })
         .map_err(refused)?;
     Ok(PyString::new(py, &text).unbind())
+}
+
+/// The media rules that read a whole file or sound (see
+/// `vouch_core::media_rules::bytes_json`): the answer in JSON text, and the
+/// marked sound of "watermarkEmbed" (else None).
+#[pyfunction]
+fn media_bytes(
+    py: Python<'_>,
+    request: &str,
+    data: &[u8],
+) -> PyResult<(String, Option<Py<PyBytes>>)> {
+    let (answer, marked) = py
+        .detach(|| {
+            vouch_core::media_rules::bytes_json_text(request, data).map_err(|e| e.to_string())
+        })
+        .map_err(refused)?;
+    Ok((
+        answer.to_string(),
+        marked.map(|bytes| PyBytes::new(py, &bytes).unbind()),
+    ))
 }
 
 /// The host clock as a protocol time (whole seconds, UTC).
@@ -368,7 +428,7 @@ fn robotics(
             vouch_core::robotics_call::call_limited(name, &request, &host_now_iso(), limits)
         });
         // The request may carry a seed: wipe the core's copy.
-        unsafe { request.as_bytes_mut() }.fill(0);
+        zeroize::Zeroize::zeroize(&mut request);
         out.map_err(|e| e.to_string())
     })
     .map_err(refused)
@@ -391,13 +451,17 @@ fn issue_credential(py: Python<'_>, request: String) -> PyResult<String> {
 /// `{"publicKey", "secretKey", "publicKeyMultibase"}` (see
 /// `vouch_core::slh::generate_json`).
 #[pyfunction]
-fn slhdsa128_generate(py: Python<'_>) -> PyResult<String> {
-    py.detach(|| {
-        vouch_core::slh::generate_json(&json!({}))
-            .map(|v| v.to_string())
-            .map_err(|e| e.to_string())
-    })
-    .map_err(refused)
+fn slhdsa128_generate(py: Python<'_>) -> PyResult<Py<PyString>> {
+    // The answer holds the secret key: written into an exact buffer, every
+    // copy wiped once Python has its own.
+    let text = py
+        .detach(|| {
+            vouch_core::slh::generate_json(&json!({}))
+                .map(|v| zeroize::Zeroizing::new(vouch_core::jcs::secret_json_text(v)))
+                .map_err(|e| e.to_string())
+        })
+        .map_err(refused)?;
+    Ok(PyString::new(py, &text).unbind())
 }
 
 /// Sign a message with SLH-DSA-SHA2-128s: `{"secretKey", "message"}` (both
@@ -494,6 +558,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("CoreError", m.py().get_type::<CoreError>())?;
     m.add_function(wrap_pyfunction!(call, m)?)?;
     m.add_function(wrap_pyfunction!(call_secret, m)?)?;
+    m.add_function(wrap_pyfunction!(media_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(threshold, m)?)?;
     m.add_function(wrap_pyfunction!(issue_credential, m)?)?;
     m.add_function(wrap_pyfunction!(robotics, m)?)?;

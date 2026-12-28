@@ -754,11 +754,19 @@ static __always_inline int refuse_mqueue(void)
 SEC("lsm/file_open")
 int BPF_PROG(vouch_file_open, struct file *file, int ret)
 {
+	unsigned long magic;
 	__u32 want = 0;
 	fmode_t mode;
 
 	if (ret)
 		return ret;
+	/* A pidfd, the handle pidfd_open() and clone() give for a process, is a
+	 * file in the kernel's own pidfs mount since Linux 6.9, and no rule can
+	 * name it. Having one gives no access: signals through it, taking the
+	 * process's files and tracing it are judged by the checks below. */
+	magic = BPF_CORE_READ(file, f_path.dentry, d_sb, s_magic);
+	if (magic == PIDFS_MAGIC)
+		return 0;
 	mode = BPF_CORE_READ(file, f_mode);
 	if (mode & FMODE_READ)
 		want |= OP_READ;
@@ -772,7 +780,7 @@ int BPF_PROG(vouch_file_open, struct file *file, int ret)
 		want |= OP_WRITE;
 	/* A POSIX message queue is a file in the kernel's own mqueue mount,
 	 * whose paths would read as "/<name>". Agents open none. */
-	if (BPF_CORE_READ(file, f_path.dentry, d_sb, s_magic) == MQUEUE_MAGIC)
+	if (magic == MQUEUE_MAGIC)
 		return refuse_mqueue();
 	return check_path(&file->f_path, want, HOOK_FILE_OPEN);
 }

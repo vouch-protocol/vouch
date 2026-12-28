@@ -8,6 +8,12 @@
 namespace vouch_core {
     string version();
 
+    // Refusal help: fixed plain text on what to do next, from one table.
+    string? help_for(string reason, string? detail);
+    string help_for_message(string text, i32? exit_code);
+    // The fixed code of a refusal, one word spelled the same in every language.
+    string? code_for(string reason, string? detail);
+
     // JCS canonicalization (RFC 8785).
     [Throws=CoreError]
     string canonicalize(string json);
@@ -69,7 +75,7 @@ namespace vouch_core {
     // named twice refused. verify_authority_state_bound: the state verifies
     // only under its own issuer's key; request {trustedAuthorities?,
     // publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?} -> {valid,
-    // passport}. voucher_authority -> {authority, problem} (four fields, all
+    // passport}. live_pass_authority -> {authority, problem} (four fields, all
     // or nothing; a lone authorityEpoch counts as none).
     // check_attached_authority_state -> {ok, reason, passport}.
     [Throws=CoreError]
@@ -77,7 +83,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string verify_authority_state_bound(string credential_json, string request_json);
     [Throws=CoreError]
-    string voucher_authority(string voucher_json);
+    string live_pass_authority(string live_pass_json);
     [Throws=CoreError]
     string check_attached_authority_state(string? state_json, string request_json);
     // A heartbeat equivocation proof under the agent's key (a did:key DID or
@@ -94,6 +100,11 @@ namespace vouch_core {
     // "entry"}}.
     [Throws=CoreError]
     string verify_did_webvh_log(string request_json);
+    // Create a did:webvh DID and its first log entry. Request JSON {"seed"
+    // (base64), "domain", "path" (null, text or list), "now"}; JSON {"did",
+    // "log", "url"} or {"error": {"code", "text"}}.
+    [Throws=CoreError]
+    string create_did_webvh_log(string request_json);
     // Verify a credential from a did:webvh issuer with its log. Request JSON
     // {"credential", "issuerLog" or "issuerLogB64", "seenVersionId"} plus the
     // members of verify_credential_request; logs are checked against the
@@ -172,6 +183,8 @@ namespace vouch_core {
     string replay_identity(string request_json);
     [Throws=CoreError]
     string issue_credential(string request_json);
+    [Throws=CoreError]
+    string check_parent_grants(string request_json);
 
     // Authority state and reasoned actions (JSON in, JSON out).
     [Throws=CoreError]
@@ -181,7 +194,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string sign_authority_state(string request_json);
     [Throws=CoreError]
-    string? voucher_authority_problem(string subject_json);
+    string? live_pass_authority_problem(string subject_json);
     [Throws=CoreError]
     string reasoning_rules(string request_json);
 
@@ -680,6 +693,96 @@ namespace vouch_core {
     string robotics_controller_at(string params_json);
     [Throws=CoreError]
     string robotics_check_control_continuity(string params_json);
+
+    // The steps a verifier or a signer can run on their own (JSON in, JSON
+    // out). None of them is a whole decision: use verify_decision or
+    // guard_rules for that.
+    [Throws=CoreError]
+    string check_structure_only(string request_json);
+    [Throws=CoreError]
+    string verify_delegation_chain_request(string request_json);
+    [Throws=CoreError]
+    string normalize_trusted_root(string request_json);
+    [Throws=CoreError]
+    string guard_session_refusal(string request_json);
+    [Throws=CoreError]
+    string guard_authority_refusal(string request_json);
+    [Throws=CoreError]
+    string verify_live_pass(string request_json);
+    [Throws=CoreError]
+    string evaluate_trust(string request_json);
+    [Throws=CoreError]
+    string lineage_rules(string request_json);
+    [Throws=CoreError]
+    string delegation_links(string request_json);
+    [Throws=CoreError]
+    string grant_chain_rules(string request_json);
+    [Throws=CoreError]
+    string attenuation_rules(string request_json);
+    // An error when the text is not JSON or names a key twice in one object.
+    [Throws=CoreError]
+    void check_json_no_duplicates(string text);
+    // The public key of a saved SLH-DSA-SHA2-128s secret key.
+    [Throws=CoreError]
+    bytes slhdsa128_public_key(bytes secret);
+
+    // The policy and the guard, each one JSON rule entry ({"fn": ...}). An
+    // error means refuse.
+    [Throws=CoreError]
+    string policy_rules(string request_json);
+    [Throws=CoreError]
+    string guard_rules(string request_json);
+
+    // The audit trail, the public log, outcomes and history, each one JSON
+    // rule entry ({"fn": ...}). trail_file is the one that opens a file.
+    [Throws=CoreError]
+    string accountability_rules(string request_json);
+    [Throws=CoreError]
+    string trail_file(string request_json);
+
+    // Where a guard records its decisions, and one entry for each ({"fn":
+    // "place" | "entry" | "start" | "record"}): what every Guard calls.
+    [Throws=CoreError]
+    string guard_audit(string request_json);
+
+    // A server's revoked list on disk ({"fn": "revoke" | "unrevoke" |
+    // "revoked"}): what Guard.revoke, unrevoke and revoked call.
+    [Throws=CoreError]
+    string revoked_list_file(string request_json);
+
+    // An agent's identity: keys, the saved file, signing, verifying and calls,
+    // one JSON rule entry ({"fn": ...}).
+    [Throws=CoreError]
+    string identity_rules(string request_json);
+
+    [Throws=CoreError]
+    string identity_store(string request_json);
+
+    // Budgets, the governor of a task, reputation and pacing, one JSON rule
+    // entry ({"fn": ...}).
+    [Throws=CoreError]
+    string limits_rules(string request_json);
+
+    // Media, transport and tools, each one JSON rule entry ({"fn": ...}).
+    // media_bytes takes a file or a sound beside its request, and gives a marked
+    // sound back in `data`.
+    [Throws=CoreError]
+    string media_rules(string request_json);
+    [Throws=CoreError]
+    string transport_rules(string request_json);
+    [Throws=CoreError]
+    string tool_rules(string request_json);
+    [Throws=CoreError]
+    MediaBytes media_bytes(string request_json, bytes data);
+
+    // The heartbeat, one JSON rule entry ({"fn": ...}). The secret of a canary
+    // goes beside it as bytes, so that the caller can wipe its own copy.
+    [Throws=CoreError]
+    string heartbeat_rules(string request_json);
+    [Throws=CoreError]
+    bytes canary_secret();
+    [Throws=CoreError]
+    string canary_commitment(bytes secret);
 };
 
 dictionary Ed25519KeyPair {
@@ -714,6 +817,7 @@ dictionary FleetOptions {
     string? require_resource;
     boolean check_status;
     string? status_lists_json;
+    u32? max_depth = null;
 };
 
 dictionary FleetResult {
@@ -721,6 +825,13 @@ dictionary FleetResult {
     string? reason;
     string? leaf_json;
     string? root_did;
+    string? limit;
+    string? code = null;
+};
+
+dictionary MediaBytes {
+    string json;
+    bytes? data;
 };
 
 dictionary VerifyResult {

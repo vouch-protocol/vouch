@@ -11,7 +11,16 @@ Each example is sent to the real handler by that Go test
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any, Dict, List
+
+#: The fixed codes a refusal can carry, from the one help table.
+REFUSAL_CODES: List[str] = list(
+    json.loads((Path(__file__).resolve().parent / "help.json").read_text(encoding="utf-8"))[
+        "refusalCodes"
+    ]
+)
 
 INTENT = {"action": "read", "target": "reports-api", "resource": "reports/2026/q3"}
 
@@ -72,7 +81,8 @@ SIGN_REQUEST: Dict[str, Any] = {
         "parentCredential": {
             "description": "The grant this agent signs under: a grant object, or a grant chain (a list of "
             "grants, root first). The sidecar checks the intent against it and builds the chain links. "
-            "parent_credential is the same field.",
+            "parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: "
+            "every credential is then signed under that grant.",
             "oneOf": [
                 {"type": "object"},
                 {"type": "array", "items": {"type": "object"}, "minItems": 1},
@@ -103,30 +113,79 @@ CREDENTIAL = {
     ],
 }
 
+#: What a signing route answers: a credential, or a chain for a sub-grant made
+#: under the grant the operator set.
+SIGNED = {
+    "oneOf": [
+        CREDENTIAL,
+        {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "object"},
+            "description": "A grant chain, root first. This is the answer to an intent that names a "
+            "delegatee while VOUCH_GRANT is set. The delegatee signs under it as it is.",
+        },
+    ]
+}
+
 TEXT_ERROR = {"text/plain": {"schema": {"type": "string"}}}
+
+#: The headers a refusal may carry. Each is sent only when there is one for the
+#: refusal, so a client must not rely on it being there.
+HELP_HEADER: Dict[str, Any] = {
+    "Vouch-Help": {
+        "description": "One or two plain sentences on what to do next, in plain ASCII, at most 300 "
+        "characters. Fixed text; it never repeats what the request sent. Present only when there is "
+        "help for this refusal. The body is the same with or without it.",
+        "schema": {"type": "string", "maxLength": 300},
+    },
+    "Vouch-Code": {
+        "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. "
+        "Present only when a grant, or a chain of grants, is the reason. The body is the same with or "
+        "without it.",
+        "schema": {"type": "string", "enum": REFUSAL_CODES},
+    },
+}
 
 SIGN_ERRORS: Dict[str, Dict[str, Any]] = {
     "400": {
-        "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, a "
-        "lifetime outside the policy's window, or a grant that does not cover the intent. The body says which.",
+        "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, or a "
+        "lifetime outside the policy's window. The body says which.",
+        "headers": HELP_HEADER,
         "content": TEXT_ERROR,
     },
     "401": {
         "description": "The sidecar has a token (VOUCH_SIDECAR_TOKEN) and the request did not send it as "
         "Authorization: Bearer <token>.",
+        "headers": HELP_HEADER,
         "content": TEXT_ERROR,
     },
     "403": {
         "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one "
-        "the sidecar answers, the person declined the consent question, or the intent is a grant and the "
-        "policy does not allow grants.",
+        "the sidecar answers, the person declined the consent question, the intent is a grant and the "
+        "policy does not allow grants, the grant does not cover the intent, or VOUCH_GRANT is set and the "
+        "request brings a grant of its own or the file cannot be used.",
+        "headers": HELP_HEADER,
         "content": TEXT_ERROR,
     },
-    "405": {"description": "Signing routes take POST only.", "content": TEXT_ERROR},
-    "413": {"description": "The body is larger than 1 MiB.", "content": TEXT_ERROR},
-    "415": {"description": "The Content-Type is not application/json.", "content": TEXT_ERROR},
+    "405": {
+        "description": "Signing routes take POST only.",
+        "headers": HELP_HEADER,
+        "content": TEXT_ERROR,
+    },
+    "413": {
+        "description": "The body is larger than 1 MiB.",
+        "headers": HELP_HEADER,
+        "content": TEXT_ERROR,
+    },
+    "415": {
+        "description": "The Content-Type is not application/json.",
+        "headers": HELP_HEADER,
+        "content": TEXT_ERROR,
+    },
     "500": {
         "description": "Signing failed (for a cloud key, the key service did not sign).",
+        "headers": HELP_HEADER,
         "content": TEXT_ERROR,
     },
 }
@@ -141,8 +200,9 @@ ROUTES: Dict[str, Dict[str, Any]] = {
         "request": SIGN_REQUEST,
         "responses": {
             "200": {
-                "description": "The signed credential.",
-                "content": {"application/json": {"schema": CREDENTIAL}},
+                "description": "The signed credential, or a whole grant chain when VOUCH_GRANT is set and the "
+                "intent is a grant.",
+                "content": {"application/json": {"schema": SIGNED}},
             },
             **SIGN_ERRORS,
         },
@@ -166,11 +226,13 @@ ROUTES: Dict[str, Dict[str, Any]] = {
         "request": SIGN_REQUEST,
         "responses": {
             "200": {
-                "description": "The signed credential, with both proofs.",
-                "content": {"application/json": {"schema": CREDENTIAL}},
+                "description": "The signed credential, with both proofs, or a whole grant chain when "
+                "VOUCH_GRANT is set and the intent is a grant.",
+                "content": {"application/json": {"schema": SIGNED}},
             },
             "409": {
                 "description": "This identity has no post-quantum key. The body says how to add one.",
+                "headers": HELP_HEADER,
                 "content": TEXT_ERROR,
             },
             **SIGN_ERRORS,
@@ -205,6 +267,7 @@ ROUTES: Dict[str, Dict[str, Any]] = {
             },
             "404": {
                 "description": "The policy does not ask for consent, so content signing is off.",
+                "headers": HELP_HEADER,
                 "content": TEXT_ERROR,
             },
             **SIGN_ERRORS,
@@ -295,7 +358,11 @@ ROUTES: Dict[str, Dict[str, Any]] = {
                     }
                 },
             },
-            "500": {"description": "The public key is not available.", "content": TEXT_ERROR},
+            "500": {
+                "description": "The public key is not available.",
+                "headers": HELP_HEADER,
+                "content": TEXT_ERROR,
+            },
         },
         "examples": [{"name": "pubkey", "status": 200}],
     },
@@ -309,7 +376,11 @@ ROUTES: Dict[str, Dict[str, Any]] = {
                 "description": "The DID document.",
                 "content": {"application/json": {"schema": {"type": "object"}}},
             },
-            "500": {"description": "The public key is not available.", "content": TEXT_ERROR},
+            "500": {
+                "description": "The public key is not available.",
+                "headers": HELP_HEADER,
+                "content": TEXT_ERROR,
+            },
         },
         "examples": [{"name": "DID document", "status": 200}],
     },

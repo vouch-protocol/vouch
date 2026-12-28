@@ -83,7 +83,7 @@ Vouch Protocol turns each action into a signed record that answers those questio
 
 Python, TypeScript and Go all run on the same Rust core. Published test vectors keep every language giving the same answers.
 
-Live trust ships too. The heartbeat runtime and the validator service are in the Python SDK. Python, TypeScript and Go can all check the session vouchers and authority state they produce.`,
+Live trust ships too. The heartbeat runtime and the vitals service are in the Python SDK. Python, TypeScript and Go can all check the live passes and authority state they produce.`,
       },
       {
         q: 'Is it free? What is the license?',
@@ -105,7 +105,7 @@ It is not affiliated with or endorsed by any employer.`,
       },
       {
         q: 'Where can I read the specification?',
-        a: `Most people never need it. This FAQ and the [Help guides](/help/) cover day-to-day use. If you want the formal version, start with the [executive summary](https://github.com/vouch-protocol/vouch/blob/main/docs/specs/cg-report-executive-summary.md).`,
+        a: `Most people never need it. This FAQ and the [Help guides](/help/) cover day-to-day use. If you want the formal version, start with the [specifications page](/specs/). It has a short summary and the full report.`,
       },
     ],
   },
@@ -130,6 +130,24 @@ Vouch Protocol works with three kinds:
         helpLinks: [
           { label: 'DIDs and keys', href: '/help/#did-management' },
           { label: 'did:webvh: issue and verify', href: '/help/#issue-did-webvh' },
+        ],
+      },
+      {
+        q: 'What is AgentIdentity? Is it different from Agent?',
+        a: `\`AgentIdentity\` holds an identity and signs with it. It is the same class as \`Agent\`, with two names. Many AI tools use "Agent" for the AI that thinks and acts, so \`AgentIdentity\` says more clearly what ours does.
+
+\`Agent\` keeps working. Code that uses it needs no change.
+
+\`\`\`python
+from vouch import AgentIdentity
+agent = AgentIdentity(persist=False)
+\`\`\`
+
+In TypeScript, use \`import { AgentIdentity } from '@vouch-protocol-official/sdk'\`.
+
+An \`AgentIdentityCredential\` is a different thing: it is a credential an authority signs about an agent identity. \`build_agent_identity_credential\` makes one (new in 4.5.0; on 4.4.1 use \`build_agent_identity\`); it does not make an \`AgentIdentity\` object.`,
+        helpLinks: [
+          { label: 'Python quickstart', href: '/help/#quickstart-python' },
         ],
       },
       {
@@ -178,7 +196,7 @@ There's one sidecar, a small Go program called \`vouch-sidecar\`, and every lang
         q: 'What is a delegation chain?',
         a: `A chain of permission slips.
 
-You ask your assistant to book a flight. The assistant asks a travel agent to find flights. The travel agent asks a payment agent to charge your card. Three steps, three grants.
+You ask your AI assistant to book a flight. The AI assistant asks a travel agent to find flights. The travel agent asks a payment agent to charge your card. Three steps, three grants.
 
 Each grant is signed, and each one can only narrow what it was given. The travel agent can search flights, but it can't sell your house. When the payment agent acts, anyone can walk the chain back to you and check every step.
 
@@ -189,14 +207,53 @@ A grant can also carry live conditions, such as "business hours only". Every age
         ],
       },
       {
+        q: 'I run 10 copies of my agent. Do they share one identity?',
+        a: `No. Give each copy its own identity.
+
+Each identity can hold only one live heartbeat session. Two copies on one DID look exactly like a stolen key, and your logs can't tell them apart.
+
+So your agent signs each copy a replica grant. The copy gets its own DID and may do only what the grant says. If one copy misbehaves, revoke that copy alone, and the other nine keep working.
+
+The call: \`issue_replica_identity\` (Python), \`issueReplicaIdentity\` (TypeScript), \`IssueReplica\` (Go, .NET), \`issue_replica\` (Rust, C++), \`issueReplica\` (Java, Swift).`,
+        helpLinks: [
+          { label: 'Copies of an agent', href: '/help/#replica-identities' },
+          { label: 'See it: one agent, many copies', href: '/demos/replicas/' },
+        ],
+      },
+      {
+        q: 'Can a copy of my agent hand its permission on?',
+        a: `No. A copy may act, and that's all.
+
+A signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`.
+
+To give permission to another agent, issue the grant from your original agent.`,
+        helpLinks: [
+          { label: 'Copies of an agent', href: '/help/#replica-identities' },
+        ],
+      },
+      {
         q: 'What is the heartbeat?',
         a: `A renewal loop for agents that run for a long time.
 
-Every interval, the agent sends a signed heartbeat to a validator. The validator answers with a short-lived session voucher. That's a credential that says "this agent was alive and in sequence a moment ago".
+Every interval, the agent sends a signed heartbeat to a vitals service. The vitals service answers with a short-lived live pass. That's a credential that says "this agent was here and in sequence a moment ago".
 
-If the agent crashes, goes offline or stops sending, the voucher runs out and no new one comes. Trust ends on its own, with nothing to clean up.
+If the agent crashes, goes offline or stops sending, the live pass runs out and no new one comes. Trust ends on its own, with nothing to clean up.
+
+In code it is one line: \`live_pass = vitals.check(agent.heartbeat(to=vitals.did))\`. For an agent that keeps running, \`agent.start_heartbeats(...)\` sends them on a timer.
 
 Each heartbeat also reveals a secret that the heartbeat before it locked in. That links the heartbeats into one unbroken session, so a second copy of the agent's key gets noticed.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'The vitals service and the guard sound alike. What is the difference?',
+        a: `They ask different questions.
+
+- **The vitals service asks "are you still alive, and still you?"** It runs beside the agent's owner, or as a shared service (\`vouch vitals\`). A heartbeat comes in every minute or so, and a live pass, good for about 2 minutes, goes out.
+- **The guard asks "may you do this?"** It runs at the door of the tool, server or database. One call comes in with its signed credential, and the answer is allowed, or refused with a reason.
+
+The guard can ask for a live pass from a vitals service it trusts before it lets a call through. That is where the two meet.
+
+A vitals service has an identity of its own. It never gives a live pass to a heartbeat from its own key, and a guard refuses a live pass the agent signed itself, so an agent cannot vouch for itself.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
@@ -205,7 +262,7 @@ Each heartbeat also reveals a secret that the heartbeat before it locked in. Tha
 
 A short-lived credential is fine for one call. But agents now work for hours, and somebody has to be able to tell, minute by minute, that the agent is still alive and still allowed to act.
 
-So heartbeats, session vouchers, authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the TypeScript and Go SDKs. The Rust core checks session vouchers, decayed trust and authority state, the same way it checks signatures.`,
+So heartbeats, live passes (live_passes), authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the TypeScript and Go SDKs. The Rust core checks live passes, decayed trust and authority state, the same way it checks signatures.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
     ],
@@ -230,11 +287,27 @@ curl -fsSL https://vouch-protocol.org/install.sh | sh
 
 Then run \`vouch\` with no arguments and pick from a short menu: sign your git commits, or give an agent its own identity.
 
-Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.`,
+Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.
+
+New to this and want to learn by doing? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected MCP server (one with customer tools) in about ten minutes. With Vouch Protocol 4.5.0 or newer, [a second notebook](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb) lets you start a guarded server, sign a call, and share a smaller permission with a second agent.`,
         helpLinks: [
           { label: 'Python quickstart', href: '/help/#quickstart-python' },
           { label: 'Onboarding wizard', href: '/onboard/' },
         ],
+      },
+      {
+        q: 'How do I use the identity I saved, the next time my Python program runs?',
+        a: `One line opens it:
+
+(new in 4.5.0: \`AgentIdentity.load()\` with no key; on 4.4.1, \`sign_tools\` already finds the identity \`vouch init\` saved)
+
+\`\`\`python
+from vouch import AgentIdentity
+
+agent = AgentIdentity.load()  # the identity \`vouch init\` saved on this computer
+\`\`\`
+
+It is the same identity \`sign_tools\` signs as, so you never keep the DID by hand. If you saved several, name one with \`AgentIdentity.load(did="did:key:...")\` or \`VOUCH_DID\`. If yours is locked with a passphrase, set \`VOUCH_KEY_PASSPHRASE\` first. When nothing is saved yet, the error says to run \`vouch init\`.`,
       },
       {
         q: 'How do I add it to an agent I already have?',
@@ -246,11 +319,11 @@ from vouch import sign_tools
 agent.tools = sign_tools([charge_invoice, send_email])
 \`\`\`
 
-Now every tool call is signed before it runs. The identity comes from the keystore \`vouch init\` wrote, or from \`VOUCH_KEY\`, so your agent code holds no keys. With no identity saved, calls still run, unsigned, with a warning.
+Now every tool call is signed before it runs. The identity comes from the keystore \`vouch init\` wrote, or from \`VOUCH_KEY\`, so your agent code holds no keys. With no identity saved, a call does not run. It stops with a message that says to run \`vouch init\`. An agent that is already running picks up the new identity within about two seconds, with no restart. Fixed another problem with the identity (it was locked or damaged, several were saved and none was named, \`VOUCH_DID\` named one that isn't saved, or \`VOUCH_KEY\` was broken)? Restart the agent and it signs. For a locked one, set \`VOUCH_KEY_PASSPHRASE\` first.
 
 \`sign_tools\` works with plain functions and with CrewAI, LangChain, LangGraph, AutoGen, AutoGPT, Vertex AI, Google ADK and OpenAI tools.
 
-On the receiving side, \`vouch.verify(credential, trusted_roots=[agent_did])\` checks a credential from an agent you name. Or a guard checks it for you.`,
+On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`) checks a credential from an agent you name. Or a guard checks it for you.`,
         helpLinks: [{ label: 'Framework integrations', href: '/help/#integrations' }],
       },
       {
@@ -264,12 +337,29 @@ On the receiving side, \`vouch.verify(credential, trusted_roots=[agent_did])\` c
 - **.NET**: \`dotnet add package VouchProtocol.Core\`.
 - **Swift, Java and Kotlin, C and C++**: native wrappers over the same core.
 
+Signed media, sealed envelopes and signed tool checks come to every one of these in the next release.
+
 Every one passes the same cross-language [test vectors](https://github.com/vouch-protocol/vouch/tree/main/test-vectors).`,
         helpLinks: [
           { label: 'TypeScript quickstart', href: '/help/#quickstart-typescript' },
           { label: 'Go and sidecar quickstart', href: '/help/#quickstart-go' },
           { label: 'Other languages', href: '/help/#other-languages' },
         ],
+      },
+      {
+        q: 'Can my Go, .NET or Swift program use the identity `vouch init` saved?',
+        a: `Yes. \`AgentIdentity.load()\` opens it in Python, Go, Rust, C++, .NET, Java and Swift, and finds the same file in each. In Go it is \`signer.LoadAgentIdentity(signer.Config{UseSaved: true})\` and in Rust \`AgentIdentity::load_saved(None)\`.
+
+It follows \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`. If several identities are saved and you haven't chosen one, it stops and tells you. Outside Python and TypeScript, a key kept in the OS keyring is not read.`,
+      },
+      {
+        q: 'Is a thing called the same in every language?',
+        a: `Yes. Each SDK spells it its own way, but it is the same word. The roots you trust are \`trusted_root\` in Python, \`trustedRoot\` in TypeScript, \`WithTrustedRoot\` in Go (new in 4.5.0, and in the next TypeScript release; before that they are \`trusted_roots\`, \`trustedRoots\` and \`WithTrustedRoots\`), and the \`trustedRoot\` option of \`verifyWithKeys\` in C++, .NET, Java and Swift.
+
+The earlier names keep working and give the same answer. For example, \`trusted_roots\` and \`sign_hybrid\` still work in Python. Give one name or the other in a call, not both: a call with both is refused before anything is checked. An empty list of roots trusts nobody.
+
+The help guide lists every shared name per language, with its earlier name. It also says which of the three signatures (Ed25519, ML-DSA-44, SLH-DSA) each signing call makes.`,
+        helpLinks: [{ label: 'One name in every language', href: '/help/#shared-names' }],
       },
       {
         q: 'Why does every SDK run on one Rust core?',
@@ -291,6 +381,17 @@ Want a name on your own domain? There are two more options, and each needs one f
 - \`vouch init --domain agent.example.com\` makes a **did:web**. Verifiers read its key from \`https://agent.example.com/.well-known/did.json\`, and \`vouch did-document --out did.json\` writes that file for you.
 - \`vouch init --webvh agent.example.com\` makes a **did:webvh**. \`vouch did-log --out did.jsonl\` writes its signed history, which you upload to the address it prints.`,
         helpLinks: [{ label: 'The vouch command', href: '/help/#cli-reference' }],
+      },
+      {
+        q: 'Can I make a did:webvh identity from TypeScript, Go or another language?',
+        a: `Yes, from any of them. It writes and signs the first entry of the history log for your Ed25519 key, and gives you the new DID and the \`did.jsonl\` to host.
+
+The same key, domain, path and time give the same DID in every language.
+
+The call: \`vouch.did.webvh.create_log\` (Python), \`createDidWebvhLog\` (TypeScript), \`signer.CreateDIDWebVHLog\` (Go), \`did_webvh::create_log\` (Rust), \`vouch::create_did_webvh_log\` (C++), \`DidWebvh.CreateLog\` (.NET), \`DidWebvh.createLog\` (Java, Swift). On the command line, \`vouch init --webvh\`.`,
+        helpLinks: [
+          { label: 'Creating one from any language', href: '/help/#create-did-webvh' },
+        ],
       },
       {
         q: 'Do I need to run the sidecar?',
@@ -335,11 +436,12 @@ Key files use one format: JSON with an \`id\` and a \`verificationMethod\` list 
         q: 'What is the policy file?',
         a: `\`vouch-policy.json\` is the one file that tells every Vouch Protocol service what to allow.
 
-The guards, the MCP signer, the validator, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`.
+The guards, the MCP signer, the vitals service, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. Only the MCP signer reads \`~/.vouch/policy.json\` in place of the last one, because an AI assistant can start it in any folder.
 
 \`\`\`bash
-vouch policy init vouch-policy.json --target files   # write a starter
-vouch policy check vouch-policy.json                 # check it and print what will apply
+vouch policy init --root yourcompany.com     # for a server: whose agents may call
+vouch policy init --signer --action ACTION   # for a signer: what it may sign
+vouch policy check                           # check it and list every problem
 \`\`\`
 
 Its main parts are \`trust\` (whose credentials you accept), \`credential\` (how long one may live), \`checks\`, \`rules\` (which DID may do which action on which resource), \`freshness\`, \`network\`, \`heartbeat\` and \`signing\`.
@@ -348,10 +450,27 @@ Unknown or duplicate keys are refused, and \`vouch policy check\` points at each
         helpLinks: [{ label: 'The policy file', href: '/help/#policy-file' }],
       },
       {
+        q: 'Can I write the rules in Python instead of JSON?',
+        a: `Yes. \`Rules\` writes the same rules as the policy file, in Python:
+
+(\`Rules\` is new in 4.5.0; on 4.4.1 write the rules in a policy file.)
+
+\`\`\`python
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", resource="customers/**")
+\`\`\`
+
+It is read the same way the file is, so the checks are the same, and so are the messages when something is wrong. \`Rules()\` on its own allows nothing. Each \`.allow(...)\` adds one rule, and every rule needs a resource.
+
+Pass it wherever a policy goes: \`Guard(rules)\`, \`FastMCP("crm", policy=rules)\`, or \`vouch.verify(credential, policy=rules)\`. \`vouch.verify\` then checks the credential against those rules too.`,
+        helpLinks: [{ label: 'Write the rules in Python', href: '/help/#rules-in-python' }],
+      },
+      {
         q: 'Which pip extras are there?',
         a: `The base \`pip install vouch-protocol\` has everything signing and checking need. Everything else is an extra named after the feature, for example \`pip install "vouch-protocol[langchain]"\` or \`"vouch-protocol[mcp]"\`.
 
-There's one extra per profile (such as \`robotics\` or \`budgets\`), per server (\`mcp-signer\`, \`validator\`, \`media-server\`), per guard adapter (\`mcp\`, \`fastapi\`, \`hasura\`) and per framework. There are also support extras such as \`redis\`, \`metrics\`, \`tracing\`, \`spiffe\`, \`aws\` and \`gcp\`. \`all\` installs everything.`,
+There's one extra per profile (such as \`robotics\` or \`budgets\`), per server (\`mcp-signer\`, \`vitals\`, \`media-server\`), per guard adapter (\`mcp\`, \`fastapi\`, \`hasura\`) and per framework. There are also support extras such as \`redis\`, \`metrics\`, \`tracing\`, \`spiffe\`, \`aws\` and \`gcp\`. \`all\` installs everything.`,
         helpLinks: [{ label: 'Installing only what you use', href: '/help/#install-extras' }],
       },
     ],
@@ -381,15 +500,60 @@ Before the tool runs, the guard checks the credential, in this order:
 
 If any check fails, the call is refused with a short, fixed reason such as \`untrusted issuer\` or \`credential already used\`. Over HTTP that becomes 401, 403, 503 or 413.
 
-One guard engine runs behind MCP servers, FastAPI routes, the Hasura webhook, OpenAI tool calls and A2A agent cards. The MCP signer, the validator and the Go sidecar read the same policy file for their own checks. So a rule means the same thing everywhere.`,
+One guard engine runs behind MCP servers, FastAPI routes, the Hasura webhook, OpenAI tool calls and A2A agent cards. The MCP signer, the vitals service and the Go sidecar read the same policy file for their own checks. So a rule means the same thing everywhere.`,
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
       },
       {
         q: 'If I trust a root, do I have to list every agent it delegates to?',
         a: `No. Name the root in \`trust.roots\`. An agent that carries a valid grant chain from that root is then accepted, within what its grant allows. You don't keep a second list of agents.
 
-This is on by default once roots are set (the setting is \`trust.acceptDelegates\`). Each grant in the chain is checked from the root down, and a grant can only narrow the one above it.`,
+This is on by default once roots are set (the setting is \`trust.acceptDelegates\`). Each grant in the chain is checked from the root down, and a grant can only narrow the one above it.
+
+To start, run \`vouch policy init --root yourcompany.com\`. To add another company later, run \`vouch trust partner.com\`.`,
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'How do I let an agent into a folder but keep a few files out?',
+        a: `Add an \`except\` list to the rule. It names the parts the rule leaves out.
+
+(\`except\` and \`--except\` are new in 4.5.0; not in 4.4.1.)
+
+\`\`\`json
+{
+  "action": "read_file",
+  "resource": "reports/**",
+  "except": ["reports/salaries.csv", "reports/passwords.txt"]
+}
+\`\`\`
+
+The agent can read \`reports/q3.txt\`. It can't read either file in the list. You can write the same rule from the command line:
+
+\`\`\`bash
+vouch policy init --root yourcompany.com --action read_file --resource reports --except reports/salaries.csv --except reports/passwords.txt
+\`\`\`
+
+The \`except\` holds for everyone its rule's block covers. In the \`"*"\` block, that is every caller. Under your own DID, it is you and every agent that works under your grant. For those calls of the same action and target, no other rule can open the files again. Not another rule in the file, not a rule for everyone (\`"*"\`), and not the rules of an agent you hand authority to. A signer won't sign such a call either.
+
+An \`except\` closes the files to the action its own rule names. The rule above stops \`read_file\`, but it does not stop \`delete_file\`. To keep the files closed to every tool, put the same \`except\` on each rule that reaches the folder. Don't add a rule whose action is \`*\` only to hold the \`except\`: that rule also lets every tool use the rest of its resource.
+
+Where an \`except\` holds, a call must name a plain path such as \`reports/q3.txt\`, whose parts hold only letters, digits, \`.\`, \`_\` and \`-\`, or an https address with a host name, such as \`https://api.example/items\`. Anything else is refused there, such as a space, an escape such as \`%70\`, a shell sign such as \`$HOME\`, or a letter outside plain ASCII such as the \`é\` in \`résumé.pdf\`. This holds for every call the rule's action and target cover, also outside the folder. So with the rule above, every \`read_file\` call must name a plain path, and a tool that signs only its arguments needs a resource of its own, such as \`resource="reports/{path}"\`. The caller gets the usual \`resource outside scope\`, with no detail. Only the server's log names the \`except\`.`,
+        helpLinks: [{ label: 'Keep part of it out', href: '/help/#policy-except' }],
+        meta: 'Specification 10.7.',
+      },
+      {
+        q: 'How do I give an agent its grant without changing its code?',
+        a: `Save the grant in a file, and name the file when you start the agent:
+
+\`\`\`bash
+VOUCH_GRANT=grant.json python3 agent.py
+\`\`\`
+
+Every call the agent signs is now signed under that grant. If the grant covers reading reports, the agent can read reports, and a call to delete one doesn't run.
+
+The agent's tools have to say what they act on, for example \`resource="reports/{name}"\`. If one doesn't, its call is refused, and the refusal shows the line to write.
+
+You can swap the file at any time, because it's read again for each call. If the file is missing or out of date, nothing runs. And while it's set, a model can't bring a wider grant of its own.`,
+        helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
       },
       {
         q: 'Why put the check in the tool server and not in the model?',
@@ -399,9 +563,9 @@ The tool server doesn't care what the model was told. It asks for a credential t
       },
       {
         q: 'Can someone replay a credential they copied?',
-        a: `No. Every short-lived credential works once. The verifier remembers each one it accepts until it expires. A second try is refused with "this credential was already used".
+        a: `No. Every short-lived credential works once. The verifier remembers each one it accepts until it expires. A second try is refused with "this credential was already used", and the code \`nonce_replay\`.
 
-That memory lives in one process. If you run several servers, give them one shared store, for example Redis through \`network.replayStore\` in the policy file or \`VOUCH_REPLAY_STORE=redis://...\`.
+That memory lives in one process. If you run several servers, give them one shared store, for example Redis through \`network.replayStore\` in the policy file or \`VOUCH_REPLAY_STORE=redis://...\`. Servers that share a store agree, even when each allows a different clock difference.
 
 So sign a fresh credential for every call. Long-lived credentials (over 12 hours), such as a contributor badge, are meant to be shown many times, so they aren't remembered.`,
         helpLinks: [{ label: 'A protected web endpoint', href: '/help/#protect-an-endpoint' }],
@@ -415,6 +579,90 @@ From the command line, \`vouch sign "approve order 42" --valid-for 2h\` sets it 
 The sidecar's policy sets two limits. \`signing.defaultValidity\` (5 minutes unless you change it) applies to callers that don't ask. \`signing.maxValidity\` (1 hour unless you change it) is the most anyone may ask for.
 
 The verifier has its own cap too: \`credential.maxLifetime\`, 1 hour by default and never more than 12 hours.`,
+      },
+      {
+        q: 'Can my server limit how long a grant may last?',
+        a: `Yes. Add \`maxGrantLifetime\` (new in 4.5.0; not in 4.4.1) to the credential section of the server's policy:
+
+\`"credential": { "maxGrantLifetime": "30d" }\`
+
+Now a call is refused when any grant in its chain lasts longer than 30 days, or has no end date. Every grant counts, so a short grant at the end does not hide a long one above it. A grant that lasts exactly 30 days is fine.
+
+The limit can be from \`1m\` to \`400d\`. Leave it out and a grant lasts as long as whoever gave it chose. A sidecar or MCP signer with this setting also refuses to make a longer grant.`,
+        helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
+      },
+      {
+        q: 'What if a credential runs out while it is being checked?',
+        a: `The answer is no. A check can take a few seconds, for example when it looks up a key or a list on the web. If the credential's time runs out in those seconds, it is refused.
+
+The same goes for anything the check depends on, such as a grant above it or a status list. This works the same in Python, TypeScript and Go. Sign a new credential, with enough time for the check.`,
+        helpLinks: [{ label: 'When a credential runs out', href: '/help/#late-credential' }],
+      },
+      {
+        q: 'Do my rules apply to calls made under a grant?',
+        a: `Yes. Each call an agent makes under a grant is held to your policy's rules, one call at a time. A grant lets the agent act, and your rules still say what it may do.
+
+A grant is never the credential for a call. To check a grant on its own with a policy, say so: \`vouch.verify(grant, policy=policy, as_grant=True)\`.`,
+        helpLinks: [{ label: 'Use a policy in code', href: '/help/#policy-file' }],
+      },
+      {
+        q: 'Is the report from vouch scan safe to share?',
+        a: `Yes. It names the kind of key, the file, the line and a short hash. The key itself shows as \`[hidden]\`, also with \`--json\`. A key that looks typed, or a seed in a setting, gets no hash at all.
+
+\`vouch scan\` also finds post-quantum keys and recovery shares, and looks in folders such as \`.github\`. If it can't open a file, it names it and exits with status 3, so a build stops there.`,
+        helpLinks: [{ label: 'vouch scan', href: '/help/#cli-reference' }],
+      },
+      {
+        q: 'Whose key checks a signed record, such as a trail export?',
+        a: `The key of the party the record names. A trail export names who exported it, and an outcome commitment names its issuer. The signature has to come from that party. A record that names someone else is refused.
+
+A \`did:key\` party holds one key, so only that key can sign for it. For any other party, such as a \`did:web\`, pass that party's own key when you check.`,
+        helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
+      },
+      {
+        q: 'What if the reputation store cannot answer?',
+        a: `You get an error, not a score. For example, when Redis is down, a read raises \`ReputationStoreError\`. Catch it and treat the agent as one you don't know. An unknown score is never shown as a neutral one.
+
+A signed reputation proof also counts only between its \`validFrom\` and \`validUntil\` dates.`,
+        helpLinks: [{ label: 'Reputation', href: '/help/#reputation' }],
+      },
+      {
+        q: 'How do I stop an agent at my server right now?',
+        a: `Run one command in the folder that holds the server's \`vouch-policy.json\`:
+
+\`\`\`bash
+vouch revoke did:key:z6Mk...
+\`\`\`
+
+From the next call on, the server refuses that agent, and every call under a grant it gave or was given. No restart is needed. To stop one grant and leave the agent alone, name the file the grant is in: \`vouch revoke grant.json\`.
+
+\`vouch revoke\` on its own shows who is stopped. \`vouch revoke --undo did:key:z6Mk...\` lets the agent in again.`,
+        helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
+      },
+      {
+        q: 'Can I stop an agent from Python?',
+        a: `Yes (new in 4.5.0). Ask the guard on your server:
+
+\`\`\`python
+guard.revoke("did:key:z6Mk...")    # stop this agent
+guard.unrevoke("did:key:z6Mk...")  # let it in again
+\`\`\`
+
+It changes the same list as \`vouch revoke\`, so it counts from the next call on, with no restart. To stop one grant, pass the grant, or its file as a path: \`guard.revoke(Path("grant.json"))\`. Text is always read as an agent's DID. \`guard.revoked()\` shows who is stopped. A script with no guard uses \`vouch.policy.revoke(what, policy="vouch-policy.json")\`.
+
+Only you, the server's owner, can do this. No agent can reach these calls, so a stopped agent can't let itself back in. The other SDKs use the same names.`,
+        helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
+      },
+      {
+        q: 'Can I take a grant back on every server at once?',
+        a: `Yes, when you gave it with \`--status-list\`:
+
+\`\`\`bash
+vouch delegate --to did:key:z6Mk... --action read --resource reports --status-list https://yourcompany.com/status/agents.json --out grant.json
+\`\`\`
+
+That gives the grant a place in a small list on your website. To take it back, run \`vouch revoke grant.json\` on the same computer, and put the file it names on your web server again. Every server that checks the grant reads that list, five minutes later at most.`,
+        helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
       },
       {
         q: 'How do I revoke a credential, or a whole agent?',
@@ -464,11 +712,11 @@ It uses a small helper program, \`vouch-ebpf\`, and needs administrator rights t
       },
       {
         q: 'What stops a copied key from running two sessions?',
-        a: `The validator notices, because each session names the one before it. This is called session lineage.
+        a: `The vitals service notices, because each session names the one before it. This is called session lineage.
 
-Each new heartbeat session names the session it follows, and the validator keeps one chain per agent. If the same key opens two sessions that both follow the same one, the key is held in two places.
+Each new heartbeat session names the session it follows, and the vitals service keeps one chain per agent. If the same key opens two sessions that both follow the same one, the key is held in two places.
 
-The validator keeps the proof: the two signed openings, which anyone can check with \`verify_equivocation_proof\`. In \`enforce\` mode it also freezes that agent until its key is rotated.
+The vitals service keeps the proof: the two signed openings, which anyone can check with \`verify_equivocation_proof\`. In \`enforce\` mode it also freezes that agent until its key is rotated.
 
 Pick the mode with \`--session-lineage\`:
 
@@ -478,21 +726,12 @@ Pick the mode with \`--session-lineage\`:
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
-        q: 'I run several copies of one agent. Do they share a key?',
-        a: `They shouldn't. Give each running copy its own replica identity (\`issue_replica_identity\` in \`vouch.delegation.replica\`, \`issueReplicaIdentity\` in TypeScript). Each copy gets its own DID, all under one grant from the agent.
-
-Then each copy has its own session chain, and two copies never look like a stolen key.
-
-If a key really is held twice, the validator freezes it. A reset never unfreezes a copied key. The agent's operator or its authority has to.`,
-        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
-      },
-      {
-        q: 'An agent lost its mandate a second ago. What stops its voucher from still working?',
+        q: 'An agent lost its mandate a second ago. What stops its live pass from still working?',
         a: `A counter kept by the agent's authority. This is called authority freshness.
 
 The authority behind an agent publishes a signed \`AuthorityState\`. It holds a status, such as \`active\`, \`suspended\` or \`revoked\`, and a counter that only goes up. Any change bumps the counter.
 
-Each voucher records the counter it was issued under. A guard compares the two. If the authority has moved on, the voucher is refused at once, however much time it has left, with a reason such as \`authority_epoch_stale:seen=7,voucher=5\`.
+Each live pass records the counter it was issued under. A guard compares the two. If the authority has moved on, the live pass is refused at once, however much time it has left, with a reason such as \`authority_epoch_stale:seen=7,live_pass=5\`.
 
 You choose how strict to be for each action, in the \`freshness\` part of the policy file:
 
@@ -505,15 +744,107 @@ You choose how strict to be for each action, in the \`freshness\` part of the po
         ],
       },
       {
+        q: 'What is a live co-sign, and when do I need one?',
+        a: `It's your authority's group signing its current state at the moment of one action. Use it for your most serious actions, such as moving a large sum.
+
+The verifier sends a fresh one-time number, the nonce. The group signs its state with that number right now. The verifier accepts it only if the number matches, it's at most 30 seconds old, the group's key signed it and the status is active. So an old co-sign can't be used again. The group key can need 2 of 3 people.
+
+Anyone with the group's public key can check it. Make and check: \`build_live_authority_cosign\` and \`verify_live_authority_cosign\` (Python), \`buildLiveAuthorityCosign\` and \`verifyLiveAuthorityCosign\` (TypeScript), \`signer.BuildLiveAuthorityCosign\` and \`signer.VerifyLiveAuthorityCosign\` (Go), \`authority_state::build_live_cosign\` and \`verify_live_cosign\` (Rust), \`vouch::build_live_authority_cosign\` and \`verify_live_authority_cosign\` (C++), \`LiveCosign.Build\` and \`Verify\` (.NET), \`LiveCosign.build\` and \`verify\` (Java, Swift).`,
+        helpLinks: [
+          { label: 'Live co-sign for serious actions', href: '/help/#live-cosign' },
+          { label: 'Authority freshness', href: '/help/#authority-freshness' },
+        ],
+      },
+      {
         q: 'Why does a heartbeat carry the authority state\'s digest and not the state itself?',
         a: `So nobody along the way can fake the authority's counter (its epoch).
 
 The authority signs its \`AuthorityState\`. The agent's heartbeat signs only a digest of that state, a short fingerprint, and the full state travels next to it.
 
-The validator checks the state under an authority it trusts, and only then records the epoch in the voucher. A verifier then checks the attached state itself.
+The vitals service checks the state under an authority it trusts, and only then records the epoch in the live pass. A verifier then checks the attached state itself.
 
 So neither the agent nor anyone on the path can invent a newer or older epoch.`,
         helpLinks: [{ label: 'Authority freshness', href: '/help/#authority-freshness' }],
+      },
+      {
+        q: 'Can I end all of one agent\'s grants at once?',
+        a: `Yes. Give each grant the agent's current number, \`intent.delegateeEpoch\`. When you want the grants gone, raise the number and publish it to your guards. Every grant with the old number stops working.
+
+Say a worker agent holds three grants with the number 0. Its authority publishes the number 1. A guard that has heard of it refuses all three.
+
+Publish the new number to every guard first, and only then give new grants with it. A guard that has not heard it yet still accepts the old grants until they end. Once a guard checks numbers, it also refuses a grant with no number, so put a number in every grant before you turn this on. Python, TypeScript and Go check this.`,
+        helpLinks: [{ label: 'Grant epochs', href: '/help/#grant-epochs' }],
+      },
+      {
+        q: 'Can I give a grant that covers everything?',
+        a: `No. \`vouch delegate\` refuses \`*\` as an action or a resource, because a grant names what it covers. It prints what to type instead. To cover a folder, name the folder, such as \`--resource reports\`. That covers everything under it.`,
+        helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
+      },
+      {
+        q: 'Does a "*" rule let my own signer sign?',
+        a: `Only when your policy trusts it. A \`*\` rule is for the callers you trust. The sidecar and the MCP signer sign by it when \`trust\` accepts their own DID, or under a grant that starts at one of your roots. Otherwise, run \`vouch policy init --signer --action ACTION\` to write a rule for your signer.`,
+        helpLinks: [{ label: 'Rules for your own signer', href: '/help/#signer-rules' }],
+      },
+      {
+        q: 'Can a request swap in a different grant from the one I set?',
+        a: `No. When you set \`VOUCH_GRANT\` for the MCP signer or the sidecar, a request that brings its own grant is refused.`,
+        helpLinks: [{ label: 'Rules for your own signer', href: '/help/#signer-rules' }],
+      },
+      {
+        q: 'What if the shared stop list goes missing?',
+        a: `Every call is refused until you put it back. That way a stopped agent never gets back in by accident. You make a shared list once, with \`vouch revoke --list PATH --new-list\`, and the other servers use it without \`--new-list\`.
+
+You can also stop a heartbeat vitals service, an escrow or an authority. What it says then no longer counts, and neither does what it said before.`,
+        helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
+      },
+      {
+        q: 'Does vouch verify agree with my server?',
+        a: `Yes, when you give it the same policy: \`vouch verify --policy vouch-policy.json credential.json\`. It uses the policy's keys, proofs, limits and rules, and it looks things up only where the policy lets it. A rule that needs a live session or a fresh sealed intent is checked only by a guard, so \`vouch verify\` says no there.`,
+        helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'Which web addresses will a server look things up on?',
+        a: `Set \`network.fetchHosts\` in the policy and the Python and TypeScript guards fetch DID documents, logs and status lists only from the hosts you list, matched exactly. A status list address must be \`https\`, with no user name or password in it. The Go guard asks your fetch function only for addresses on those hosts too.`,
+        helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'Can I ask for a fresh sealed intent on the riskiest calls?',
+        a: `Yes. Set \`intentSealMaxAge\` on a tier in the policy. The guard then needs a receipt for the call's sealed intent from your escrow, no older than you allow. No tier asks for it unless you set it.`,
+        helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'Does a risky action need a witness before its wait counts?',
+        a: `In Python, yes, by default. A witness says when the wait began. Pass the time you first saw the announcement: \`check_execution(execution, intent, key, seen_at=first_seen)\`. An escrow receipt or a transparency log receipt works too.
+
+So if an agent announces a one-day wait and you saw it an hour ago, the action is refused until the day is over. A veto also counts from anybody whose key you pass in. If you want your own rule for how risky an action is, pass it as \`min_class\`.`,
+        helpLinks: [{ label: 'Proof of Deliberation', href: '/help/#accountable-autonomy-overview' }],
+      },
+      {
+        q: 'Can one reason be reused for another action?',
+        a: `No. A justification is for one action only. The intent inside it must be the intent you sign, or signing stops.`,
+        helpLinks: [{ label: 'Accountable autonomy', href: '/help/#accountable-autonomy-overview' }],
+      },
+      {
+        q: 'Can I check a reputation proof as of an earlier date?',
+        a: `Yes. \`verify_reputation_proof\` and \`verify_reputation_credential\` take \`at=\`, the moment to check, and \`clock_skew_seconds=\` from 0 to 120. The proof counts between its \`validFrom\` and \`validUntil\` dates. If the score store cannot answer, you get \`ReputationStoreError\`, so treat that agent as one you do not know. This is in Python. New in the next release: \`at=\`, \`clock_skew_seconds=\` and \`ReputationStoreError\`.`,
+        helpLinks: [{ label: 'Reputation', href: '/help/#reputation' }],
+      },
+      {
+        q: 'How do I keep Pacing Profile totals over a restart?',
+        a: `Save them and pass them back. Give \`AdmissionController\` the saved \`tally\` and \`admitted\`, \`NonceLedger\` the saved \`remaining\` and \`consumed\`, and \`LivenessChain\` the saved \`commitment\` and \`last_seen\`. A new \`LivenessChain\` has not lapsed, so pass the saved state. This is in Python.`,
+        helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
+      },
+      {
+        q: 'Why do I need a key to check a log receipt or an outcome?',
+        a: `A receipt is only worth something if you know who signed it. For a log or a committer with a \`did:key\`, the key is in the name. For any other party, such as a \`did:web\`, pass the key you know for them: \`log_public_key=\` for \`check_inclusion\` and \`check_consistency\`, and \`committer_public_key=\` for \`verify_attestation\`. Without it you get \`log_public_key_required\` or \`committer_public_key_required\`. New in the next release: these two reasons.`,
+        helpLinks: [{ label: 'Proving a track record', href: '/help/#outcome-evidence' }],
+      },
+      {
+        q: 'Can I check a grant before I sign under it?',
+        a: `Yes. Signing checks a grant by itself, so this is only for a look first. It checks the signatures of one grant or a whole chain and fetches nothing. It gives back \`refusal\`, empty when all is well, and \`unchecked\`, a list of what it had no key for.
+
+It is \`check_parent_grants\` in Python (\`vouch.delegation.grants\`) and C++, \`check_parent_grants_json\` in Rust, \`checkParentGrants\` in TypeScript, Java and Swift, \`CheckParentGrants\` in Go and .NET.`,
+        helpLinks: [{ label: 'Check grants', href: '/help/#grant-checks' }],
       },
     ],
   },
@@ -533,7 +864,7 @@ So neither the agent nor anyone on the path can invent a newer or older epoch.`,
 
 To sign, Python has integrations for LangChain, LangGraph, CrewAI, AutoGen, AutoGPT, OpenAI (function calling and the Agents SDK), Microsoft Agent Framework, Pydantic AI, AWS Strands Agents, LlamaIndex, the Claude Agent SDK, Google Vertex AI and ADK, A2A agent cards, n8n, Goose, Streamlit, MLflow and safetensors. Each one has a pip extra of the same name. In TypeScript, \`signAiSdkTools\` covers the Vercel AI SDK and \`signMastraTools\` covers Mastra.
 
-The newer wrappers (Agent Framework, Pydantic AI, Strands, LlamaIndex, the Claude Agent SDK and Mastra) never run a tool unsigned. If a call can't be signed, because there's no identity or it reaches outside the agent's grant, the tool doesn't run. The model gets the reason as the tool's answer.
+No wrapper runs a tool unsigned on its own. If a call can't be signed, because there's no identity or it reaches outside the agent's grant, the tool doesn't run. In Python, the computer's admin account can let such calls run (see the next question). The TypeScript wrappers always refuse. The newer wrappers (Agent Framework, Pydantic AI, Strands, LlamaIndex, the Claude Agent SDK and Mastra) and OpenAI Agents SDK tools give the model the reason as the tool's answer. A function you signed yourself with \`@signed\` refuses for itself, inside any of them, and the framework reports that the way it reports any tool error. The others stop with an error that says what to fix, such as "run \`vouch init\`".
 
 To receive, the guard adapters cover MCP servers, FastAPI, Hasura, OpenAI tool calls and A2A. They all run the same guard engine, so one policy file applies everywhere.
 
@@ -544,11 +875,35 @@ Examples for each are in [examples/05_integrations/](https://github.com/vouch-pr
         ],
       },
       {
+        q: "What happens when a signed function can't be signed?",
+        a: `It doesn't run. It's refused, and the message says what to fix, such as "run \`vouch init\`".
+
+Two things change that in Python. (The TypeScript helpers always refuse.)
+
+**It can ask you, once.** If no identity is saved at all and you're running the program yourself at a terminal, the first signed call asks:
+
+\`\`\`text
+No Vouch Protocol identity is saved on this computer, so pay can't be signed. Create one now and carry on? [y/N]
+\`\`\`
+
+Type y and the identity is made right there, the way \`vouch init\` makes it, saved in files only you can read and locked with \`VOUCH_KEY_PASSPHRASE\` when that is set. A short note says which files to back up. The call then signs and runs. Press Enter, say no, or don't answer within 60 seconds, and the call is refused (or runs unsigned, if the computer's admin account turned that on). Press Ctrl-C, and the program stops as usual, so the call never runs. It won't ask again until the program restarts. If you want to type a passphrase, run \`vouch init\` first, and the question never comes.
+
+It never asks in CI, without a terminal, in a container, inside a full-screen program, or under a grant. Anything typed before the question shows up is thrown away. It doesn't ask when an identity is saved but can't be used, because a new one would hide the real problem. And the question goes to your terminal, never to the model, so a model can't answer it.
+
+**The admin account can let such calls run unsigned.** Only your computer's admin account can turn it on: \`vouch unsigned run\` prints the one line to run with \`sudo\`. From then on, for your user on that computer, a call that can't be signed runs without a credential, and the log warns once for each kind of reason. A call under a grant, or one refused for its own arguments (such as a path with a \`..\` part), is still refused. \`vouch unsigned refuse\` prints the line that turns it back.
+
+No code argument and no environment variable turns it on. The choice is a file only the admin account can write, named after your user in \`/etc/vouch/unsigned-calls\`.`,
+        helpLinks: [
+          { label: "When a call can't be signed", href: '/help/#when-a-call-cant-be-signed' },
+        ],
+      },
+      {
         q: 'How do I protect an MCP server?',
         a: `Change one import. Every tool on the server then refuses to run without a credential that covers the call.
 
 \`\`\`python
-from vouch.guard.mcp import FastMCP          # replaces: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP          # replaces: from mcp.server import MCPServer
+                                             # (or from mcp.server.fastmcp import FastMCP on mcp 1.x)
 \`\`\`
 
 \`\`\`ts
@@ -558,19 +913,67 @@ import { McpServer } from '@vouch-protocol-official/mcp-guard';
 
 The client sends its credential in the request's \`_meta\`, under \`com.vouch-protocol/credential\`, so the model never sees it. In Python this needs \`pip install "vouch-protocol[mcp]"\`.
 
-The server reads the policy file and won't start without one. A tool can opt out on purpose with \`@mcp.tool(unprotected=True)\`.`,
+The server reads the policy file and won't start without one. This writes one that works as it is:
+
+\`\`\`bash
+vouch policy init --root yourcompany.com
+\`\`\`
+
+Any agent holding a grant from your company may then call, and may do what its grant allows. The server tells each agent that connects what a call needs. A tool can opt out on purpose with \`@mcp.tool(unprotected=True)\`.
+
+A grant usually names a folder or a table, such as \`reports\`. Tell the server what each call acts on, and such a grant covers the tool:
+
+\`\`\`python
+@mcp.tool(resource="reports/{path}")
+def read_file(path: str) -> str:
+    ...
+\`\`\`
+
+The server shows that template to the agents that connect, so they know what to sign. The signature covers what the template names, so name every argument that matters. For a tool that spends, \`amount="amount"\` names the argument that holds the amount.
+
+The rules are an allow-list for every caller, your own company included, and a grant can only make a permission smaller. The server reads them when it starts, so restart it after a change. [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected MCP server (one with customer tools) in about ten minutes.`,
         helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
       },
       {
+        q: 'Does it work with the newest version of MCP?',
+        a: `Yes. In Python, \`vouch-protocol[mcp]\` works with both lines of the MCP Python SDK:
+
+- **mcp 2.x** speaks the newest revision of MCP, from 2026-07-28. It needs Python 3.11 or newer.
+- **mcp 1.x**, from 1.24 on, speaks the revisions before it. Many agent frameworks still pin it, so it keeps working too.
+
+pip picks the line that fits the rest of your project. You change nothing in your code.
+
+The newest revision changes how a call travels. There is no handshake any more, so a call can come with no session at all. A tool can also ask the caller a question, and the caller then sends the same call again with the answer.
+
+None of that lets a call through unchecked. Each call needs a credential of its own, and each one is used once. So when a call is sent again with an answer, it needs a new credential. \`vouch connect\` signs each one for you. The check comes first, before the tool's own checks on its arguments and before any middleware on the server.
+
+In TypeScript, \`@vouch-protocol-official/mcp-guard\` works with both lines too. On \`@modelcontextprotocol/sdk\` 1.24 and newer, import \`McpServer\` from \`@vouch-protocol-official/mcp-guard\`. On \`@modelcontextprotocol/server\` 2.x, import it from \`@vouch-protocol-official/mcp-guard/server\`.`,
+        helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
+      },
+      {
+        q: 'How do I call a protected MCP tool from my own Python code?',
+        a: `One line signs the call and sends it:
+
+(new in 4.5.0: \`AgentIdentity\` and \`call\`; on 4.4.1 use \`Agent\`, and there is no \`call\`)
+
+\`\`\`python
+result = await agent_id.call(session, "read_customer", id=1, target="crm")
+\`\`\`
+
+\`agent_id\` is your \`AgentIdentity\`, and \`session\` is your MCP client session (on mcp 2.x, a \`Client\`). The server says what to sign for each tool, and \`call\` signs exactly that, with a new credential for each call. With a grant, leave out \`target=\`: the grant's target is used.
+
+If the server doesn't say clearly what to sign, or the call doesn't fit, nothing is sent. You get \`CallNotSent\`, and the message says what to fix.`,
+        helpLinks: [{ label: 'One line from Python', href: '/help/#call-from-python' }],
+      },
+      {
         q: 'How do I protect a web API?',
-        a: `Build a \`RouteGuard\` from your policy file and add it as a FastAPI dependency:
+        a: `Add a \`RouteGuard\` as a FastAPI dependency. It reads your policy file by itself:
 
 \`\`\`python
 from fastapi import Depends, FastAPI
-from vouch import Guard, load_policy
 from vouch.guard.fastapi import RouteGuard
 
-route_guard = RouteGuard(Guard(load_policy()))
+route_guard = RouteGuard()
 app = FastAPI()
 
 @app.post("/charge")
@@ -589,7 +992,9 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
         q: 'Can I cap what an agent spends, or how often it calls?',
         a: `Yes, both.
 
-**Spending**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom.
+**One call**: a grant can say how much a single call may spend: \`vouch delegate --to AGENT_DID --action pay --resource pay --max-spend 100\`. On the server, name the argument that holds the amount, with \`@mcp.tool(resource="pay/{to}", amount="amount")\`. The agent signs the amount, and the server refuses a call that spends another one.
+
+**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom. The day's and the month's total carry on when you renew the budget. To keep them over a restart too, add \`store=FileLimitStore("/var/lib/myapp/limits.db")\` (new in 4.5.0; not in 4.4.1), with the file's full path.
 
 **Call rate**: a rate limiter caps how many calls one DID can make in a window. \`MemoryRateLimiter\` serves one process. \`RedisRateLimiter\` serves many, and says no when Redis can't be reached.`,
         helpLinks: [{ label: 'Budgets and rate limits', href: '/help/#budgets' }],
@@ -613,15 +1018,39 @@ Each one is an ordinary signed credential.`,
         ],
       },
       {
-        q: 'How do I keep a log nobody can quietly edit?',
-        a: `Use an \`AuditTrail\`. Each entry holds the hash (a fingerprint) of the one before it, so changing or removing an entry breaks the chain.
+        q: 'Where is the audit trail saved? Is it automatic?',
+        a: `Yes, it is automatic (new in 4.5.0). Each guard writes \`vouch-audit.jsonl\` next to your policy file. With rules written in code and no policy file, it is in the current folder.
 
-A log cut short at the end still looks fine on its own. To catch that, keep a signed head (\`signed_head\`) somewhere the writer can't rewrite. Then \`verify_against_head\` reports \`truncated\` when entries are missing from the end.`,
+- One line for each decision, allowed or refused, written before the answer goes back.
+- Each line holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or secrets.
+- Each line is linked to the one before it, so a changed or missing line shows.
+
+Read it with \`vouch history <DID>\`. \`vouch policy check --show\` prints where a guard records. Guards in all 8 SDKs and the MCP guard all do this.`,
+        helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
+      },
+      {
+        q: 'Can I turn the audit trail off, or make it strict?',
+        a: `Put one setting in your policy file:
+
+- \`"audit": false\` turns recording off.
+- \`"audit": {"file": "logs/audit.jsonl"}\` uses that file. A path that is not whole is read from the policy file's folder.
+- \`"audit": {"required": true}\` refuses a call whose entry could not be written, with the reason \`audit not written\`. Use it for strict compliance. A required trail also waits until each entry is saved to disk before the caller gets the answer, so each call takes a few milliseconds longer. Without it, the guard hands each entry to the system, which saves it to disk soon after.
+
+You can also set it in code, and code wins over the policy. In Python: \`Guard(policy, audit=False)\`. In TypeScript: \`new Guard(policy, { audit: false })\`. Every SDK has the same option.`,
+        helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
+      },
+      {
+        q: 'How do I keep a log nobody can quietly edit?',
+        a: `Every guard already keeps one for its own decisions. To record other events, use an \`AuditTrail\`. Each entry holds the hash (a fingerprint) of the one before it, so changing or removing an entry breaks the chain.
+
+A log cut short at the end still looks fine on its own. To catch that, keep a signed head (\`signed_head\`) somewhere the writer can't rewrite. Then \`verify_against_head\` reports \`truncated\` when entries are missing from the end.
+
+TypeScript, Go, Rust, C++, .NET, Java and Swift have the same \`AuditTrail\`.`,
         helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
       },
       {
         q: 'How do I see everything one agent did, and can I trust it?',
-        a: `Run \`vouch history <did>\`. It lays out everything your machine keeps about that agent in one timeline: the audit trail, the flight recorder, transparency log receipts, the grants it gave and got, a heartbeat validator's records and session vouchers.
+        a: `Run \`vouch history <did>\`. It lays out everything your machine keeps about that agent in one timeline: the audit trail, the flight recorder, transparency log receipts, the grants it gave and got, a heartbeat vitals service's records and live_passes.
 
 It also checks each record:
 
@@ -640,7 +1069,7 @@ If a signer uses post-quantum proofs, give its ML-DSA-44 key too, with \`--key D
 
 It can sign only a salted fingerprint of the call (a hash with a random value mixed in), so the call stays private until later. Once the result is in, a settlement record reveals the call and binds the real outcome to it. A neutral party can sign that record.
 
-Reputation works the same way. A score is computed from signed receipts by a public function. So anyone can fetch the receipts and compute it again, instead of trusting a server's number.`,
+Reputation works the same way. A score is computed from signed receipts by a public function. So anyone can fetch the receipts and compute it again, instead of trusting a server's number. A signed score or threshold proof counts only between its dates, so an old one can't pass for a current one.`,
         helpLinks: [
           { label: 'Proving a track record', href: '/help/#outcome-evidence' },
           { label: 'Reputation', href: '/help/#reputation' },
@@ -678,6 +1107,77 @@ For example: did anyone go over a compute limit? Were safety thresholds fixed be
 Every record is an ordinary signed credential, so it checks like any other.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
+      {
+        q: 'Does a signed tool keep its grant if I sign it again?',
+        a: `Yes. Signing a signed function again changes only the settings you give. A grant, a signer or a spending cap stays.`,
+        helpLinks: [{ label: 'Framework integrations', href: '/help/#integrations' }],
+      },
+      {
+        q: 'Where do I put @signed?',
+        a: `Directly on the function, under your other decorators. Then it signs the arguments your function really gets.`,
+        helpLinks: [{ label: 'Where @signed goes', href: '/help/#where-signed-goes' }],
+      },
+      {
+        q: 'Can each task get only the tools it needs?',
+        a: `Yes, with the tool governor profile in Python (\`vouch-protocol[governor]\`). It turns the owner's request into short grants for that one task, and each tool checks every call against them. For example, a grant to send one email to one person cannot be used for a second email or another address.`,
+        helpLinks: [{ label: 'Tool-call governor', href: '/help/#tool-governor' }],
+      },
+      {
+        q: 'What does a signed agent card have to get right?',
+        a: `Its addresses must be the signer's own, written as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`, and an address on another host is refused unless your policy lists the signer, or a grant from one of your trusted roots names that address. This check is in the Python SDK.`,
+        helpLinks: [{ label: 'A protected web endpoint', href: '/help/#protect-an-endpoint' }],
+      },
+      {
+        q: 'Can I check who wrote which lines of code?',
+        a: `\`vouch attribute verify\` checks the signatures and that every region is accounted for. Add \`--check-files\` to check the files on disk too.`,
+        helpLinks: [{ label: 'The vouch command', href: '/help/#cli-reference' }],
+      },
+      {
+        q: 'Can the Go guard read an agent\'s DID document?',
+        a: `Yes. Give it one function that gets JSON from a URL, with \`signer.WithGuardDIDDocumentFetcher(getJSON)\`. The guard works out the address from the agent's \`did:web\` name and reads the keys from the document. If the agent lists a post-quantum key there, the guard asks for that signature too.
+
+It asks your function only for agents your policy accepts, and only for hosts in \`network.fetchHosts\`. Your function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and reject a document that names a member twice. \`signer.WithGuardDIDLogFetcher\` does the same for \`did:webvh\`. New in the next release.`,
+        helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'Which languages can put a guard in front of their code?',
+        a: `All eight: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. Each checks a credential the same way and gives the same answers, because they share one core.
+
+You give a guard your policy file, or rules written in code, and ask it about one call. In Java: \`new Guard(Policy.load()).run(credential, call, () -> readReport())\` runs \`readReport\` only when the call is allowed. Python has \`vouch.guard.require\`, TypeScript \`requireGuard\`, Go \`signer.GuardFunction\`, Rust \`sdk::Guard::run\`, .NET \`Guard.Run\`, Swift \`Guard.run\`, and C++ has \`vouch::Guard\`. New in the next release: the guard in Go, Rust, C++, .NET, Java and Swift.`,
+        helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
+      },
+      {
+        q: 'Can a guard check an A2A agent card, an OpenAI tool call or a Hasura request?',
+        a: `Yes, in every language. The names:
+
+- Agent card: \`check_agent_card\` (Python), \`checkAgentCard\` (TypeScript, Java, Swift), \`CheckAgentCard\` (Go, .NET), \`check_agent_card\` (Rust, C++).
+- OpenAI tool call: \`check_tool_call\` (Python), \`checkToolCall\` (TypeScript), \`CheckOpenAIToolCall\` (Go, .NET), \`checkOpenAIToolCall\` (Java, Swift), \`check_openai_tool_call\` (Rust, C++).
+- Hasura: \`HasuraWebhook\` in every language.
+
+A guard can also ask a list of revoked agents. Go asks only through a function you give it. New in the next release: these checks outside Python.`,
+        helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
+      },
+      {
+        q: 'How does my client know what to sign for a tool?',
+        a: `The guarded MCP server (such as one for your files or GitHub) says so. Each tool carries it in \`_meta\`: a resource template, or \`{"arguments": "all"}\` when the whole set of arguments is signed. \`call\` reads that and signs exactly it.
+
+A tool whose resource or amount is worked out by a function says nothing there, because only the server knows the function. So \`call\` does not send a call to it, and tells you why. New in the next release: \`call\`.`,
+        helpLinks: [{ label: 'Call a guarded tool', href: '/help/#mcp-call' }],
+      },
+      {
+        q: 'Can I keep an audit trail and commit to outcomes outside Python?',
+        a: `Yes. TypeScript, Go, Rust, C++, .NET, Java and Swift can keep an audit trail, commit to an outcome before an action, read an agent's history, pass on a permission with limits, and make a big action wait so a person can stop it.
+
+The audit trail is \`AuditTrail\` in every language. Outcomes are \`commit_outcome\` (Python, C++), \`commitOutcome\` (TypeScript), \`signer.CommitOutcome\` (Go), \`sdk::commit_outcome\` (Rust) and \`Accountability.commitOutcome\` (.NET spells it \`CommitOutcome\`; Java and Swift \`commitOutcome\`). Waiting is \`commit_intent\` or \`commitIntent\`, in the same style. New in the next release: these records outside Python.`,
+        helpLinks: [{ label: 'Records in every language', href: '/help/#accountability-languages' }],
+      },
+      {
+        q: 'Can I sign pictures, send sealed envelopes and check signed tools outside Python?',
+        a: `Yes. TypeScript, Go, Rust, C++, .NET, Java and Swift can sign a picture or a sound and check who made it, send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it. Your own code still opens the files and connects to the network.
+
+For pictures it is \`sign_image_native\` in Python, \`signImageNative\` in TypeScript, Java and Swift, and \`SignImageNative\` in Go and .NET. New in the next release: these outside Python.`,
+        helpLinks: [{ label: 'Sign pictures and sound', href: '/help/#signed-media' }],
+      },
     ],
   },
 
@@ -714,7 +1214,7 @@ The robotics profile (\`vouch.profiles.robotics\`) answers each one with a signe
         q: 'Can I use Vouch Protocol in self-driving cars?',
         a: `Yes. A self-driving car, robotaxi, truck or delivery vehicle is a robot on the road, and the robotics profile covers it.
 
-Twelve guides walk through it with code that runs: vehicle identity, software updates, the operating domain, remote operation, perception and localization, car-to-car messages and platooning, depots and charging, the event recorder, revocation in a tunnel with no signal, wear and resale, passenger consent, and the in-car assistant.
+Twelve guides walk through it with code that runs: vehicle identity, software updates, the operating domain, remote operation, perception and localization, car-to-car messages and platooning, depots and charging, the event recorder, revocation in a tunnel with no signal, wear and resale, passenger consent, and the in-car AI assistant.
 
 Start with the [autonomous vehicles guide](https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md).`,
       },
@@ -757,6 +1257,19 @@ On a laptop, a software stand-in plays the chip, so you can build and test with 
           { label: 'Limits, stops and live trust', href: '/help/#robotics-safe-actions' },
           { label: 'Revoking a robot', href: '/help/#robotics-revocation' },
         ],
+      },
+      {
+        q: 'What happens if a robot\'s limits have a typo, or a move leaves a value out?',
+        a: `The move is refused.
+
+A robot's limits use five names: \`maxForceN\`, \`maxSpeedMps\`, \`maxSpeedNearHumansMps\`, \`allowedZones\` and \`shiftWindows\`. Limits that set none of them, or that spell one wrong, allow nothing. So \`{"maxForceNN": 20}\` stops the robot, and the reason says which name is unknown.
+
+A move has to give each value its limits name. If the limits cap force, the move says its force. If they list zones, the move says its zone. A move that leaves one out comes back as \`field_missing\`. A move that doesn't say whether a person is near is checked against the slower near-people speed. To say no one is near, say so: \`near_humans=False\` in Python, \`near_humans: Some(false)\` in Rust, \`nearHumans: false\` in TypeScript and JSON, \`NoHumansNear: true\` in Go.
+
+The same goes for a robot's heartbeat. It counts the robot as live only when its moves were checked against limits it could read. A heartbeat built with no limits says nothing about how the robot moved, so it does not count.
+
+The same rules hold for leases, grants for a region, operating domains and handovers, in every language. A check also stops when its request spells a name wrong, such as \`subjectDID\` for \`subjectDid\`, so a pin on the robot is never skipped.`,
+        helpLinks: [{ label: 'Physical limits', href: '/help/#robotics-capability' }],
       },
       {
         q: 'Can a robot be trusted with no connection home?',
@@ -840,6 +1353,21 @@ On a board, a few things return an error: anything that needs a random source, t
 A robot credential signed in one language checks in every other. Status lists, which say whether a credential was revoked, are read by the same core.`,
         helpLinks: [{ label: 'Getting started with robots', href: '/help/#robotics-getting-started' }],
       },
+      {
+        q: 'Can I prove a robot\'s custody and wear history?',
+        a: `Yes. The robot signs a custody head that names the last handoff and the new owner, so \`verify_custody_chain\` names a current owner only when the chain ends there. A wear history is accepted only when it is whole at both ends and its newest reading is fresh, one day old at most by default.`,
+        helpLinks: [{ label: 'Identity, bodies and ownership', href: '/help/#robotics-identity-and-bodies' }, { label: 'Narrower limits as parts wear', href: '/help/#robotics-wear' }],
+      },
+      {
+        q: 'What must a robot permission name?',
+        a: `One robot, by its DID. A permission that names no single robot is refused by the MCP signer's robot check. A permission tied to a place also needs a length of time (\`valid_seconds\`).`,
+        helpLinks: [{ label: 'Limits, stops and live trust', href: '/help/#robotics-safe-actions' }],
+      },
+      {
+        q: 'Why does is_live say my robot is not live?',
+        a: `A robot counts as live only when its heartbeat says its moves were checked against its limits (\`scopeChecked\` is true). So build the motion collector with the robot's scope, such as \`MotionCollector(scope=scope["physicalScope"])\` in Python. The heartbeat must also be recent, hold at least one move, and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats. New in the next release: the \`scopeChecked\` rule and the grace of 2.`,
+        helpLinks: [{ label: 'Keep a robot live', href: '/help/#robot-liveness' }],
+      },
     ],
   },
 
@@ -892,29 +1420,33 @@ Its signature is large, so a credential that carries it grows by about 10.5 KB.`
 "credential": { "requireSuites": ["eddsa-jcs-2022", "mldsa44-jcs-2024"] }
 \`\`\`
 
-A credential that's missing any suite you name is refused before any signature is checked. Leave the line out and nothing changes.
+A credential that's missing any suite you name is refused before any signature is checked. The same rule covers every grant in its chain and the status lists it points to. Leave the line out and nothing changes.
 
 You can also pin an issuer's post-quantum keys in \`trust.keys\` (\`mldsa44\`, \`slhdsa128\`). That issuer's credentials must then carry those proofs.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
         q: 'How do I turn it on?',
-        a: `In Python, call \`sign_hybrid\` instead of \`sign\`. There's nothing extra to install.
+        a: `In Python, call \`sign_post_quantum\` instead of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`). There's nothing extra to install.
 
 \`\`\`python
 from vouch import Signer, generate_identity
 
 keys = generate_identity("agent.example.com")
 signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_hybrid(
+signed = signer.sign_post_quantum(
   action="submit_claim", target="claim:HC-001",
   resource="https://insurance.example/claims/HC-001",
 )
 \`\`\`
 
-In TypeScript, call \`signer.signHybrid(...)\`. For the sidecar, set \`signing.hybrid\` in the policy file. \`vouch onboard --post-quantum\` sets it up for you.
+It makes an Ed25519 proof and an ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. The earlier name, \`sign_hybrid\`, still works.
 
-The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID document, or you pass it in (\`mldsa44_public_key=\` in Python, \`mldsa44PublicKey\` in TypeScript). An older identity gets the key with \`vouch init --did <did> --add-post-quantum-key\`.`,
+In TypeScript, call \`signer.signPostQuantum(...)\` (earlier name \`signHybrid\`). For the sidecar, set \`signing.hybrid\` in the policy file. \`vouch onboard --post-quantum\` sets it up for you.
+
+An \`Agent\` signs with the post-quantum key its identity holds, the same key on every run: \`agent.sign_post_quantum(action=..., target=..., resource=...)\` in Python, \`agent.signer.signHybrid(...)\` in TypeScript. A new \`Agent\` holds one from the start. An identity without one says so when it signs. In Python, \`agent.add_post_quantum_key()\` adds one, saved where the identity is saved, with the same DID. In TypeScript, run \`vouch init --did <did> --add-post-quantum-key\`, then open the identity again with \`Agent.fromStore\`.
+
+The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID document, or you pass it in (\`mldsa44_public_key=\` in Python, \`mldsa44PublicKey\` in TypeScript). Servers in Go need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves. An older identity gets the key with \`vouch init --did <did> --add-post-quantum-key\`.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
@@ -924,6 +1456,13 @@ The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID 
 The bigger change is size. A credential grows from under 1 KB to about 4 KB with ML-DSA-44, and by about 10.5 KB more with SLH-DSA.
 
 Guards read the credential from the \`Vouch-Credential\` header and accept up to \`credential.maxBytes\` (256 KiB by default). So make sure every server and proxy on the path accepts a header that large.`,
+      },
+      {
+        q: 'How do I sign post-quantum with an identity I already have?',
+        a: `In Python, \`agent.sign_post_quantum(action=..., target=..., resource=...)\` signs as \`agent.sign\` does and adds a post-quantum signature. If the identity has no post-quantum key yet, \`agent.add_post_quantum_key()\` makes one, saves it where the identity is saved and keeps the same DID.
+
+In TypeScript it is \`signPostQuantum\`, and in Go \`SignPostQuantum\`. A new identity in Go, Rust, C++, .NET, Java and Swift holds an ML-DSA-44 key from the start. New in the next release: \`sign_post_quantum\`, \`add_post_quantum_key\`, \`signPostQuantum\` and \`SignPostQuantum\`.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
     ],
   },
@@ -955,24 +1494,23 @@ Choosing the lawful ground, the notice, encrypting the data itself, erasure, chi
       },
       {
         q: 'What do the version numbers mean, and is an upgrade safe?',
-        a: `Every Vouch Protocol package uses three numbers, like 4.3.0. Read them from the right:
+        a: `Every Vouch Protocol package uses three numbers, like 4.4.0. Read them from the right:
 
-- **The last number** (4.3.**0** to 4.3.**1**) means bug fixes only. Same features, same output. Upgrade without thinking about it.
-- **The middle number** (4.**2** to 4.**3**) means something new arrived: a new flag, a new check, or a change in what signatures look like. It can also tighten a security check on purpose, so a record made the old, weaker way is refused. The release notes list every such change under "Security-relevant behaviour", and every call that needs a new setting under "Changed". Read them before you upgrade.
+- **The last number** (4.4.**0** to 4.4.**1**) means bug fixes only. Same features, same output. Upgrade without thinking about it.
+- **The middle number** (4.**3** to 4.**4**) means something new arrived: a new flag, a new check, or a change in what signatures look like. It can also tighten a security check on purpose, so a record made the old, weaker way is refused. The release notes list every such change under "Security-relevant behaviour", and every call that needs a new setting under "Changed". Read them before you upgrade.
 - **The first number** (**4** to **5**) means the everyday parts changed shape: how you sign, verify or name keys. Plan the upgrade.
 
-Each package has its own number. The Python package, the TypeScript SDK and the Go sidecar move together on the middle number. So a 4.3 release can ship as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar 0.7.0.
+Each package has its own number. The Python package, the TypeScript SDK and the Go sidecar move together on the middle number. So a 4.4 release can ship as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
-An example: 4.3 changed the name a did:key signer gives its key, and every proof now carries a copy of the document's \`@context\`. Ordinary credentials signed before 4.3 still verify.
+An example: 4.4 adds new commands, such as \`vouch revoke\` and \`vouch connect\`. So it's not a 4.3.1. Signing and verifying work the same way, so it's not a 5.0.
 
-4.3 also made four robotics checks stricter:
+It also makes some checks stricter:
 
-- a geofenced grant needs an end time
-- a wear history needs a fresh newest reading
-- a current owner needs the robot's own confirmation
-- a safety summary without its ledger needs a trusted issuer
+- a private key file that other users can read is refused
+- an action under a grant with a spending limit must say what it spends
+- a Python MCP server answers only to the names in \`network.allowedHosts\`, when your policy has that list
 
-Signing and verifying work the same way, so it's a 4.3. Signed output changed, so it's not a 4.2.4.`,
+The CHANGELOG starts with what to look through before you upgrade. Upgrade the servers that check calls before the agents that sign them. Ordinary credentials signed before 4.4 still verify.`,
         helpLinks: [{ label: 'Versions and upgrades', href: '/help/#versions-and-upgrades' }],
       },
       {
@@ -980,8 +1518,8 @@ Signing and verifying work the same way, so it's a 4.3. Signed output changed, s
         a: `Get the binary, write a policy file, and start it:
 
 \`\`\`bash
-vouch policy init
-vouch-sidecar --did did:web:agent.example.com --policy vouch-policy.json --port 8877
+vouch policy init --signer --action transfer   # what it may sign
+vouch-sidecar --port 8877
 \`\`\`
 
 There are three ways to get it:
@@ -1011,18 +1549,40 @@ A cloud key signs the Ed25519 proof. The post-quantum key stays with a saved ide
         helpLinks: [{ label: 'Keys in a cloud KMS', href: '/help/#kms-integration' }],
       },
       {
-        q: 'How do I run a heartbeat validator?',
-        a: `Run \`vouch validator\`. It needs \`pip install "vouch-protocol[validator]"\`.
+        q: 'How do I run a heartbeat vitals service?',
+        a: `Run \`vouch vitals\`. It needs \`pip install "vouch-protocol[vitals]"\`.
 
 \`\`\`bash
-vouch validator --create-identity --policy vouch-policy.json
+vouch vitals --create-identity --policy vouch-policy.json
 \`\`\`
 
-The agent does the calling. Every interval it sends a signed heartbeat (\`POST /heartbeat\`), and the validator answers with a short-lived session voucher.
+The agent does the calling. Every interval it sends a signed heartbeat (\`POST /heartbeat\`), and the vitals service answers with a short-lived live pass.
 
-List the agents it should accept under \`heartbeat.validator.agents\` in the policy file. Three settings tune the loop: \`interval\` (60 seconds by default), \`maxMissed\` (2) and \`voucherValidity\` (2 minutes).
+List the agents it should accept under \`heartbeat.vitalsService.agents\` in the policy file. Three settings tune the loop: \`interval\` (60 seconds by default), \`maxMissed\` (2) and \`livePassValidity\` (2 minutes).
 
-For more safety, run several validators under different operators, and have the verifier ask for vouchers from more than one. The container image is \`ghcr.io/vouch-protocol/heartbeat\`, and the Kubernetes config that \`vouch onboard\` writes runs three validators for the Regulated tier.`,
+For more safety, run several vitals services under different operators, and have the verifier ask for live passes from more than one. The container image is \`ghcr.io/vouch-protocol/heartbeat\`, and the Kubernetes config that \`vouch onboard\` writes runs three vitals services for the Regulated tier.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'What happens to heartbeats when my agent\'s computer sleeps?',
+        a: `The agent recovers by itself. \`HeartbeatScheduler\` does it for you.
+
+When the computer wakes up, the vitals service answers that the session lapsed. The scheduler starts a new session that follows the old one, and the next heartbeat opens it and gets a live pass.
+
+This works the same with one vitals service and with a quorum.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'My heartbeat is refused with audience_missing. What do I do?',
+        a: `Name the vitals service in the heartbeat. Most vitals services take only heartbeats that name them, so a copy meant for one vitals service gets nothing from another.
+
+\`GET /healthz\` on the vitals service shows its DID, and the refusal from \`vouch vitals\` lists the names to use. Put them in \`audience\`:
+
+\`\`\`python
+session = HeartbeatSession(subject_did=agent.did, signer=agent.signer, audience="did:web:vitals.example.com")
+\`\`\`
+
+For a quorum, set \`audience\` to the list of its members.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
@@ -1050,9 +1610,11 @@ OpenTelemetry tracing is optional. The sidecar sends traces to the collector you
 - In Python, install the \`tracing\` extra and call \`vouch.telemetry.enable()\`.
 - In TypeScript, call \`enableTelemetry(tracer)\` with your own tracer.
 
-Then a refused call shows up in the same trace as the request, with the sign, verify and guard steps and a fixed reason for the refusal.
+Then a refused call shows up in the same trace as the request, as one guard step with a fixed reason for the refusal (and the sign step, when the caller traces too).
 
 Traces often go to shared systems that keep them for a long time. So a span leaves out the call's arguments, keys and proof values. It also leaves out who a refused credential claimed to be, because before verification that's only a claim.
+
+On a refused call, the trace shows no text the caller chose: the action is \`<action>\`, and the credential and session ids stay off. The guard's log line shows a short digest of the tool name and the resource, such as \`sha256:c9f8123bd2726fc2\` for \`read_file\`, so you can still match tries and search for one tool.
 
 Want to see refusals from partners you know? Name their DIDs with \`record_refused_issuers\` (\`recordRefusedIssuers\` in TypeScript). Only those exact DIDs are recorded.`,
         helpLinks: [{ label: 'OpenTelemetry traces', href: '/help/#opentelemetry' }],
@@ -1061,21 +1623,21 @@ Want to see refusals from partners you know? Name their DIDs with \`record_refus
         q: 'Does Vouch Protocol work with SPIFFE and SPIRE?',
         a: `Yes. If SPIFFE already gives each of your workloads an identity, the SPIFFE bridge ties an agent to the workload it runs as. A credential copied off the agent's machine is then no use anywhere else.
 
-1. The agent signs a small binding: "I am this agent, and I run as this SPIFFE ID". The SDK checks the agent's current SVID (its SPIFFE identity document) before it signs.
+1. The agent signs a small binding: "I am this agent, and I run as this SPIFFE ID". \`vouch bind alice.pem\` does it from the command line. In code, the SDK checks the agent's current SVID (its SPIFFE identity document) before it signs.
 2. A server hands its guard the bindings it accepts, and passes the SPIFFE ID of each mutual TLS caller.
 3. A credential that arrives from any other workload is refused.
 
 It's in Python (the \`spiffe\` extra), in TypeScript and in the Go sidecar, and it's off unless you turn it on.
 
-The HTTP guard adapters can also read the caller's SPIFFE ID from the client certificate of the TLS connection, so you don't pass it by hand. They check that it chains to the trust bundle of the domain it names, and they never read it from a header.`,
+The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the client certificate of the TLS connection, so you don't pass it by hand. They check that it chains to the trust bundle of the domain it names, and they never read it from a header.`,
         helpLinks: [{ label: 'The SPIFFE bridge', href: '/help/#spiffe-bridge' }],
       },
       {
         q: 'How does a guard learn who the mTLS caller is?',
         a: `It can read it straight from the TLS connection, so you don't pass the caller's SPIFFE ID by hand. Turn it on, and give it the trust bundle of each trust domain you accept.
 
-- In Python, that's a \`PeerCertificate\` on the route guard.
-- In TypeScript, it's the \`peerCertificate\` option on \`checkRequest\`.
+- In Python, that's a \`PeerCertificate\`, given as \`peer_certificate=\` to your MCP server or your route guard. An MCP server also needs the name your callers use, \`hostname="tools.example.org"\`. On uvicorn, add \`--http vouch.integrations.uvicorn_tls:HTTPProtocol\` to the command that starts it.
+- In TypeScript, it's the \`peerCertificate\` option on \`checkRequest\`, and on \`McpServer\` and \`guardServer\` from \`@vouch-protocol-official/mcp-guard\`, for servers on \`@modelcontextprotocol/sdk\` 1.x. There each request comes with its TLS connection.
 - In Go, it's \`spiffe.NewPeerReader\`.
 
 Each one feeds the SPIFFE bridge.
@@ -1109,6 +1671,40 @@ The [threat model](https://github.com/vouch-protocol/vouch/blob/main/docs/THREAT
 
 A Vouch Protocol credential is a standard Verifiable Credential with one addition: an \`intent\` object that names the action, target and resource.`,
       },
+      {
+        q: 'How do I sign under a grant through the sidecar, or ask a person first?',
+        a: `Send the grant as \`parentCredential\`, or start the sidecar with \`VOUCH_GRANT\`. It checks every request against the grant. With \`signing.consent\` set to \`always\`, it asks the person at the machine each time. With \`first-use\`, it asks once for each caller, until the sidecar stops. A browser page can call it only when its origin is in \`network.allowedOrigins\` and it sends the sidecar's token.`,
+        helpLinks: [{ label: 'Deploying the sidecar', href: '/help/#sidecar-deployment' }],
+      },
+      {
+        q: 'Can several vitals services have to agree before a session is renewed?',
+        a: `Yes. That is a quorum, such as two of three. Each vitals service that agrees signs the live pass with its own key, and the verifier counts only the ones whose own proof checks out.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'Does my verifier insist on a post-quantum proof when I give it the key?',
+        a: `Yes. When you pin a post-quantum key in the policy, or your own key lookup returns one, that signer's post-quantum proof is required.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Can the signing key stay in a cloud key service or hardware key?',
+        a: `Yes. You give Vouch Protocol the public key and a function that signs. The private key never enters your program. Every credential is checked against your public key before you get it.
+
+In Python it is \`AgentIdentity.from_backend(did, public_key, sign)\`, and \`Signer.from_backend\` for a bare signer. TypeScript has \`Signer.fromBackend\`, Go \`signer.NewBackend\`, Rust \`sdk::AgentIdentity::from_backend\`, C++ \`vouch::AgentIdentity::from_backend\`, .NET \`AgentIdentity.FromBackend\`, Java and Swift \`AgentIdentity.fromBackend\`.
+
+An identity like this can sign and delegate. It cannot sign post-quantum or save itself, because the key is not there. New in the next release: \`AgentIdentity.from_backend\` in Python and the Rust, C++, .NET, Java and Swift names.`,
+        helpLinks: [{ label: 'Open a saved identity', href: '/help/#open-saved-identity' }],
+      },
+      {
+        q: 'Do spending totals survive a restart?',
+        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows use \`MemoryLimitStore\` or a store of your own. This is in Python. New in the next release.`,
+        helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
+      },
+      {
+        q: 'If my governor restarts, do cancels still hold?',
+        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`publish_to(tools, vitals)\`, from \`vouch.profiles.governor.authority\`, makes the publish function for you. This is in Python. New in the next release.`,
+        helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
+      },
     ],
   },
 
@@ -1129,7 +1725,160 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 3. **Outside the validity window**: the credential expired, or isn't valid yet.
 4. **Already used**: the verifier accepted this credential before. Sign a fresh one per call.
 5. **Revoked, or status unavailable**: the status bit is set, or the status list couldn't be fetched and checked.
-6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. \`vouch trust <DID>\` saves a root for the command line.`,
+6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. If you are the caller, get a chain that starts with someone the server trusts. If you own the server, you decide on purpose whether to trust that start.`,
+      },
+      {
+        q: 'My policy path goes through a link. Which file is read?',
+        a: `The one your system would read. Say \`current\` is a link to \`/srv/app/release\`. Then \`current/../vouch-policy.json\` is \`/srv/app/vouch-policy.json\`.
+
+The same goes for your revoked list, your identity folder (\`VOUCH_DIR\`) and a grant (\`VOUCH_GRANT\`). If your policy names a list this way, run \`vouch revoke\` to see that it shows the list you mean.`,
+        helpLinks: [{ label: 'Paths through a link', href: '/help/#linked-paths' }],
+      },
+      {
+        q: 'My guard prints refused calls, but nothing when a call is allowed. Is it working?',
+        a: `Yes. Allowed calls are logged at INFO, and Python shows only warnings until a program sets up logging. So in a Python program that sets up no logging at all, a guarded function prints its first allowed call once, with how to see the rest. (A FastMCP server sets up INFO logging itself, so its allowed lines show already.) To see every allowed call, add one line at the start of your program:
+
+\`\`\`python
+import logging
+logging.basicConfig(level=logging.INFO)
+\`\`\`
+
+A program that adds a log handler or sets a log level decides for itself what it shows.`,
+      },
+      {
+        q: 'It says "Delegation violates resource-narrowing rule". What do I do?',
+        a: `Your agent holds a grant, and the call asks for something outside it. The rest of the message says it in plain words and names both. For example, \`You asked to sign for 'payroll/q3', and the grant you sign under covers only 'reports'\`. Sign for something inside the grant, such as \`reports/q3\`. Or ask whoever gave you the grant for a wider one.
+
+A call that asks for another action than the grant gives starts with \`Delegation violates the non-expansion rule\`, and then says \`This asks for more than the grant you sign under allows, on 'action'\`. The code for both is \`scope_exceeds_parent\`.`,
+      },
+      {
+        q: 'Which policy file do the MCP signer and the sidecar read?',
+        a: `Both read the file \`--policy\` names, else the one \`VOUCH_POLICY\` names. After that they differ:
+
+- **The MCP signer** reads your own policy, \`~/.vouch/policy.json\`. It never reads a \`vouch-policy.json\` only because it sits in the folder it starts in, because an editor can start it in someone else's project.
+- **The sidecar** reads \`vouch-policy.json\` in the folder it starts in.
+
+Each one prints, at start, the file it read and how it found it. To have both read one file, name it with \`VOUCH_POLICY\`.`,
+      },
+      {
+        q: 'The sidecar answers 415. What is wrong?',
+        a: `The request did not say its body is JSON. Add the header \`Content-Type: application/json\`:
+
+\`\`\`bash
+curl -H 'Content-Type: application/json' -d '{"intent": {"action": "read", "target": "files", "resource": "reports/q3"}}' http://127.0.0.1:8877/sign
+\`\`\`
+
+The sidecar asks for that header so a web page cannot post a form to it. The answer's lines after the reason show this same example.`,
+      },
+      {
+        q: 'What does the help field on a refusal mean?',
+        a: `When something is refused, the answer can carry a short \`help\` sentence. It tells you what to do next, in plain words. For example, a guard that got no credential says: "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."
+
+The \`reason\` and \`detail\` are the same as before, so anything that matches on them keeps working. The help is extra. It is a \`help\` key in the JSON, a \`.help\` attribute in code, a \`Vouch-Help\` header from the sidecars, and a \`What to do:\` line at the command line. A refusal with no help line simply has none.`,
+        helpLinks: [{ label: 'Reading a refusal', href: '/help/#reading-a-refusal' }],
+      },
+      {
+        q: 'How does my program tell one refusal from another?',
+        a: `Match on the \`code\`. When a chain of grants is the problem, or a credential was already used, the refusal has one fixed word for it. The word is spelled the same in every language.
+
+For example, a server gets the same credential twice. The second answer is:
+
+\`\`\`json
+{"error": "refused", "reason": "credential already used", "tool": "read_customer", "code": "nonce_replay", "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it."}
+\`\`\`
+
+Your program sees \`nonce_replay\`. It checks whether the first call ran, and signs a new credential if it still has to.
+
+When there is no \`code\`, match on the \`reason\`. That is fixed text too. The answer a server sends back may leave the code out. The server's own log has it.`,
+        helpLinks: [{ label: 'The list of codes', href: '/help/#refusal-codes' }],
+      },
+      {
+        q: 'Can I sign a very large number, such as an amount in wei?',
+        a: `Yes. Write it as text:
+
+\`\`\`python
+intent = {"action": "pay", "target": "wallet", "resource": "pay/bob", "wei": "100000000000000000001"}
+\`\`\`
+
+A plain whole number works up to 18446744073709551615, and down to -9223372036854775808. Many programs round a bigger one while they read it. So signing refuses it, in every language, and tells you which number it is. A credential, an audit trail entry and any other signed record follow the same rule.
+
+Written as text, the number stays exactly as you wrote it.`,
+        helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
+      },
+      {
+        q: 'Vouch Protocol says my key file can be read by other users. What do I do?',
+        a: `On Linux and macOS, a private key file must be readable only by its owner. If anyone else can read or change it, it is refused, in Python, TypeScript and Go alike.
+
+Fix it with one command:
+
+\`\`\`bash
+chmod 600 path/to/key.json
+\`\`\`
+
+On Kubernetes, a key from a Secret belongs to root. That is fine, as long as only your pod's group can read it. Two lines do that:
+
+\`\`\`yaml
+spec:
+    securityContext:
+        fsGroup: 65532        # your pod's group
+    volumes:
+        - name: vouch-key
+          secret:
+              secretName: vouch-agent-key
+              defaultMode: 0440   # root and that group, nobody else
+\`\`\`
+
+Does the same pod keep other key files on a disk of its own? Then add \`fsGroupChangePolicy: OnRootMismatch\` under \`fsGroup\`, so that Kubernetes leaves those files private. The first start still opens them once. After it, run \`chmod 600\` on those files. Leave the top folder of that disk as it is, or Kubernetes opens them again at the next start.
+
+Windows is not affected.`,
+      },
+      {
+        q: 'Calls are refused with "the replay store could not answer" after the clock changed. Why?',
+        a: `A guard remembers each credential it accepted, so nobody can use one twice. It keeps each one for two more minutes after the credential ends, then lets it go.
+
+Say the server's clock jumped an hour ahead, and was then set back. The guard has let go of credentials that, by the clock it now reads, are still good. It can't tell whether one of them was used before. So it refuses calls, and says why.
+
+This stops on its own once the clock passes the end of every credential it let go. Setting a clock back by two minutes or less changes nothing, unless the store is full.
+
+To avoid it, keep the clock in step with NTP. With several servers, the Python guard can share a Redis store (\`"network": {"replayStore": "redis://..."}\`). It keeps each credential until a minute after it ends. Keep the clocks of the guards and of the Redis server within a minute of each other (NTP). In TypeScript and Go, pass a shared store in code.`,
+        helpLinks: [{ label: 'Each credential works once', href: '/help/#replay-memory' }],
+      },
+      {
+        q: 'Can VOUCH_DIR start with ~?',
+        a: `Yes. \`VOUCH_DIR=~/vouch\` is the folder \`vouch\` in your home folder, in Python, TypeScript and Go.
+
+\`VOUCH_DIR=~name/vouch\` is the folder \`vouch\` in the home folder of the user \`name\`, in Python and Go. The TypeScript SDK can look up only the user it runs as. So for another user it asks you to give the full path, such as \`VOUCH_DIR=/home/name/vouch\`.
+
+The same goes for \`VOUCH_KEY\`, \`VOUCH_GRANT\` and a file of SPIFFE bindings.`,
+      },
+      {
+        q: 'My call is refused with "credential not readable". What is wrong?',
+        a: `Your client did send a credential, and it was damaged on the way. The detail says how:
+
+- \`not valid JSON\`: a character was lost or changed, often because the text was cut short or retyped.
+- \`nested too deeply\` or \`credential too large\`: something other than a credential was sent.
+
+Send the signed object exactly as you got it. New spacing is fine, a changed character is not.
+
+\`no credential\` is different: nothing was sent, so look at where the client puts it.`,
+        helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'Signing stops with "the parent grant\'s signature does not verify". Why?',
+        a: `The grant you are signing under was changed after it was signed, or someone else signed it. A server would refuse it, so your signer tells you first.
+
+Ask the person who gave you the grant for a fresh copy. \`vouch verify grant.json\` checks one before you use it.`,
+        helpLinks: [{ label: 'Delegation chains', href: '/help/#delegation-chains' }],
+      },
+      {
+        q: 'A grant worked before I upgraded to 4.4 and is refused now. Why?',
+        a: `Look at the guard's log line. It ends with the cause:
+
+- \`[a proof whose key is not known]\`: the grant or the status list carries a post-quantum proof, and its issuer doesn't publish that key. Sign it again with Ed25519 alone: \`sign\` for a grant, \`sign_status_list(lst)\` for a list.
+- \`[a post-quantum proof is missing]\`: its issuer publishes a post-quantum key. Sign it with that key too: \`sign_post_quantum\` for a grant (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`), \`sign_status_list(lst, post_quantum=True)\` for a list.
+
+Earlier versions skipped a proof they couldn't check. From 4.4 on, every proof on a grant counts. Grants made by \`vouch delegate\` carry one Ed25519 proof, so they work as they are.`,
+        helpLinks: [{ label: 'Delegation chains', href: '/help/#delegation-chains' }],
       },
       {
         q: 'vouch.verify refuses my did:key credential. Why?',
@@ -1137,7 +1886,7 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 
 A did:key carries its own key, so anyone can make one in a second. A verifier given no key source no longer trusts a did:key just because its signature checks out. It refuses with "the issuer is a did:key that was not pinned or listed".
 
-So say which issuer you trust. List it, \`vouch.verify(credential, trusted_roots=[issuer_did])\`, or pass its key (\`public_key=\`). A policy that names the issuer works too.
+So say which issuer you trust. List it, \`vouch.verify(credential, trusted_root=[issuer_did])\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`), or pass its key (\`public_key=\`). A policy that names the issuer works too.
 
 On the command line, \`vouch verify\` accepts your own saved identities, and takes \`--trust <DID>\` or \`--key\` for any other.`,
         helpLinks: [{ label: 'Verifying a credential', href: '/help/#quickstart-python' }],
@@ -1178,6 +1927,32 @@ Run it with \`--verbose\` to see the startup details.`,
         a: `- [GitHub issues](https://github.com/vouch-protocol/vouch/issues) for questions about the specification or the code
 - [Discord](https://discord.gg/mMqx5cG9Y) for quick questions and community chat`,
       },
+      {
+        q: 'A credential that used to work is refused now. What must it hold?',
+        a: `It needs the Vouch Protocol context, a DID in \`credentialSubject.id\`, \`intent.action\`, \`intent.target\` and \`proof.created\`. In a chain of grants, every link must be complete, and nobody may appear twice (\`delegation_cycle\`). Every call Vouch Protocol signs today already has all of this, so signing again usually fixes it.`,
+        helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
+      },
+      {
+        q: 'A request says it did not verify. How do I know which check failed?',
+        a: `Read the \`help\` line. It says which check failed in plain words. For example: "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-05-01T12:04:00Z."
+
+A time is shown only when the signature checks out, because otherwise the time could have been changed too. In code, the signed time is \`window_time\` in Python, \`windowTime\` in TypeScript and \`WindowTime\` in Go. Python, TypeScript and Go say the same words. New in the next release.`,
+        helpLinks: [{ label: 'Why was a call refused', href: '/help/#why-refused' }],
+      },
+      {
+        q: 'The server refused my call. Does the tool even exist?',
+        a: `If you can see the tool in the server's tool list, the help says so: "This tool exists, but the server's policy does not allow this identity to use it on this target." So the fix is in the server's policy. Ask its owner.
+
+A tool that the list does not show you gets the same answer as a tool that does not exist. Call through a connected MCP client to get the clearer help. A call your own code makes straight to the server object gets the older words. New in the next release.`,
+        helpLinks: [{ label: 'Why was a call refused', href: '/help/#why-refused' }],
+      },
+      {
+        q: 'Why is my agent card refused because of an address?',
+        a: `Every address in the card must belong to the signer, written as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`. An address on another host is refused unless your policy lists the signer. \`sign_agent_card\` tells you which member to change before it signs.
+
+For your own computer, \`http://localhost:4000\` is fine when your policy lists the signer. New in the next release.`,
+        helpLinks: [{ label: 'Guards in every language', href: '/help/#guards-every-language' }],
+      },
     ],
   },
 
@@ -1188,25 +1963,60 @@ Run it with \`--verbose\` to see the startup details.`,
     id: 'tools',
     aliases: ['ai-assistants', 'community', 'conformance', 'using-this-site'],
     audience: 'Tools and community',
-    title: 'Assistants, conformance, contributing and this site',
+    title: 'AI assistants, conformance, contributing and this site',
     items: [
       {
         q: 'Which AI assistants already know Vouch Protocol?',
         a: `Four. They're built from one knowledge base, so their answers agree:
 
-- **Claude skill** for Claude Code: \`/plugin marketplace add vouch-protocol/vouch\`, then \`/plugin install vouch-protocol@vouch\`.
+- **Claude skill** for Claude Code: \`/plugin marketplace add vouch-protocol/vouch\`, then \`/plugin install vouch-protocol@vouch\`. Codex reads the same skill: copy its folder to \`~/.agents/skills\`.
 - **OpenAI custom GPT**: paste the files from \`openai-gpt/\` into ChatGPT's GPT builder.
 - **Gemini Gem**: paste the files from \`gemini-gem/\` into a new Gem.
-- **The Vouch Assistant** on this site. It signs real credentials as it works. Its DID is \`did:web:agent.vouch-protocol.com\`, so you can check what it signs with \`vouch.verify(credential)\`.
+- **The Vouch Protocol AI Assistant** on this site. It signs real credentials as it works. Its DID is \`did:web:agent.vouch-protocol.com\`, so you can check what it signs with \`vouch.verify(credential)\`.
 
-For other coding assistants, [llms.txt](https://vouch-protocol.org/llms.txt) is a plain-text map of the protocol.`,
+For other AI assistants, [llms.txt](https://vouch-protocol.org/llms.txt) is a plain-text map of the protocol.`,
         helpLinks: [{ label: 'AI assistants', href: '/help/#assistants' }],
       },
       {
-        q: 'Can prompt injection make the Vouch Assistant sign something bad?',
+        q: 'Can I use Vouch Protocol in Codex?',
+        a: `Yes. Set it up once:
+
+\`\`\`bash
+pip install "vouch-protocol[mcp-signer]"
+vouch init -y
+vouch policy init --signer --action read
+\`\`\`
+
+The last command prints one line that starts with \`codex mcp add\`. Copy it and run it. Codex can now sign its actions, and it can sign only what you allowed, here \`read\`.
+
+It prints the line for Claude Code too.`,
+        helpLinks: [{ label: 'Let Codex or Claude Code sign', href: '/help/#mcp-signer-install' }],
+      },
+      {
+        q: 'How do I connect Codex or Claude Code to a protected MCP server?',
+        a: `With one command. It works with any protected MCP server, such as one for your files or GitHub. Put the grant you were given in front:
+
+\`\`\`bash
+VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
+\`\`\`
+
+It shows what it will sign for you, and prints one line for Codex and one for Claude Code. Copy yours and run it.
+
+From then on, every tool call is signed on its way out. Your AI assistant sees ordinary tools and never touches a credential. A call that your grant doesn't cover isn't sent, and the AI assistant is told why.`,
+        helpLinks: [{ label: 'Connect an AI assistant', href: '/help/#connect-an-assistant' }],
+      },
+      {
+        q: 'Can a protected MCP server make my AI assistant sign something else?',
+        a: `No. Say the server is one for your files or GitHub. When you run \`vouch connect\`, you see what each tool's calls will be signed for, and that is saved. If the server changes its mind later, your calls are still signed for what you saw. That includes what it fills in when a call leaves something out, such as an amount. Run \`vouch connect\` with the saved name again to see what changed and take it over.
+
+The server also can't choose its own name. That comes from your grant or from you. So a call signed for one server is no use at another.`,
+        helpLinks: [{ label: 'Connect an AI assistant', href: '/help/#connect-an-assistant' }],
+      },
+      {
+        q: 'Can prompt injection make the Vouch Protocol AI Assistant sign something bad?',
         a: `Not beyond what its policy allows. Its language model can be tricked like any other. But the signing key lives in a sidecar the model can't reach, and the sidecar signs only what its policy allows.
 
-So a tricked assistant can say odd things in chat, and it still can't mint a credential its policy forbids.`,
+So a tricked AI assistant can say odd things in chat, and it still can't mint a credential its policy forbids.`,
       },
       {
         q: 'How do I test my own implementation?',
@@ -1221,7 +2031,7 @@ It grades three levels and prints each check and the highest level you pass:
 
 - **L1** covers credentials: canonical JSON, signing and checking, validity windows and replay.
 - **L2** adds revocation, delegation, the sidecar and audit trails.
-- **L3** adds the post-quantum proof set, heartbeats and a validator quorum.`,
+- **L3** adds the post-quantum proof set, heartbeats and a vitals service quorum.`,
         helpLinks: [{ label: 'Testing conformance', href: '/help/#test-your-implementation' }],
       },
       {
@@ -1260,10 +2070,15 @@ The badge is a real signed credential, so anyone can check it. New to the projec
         q: 'Any tips for using this site?',
         a: `- The sun or moon icon at the top switches between light and dark. The site remembers your choice.
 - Every code block has a copy button in its top-right corner.
-- "Ask the assistant" in the top menu, or the tab at the bottom-right, opens the Vouch Assistant.
+- "Ask the AI Assistant" in the top menu, or the tab at the bottom-right, opens the Vouch Protocol AI Assistant.
 - On a long page, an arrow button at the bottom-left takes you back to the top.
 
-If the assistant gets something wrong, please [open an issue](https://github.com/vouch-protocol/vouch/issues) with the question and the answer. The code on GitHub is always the final word.`,
+If the AI assistant gets something wrong, please [open an issue](https://github.com/vouch-protocol/vouch/issues) with the question and the answer. The code on GitHub is always the final word.`,
+      },
+      {
+        q: 'Does Vouch Protocol work with the Antigravity CLI?',
+        a: `Yes. Install the \`gemini-extension\` folder as a plugin: \`agy plugin install <path to gemini-extension>\`, then \`agy plugin enable vouch\`.`,
+        helpLinks: [{ label: 'AI assistants', href: '/help/#assistants' }],
       },
     ],
   },

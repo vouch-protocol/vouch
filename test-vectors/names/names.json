@@ -1,0 +1,489 @@
+{
+  "description": "One name for one thing in every Vouch Protocol SDK. `linked` has one entry for each shared name. Under each language it lists where that name is: `name` is the spelling, `kind` says what it is, `of` is the call, class or options type that carries it, and `old` is the earlier spelling. The earlier spelling keeps working and gives the same answer. `already: true` marks a name the language had before. `apart` lists names that look alike and do different things, so each keeps its own name. `notAdded` lists names that are left out on purpose.",
+  "version": "1.0",
+  "languages": {
+    "python": "vouch/ (the `of` of an entry is a dotted import path)",
+    "typescript": "packages/sdk-ts/src/",
+    "go": "go-sidecar/signer/",
+    "rust": "core/vouch-core/src/",
+    "dotnet": "sdks/dotnet/VouchCore/",
+    "java": "sdks/jvm/src/main/java/com/vouchprotocol/core/",
+    "cpp": "sdks/cpp/include/vouch.hpp",
+    "swift": "sdks/swift/Sources/VouchCore/"
+  },
+  "kinds": {
+    "option": "a named option: a keyword of the call `of`, or a field or setter of the options type `of`",
+    "call": "a function, or a method of the class `of`",
+    "type": "a class, struct, interface, error or type alias",
+    "field": "a field of the result type `of`",
+    "constant": "a constant"
+  },
+  "bothGiven": {
+    "trustedRoot": "name the trusted root once, as trusted_root or trusted_roots, not both",
+    "other": "give this once, as <new> or <old>, not both",
+    "spelling": "Each language writes the two names in its own spelling, for example trustedRoot and trustedRoots.",
+    "given": "Given means not None in Python, not undefined in TypeScript and not nil in Go. An empty list counts as given and trusts nobody.",
+    "python": "TypeError",
+    "typescript": "TypeError (async calls reject)",
+    "go": "VerifyWith returns the text as its error. The fleet check and the identity chain check answer OK false with the text as Reason.",
+    "dotnet, java, cpp, swift": "The two spellings are on different overloads, so both cannot be given.",
+    "identityChain": "The identity chain check takes trustedRoot (the one root you trust) and the key map together. They are two different things, so giving both is accepted there."
+  },
+  "signatures": {
+    "E": "Ed25519",
+    "M": "ML-DSA-44",
+    "S": "SLH-DSA",
+    "one": "one signature (Ed25519)",
+    "two": "two signatures (Ed25519 and ML-DSA-44)",
+    "proofSet": "a proof set: Ed25519 with ML-DSA-44, SLH-DSA, or both"
+  },
+  "linked": [
+    {
+      "row": 1,
+      "concept": "Who you trust to start a chain, in verify",
+      "shared": "trustedRoot",
+      "takes": "one DID, a list of DIDs, or a map from DID to key",
+      "default": "nobody, so a credential with a chain is refused",
+      "emptyList": "trusts nobody",
+      "python": [
+        {"name": "trusted_root", "kind": "option", "of": "vouch.verifier.Verifier", "old": "trusted_roots"},
+        {"name": "trusted_root", "kind": "option", "of": "vouch.verifier.Verifier.verify", "old": "trusted_roots"},
+        {"name": "trusted_root", "kind": "option", "of": "vouch.verifier.Verifier.check_vouch_credential", "old": "trusted_roots"},
+        {"name": "trusted_root", "kind": "option", "of": "vouch.verifier.verify", "old": "trusted_roots"},
+        {"name": "trusted_root", "kind": "option", "of": "vouch.verifier.verify_delegation_chain", "old": "trusted_roots"},
+        {"name": "trusted_root", "kind": "option", "of": "vouch.agent.AgentIdentity.verify", "old": "trusted_roots"},
+        {"name": "trusted_root", "kind": "option", "of": "vouch.credential.Credential.verify", "old": "trusted_roots"},
+        {"name": "trusted_root", "kind": "option", "of": "vouch.integrations.mlflow.verify_model", "old": "trusted_roots"},
+        {"name": "trusted_root", "kind": "option", "of": "vouch.integrations.safetensors.verify_safetensors", "old": "trusted_roots"},
+        {"name": "add_trusted_root", "kind": "call", "of": "vouch.verifier.Verifier", "already": true}
+      ],
+      "typescript": [
+        {"name": "TrustedRoot", "kind": "type"},
+        {"name": "trustedRoot", "kind": "option", "of": "VerifyOptions", "old": "trustedRoots"},
+        {"name": "trustedRoot", "kind": "option", "of": "VerifierConfig", "old": "trustedRoots"}
+      ],
+      "go": [
+        {"name": "WithTrustedRoot", "kind": "call", "old": "WithTrustedRoots"}
+      ],
+      "dotnet": [
+        {"name": "TrustedRoot", "kind": "type"},
+        {"name": "TrustedRoot", "kind": "option", "of": "VerifyOptions"}
+      ],
+      "java": [
+        {"name": "trustedRoot", "kind": "option", "of": "VerifyOptions"}
+      ],
+      "cpp": [
+        {"name": "trusted_root", "kind": "option", "of": "vouch::VerifyOptions"}
+      ],
+      "swift": [
+        {"name": "trustedRoot", "kind": "option", "of": "Vouch.verifyWithKeys", "old": "trustedRoots"},
+        {"name": "trustedRoot", "kind": "option", "of": "Vouch.verify", "old": "trustedRoots"}
+      ]
+    },
+    {
+      "row": 2,
+      "concept": "Who may issue the first credential, in the fleet check",
+      "shared": "trustedRoot",
+      "takes": "a map from DID to key; where the language can find a key from the DID, also one DID or a list",
+      "default": "nobody, so nothing passes",
+      "emptyList": "trusts nobody",
+      "python": [
+        {"name": "trusted_root", "kind": "option", "of": "vouch.identity.fleet.verify_delegated_chain", "old": "trusted_roots"}
+      ],
+      "typescript": [
+        {"name": "trustedRoot", "kind": "option", "of": "VerifyDelegatedChainOptions", "old": "trustedRoots"}
+      ],
+      "go": [
+        {"name": "TrustedRoot", "kind": "option", "of": "VerifyDelegatedChainOptions", "old": "TrustedRoots"}
+      ],
+      "dotnet": [
+        {"name": "VerifyDelegatedChainOptions", "kind": "type"},
+        {"name": "TrustedRoot", "kind": "option", "of": "VerifyDelegatedChainOptions"},
+        {"name": "VerifyDelegatedChain", "kind": "call", "of": "VouchFleet"}
+      ],
+      "swift": [
+        {"name": "trustedRoot", "kind": "option", "of": "VouchFleet.verifyDelegatedChain", "old": "trustedRoots"}
+      ],
+      "note": "Java and C++ pass this by position, so their calls do not change."
+    },
+    {
+      "row": 3,
+      "concept": "Keys you already hold, in the identity chain check",
+      "shared": "pinnedKeys",
+      "takes": "a map from DID to key",
+      "default": "none",
+      "python": [
+        {"name": "pinned_keys", "kind": "option", "of": "vouch.identity.root_of_trust.verify_identity_chain", "old": "trusted_roots"},
+        {"name": "pinned_keys", "kind": "option", "of": "vouch.identity.root_of_trust.verify_bundle", "old": "trusted_roots"},
+        {"name": "trusted_root", "kind": "option", "of": "vouch.identity.root_of_trust.verify_identity_chain", "already": true}
+      ],
+      "typescript": [
+        {"name": "pinnedKeys", "kind": "option", "of": "VerifyIdentityChainOptions", "old": "trustedRoots"},
+        {"name": "trustedRoot", "kind": "option", "of": "VerifyIdentityChainOptions", "already": true}
+      ],
+      "go": [
+        {"name": "PinnedKeys", "kind": "option", "of": "VerifyIdentityChainOptions", "old": "TrustedRoots"},
+        {"name": "TrustedRoot", "kind": "option", "of": "VerifyIdentityChainOptions", "already": true}
+      ],
+      "note": "trustedRoot here is the one root you trust. It may be given together with the key map under either name. Giving the key map under both names is refused."
+    },
+    {
+      "row": 4,
+      "concept": "Build the credential that says who an agent is",
+      "shared": "buildAgentIdentityCredential",
+      "signatures": "one signature (Ed25519)",
+      "python": [
+        {"name": "build_agent_identity_credential", "kind": "call", "of": "vouch.identity.root_of_trust", "old": "build_agent_identity"}
+      ],
+      "typescript": [
+        {"name": "buildAgentIdentityCredential", "kind": "call", "old": "buildAgentIdentity"},
+        {"name": "BuildAgentIdentityCredentialOptions", "kind": "type", "old": "BuildAgentIdentityOptions"}
+      ],
+      "go": [
+        {"name": "BuildAgentIdentityCredential", "kind": "call", "old": "BuildAgentIdentity"},
+        {"name": "BuildAgentIdentityCredentialOptions", "kind": "type", "old": "AgentIdentityOptions"}
+      ],
+      "rust": [
+        {"name": "build_agent_identity_credential", "kind": "call", "of": "vouch_core::root_of_trust", "old": "build_agent_identity"}
+      ]
+    },
+    {
+      "row": 5,
+      "concept": "What verify tells you about an accepted credential",
+      "shared": "CredentialPassport",
+      "python": [
+        {"name": "CredentialPassport", "kind": "type", "of": "vouch"},
+        {"name": "CredentialPassport", "kind": "type", "of": "vouch.verifier", "already": true}
+      ],
+      "typescript": [
+        {"name": "CredentialPassport", "kind": "type", "already": true}
+      ],
+      "go": [
+        {"name": "CredentialPassport", "kind": "type", "already": true}
+      ]
+    },
+    {
+      "row": 6,
+      "concept": "Sign an intent with post-quantum signatures too",
+      "shared": "signPostQuantum",
+      "signatures": "a proof set: Ed25519 with ML-DSA-44, and SLH-DSA too when the signer holds that key; the suites option can pick Ed25519 with SLH-DSA",
+      "python": [
+        {"name": "sign_post_quantum", "kind": "call", "of": "vouch.signer.Signer", "old": "sign_hybrid"}
+      ],
+      "typescript": [
+        {"name": "signPostQuantum", "kind": "call", "of": "Signer", "old": "signHybrid"}
+      ],
+      "go": [
+        {"name": "SignPostQuantum", "kind": "call", "of": "Signer", "old": "SignHybrid"}
+      ]
+    },
+    {
+      "row": 7,
+      "concept": "Add those signatures to a finished credential",
+      "shared": "attachProofSet",
+      "signatures": "the same as signPostQuantum",
+      "python": [
+        {"name": "attach_proof_set", "kind": "call", "of": "vouch.signer.Signer", "old": "attach_hybrid_proof"}
+      ],
+      "typescript": [
+        {"name": "attachProofSet", "kind": "call", "of": "Signer", "old": "attachProofHybrid"}
+      ],
+      "go": [
+        {"name": "AttachProofSet", "kind": "call", "of": "Signer", "already": true}
+      ]
+    },
+    {
+      "row": 8,
+      "concept": "Which post-quantum signatures to make",
+      "shared": "postQuantumSuites",
+      "takes": "mldsa44-jcs-2024, slhdsa128-jcs-2024, or both; an empty list or a repeat is refused",
+      "default": "none given: the choice signPostQuantum makes on its own",
+      "python": [
+        {"name": "post_quantum_suites", "kind": "option", "of": "vouch.signer.Signer.sign_hybrid", "old": "suites"}
+      ],
+      "typescript": [
+        {"name": "postQuantumSuites", "kind": "option", "of": "SignOptions", "already": true}
+      ],
+      "go": [
+        {"name": "PostQuantumSuites", "kind": "option", "of": "SignOptions", "already": true}
+      ]
+    },
+    {
+      "row": 9,
+      "concept": "Ask a helper for post-quantum signatures",
+      "shared": "postQuantum",
+      "takes": "true or false",
+      "default": "false",
+      "python": [
+        {"name": "post_quantum", "kind": "option", "of": "vouch.servers.sidecar.client.SidecarClient.sign", "old": "hybrid"},
+        {"name": "post_quantum", "kind": "option", "of": "vouch.integrations.a2a.sign_agent_card", "old": "hybrid"},
+        {"name": "post_quantum", "kind": "option", "of": "vouch.integrations.mlflow.sign_model", "old": "hybrid"},
+        {"name": "post_quantum", "kind": "option", "of": "vouch.integrations.safetensors.sign_safetensors", "old": "hybrid"},
+        {"name": "post_quantum", "kind": "option", "of": "vouch.autosign.sign_intent", "already": true},
+        {"name": "post_quantum", "kind": "option", "of": "vouch.signer.Signer.sign_status_list", "already": true}
+      ],
+      "typescript": [
+        {"name": "postQuantum", "kind": "option", "of": "SidecarSignOptions", "old": "hybrid"}
+      ],
+      "note": "The earlier switch set to true together with the new one is refused."
+    },
+    {
+      "row": 10,
+      "concept": "Verify with keys you hold",
+      "shared": "verifyWithKeys",
+      "shape": "verifyWithKeys(credential, options)",
+      "options": [
+        {"name": "publicKeyB64", "default": "required", "note": "the issuer's Ed25519 key; Swift `publicKey`, raw bytes"},
+        {"name": "mldsa44PublicKeyB64", "default": "none", "note": "giving it makes the ML-DSA-44 signature required; Swift `mldsa44PublicKey`"},
+        {"name": "slhdsa128PublicKeyB64", "default": "none", "note": "giving it makes the SLH-DSA signature required; Swift `slhdsa128PublicKey`"},
+        {"name": "now", "default": "the current time", "note": "protocol time text"},
+        {"name": "clockSkewSeconds", "default": "30", "note": "0 to 120"},
+        {"name": "trustedRoot", "default": "nobody", "note": "one DID, a list, or a map from DID to key"},
+        {"name": "requirePostQuantum", "default": "false", "note": "for the credential and every grant"}
+      ],
+      "dotnet": [
+        {"name": "VerifyOptions", "kind": "type"},
+        {"name": "VerifyWithKeys", "kind": "call", "of": "Vouch", "old": "VerifyWithKeys, VerifyWithRoots, VerifyWithRootKeys (positional)"},
+        {"name": "PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
+        {"name": "Mldsa44PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
+        {"name": "Slhdsa128PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
+        {"name": "Now", "kind": "option", "of": "VerifyOptions"},
+        {"name": "ClockSkewSeconds", "kind": "option", "of": "VerifyOptions"},
+        {"name": "TrustedRoot", "kind": "option", "of": "VerifyOptions"},
+        {"name": "RequirePostQuantum", "kind": "option", "of": "VerifyOptions"}
+      ],
+      "java": [
+        {"name": "VerifyOptions", "kind": "type"},
+        {"name": "verifyWithKeys", "kind": "call", "of": "Vouch", "old": "verifyWithKeys, verifyWithRoots, verifyWithRootKeys (positional)"},
+        {"name": "publicKeyB64", "kind": "option", "of": "VerifyOptions"},
+        {"name": "mldsa44PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
+        {"name": "slhdsa128PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
+        {"name": "now", "kind": "option", "of": "VerifyOptions"},
+        {"name": "clockSkewSeconds", "kind": "option", "of": "VerifyOptions"},
+        {"name": "trustedRoot", "kind": "option", "of": "VerifyOptions"},
+        {"name": "requirePostQuantum", "kind": "option", "of": "VerifyOptions"}
+      ],
+      "cpp": [
+        {"name": "VerifyOptions", "kind": "type", "of": "vouch"},
+        {"name": "verify_with_keys", "kind": "call", "of": "vouch", "old": "verify_with_keys, verify_with_roots, verify_with_root_keys (positional)"},
+        {"name": "public_key_b64", "kind": "option", "of": "vouch::VerifyOptions"},
+        {"name": "mldsa44_public_key_b64", "kind": "option", "of": "vouch::VerifyOptions"},
+        {"name": "slhdsa128_public_key_b64", "kind": "option", "of": "vouch::VerifyOptions"},
+        {"name": "now", "kind": "option", "of": "vouch::VerifyOptions"},
+        {"name": "clock_skew_seconds", "kind": "option", "of": "vouch::VerifyOptions"},
+        {"name": "trusted_root", "kind": "option", "of": "vouch::VerifyOptions"},
+        {"name": "require_post_quantum", "kind": "option", "of": "vouch::VerifyOptions"}
+      ],
+      "swift": [
+        {"name": "verifyWithKeys", "kind": "call", "of": "Vouch", "already": true},
+        {"name": "publicKey", "kind": "option", "of": "Vouch.verifyWithKeys"},
+        {"name": "mldsa44PublicKey", "kind": "option", "of": "Vouch.verifyWithKeys"},
+        {"name": "slhdsa128PublicKey", "kind": "option", "of": "Vouch.verifyWithKeys"},
+        {"name": "now", "kind": "option", "of": "Vouch.verifyWithKeys"},
+        {"name": "clockSkewSeconds", "kind": "option", "of": "Vouch.verifyWithKeys"},
+        {"name": "trustedRoot", "kind": "option", "of": "Vouch.verifyWithKeys"},
+        {"name": "requirePostQuantum", "kind": "option", "of": "Vouch.verifyWithKeys"}
+      ],
+      "note": "Python, TypeScript and Go do this with verify and a public key option, so they get no new name here."
+    },
+    {
+      "row": 11,
+      "concept": "The grant you sign under",
+      "shared": "parentCredential",
+      "takes": "a grant, or a list of grants with the root first",
+      "default": "the grant VOUCH_GRANT names",
+      "python": [
+        {"name": "parent_credential", "kind": "option", "of": "vouch.autosign.sign_intent", "old": "parent"},
+        {"name": "parent_credential", "kind": "option", "of": "vouch.autosign.signed", "old": "parent"},
+        {"name": "parent_credential", "kind": "option", "of": "vouch.autosign.sign_tools", "old": "parent"},
+        {"name": "parent_credential", "kind": "option", "of": "vouch.autosign.delegate", "old": "parent"},
+        {"name": "parent_credential", "kind": "option", "of": "vouch.signer.Signer.sign", "already": true}
+      ],
+      "typescript": [
+        {"name": "parentCredential", "kind": "option", "of": "AiSdkSignOptions", "old": "parent"},
+        {"name": "parentCredential", "kind": "option", "of": "SignOptions", "already": true}
+      ]
+    },
+    {
+      "row": 12,
+      "concept": "Memory of used credentials",
+      "shared": "ReplayStore",
+      "default": "holds 1,000,000 live entries and refuses when full",
+      "python": [
+        {"name": "MemoryReplayStore", "kind": "type", "of": "vouch.replay", "old": "MemoryNonceTracker"},
+        {"name": "RedisReplayStore", "kind": "type", "of": "vouch.replay", "old": "RedisNonceTracker"},
+        {"name": "ReplayStore", "kind": "type", "of": "vouch.replay", "old": "NonceTrackerInterface"},
+        {"name": "ReplayStoreError", "kind": "type", "of": "vouch.replay", "old": "NonceStoreError"},
+        {"name": "ReplayStoreFullError", "kind": "type", "of": "vouch.replay", "old": "NonceStoreFullError"}
+      ],
+      "typescript": [
+        {"name": "MemoryReplayStore", "kind": "type", "already": true},
+        {"name": "ReplayStore", "kind": "type", "already": true},
+        {"name": "ReplayStoreError", "kind": "type", "already": true}
+      ],
+      "go": [
+        {"name": "MemoryReplayStore", "kind": "type", "already": true},
+        {"name": "ReplayStore", "kind": "type", "already": true}
+      ]
+    },
+    {
+      "row": 13,
+      "concept": "The answer of verify",
+      "shared": "valid, reason",
+      "python": [
+        {"name": "valid", "kind": "field", "of": "vouch.verifier.VerifyOutcome", "already": true},
+        {"name": "reason", "kind": "field", "of": "vouch.verifier.VerifyOutcome", "already": true}
+      ],
+      "typescript": [
+        {"name": "valid", "kind": "field", "of": "CredentialVerificationResult", "old": "isValid"},
+        {"name": "reason", "kind": "field", "of": "CredentialVerificationResult", "old": "error"},
+        {"name": "VerifyOutcome", "kind": "type", "old": "CredentialVerificationResult"}
+      ],
+      "go": [
+        {"name": "Valid", "kind": "field", "of": "VerifyOutcome", "already": true},
+        {"name": "Reason", "kind": "field", "of": "VerifyOutcome", "already": true}
+      ]
+    },
+    {
+      "row": 14,
+      "concept": "How long to wait for the sidecar",
+      "shared": "timeoutSeconds",
+      "takes": "seconds",
+      "default": "10 seconds",
+      "python": [
+        {"name": "timeout_seconds", "kind": "option", "of": "vouch.servers.sidecar.client.SidecarClient", "old": "timeout"}
+      ],
+      "typescript": [
+        {"name": "timeoutSeconds", "kind": "option", "of": "SidecarClientConfig", "old": "timeout"}
+      ],
+      "note": "The earlier `timeout` keeps its own unit: seconds in Python, milliseconds in TypeScript. `timeoutSeconds` is seconds in both."
+    },
+    {
+      "row": 15,
+      "concept": "Make an SLH-DSA key pair",
+      "shared": "generateSlhdsa128",
+      "dotnet": [
+        {"name": "GenerateSlhdsa128", "kind": "call", "of": "Vouch", "old": "Slhdsa128Generate"}
+      ],
+      "java": [
+        {"name": "generateSlhdsa128", "kind": "call", "of": "Vouch", "old": "slhdsa128Generate"}
+      ],
+      "cpp": [
+        {"name": "generate_slhdsa128", "kind": "call", "of": "vouch", "old": "slhdsa128_generate"}
+      ],
+      "swift": [
+        {"name": "generateSlhdsa128", "kind": "call", "of": "Vouch", "already": true}
+      ],
+      "python": [
+        {"name": "generate_slhdsa128_keypair", "kind": "call", "of": "vouch.crypto.data_integrity_hybrid", "already": true}
+      ],
+      "typescript": [
+        {"name": "generateSLHDSA128KeyPair", "kind": "call", "already": true}
+      ],
+      "go": [
+        {"name": "GenerateSLHDSA128KeyPair", "kind": "call", "already": true}
+      ]
+    },
+    {
+      "row": 16,
+      "concept": "Add one signature to a finished credential",
+      "shared": "attachProof",
+      "signatures": "one signature (Ed25519)",
+      "typescript": [
+        {"name": "attachProof", "kind": "call", "of": "Signer", "already": true}
+      ],
+      "go": [
+        {"name": "AttachProof", "kind": "call", "of": "Signer", "already": true}
+      ],
+      "dotnet": [
+        {"name": "AttachProof", "kind": "call", "of": "Vouch", "old": "Sign"}
+      ],
+      "java": [
+        {"name": "attachProof", "kind": "call", "of": "Vouch", "old": "sign"}
+      ],
+      "cpp": [
+        {"name": "attach_proof", "kind": "call", "of": "vouch"}
+      ],
+      "swift": [
+        {"name": "attachProof", "kind": "call", "of": "Vouch", "old": "sign"}
+      ],
+      "note": "Python has no such call: `vouch.crypto.data_integrity.build_proof` returns the proof."
+    },
+    {
+      "row": 17,
+      "concept": "Options of a proof set",
+      "shared": "BuildProofSetOptions",
+      "go": [
+        {"name": "BuildProofSetOptions", "kind": "type", "old": "BuildDualProofOptions"}
+      ],
+      "typescript": [
+        {"name": "BuildProofSetOptions", "kind": "type", "already": true}
+      ]
+    },
+    {
+      "row": 18,
+      "concept": "Error from the core in Swift",
+      "shared": "VouchError",
+      "swift": [
+        {"name": "VouchError", "kind": "type", "old": "CoreError"}
+      ],
+      "cpp": [
+        {"name": "VouchError", "kind": "type", "of": "vouch", "already": true}
+      ]
+    },
+    {
+      "row": 19,
+      "concept": "Version of the TypeScript SDK",
+      "shared": "VERSION",
+      "typescript": [
+        {"name": "VERSION", "kind": "constant", "note": "equal to the version in package.json"}
+      ]
+    }
+  ],
+  "apart": [
+    {"row": 1, "names": ["verify_dual", "verify_proof_set"], "difference": "These keep their current names in every language. No shared name is added for them here."},
+    {"row": 2, "names": ["go AttachHybridProof", "python attach_hybrid_proof", "typescript attachProofHybrid"], "difference": "Go's AttachHybridProof always makes two signatures (Ed25519 and ML-DSA-44), never SLH-DSA. The other two make a proof set, with SLH-DSA too when the signer holds that key. Go's match for them is AttachProofSet."},
+    {"row": 3, "names": ["default_expiry_seconds", "valid_seconds"], "difference": "default_expiry_seconds is set once on an identity (default 300 seconds) and is read only when a credential names no lifetime. valid_seconds is the lifetime of one credential. Both stay."},
+    {"row": 4, "names": ["valid_seconds on other makers"], "difference": "The same meaning with another default: a device grant 1 day, a status list 30 days, a recognized issuer or agent identity 1 year, a root 10 years."},
+    {"row": 5, "names": ["default_expiry_seconds", "the policy's signing.defaultValidity"], "difference": "Both default to 300 seconds. One is set on an identity object. The other is in a policy file, and a signing server uses it when a request names no lifetime."},
+    {"row": 6, "names": ["go ExpirySeconds", "go ValidSeconds"], "difference": "ExpirySeconds is for the earlier token format only."},
+    {"row": 7, "names": ["trustedRoot", "trustedRoots in the identity chain check"], "difference": "The one root you trust, and the keys you hold. Both may be given together."},
+    {"row": 8, "names": ["agent.trust(did, key) in C++, .NET, Java, Swift", "add_trusted_root in python, typescript"], "difference": "trust accepts an issuer. A trusted root may start a chain."},
+    {"row": 9, "names": ["trusted_root", "issuers", "expected_issuer", "trusted_issuer"], "difference": "A root may start a chain. An issuer may call on its own."},
+    {"row": 10, "names": ["go VerifyWith", "VerifyWith in C++, .NET, Java, Swift"], "difference": "Go's is the full check, with replay memory. The others check one key and the dates."},
+    {"row": 11, "names": ["go Verify", "go VerifyCredential", "go VerifyWith"], "difference": "Verify and VerifyCredential take no trusted root and keep no replay memory. VerifyWith is the match for vouch.verify."},
+    {"row": 12, "names": ["vouch.verify", "Vouch.Verify in .NET, Java, Swift"], "difference": "Vouch.Verify checks the signature and dates with one key you give. vouch.verify also finds keys, checks status and remembers used credentials."},
+    {"row": 13, "names": ["go VerifyProof", "verify_proof elsewhere"], "difference": "Go's takes one or two signatures. The others take exactly one. Go's match is VerifyDataIntegrityProof."},
+    {"row": 14, "names": ["python, typescript sign", "Vouch.Sign in .NET, Java, Swift"], "difference": "The first makes a credential from an intent. The second signs a credential you already built, which is attachProof."},
+    {"row": 15, "names": ["sign_dual in typescript and go", "sign_dual elsewhere"], "difference": "In TypeScript and Go a third key in the options gives a third signature (SLH-DSA). The others make two (Ed25519 and ML-DSA-44)."},
+    {"row": 16, "names": ["Passport", "CredentialPassport"], "difference": "Passport belongs to the earlier token format. CredentialPassport is what verify returns."},
+    {"row": 17, "names": ["AgentIdentity", "AgentIdentityCredential", "go AgentIdentityOptions"], "difference": "The object that signs; a credential about an agent; the options of that credential."},
+    {"row": 18, "names": ["go Signer", "go Identity", "AgentIdentity"], "difference": "Go's Signer signs. Identity is a key and a DID. AgentIdentity signs, verifies and saves, so the name stays with it."},
+    {"row": 19, "names": ["typescript checkCredentialStatus", "check_credential_status elsewhere"], "difference": "In TypeScript it is the robotics check and answers yes or no. The match for the others is TypeScript verifyCredentialStatus."},
+    {"row": 20, "names": ["verify_status", "check_credential_status"], "difference": "The first reads one bit of a status list. The second does the whole status check."},
+    {"row": 21, "names": ["requireAction", "requiredAction"], "difference": "In the fleet check, the last action must be this one. In the identity chain, the issuer must be recognized for this one."},
+    {"row": 22, "names": ["expected_resource", "require_resource", "the policy's checks.requireResource"], "difference": "The credential's resource; the last credential's resource in a fleet chain; a yes or no setting."},
+    {"row": 23, "names": ["typescript generateIdentity() with no domain", "python and go generate_identity"], "difference": "TypeScript makes keys only. Python and Go make a did:key. The TypeScript match is generateDidKeyIdentity."},
+    {"row": 24, "names": ["python fetch_budget_seconds", "typescript maxFetchMs"], "difference": "The same idea in another unit. The names say so, so they stay."},
+    {"row": 25, "names": ["python expires_at", "typescript expiresAtMs", "go time.Time"], "difference": "In your own replay store: seconds, milliseconds, a time. The ready-made stores share names. The units keep their own."},
+    {"row": 26, "names": ["VouchError in python", "VouchError in C++ and Swift"], "difference": "In Python: a policy that cannot be used, or a refused call. In C++ and Swift: any refusal by the core."},
+    {"row": 27, "names": ["TrustPolicy in python vouch.policy", "TrustPolicy in typescript"], "difference": "The TypeScript one is for robot handshakes. The policy one is exported there as PolicyTrust."},
+    {"row": 28, "names": ["typescript VERSION", "Vouch.Version()"], "difference": "The SDK's version, and the Rust core's version."},
+    {"row": 29, "names": ["AgentIdentity.load in python, typescript (key, DID)", "AgentIdentity.load in C++, .NET, Java, Swift (DID, seed, public key)"], "difference": "The key is a JWK in one group and a raw seed in the other. Order and form differ, so both stay."}
+  ],
+  "notAdded": {
+    "python": [
+      {"name": "attach_proof", "of": "vouch.signer.Signer", "why": "signing a finished credential is vouch.crypto.data_integrity.build_proof"},
+      {"name": "verifyDual", "of": "vouch.crypto.data_integrity_hybrid", "why": "verify_dual keeps its current name"}
+    ],
+    "typescript": [
+      {"name": "verifyDual", "why": "verifyDualProof keeps its current name"}
+    ],
+    "go": [
+      {"name": "VerifyDual", "why": "VerifyDualProof keeps its current name"}
+    ],
+    "dotnet": [
+      {"name": "VouchFleet.VerifyDelegatedChain with a positional TrustedRoot", "why": "the options form carries trustedRoot, so earlier calls that pass a dictionary keep compiling"}
+    ]
+  }
+}

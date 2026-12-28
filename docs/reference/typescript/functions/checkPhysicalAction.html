@@ -16,11 +16,16 @@
 <div class="tsd-signature tsd-anchor-link" id="checkphysicalaction"><span class="tsd-kind-call-signature">checkPhysicalAction</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">scope</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">action</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/PhysicalAction.html" class="tsd-signature-type tsd-kind-interface">PhysicalAction</a><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/CheckResult.html" class="tsd-signature-type tsd-kind-interface">CheckResult</a><a href="#checkphysicalaction" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Check a proposed physical action against a physical scope object, returning ok
-plus a reason for each violation. A scope dimension that is set but
-malformed, and an action value that is not a finite non-negative number or
-not a strict HH:MM, are violations. An empty zone or shift-window list
-allows nothing. Near humans, the speed cap is the lower of maxSpeedMps and
-maxSpeedNearHumansMps. The rules run in the core.</p>
+plus a reason for each violation. A scope the check cannot read in full (not
+a plain object, a member it does not know, no limit at all, or a dimension
+that is set but malformed) allows nothing, and so does an action value that
+is not a finite non-negative number or not a strict HH:MM. The action must
+give every value the scope limits (forceN for maxForceN, speedMps for either
+speed cap, zone for allowedZones, timeHm for shiftWindows); a value left out
+is refused as field_missing. Leaving out nearHumans counts as a person near,
+so the lower near-human speed cap applies. An empty zone or shift-window
+list allows nothing. Near humans, the speed cap is the lower of maxSpeedMps
+and maxSpeedNearHumansMps. The rules run in the core.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

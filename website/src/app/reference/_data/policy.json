@@ -17,7 +17,7 @@
     },
     {
       "name": "rules",
-      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call; nothing else does."
+      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call, unless an except covers it; nothing else does."
     },
     {
       "name": "freshness",
@@ -29,7 +29,7 @@
     },
     {
       "name": "heartbeat",
-      "description": "Live sessions: which validators' SessionVouchers count, how an agent reaches its validator, and how a validator decides."
+      "description": "Live sessions: which vitals services' LivePasses count, how an agent reaches its vitals service, and how a vitals service decides."
     },
     {
       "name": "signing",
@@ -213,7 +213,7 @@
       "key": "trust.keys",
       "pointer": "/trust/keys",
       "section": "trust",
-      "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its DID document is never fetched. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
+      "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its Ed25519 signature is checked with this key. Its DID document is still read when lookups are on (network.didResolution), so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
       "type": "map of DID to key",
       "allowed": "",
       "example": {
@@ -395,6 +395,32 @@
           "message": "must be between 1s and 366d"
         }
       ]
+    },
+    {
+      "key": "credential.maxGrantLifetime",
+      "pointer": "/credential/maxGrantLifetime",
+      "section": "credential",
+      "description": "The longest a grant may last, from its validFrom to its validUntil: from 1 minute to 400 days. When set, a call is refused if any grant in its delegation chain lasts longer or has no end date, and a grant that lasts longer is refused when it is checked or made. Not set: no such limit.",
+      "type": "duration",
+      "allowed": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused.",
+      "example": "30d",
+      "snippet": {
+        "version": 1,
+        "credential": {
+          "maxGrantLifetime": "30d"
+        }
+      },
+      "refusals": [
+        {
+          "value": "10",
+          "message": "must be a duration like \"90s\", \"5m\", \"1h\" or \"30d\""
+        },
+        {
+          "value": "999999999d",
+          "message": "must be between 1m and 400d"
+        }
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "credential.clockSkew",
@@ -592,10 +618,31 @@
       ]
     },
     {
+      "key": "checks.revokedList",
+      "pointer": "/checks/revokedList",
+      "section": "checks",
+      "description": "The file with the agents and grants this server has revoked, kept by the vouch revoke command and read again for each call. A name without a folder is in the policy's own folder. Without this setting vouch-revoked.json there is read when it exists. Once it is set, a missing file refuses every call.",
+      "type": "string",
+      "allowed": "at most 256 characters",
+      "example": "vouch-revoked.json",
+      "snippet": {
+        "version": 1,
+        "checks": {
+          "revokedList": "vouch-revoked.json"
+        }
+      },
+      "refusals": [
+        {
+          "value": 7,
+          "message": "must be a non-empty string"
+        }
+      ]
+    },
+    {
       "key": "rules",
       "pointer": "/rules",
       "section": "rules",
-      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call; nothing else does.",
+      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call, unless an except covers it; nothing else does.",
       "type": "list of objects",
       "allowed": "at most 10,000 items",
       "refusals": [
@@ -637,6 +684,94 @@
         {
           "value": null,
           "message": "must be a DID or \"*\""
+        },
+        {
+          "value": null,
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:corp.example%3A8443:a"
+        },
+        {
+          "value": null,
+          "message": "is a DID URL, as it holds \"#\", so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "is a DID URL, as it holds \"?\", so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "ends in \":\", so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "has a dot at the end of its domain, so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain has an empty part, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its port is not a number from 1 to 65535 with no 0 in front, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain holds an escape such as %2E, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as a part of its path holds \"%\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:webvh DID a caller can present, as it needs both a 46-character SCID and a domain, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is a DID URL, as it holds \"#\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "ends in \":\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain holds \"_\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as a part of its domain starts or ends with \"-\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as it has an empty part between two \":\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain is an IP address or ends in a number, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:webvh DID a caller can present, as its domain ends in localhost, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:webvh DID a caller can present, as its domain has one part only, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is a DID URL, as it holds \"#\", so no caller's DID matches it; write did:web:me.example"
+        },
+        {
+          "value": null,
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:me.example"
         }
       ]
     },
@@ -644,7 +779,7 @@
       "key": "rules.[].allow",
       "pointer": "/rules/[]/allow",
       "section": "rules",
-      "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id and a tier.",
+      "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id, a tier and an except list.",
       "type": "list of objects",
       "allowed": "at most 10,000 items",
       "refusals": [
@@ -796,7 +931,147 @@
         },
         {
           "value": null,
-          "message": "pattern is not a valid resource pattern"
+          "message": "pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but \"https:\" takes no user name before the host; write https://host/path"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not a number; write it as digits, as in :8443"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has a drive where the host goes; write three slashes before the drive, as in file:///C:/data"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names more than one host; a rule names one host, so write one rule for each"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its user name or password holds \"%\"; leave the password out of the rule, and write the user name as plain text"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because \"**\" already covers any query and fragment, so drop \"?*\""
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because its host or user name reads as \".\" or \"..\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because the host after \"https://\" holds \"%2f\" before the next \"/\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because the host after \"https://\" holds \"＠\" before the next \"/\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because it has a part that reads as \".\" or \"..\", such as \"..;\", \".. \" or \"..%20\"; no request with such a part is allowed, so leave it out"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds the upper-case letter \"Ä\"; write the host in lower case"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds the upper-case letter \"ǅ\"; write the host in lower case"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not between 1 and 65535; write a port in that range, as in :8443"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its escapes spell a control character, such as %0A or %00; take it out"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds %252e, %252f or %255c, which a server that decodes twice reads as \".\", \"/\" or \"\\\"; no rule can allow that"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host 127.1 is read as the IP address 127.0.0.1; write 127.0.0.1"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host 0x7f.0.0.1 is read as the IP address 127.0.0.1; write 127.0.0.1"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host ends in a number, so it is read as an IP address, but it is not four numbers from 0 to 255; write the address that way, as in 127.0.0.1"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because its percent escapes do not spell UTF-8 text, so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds a backslash; write \"/\" instead"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it ends with a space; take it out"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds \"%\"; write the host as plain text, with no zone id, or name a local socket with a plain name rule, such as unix/var/run/docker.sock"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds a second \"@\" before its path, so no rule can allow it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its user name before the host holds \"*\"; write it exactly, with letters, digits, \".\", \"-\", \"_\", \"~\" and at most one \":\""
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but \"https:\" needs a host; write https://host/path"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its IPv6 address needs its closing \"]\""
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds \"ᲊ\"; write a host of letters and marks from Unicode 15.0, digits, \".\", \"-\", \"_\" and \"~\", or its xn-- form"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its path holds an encoded \"/\", \"\\\", \"?\" or \"#\"; no rule can allow that, so ask for the address with its path decoded"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has more than one space, or another kind of space, after the method word; write one plain space"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has one \"/\" after \"https:\"; write two"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because it has a \"**\" inside its query or fragment; \"**\" may only end it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because it has a \"**\" right before its query or fragment; write \"*\" there, or end the rule with \"**\", which covers any query"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because the host after \"postgresql://\" holds \"?\" before the next \"/\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because it has a \"**\" inside a part; write \"*\" there, or \"**\" alone between \"/\""
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its path holds \"//\"; write one \"/\", as no rule can allow a path with \"//\""
         },
         {
           "value": null,
@@ -839,6 +1114,53 @@
           "message": "must be one of routine, sensitive, critical"
         }
       ]
+    },
+    {
+      "key": "rules.[].allow.[].except",
+      "pointer": "/rules/[]/allow/[]/except",
+      "section": "rules",
+      "description": "Parts of this entry's resource to leave out, written like resource. Each covers the names it matches and everything under them. What they cover is refused for this entry's action and target, whatever any other entry allows: in this block, in the \"*\" block, and in the block of every DID in the caller's grant. Each must lie inside resource, must not be all of it, and must be a path of letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address with a host name, an IPv4 address or \"*\" and no user name, query or fragment. A call this entry's action and target cover must then be a plain path such as reports/q3.txt or an https address with a host name such as https://api.example/items, and anything else is refused. Section 10.7 of the specification gives both forms. Letters compare in either case, and a web address covers every scheme but file: and every port unless it names one.",
+      "type": "list of strings",
+      "allowed": "1 to 64 items",
+      "example": [
+        "invoices/archive/**"
+      ],
+      "snippet": {
+        "version": 1,
+        "target": "billing-api",
+        "trust": {
+          "issuers": [
+            "did:web:agents.acme.com:nightly"
+          ]
+        },
+        "rules": [
+          {
+            "did": "did:web:agents.acme.com:nightly",
+            "allow": [
+              {
+                "action": "charge",
+                "resource": "invoices/**",
+                "except": [
+                  "invoices/archive/**"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refusals": [
+        {
+          "value": "one",
+          "message": "must be a list of 1 to 64 resource patterns"
+        },
+        {
+          "value": [
+            7
+          ],
+          "message": "must be a non-empty string"
+        }
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "freshness",
@@ -949,7 +1271,7 @@
       "key": "freshness.tiers.<tier>.requireSession",
       "pointer": "/freshness/tiers/<tier>/requireSession",
       "section": "freshness",
-      "description": "A call in this tier must come with a valid SessionVoucher, which shows the caller has a live session with a trusted validator.",
+      "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service.",
       "type": "boolean",
       "allowed": "true or false",
       "defaults": {
@@ -979,7 +1301,7 @@
       "key": "freshness.tiers.<tier>.trustThreshold",
       "pointer": "/freshness/tiers/<tier>/trustThreshold",
       "section": "freshness",
-      "description": "The lowest trust score, from the session voucher after decay, a call in this tier accepts. From 0 to 1.",
+      "description": "The lowest trust score, from the live pass after decay, a call in this tier accepts. From 0 to 1.",
       "type": "number",
       "allowed": "0 to 1",
       "defaults": {
@@ -1105,8 +1427,8 @@
       "allowed": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused. null means none",
       "defaults": {
         "routine": null,
-        "sensitive": "5m",
-        "critical": "1m"
+        "sensitive": null,
+        "critical": null
       },
       "example": "2m",
       "snippet": {
@@ -1187,7 +1509,7 @@
       "key": "network.fetchHosts",
       "pointer": "/network/fetchHosts",
       "section": "network",
-      "description": "When not empty, DID documents and status lists are fetched only from these hosts. The fetch rules always apply too: https only, public addresses only, no redirects, size limits.",
+      "description": "When not empty, DID documents and status lists are fetched only from these hosts. Each entry is matched exactly, host and port; a subdomain or another port is outside the list. The fetch rules always apply too: https only, public addresses only, no redirects, size limits.",
       "type": "list of host names",
       "allowed": "at most 1,000 items; no repeats; A host name, optionally with a port, such as api.acme.com or localhost:8443.",
       "default": [],
@@ -1221,7 +1543,7 @@
       "key": "network.fetchBudget",
       "pointer": "/network/fetchBudget",
       "section": "network",
-      "description": "The most time one check may spend fetching DID documents and status lists, all fetches together.",
+      "description": "The most time one check may spend fetching DID documents and status lists, all fetches together. In Go, a fetch that has already started runs to its end, so give your fetch function its own time limit.",
       "type": "duration",
       "allowed": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused.",
       "default": "20s",
@@ -1247,7 +1569,7 @@
       "key": "network.allowedHosts",
       "pointer": "/network/allowedHosts",
       "section": "network",
-      "description": "The Host header names a server answers to (the validator, the sidecar, the MCP signer over HTTP). Empty means: on a loopback address only loopback names, elsewhere any name.",
+      "description": "The Host header names a server answers to (the vitals service, the sidecar, the MCP signer over HTTP, a guarded Python MCP server). Empty means: on a loopback address only loopback names, elsewhere any name.",
       "type": "list of host names",
       "allowed": "at most 1,000 items; no repeats; A host name, optionally with a port, such as api.acme.com or localhost:8443.",
       "default": [],
@@ -1279,7 +1601,7 @@
       "key": "network.allowedOrigins",
       "pointer": "/network/allowedOrigins",
       "section": "network",
-      "description": "The browser origins allowed to call the sidecar, such as a web app or a browser extension.",
+      "description": "The browser origins allowed to call the sidecar or a guarded Python MCP server, such as a web app or a browser extension.",
       "type": "list of origins",
       "allowed": "at most 1,000 items; no repeats",
       "default": [],
@@ -1389,27 +1711,27 @@
       "key": "heartbeat",
       "pointer": "/heartbeat",
       "section": "heartbeat",
-      "description": "Live sessions: which validators' SessionVouchers count, how an agent reaches its validator, and how a validator decides.",
+      "description": "Live sessions: which vitals services' LivePasses count, how an agent reaches its vitals service, and how a vitals service decides.",
       "type": "object",
       "allowed": "",
       "refusals": []
     },
     {
-      "key": "heartbeat.trustedValidators",
-      "pointer": "/heartbeat/trustedValidators",
+      "key": "heartbeat.vitals",
+      "pointer": "/heartbeat/vitals",
       "section": "heartbeat",
-      "description": "The DIDs of validators whose SessionVouchers a guard accepts. Their keys come from trust.keys when pinned there, otherwise from the DID.",
+      "description": "The DIDs of vitals services whose LivePasses a guard accepts. Their keys come from trust.keys when pinned there, otherwise from the DID.",
       "type": "list of DIDs",
       "allowed": "at most 16 items; no repeats; A DID: a string that starts with did:, a method name and an identifier, at most 2,048 characters, no whitespace.",
       "default": [],
       "example": [
-        "did:web:validator.acme.com"
+        "did:web:vitals.acme.com"
       ],
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "trustedValidators": [
-            "did:web:validator.acme.com"
+          "vitals": [
+            "did:web:vitals.acme.com"
           ]
         }
       },
@@ -1424,13 +1746,14 @@
           ],
           "message": "is not a DID"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "heartbeat.quorum",
       "pointer": "/heartbeat/quorum",
       "section": "heartbeat",
-      "description": "How many trusted validators must have signed a session voucher. At most the number of trusted validators.",
+      "description": "How many trusted vitals services must have signed a live pass. At most the number of trusted vitals services.",
       "type": "integer",
       "allowed": "1 to 16",
       "default": 1,
@@ -1439,8 +1762,8 @@
         "version": 1,
         "heartbeat": {
           "quorum": 1,
-          "trustedValidators": [
-            "did:web:validator.acme.com"
+          "vitals": [
+            "did:web:vitals.acme.com"
           ]
         }
       },
@@ -1455,7 +1778,7 @@
         },
         {
           "value": null,
-          "message": "quorum is larger than the number of trusted validators"
+          "message": "quorum is larger than the number of trusted vitals services"
         }
       ]
     },
@@ -1469,18 +1792,18 @@
       "refusals": []
     },
     {
-      "key": "heartbeat.client.validator",
-      "pointer": "/heartbeat/client/validator",
+      "key": "heartbeat.client.vitals",
+      "pointer": "/heartbeat/client/vitals",
       "section": "heartbeat",
-      "description": "The validator's URL, which the agent sends heartbeats to.",
+      "description": "The vitals service's URL, which the agent sends heartbeats to.",
       "type": "string",
       "allowed": "an http:// or https:// URL",
-      "example": "https://validator.acme.com",
+      "example": "https://vitals.acme.com",
       "snippet": {
         "version": 1,
         "heartbeat": {
           "client": {
-            "validator": "https://validator.acme.com"
+            "vitals": "https://vitals.acme.com"
           }
         }
       },
@@ -1489,7 +1812,8 @@
           "value": "ftp://example",
           "message": "must be an http:// or https:// URL"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "heartbeat.client.interval",
@@ -1520,19 +1844,20 @@
       ]
     },
     {
-      "key": "heartbeat.validator",
-      "pointer": "/heartbeat/validator",
+      "key": "heartbeat.vitalsService",
+      "pointer": "/heartbeat/vitalsService",
       "section": "heartbeat",
-      "description": "The validator side, read by vouch validator: which agents it serves and how it scores them.",
+      "description": "The vitals service side, read by vouch vitals: which agents it serves and how it scores them.",
       "type": "object",
       "allowed": "",
-      "refusals": []
+      "refusals": [],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.agents",
-      "pointer": "/heartbeat/validator/agents",
+      "key": "heartbeat.vitalsService.agents",
+      "pointer": "/heartbeat/vitalsService/agents",
       "section": "heartbeat",
-      "description": "The agent DIDs this validator accepts heartbeats from.",
+      "description": "The agent DIDs this vitals service accepts heartbeats from.",
       "type": "list of DIDs",
       "allowed": "at most 100,000 items; no repeats; A DID: a string that starts with did:, a method name and an identifier, at most 2,048 characters, no whitespace.",
       "default": [],
@@ -1542,7 +1867,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "agents": [
               "did:web:agents.acme.com:nightly"
             ]
@@ -1560,13 +1885,14 @@
           ],
           "message": "is not a DID"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.acceptAnyDidKey",
-      "pointer": "/heartbeat/validator/acceptAnyDidKey",
+      "key": "heartbeat.vitalsService.acceptAnyDidKey",
+      "pointer": "/heartbeat/vitalsService/acceptAnyDidKey",
       "section": "heartbeat",
-      "description": "Accept heartbeats from any did:key agent, without listing it in agents. For tests and open validators.",
+      "description": "Accept heartbeats from any did:key agent, without listing it in agents. For tests and open vitals services.",
       "type": "boolean",
       "allowed": "true or false",
       "default": false,
@@ -1574,7 +1900,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "acceptAnyDidKey": true
           }
         }
@@ -1584,11 +1910,12 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.interval",
-      "pointer": "/heartbeat/validator/interval",
+      "key": "heartbeat.vitalsService.interval",
+      "pointer": "/heartbeat/vitalsService/interval",
       "section": "heartbeat",
       "description": "How often agents are expected to send a heartbeat.",
       "type": "duration",
@@ -1598,9 +1925,9 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "interval": "30s",
-            "voucherValidity": "5m"
+            "livePassValidity": "5m"
           }
         }
       },
@@ -1613,11 +1940,12 @@
           "value": "999999999d",
           "message": "must be between 1s and 1d"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.maxMissed",
-      "pointer": "/heartbeat/validator/maxMissed",
+      "key": "heartbeat.vitalsService.maxMissed",
+      "pointer": "/heartbeat/vitalsService/maxMissed",
       "section": "heartbeat",
       "description": "How many heartbeats in a row an agent may miss before its session ends.",
       "type": "integer",
@@ -1627,7 +1955,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "maxMissed": 3
           }
         }
@@ -1641,13 +1969,14 @@
           "value": -1,
           "message": "must be between 0 and 1000"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.voucherValidity",
-      "pointer": "/heartbeat/validator/voucherValidity",
+      "key": "heartbeat.vitalsService.livePassValidity",
+      "pointer": "/heartbeat/vitalsService/livePassValidity",
       "section": "heartbeat",
-      "description": "How long a SessionVoucher the validator issues lasts. At least one interval.",
+      "description": "How long a LivePass the vitals service issues lasts. At least one interval.",
       "type": "duration",
       "allowed": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused.",
       "default": "2m",
@@ -1655,8 +1984,8 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
-            "voucherValidity": "5m",
+          "vitalsService": {
+            "livePassValidity": "5m",
             "interval": "1m"
           }
         }
@@ -1672,15 +2001,16 @@
         },
         {
           "value": null,
-          "message": "a voucher must last at least one interval"
+          "message": "a live pass must last at least one interval"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.requireAudience",
-      "pointer": "/heartbeat/validator/requireAudience",
+      "key": "heartbeat.vitalsService.requireAudience",
+      "pointer": "/heartbeat/vitalsService/requireAudience",
       "section": "heartbeat",
-      "description": "Heartbeats must name this validator as their audience, so a heartbeat sent to one validator cannot be replayed to another.",
+      "description": "Heartbeats must name this vitals service as their audience, so a heartbeat sent to one vitals service cannot be replayed to another.",
       "type": "boolean",
       "allowed": "true or false",
       "default": true,
@@ -1688,7 +2018,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "requireAudience": false
           }
         }
@@ -1698,13 +2028,14 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.quorumMembers",
-      "pointer": "/heartbeat/validator/quorumMembers",
+      "key": "heartbeat.vitalsService.quorumMembers",
+      "pointer": "/heartbeat/vitalsService/quorumMembers",
       "section": "heartbeat",
-      "description": "The other validators in a quorum with this one: none, or 2 to 16 DIDs.",
+      "description": "The other vitals services in a quorum with this one: none, or 2 to 16 DIDs.",
       "type": "list of DIDs",
       "allowed": "none, or 2 to 16 items; no repeats; A DID: a string that starts with did:, a method name and an identifier, at most 2,048 characters, no whitespace.",
       "default": [],
@@ -1715,7 +2046,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "quorumMembers": [
               "did:web:v1.acme.com",
               "did:web:v2.acme.com"
@@ -1738,13 +2069,14 @@
           "value": [
             "agents.acme.com"
           ],
-          "message": "must name no validators, or 2 to 16"
+          "message": "must name no vitals services, or 2 to 16"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.initialTrust",
-      "pointer": "/heartbeat/validator/initialTrust",
+      "key": "heartbeat.vitalsService.initialTrust",
+      "pointer": "/heartbeat/vitalsService/initialTrust",
       "section": "heartbeat",
       "description": "The trust score a new session starts with, from 0 to 1.",
       "type": "number",
@@ -1754,7 +2086,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "initialTrust": 0.8
           }
         }
@@ -1768,11 +2100,12 @@
           "value": 2,
           "message": "must be between 0 and 1"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.decayLambda",
-      "pointer": "/heartbeat/validator/decayLambda",
+      "key": "heartbeat.vitalsService.decayLambda",
+      "pointer": "/heartbeat/vitalsService/decayLambda",
       "section": "heartbeat",
       "description": "How fast trust decays between heartbeats. A larger number decays faster.",
       "type": "number",
@@ -1782,7 +2115,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "decayLambda": 0.05
           }
         }
@@ -1796,11 +2129,12 @@
           "value": 11,
           "message": "must be between more than 0 and 10"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.maxTtl",
-      "pointer": "/heartbeat/validator/maxTtl",
+      "key": "heartbeat.vitalsService.maxTtl",
+      "pointer": "/heartbeat/vitalsService/maxTtl",
       "section": "heartbeat",
       "description": "The longest a session may live before the agent must start a new one.",
       "type": "duration",
@@ -1810,7 +2144,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "maxTtl": "8h"
           }
         }
@@ -1824,13 +2158,14 @@
           "value": "999999999d",
           "message": "must be between 1s and 30d"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.scope",
-      "pointer": "/heartbeat/validator/scope",
+      "key": "heartbeat.vitalsService.scope",
+      "pointer": "/heartbeat/vitalsService/scope",
       "section": "heartbeat",
-      "description": "The scopes a SessionVoucher from this validator covers.",
+      "description": "The scopes a LivePass from this vitals service covers.",
       "type": "list of names",
       "allowed": "1 to 64 items; A short name: 1 to 256 characters, no control characters.",
       "default": [
@@ -1843,7 +2178,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "scope": [
               "agent_actions",
               "payments"
@@ -1866,11 +2201,12 @@
           "value": null,
           "message": "must name at least one scope"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.maxRequestAge",
-      "pointer": "/heartbeat/validator/maxRequestAge",
+      "key": "heartbeat.vitalsService.maxRequestAge",
+      "pointer": "/heartbeat/vitalsService/maxRequestAge",
       "section": "heartbeat",
       "description": "The oldest heartbeat request accepted, by the time it was signed.",
       "type": "duration",
@@ -1880,7 +2216,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "maxRequestAge": "1m"
           }
         }
@@ -1894,13 +2230,14 @@
           "value": "999999999d",
           "message": "must be between 1s and 1d"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
-      "key": "heartbeat.validator.requireActionLeafHashes",
-      "pointer": "/heartbeat/validator/requireActionLeafHashes",
+      "key": "heartbeat.vitalsService.requireActionLeafHashes",
+      "pointer": "/heartbeat/vitalsService/requireActionLeafHashes",
       "section": "heartbeat",
-      "description": "Heartbeats must carry the hashes of the actions the agent took since the last one, so the validator can check them later.",
+      "description": "Heartbeats must carry the hashes of the actions the agent took since the last one, so the vitals service can check them later.",
       "type": "boolean",
       "allowed": "true or false",
       "default": true,
@@ -1908,7 +2245,7 @@
       "snippet": {
         "version": 1,
         "heartbeat": {
-          "validator": {
+          "vitalsService": {
             "requireActionLeafHashes": false
           }
         }
@@ -1918,7 +2255,8 @@
           "value": "yes",
           "message": "must be a boolean"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "signing",
@@ -2034,7 +2372,7 @@
       "key": "signing.allowAnyAction",
       "pointer": "/signing/allowAnyAction",
       "section": "signing",
-      "description": "Sign any intent without asking the rules. For local development only.",
+      "description": "Sign any intent without asking the rules, but for what an except leaves out. For local development only.",
       "type": "boolean",
       "allowed": "true or false",
       "default": false,
@@ -2151,6 +2489,37 @@
           "message": "is above the hard ceiling of 50000000 items; check a longer log in segments"
         }
       ]
+    },
+    {
+      "key": "audit",
+      "pointer": "/audit",
+      "section": "audit",
+      "description": "Where a guard records each decision, allowed or refused, before its answer goes back (new in 4.5.0). Recording is on by default, in vouch-audit.jsonl next to this file. false turns it off. An entry holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id, and never the call's arguments or secrets. Read it with: vouch history <DID>.",
+      "type": "None",
+      "allowed": "",
+      "example": {
+        "file": "logs/audit.jsonl",
+        "required": true
+      },
+      "snippet": {
+        "version": 1,
+        "audit": {
+          "file": "logs/audit.jsonl",
+          "required": true
+        }
+      },
+      "refusals": [],
+      "newIn": "4.5.0"
     }
-  ]
+  ],
+  "released": {
+    "version": "4.4.1",
+    "next": "4.5.0",
+    "packages": {
+      "python": "4.4.1",
+      "typescript": "5.4.1",
+      "dotnet": "4.4.0",
+      "swift": "4.4.0"
+    }
+  }
 }

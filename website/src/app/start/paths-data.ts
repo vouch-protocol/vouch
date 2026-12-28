@@ -68,6 +68,10 @@ export const PATHS: VisitorPathData[] = [
     },
     deeper: [
       { label: 'Framework integrations', href: '/help/#integrations' },
+      {
+        label: 'Your first protected MCP server, in ten minutes',
+        href: 'https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md',
+      },
       { label: 'A protected MCP server', href: '/help/#protected-mcp-server' },
       { label: 'The signing sidecar', href: '/help/#sidecar-deployment' },
       { label: 'Delegation chains', href: '/help/#delegation-chains' },
@@ -171,7 +175,7 @@ export const PATHS: VisitorPathData[] = [
       },
       {
         title: 'Ask anything',
-        body: 'The FAQ answers the common questions in plain English. The Vouch Assistant answers the rest, and the blog explains the ideas one at a time.',
+        body: 'The FAQ answers the common questions in plain English. The Vouch Protocol AI Assistant answers the rest, and the blog explains the ideas one at a time.',
       },
     ],
     tryLive: {
@@ -182,7 +186,7 @@ export const PATHS: VisitorPathData[] = [
     deeper: [
       { label: 'The trust gap', href: '/the-trust-gap/' },
       { label: 'FAQ', href: '/faq/' },
-      { label: 'Ask the Vouch Assistant', href: '/ask/' },
+      { label: 'Ask the Vouch Protocol AI Assistant', href: '/ask/' },
       { label: 'Blog', href: '/blog/' },
       { label: 'About', href: '/about/' },
     ],

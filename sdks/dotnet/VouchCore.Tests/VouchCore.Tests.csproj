@@ -39,6 +39,18 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>proof-set-all-suites.json</Link>
     </None>
+    <None Include="../../../test-vectors/proof-set/issuer.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>proof-set-issuer.json</Link>
+    </None>
+    <None Include="../../../test-vectors/exact-numbers/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>exact-numbers-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/agent-verify/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>agent-verify-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/bitstring-status-list/strict-profile.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>status-strict-vector.json</Link>
@@ -71,6 +83,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>robotics-segment-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/robotics/scope_vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>robotics-scope-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/delegation-chain/flat.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>flat-delegation-vector.json</Link>
@@ -79,9 +95,37 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>intent-recheck-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/justification/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>justification-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/did-webvh/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>did-webvh-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/revoked-list-edit/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>revoked-list-edit-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/trust-wrappers/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>trust-wrappers-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/time/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>time-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/delegation-attenuation/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>attenuation-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/root-of-trust/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>root-of-trust-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/bitstring-status-list/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>status-list-vector.json</Link>
     </None>
   </ItemGroup>
 

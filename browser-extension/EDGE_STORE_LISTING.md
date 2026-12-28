@@ -8,6 +8,8 @@ Sign any text with cryptographic proof. Trust-On-First-Use identity verification
 
 ## Detailed Description
 
+Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots. See which agent did what, and who allowed it. An open standard with one core and SDKs for Python, TypeScript, Go, Rust, C++, .NET, Java and Swift.
+
 ### 🔐 Prove Your Words Are Yours
 
 Vouch Protocol lets you cryptographically sign any text on the web. Select text, right-click, and create a verifiable signature that proves:

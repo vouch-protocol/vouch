@@ -101,9 +101,13 @@ function plain(value: unknown): unknown {
   }
 }
 
-/** Ask the core; its refusal is thrown as the reference raises it. */
-function rule<T>(fn: string, args: Obj): T {
-  const answer = JSON.parse(core().grantChainRules(toJsonText({ fn, ...args }))) as {
+/**
+ * Ask the core; its refusal is thrown as the reference raises it. A grant's
+ * digest is over the text written here, so it keeps a whole number such as
+ * 1e21 as that text (`exact` false), as the shared vector says.
+ */
+function rule<T>(fn: string, args: Obj, exact = true): T {
+  const answer = JSON.parse(core().grantChainRules(toJsonText({ fn, ...args }, exact))) as {
     ok?: T;
     error?: string;
     kind?: string;
@@ -116,7 +120,8 @@ function rule<T>(fn: string, args: Obj): T {
 
 /** The list form of a chain argument; refused when it is not plain JSON. */
 function plainList(values: readonly unknown[], what: string): unknown[] {
-  const list = plain([...values]);
+  // A missing (undefined) grant is no object: the core refuses it as one.
+  const list = plain(values.map((v) => (v === undefined ? null : v)));
   if (list === undefined) throw new Error(`Delegation refused: the ${what} is not plain JSON`);
   return list as unknown[];
 }
@@ -128,6 +133,9 @@ function plainList(values: readonly unknown[], what: string): unknown[] {
  * `"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant)))`, over the whole
  * grant object, its proof (or proof set) included.
  *
+ * A revoked list holds another digest, of the grant without its proof: write
+ * it with `vouch revoke grant.json`.
+ *
  * @param grant the signed grant, as an object.
  * @returns the digest string: "u" and 46 base64url characters.
  * @throws GrantDigestError the grant is not a JSON object, or it is not plain
@@ -135,10 +143,10 @@ function plainList(values: readonly unknown[], what: string): unknown[] {
  *
  * @example
  * ```ts
- * import { Agent, grantDigest } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, grantDigest } from '@vouch-protocol-official/sdk';
  *
- * const root = await Agent.create(undefined, { persist: false });
- * const helper = await Agent.create(undefined, { persist: false });
+ * const root = await AgentIdentity.create(undefined, { persist: false });
+ * const helper = await AgentIdentity.create(undefined, { persist: false });
  * const grant = await root.delegate({
  *   action: 'read', target: 'reports-api', resource: 'reports', to: helper.did,
  * });
@@ -151,13 +159,13 @@ export function grantDigest(grant: unknown): string {
   }
   let text: string;
   try {
-    text = toJsonText(grant);
+    text = toJsonText(grant, false);
   } catch (e) {
     // The kind only: an error's own message or name can carry the value.
     const kind = e instanceof RangeError ? 'RangeError' : e instanceof TypeError ? 'TypeError' : 'Error';
     throw new GrantDigestError(`not plain JSON (${kind})`);
   }
-  return rule<string>('grantDigest', { grant: JSON.parse(text) });
+  return rule<string>('grantDigest', { grant: JSON.parse(text) }, false);
 }
 
 /**
@@ -265,7 +273,11 @@ export function presentedChainProblem(presented: Iterable<unknown>): [number, st
   const list = [...presented];
   const values = list.map(plain);
   const broken = values.findIndex((v, i) => v === undefined && list[i] !== undefined);
-  if (broken < 0) return rule<[number, string] | null>('presentedChainProblem', { credentials: values });
+  if (broken < 0) {
+    // A missing (undefined) credential is no object: the core refuses it as one.
+    const credentials = values.map((v) => (v === undefined ? null : v));
+    return rule<[number, string] | null>('presentedChainProblem', { credentials });
+  }
   // A credential with no JCS form (JSON never carries one; only an object
   // built in memory can): what comes before it is checked as usual, and the
   // first credential bound to it, or the credential itself after the first,
@@ -283,6 +295,18 @@ export function presentedChainProblem(presented: Iterable<unknown>): [number, st
 export function isGrantIntent(intent: unknown): boolean {
   const value = plain(intent);
   return value !== undefined && rule<boolean>('isGrantIntent', { intent: value });
+}
+
+/**
+ * Why a grant for `resource` would cover less than its maker means, with the
+ * fix, or undefined. In a grant `*` and `**` are ordinary characters, so a
+ * grant for `reports/**` covers only that text and never `reports/q3`.
+ * Wildcards belong in policy rules. A grant already covers everything under
+ * its resource, so the fix is what stands before the first `*`.
+ */
+export function grantResourceProblem(resource: unknown): string | undefined {
+  if (typeof resource !== 'string' || !resource.includes('*')) return undefined;
+  return rule<string | null>('grantResourceProblem', { resource }) ?? undefined;
 }
 
 /**
@@ -393,11 +417,11 @@ export function chainCapability(grants: readonly Obj[], includeTime = true): Obj
  *
  * @example
  * ```ts
- * import { Agent, grantChain } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, grantChain } from '@vouch-protocol-official/sdk';
  *
- * const root = await Agent.create(undefined, { persist: false });
- * const manager = await Agent.create(undefined, { persist: false });
- * const worker = await Agent.create(undefined, { persist: false });
+ * const root = await AgentIdentity.create(undefined, { persist: false });
+ * const manager = await AgentIdentity.create(undefined, { persist: false });
+ * const worker = await AgentIdentity.create(undefined, { persist: false });
  * const reports = 'https://files.example.com/reports';
  * const grant = await root.delegate({ action: 'read', target: 'files', resource: reports, to: manager.did });
  * const sub = await manager.delegate({

@@ -14,7 +14,7 @@ See :mod:`vouch.autosign` for the framework-agnostic core.
 """
 
 import inspect
-from typing import Any, Callable, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from vouch import Signer
 
@@ -25,10 +25,12 @@ from vouch.autosign import (  # noqa: F401
     install_decorator_autosign,
     sign_intent,
     has_options,
+    sign_function,
     signed,
     to_wrap,
 )
 from vouch.autosign import sign_tools as _protect_callables
+from vouch.integrations._toolclass import put_on_tool, signed_methods
 from vouch.signer import ParentCredential
 
 
@@ -83,30 +85,29 @@ def sign_tools(
             out.append(_protect_callables([t], signer=signer, parent=parent, **signed_kwargs)[0])
             signed_kwargs.pop("action", None)
             continue
-        name = action or getattr(t, "name", None)
+        given = {**signed_kwargs, "action": action, "signer": signer, "parent": parent}
 
-        def wrap(fn: Callable[..., Any], name: Optional[str] = name) -> Callable[..., Any]:
-            return signed(fn, action=name, signer=signer, parent=parent, **signed_kwargs)
+        def wrap(
+            fn: Callable[..., Any],
+            skip: Tuple[str, ...] = (),
+            name: Optional[str] = getattr(t, "name", None),
+            given: Dict[str, Any] = given,
+        ) -> Callable[..., Any]:
+            return sign_function(fn, given, options=options, default_action=name, also_skip=skip)
 
         fn = getattr(t, "func", None)
         if callable(fn):
             # A tool made by @tool: the function it was made from.
-            target = to_wrap(fn, options)
-            if target is not None:
-                _set(t, "func", wrap(target))
+            if to_wrap(fn, options) is not None:
+                _set(t, "func", wrap(fn))
             out.append(t)
             continue
 
         from crewai.tools import BaseTool
 
-        cls = type(t)
-        for attr in ("_run", "_arun"):
-            if getattr(cls, attr, None) is getattr(BaseTool, attr, None):
-                continue
-            fn = getattr(t, attr, None)
-            target = to_wrap(fn, options) if callable(fn) else None
-            if target is not None:
-                object.__setattr__(t, attr, wrap(target))
+        methods = signed_methods(t, BaseTool, wrap, options)
+        if methods:
+            put_on_tool(t, methods)
         out.append(t)
     return out
 

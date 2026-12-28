@@ -15,7 +15,8 @@
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="checkrequest"><span class="tsd-kind-call-signature">checkRequest</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">guard</span><span class="tsd-signature-symbol">:</span> <a href="../classes/Guard.html" class="tsd-signature-type tsd-kind-class">Guard</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">request</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Request</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">options</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/CheckRequestOptions.html" class="tsd-signature-type tsd-kind-interface">CheckRequestOptions</a><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/Decision.html" class="tsd-signature-type tsd-kind-interface">Decision</a><span class="tsd-signature-symbol">&gt;</span><a href="#checkrequest" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Decide one request. The request body is read from a clone, so the handler can still read it.</p>
+<div class="tsd-comment tsd-typography"><p>Decide one request. The request body is read from a clone, so the handler can
+still read it.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -23,7 +24,12 @@
 <li><span><span class="tsd-kind-parameter">guard</span>: <a href="../classes/Guard.html" class="tsd-signature-type tsd-kind-class">Guard</a></span></li>
 <li><span><span class="tsd-kind-parameter">request</span>: <span class="tsd-signature-type">Request</span></span></li>
 <li><span><span class="tsd-kind-parameter">options</span>: <a href="../interfaces/CheckRequestOptions.html" class="tsd-signature-type tsd-kind-interface">CheckRequestOptions</a></span></li></ul></div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/Decision.html" class="tsd-signature-type tsd-kind-interface">Decision</a><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/Decision.html" class="tsd-signature-type tsd-kind-interface">Decision</a><span class="tsd-signature-symbol">&gt;</span></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError <code>resource</code> is a template that could not work, or names something <code>params</code> does not hold. Or
+something read the body before this, and the guard needs it.</p>
+</div></div></div></li></ul></section></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

@@ -178,7 +178,7 @@ def test_vouch_terms_are_named_after_their_json_key(context):
 def test_credential_types_of_the_reference_are_defined(context):
     for type_name in (
         vc.VOUCH_CREDENTIAL_TYPE,
-        vc.SESSION_VOUCHER_TYPE,
+        vc.LIVE_PASS_TYPE,
         root_of_trust.ROOT_OF_TRUST_TYPE,
         root_of_trust.RECOGNIZED_ISSUER_TYPE,
         root_of_trust.AGENT_IDENTITY_TYPE,
@@ -223,16 +223,16 @@ def test_vouch_credential_uses_defined_terms(context):
     assert set(link) <= link_terms
 
 
-def test_session_voucher_uses_defined_terms(context):
-    voucher = vc.build_session_voucher(
+def test_live_pass_uses_defined_terms(context):
+    live_pass = vc.build_live_pass(
         "did:key:z6MkAgent",
-        ["did:web:validator-a"],
+        ["did:web:vitals-a"],
         decay_lambda=0.05,
         initial_trust=1.0,
         max_ttl_seconds=60,
         scope=["api:read"],
     )
-    for key in set(voucher["credentialSubject"]) - {"id"}:
+    for key in set(live_pass["credentialSubject"]) - {"id"}:
         assert key in context, f"credentialSubject.{key} is not a defined term"
 
 
@@ -292,7 +292,7 @@ def test_vocabulary_classes_are_the_credential_types(context, vocabulary):
     classes = {node["label"] for node in vocabulary["@graph"] if node.get("type") == "rdfs:Class"}
     assert classes == {
         vc.VOUCH_CREDENTIAL_TYPE,
-        vc.SESSION_VOUCHER_TYPE,
+        vc.LIVE_PASS_TYPE,
         root_of_trust.ROOT_OF_TRUST_TYPE,
         root_of_trust.RECOGNIZED_ISSUER_TYPE,
         root_of_trust.AGENT_IDENTITY_TYPE,

@@ -1,0 +1,2743 @@
+{
+  "description": "A signed record is accepted only when its signature was checked (test-vectors/record-keys/vector.json).",
+  "keys": {
+    "webLog": {
+      "did": "did:web:log.example.com",
+      "multikey": "z6MksPykuQeYh4zgthFRFBExrgo1dwFWWenY2TEJ9SvT9jn1",
+      "base64": "wFDFY3pE+oYp//PMzOIwDLNipj2Z2V/FQUUmb0MyRFo="
+    },
+    "keyLog": {
+      "did": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+      "multikey": "z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+      "base64": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc="
+    },
+    "webCommitter": {
+      "did": "did:web:forecaster.example.com",
+      "multikey": "z6Mkw9YUWaWMuG7ZMhwtpfEytLaMZjiaxYnXe9SxDQHN64sy",
+      "base64": "+AzM3OSuHAeuIIoq35mjEK5CB+Awb6AjYRCwaCe7uNA="
+    },
+    "keyCommitter": {
+      "did": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+      "multikey": "z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+      "base64": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA="
+    },
+    "settler": {
+      "did": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+      "multikey": "z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+      "base64": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz/vlOjX3MkI="
+    },
+    "stranger": {
+      "did": "did:web:stranger.example.com",
+      "multikey": "z6MkofZ1WuSJkd6UMyevdzsBVrhCtmpcq53cWATRc3jRYAxJ",
+      "base64": "iN9VZBNTiwAgFelhmwG9tcxIxyFWRXklY/VGD3MHp2M="
+    }
+  },
+  "inclusion": [
+    {
+      "name": "webLog_no_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "log_public_key_required"
+    },
+    {
+      "name": "webLog_its_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "webLog",
+      "expected": null
+    },
+    {
+      "name": "webLog_wrong_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "stranger",
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "webLog_signed_fields_changed_no_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2027-01-01T00:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "log_public_key_required"
+    },
+    {
+      "name": "webLog_signed_fields_changed_its_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2027-01-01T00:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "webLog",
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "webLog_entry_not_at_index_no_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 3,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "inclusion_failed"
+    },
+    {
+      "name": "webLog_unsigned_no_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "keyLog_no_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": null
+    },
+    {
+      "name": "keyLog_its_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "keyLog",
+      "expected": null
+    },
+    {
+      "name": "keyLog_wrong_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "stranger",
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "keyLog_signed_fields_changed_no_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2027-01-01T00:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "keyLog_signed_fields_changed_its_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2027-01-01T00:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "keyLog",
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "keyLog_entry_not_at_index_no_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 3,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "inclusion_failed"
+    },
+    {
+      "name": "keyLog_unsigned_no_key",
+      "entry": {
+        "action": "transfer_funds",
+        "amount": "usd:100"
+      },
+      "index": 1,
+      "treeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        }
+      },
+      "proof": [
+        "uJC1BAunqbwuYkT4zq_ZtDhW-jY7B2lw-YJHv-0AXz1I",
+        "uBj3fSW0iBM6vq1gq2bnJb3Zy19kylEUF5Urw83kNJkI",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "invalid_signed_tree_head"
+    }
+  ],
+  "consistency": [
+    {
+      "name": "webLog_no_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zxtk1v4zkdm8ar6z6zoM5YA2BMJWkMKuT5BkLGGHwTzcYt4pBomCHfPQLReivikyNwXYcCcCGppLDUBKM3R9b4wQ"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "log_public_key_required"
+    },
+    {
+      "name": "webLog_its_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zxtk1v4zkdm8ar6z6zoM5YA2BMJWkMKuT5BkLGGHwTzcYt4pBomCHfPQLReivikyNwXYcCcCGppLDUBKM3R9b4wQ"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "webLog",
+      "expected": null
+    },
+    {
+      "name": "webLog_wrong_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zxtk1v4zkdm8ar6z6zoM5YA2BMJWkMKuT5BkLGGHwTzcYt4pBomCHfPQLReivikyNwXYcCcCGppLDUBKM3R9b4wQ"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "stranger",
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "webLog_signed_fields_changed_no_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zxtk1v4zkdm8ar6z6zoM5YA2BMJWkMKuT5BkLGGHwTzcYt4pBomCHfPQLReivikyNwXYcCcCGppLDUBKM3R9b4wQ"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2027-01-01T00:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "log_public_key_required"
+    },
+    {
+      "name": "webLog_signed_fields_changed_its_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zxtk1v4zkdm8ar6z6zoM5YA2BMJWkMKuT5BkLGGHwTzcYt4pBomCHfPQLReivikyNwXYcCcCGppLDUBKM3R9b4wQ"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2027-01-01T00:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "webLog",
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "webLog_newer_head_first_no_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3w6wAMmgviZ7CQzzsFpqS6EAzWS5wgLrE6Cwr8UhchwDDqweK9mzkp3D7W9HVqMAtaUuADBqFiZ7HVDtxMMBLKJC"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:web:log.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:log.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zxtk1v4zkdm8ar6z6zoM5YA2BMJWkMKuT5BkLGGHwTzcYt4pBomCHfPQLReivikyNwXYcCcCGppLDUBKM3R9b4wQ"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "tree_shrank"
+    },
+    {
+      "name": "keyLog_no_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3abc3JdvfVd1bPGqaqBE34TAgf8V9JHJhFnzs6fw3AjBFaZFkAc7hrp9fg4EeBEpda4UPtH5osdNxvCYAehNrmvY"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": null
+    },
+    {
+      "name": "keyLog_its_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3abc3JdvfVd1bPGqaqBE34TAgf8V9JHJhFnzs6fw3AjBFaZFkAc7hrp9fg4EeBEpda4UPtH5osdNxvCYAehNrmvY"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "keyLog",
+      "expected": null
+    },
+    {
+      "name": "keyLog_wrong_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3abc3JdvfVd1bPGqaqBE34TAgf8V9JHJhFnzs6fw3AjBFaZFkAc7hrp9fg4EeBEpda4UPtH5osdNxvCYAehNrmvY"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "stranger",
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "keyLog_signed_fields_changed_no_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3abc3JdvfVd1bPGqaqBE34TAgf8V9JHJhFnzs6fw3AjBFaZFkAc7hrp9fg4EeBEpda4UPtH5osdNxvCYAehNrmvY"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2027-01-01T00:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "keyLog_signed_fields_changed_its_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3abc3JdvfVd1bPGqaqBE34TAgf8V9JHJhFnzs6fw3AjBFaZFkAc7hrp9fg4EeBEpda4UPtH5osdNxvCYAehNrmvY"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2027-01-01T00:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": "keyLog",
+      "expected": "invalid_signed_tree_head"
+    },
+    {
+      "name": "keyLog_newer_head_first_no_key",
+      "oldTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 5,
+          "rootHash": "ueLKZZKU-LOe_GnfvlsNTcnRNmjiKzr0lNnGOpJnYXG4"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4B5M1Qxc3ZzaX7F73bk56TPqiMPAhET2SB9sbc5LJLfL1xmVYuWeVTP4DkBwJvz1riostCUKXuK4oLpK2sHNVaWY"
+        }
+      },
+      "newTreeHead": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SignedTreeHead"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "issuer": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "logId": "https://log.example.com/actions",
+          "treeSize": 3,
+          "rootHash": "uo6usfOtNHHOvc1xZriedeVUphXsBIbWB7geiMEL7MEQ"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A#z6MkgcTiPMbTofzVghWywkKDM7SeNYnG4jPbFxerG2rVnV8A",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3abc3JdvfVd1bPGqaqBE34TAgf8V9JHJhFnzs6fw3AjBFaZFkAc7hrp9fg4EeBEpda4UPtH5osdNxvCYAehNrmvY"
+        }
+      },
+      "proof": [
+        "unm4Z9K5zZXAGeAcBgcJQ1yrEhTcoNCv8MlbZqj50mRM",
+        "uFoowW5K7w8cw9Lkt-B2Lmq29n7UOegV6ZeTxvHfMotA",
+        "u2MPpBoPXfXRSBnCLLEmBM7lzT6Zk6qP2_D-2CLHGfkY",
+        "u19rzehlcBinyn-sNWuE0G7xhr9M7Breo2OkBMO0hNtU"
+      ],
+      "key": null,
+      "expected": "tree_shrank"
+    }
+  ],
+  "attestation": [
+    {
+      "name": "webCommitter_no_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000200",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000100",
+            "issuer": "did:web:forecaster.example.com",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2zXwTND1uGQDGDtQR1era7MMcFDWFiYEBJVgGHxTQeaSzSnst4Ge7TKst9n3r1ZeRFzxqsyD6EA9YfszEb62T9M"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000100",
+        "issuer": "did:web:forecaster.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "market-settlement",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:forecaster.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z24wkzgXCqRqry1UJN5WVbqPMqJ9Td2e7zq46XakcKZLexXpi94BVebFGkBX8NcVU456XAsXS4noLWWTaz2wvqFHV"
+        }
+      },
+      "key": null,
+      "expected": [
+        "committer_public_key_required"
+      ]
+    },
+    {
+      "name": "webCommitter_its_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000200",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000100",
+            "issuer": "did:web:forecaster.example.com",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2zXwTND1uGQDGDtQR1era7MMcFDWFiYEBJVgGHxTQeaSzSnst4Ge7TKst9n3r1ZeRFzxqsyD6EA9YfszEb62T9M"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000100",
+        "issuer": "did:web:forecaster.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "market-settlement",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:forecaster.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z24wkzgXCqRqry1UJN5WVbqPMqJ9Td2e7zq46XakcKZLexXpi94BVebFGkBX8NcVU456XAsXS4noLWWTaz2wvqFHV"
+        }
+      },
+      "key": "webCommitter",
+      "expected": []
+    },
+    {
+      "name": "webCommitter_wrong_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000200",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000100",
+            "issuer": "did:web:forecaster.example.com",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2zXwTND1uGQDGDtQR1era7MMcFDWFiYEBJVgGHxTQeaSzSnst4Ge7TKst9n3r1ZeRFzxqsyD6EA9YfszEb62T9M"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000100",
+        "issuer": "did:web:forecaster.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "market-settlement",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:forecaster.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z24wkzgXCqRqry1UJN5WVbqPMqJ9Td2e7zq46XakcKZLexXpi94BVebFGkBX8NcVU456XAsXS4noLWWTaz2wvqFHV"
+        }
+      },
+      "key": "stranger",
+      "expected": [
+        "commitment_invalid:proof_invalid"
+      ]
+    },
+    {
+      "name": "webCommitter_signed_fields_changed_no_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000200",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000100",
+            "issuer": "did:web:forecaster.example.com",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2zXwTND1uGQDGDtQR1era7MMcFDWFiYEBJVgGHxTQeaSzSnst4Ge7TKst9n3r1ZeRFzxqsyD6EA9YfszEb62T9M"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000100",
+        "issuer": "did:web:forecaster.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "coin toss",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:forecaster.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z24wkzgXCqRqry1UJN5WVbqPMqJ9Td2e7zq46XakcKZLexXpi94BVebFGkBX8NcVU456XAsXS4noLWWTaz2wvqFHV"
+        }
+      },
+      "key": null,
+      "expected": [
+        "committer_public_key_required"
+      ]
+    },
+    {
+      "name": "webCommitter_signed_fields_changed_its_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000200",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000100",
+            "issuer": "did:web:forecaster.example.com",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2zXwTND1uGQDGDtQR1era7MMcFDWFiYEBJVgGHxTQeaSzSnst4Ge7TKst9n3r1ZeRFzxqsyD6EA9YfszEb62T9M"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000100",
+        "issuer": "did:web:forecaster.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "coin toss",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:forecaster.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z24wkzgXCqRqry1UJN5WVbqPMqJ9Td2e7zq46XakcKZLexXpi94BVebFGkBX8NcVU456XAsXS4noLWWTaz2wvqFHV"
+        }
+      },
+      "key": "webCommitter",
+      "expected": [
+        "commitment_invalid:proof_invalid"
+      ]
+    },
+    {
+      "name": "webCommitter_other_subject_no_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000200",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000100",
+            "issuer": "did:web:forecaster.example.com",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2zXwTND1uGQDGDtQR1era7MMcFDWFiYEBJVgGHxTQeaSzSnst4Ge7TKst9n3r1ZeRFzxqsyD6EA9YfszEb62T9M"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000100",
+        "issuer": "did:web:forecaster.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:other.example",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "market-settlement",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:web:forecaster.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z24wkzgXCqRqry1UJN5WVbqPMqJ9Td2e7zq46XakcKZLexXpi94BVebFGkBX8NcVU456XAsXS4noLWWTaz2wvqFHV"
+        }
+      },
+      "key": null,
+      "expected": [
+        "subject_mismatch"
+      ]
+    },
+    {
+      "name": "webCommitter_unsigned_no_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000200",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000100",
+            "issuer": "did:web:forecaster.example.com",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2zXwTND1uGQDGDtQR1era7MMcFDWFiYEBJVgGHxTQeaSzSnst4Ge7TKst9n3r1ZeRFzxqsyD6EA9YfszEb62T9M"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000100",
+        "issuer": "did:web:forecaster.example.com",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:forecaster.example.com",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "market-settlement",
+            "resolutionCriteria": "price at expiry"
+          }
+        }
+      },
+      "key": null,
+      "expected": [
+        "commitment_invalid:proof_malformed"
+      ]
+    },
+    {
+      "name": "keyCommitter_no_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000207",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000107",
+            "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2GqConxGxzivKxUMB53RBhR6TG3Kx7hS57ArSgWBPfvRik1eVGbNRgfMhiFYFejmU92AirDbVPdJD4B3RPwNWUco"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000107",
+        "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "market-settlement",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo#z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z26vd8VfuAdqhk6kdiKa22FAeupjbh1w3BvSjJ5wXKVfLeEVhtJWCtVKJvg8WH36vbqg3vRiD9zYq6JnGHUWA7ESi"
+        }
+      },
+      "key": null,
+      "expected": []
+    },
+    {
+      "name": "keyCommitter_its_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000207",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000107",
+            "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2GqConxGxzivKxUMB53RBhR6TG3Kx7hS57ArSgWBPfvRik1eVGbNRgfMhiFYFejmU92AirDbVPdJD4B3RPwNWUco"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000107",
+        "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "market-settlement",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo#z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z26vd8VfuAdqhk6kdiKa22FAeupjbh1w3BvSjJ5wXKVfLeEVhtJWCtVKJvg8WH36vbqg3vRiD9zYq6JnGHUWA7ESi"
+        }
+      },
+      "key": "keyCommitter",
+      "expected": []
+    },
+    {
+      "name": "keyCommitter_wrong_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000207",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000107",
+            "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2GqConxGxzivKxUMB53RBhR6TG3Kx7hS57ArSgWBPfvRik1eVGbNRgfMhiFYFejmU92AirDbVPdJD4B3RPwNWUco"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000107",
+        "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "market-settlement",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo#z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z26vd8VfuAdqhk6kdiKa22FAeupjbh1w3BvSjJ5wXKVfLeEVhtJWCtVKJvg8WH36vbqg3vRiD9zYq6JnGHUWA7ESi"
+        }
+      },
+      "key": "stranger",
+      "expected": [
+        "commitment_invalid:proof_invalid"
+      ]
+    },
+    {
+      "name": "keyCommitter_signed_fields_changed_no_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000207",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000107",
+            "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2GqConxGxzivKxUMB53RBhR6TG3Kx7hS57ArSgWBPfvRik1eVGbNRgfMhiFYFejmU92AirDbVPdJD4B3RPwNWUco"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000107",
+        "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "coin toss",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo#z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z26vd8VfuAdqhk6kdiKa22FAeupjbh1w3BvSjJ5wXKVfLeEVhtJWCtVKJvg8WH36vbqg3vRiD9zYq6JnGHUWA7ESi"
+        }
+      },
+      "key": null,
+      "expected": [
+        "commitment_invalid:proof_invalid"
+      ]
+    },
+    {
+      "name": "keyCommitter_signed_fields_changed_its_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000207",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000107",
+            "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2GqConxGxzivKxUMB53RBhR6TG3Kx7hS57ArSgWBPfvRik1eVGbNRgfMhiFYFejmU92AirDbVPdJD4B3RPwNWUco"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000107",
+        "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "coin toss",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo#z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z26vd8VfuAdqhk6kdiKa22FAeupjbh1w3BvSjJ5wXKVfLeEVhtJWCtVKJvg8WH36vbqg3vRiD9zYq6JnGHUWA7ESi"
+        }
+      },
+      "key": "keyCommitter",
+      "expected": [
+        "commitment_invalid:proof_invalid"
+      ]
+    },
+    {
+      "name": "keyCommitter_other_subject_no_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000207",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000107",
+            "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2GqConxGxzivKxUMB53RBhR6TG3Kx7hS57ArSgWBPfvRik1eVGbNRgfMhiFYFejmU92AirDbVPdJD4B3RPwNWUco"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000107",
+        "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:other.example",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "market-settlement",
+            "resolutionCriteria": "price at expiry"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T09:00:00Z",
+          "verificationMethod": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo#z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z26vd8VfuAdqhk6kdiKa22FAeupjbh1w3BvSjJ5wXKVfLeEVhtJWCtVKJvg8WH36vbqg3vRiD9zYq6JnGHUWA7ESi"
+        }
+      },
+      "key": null,
+      "expected": [
+        "commitment_invalid:proof_invalid"
+      ]
+    },
+    {
+      "name": "keyCommitter_unsigned_no_key",
+      "attestation": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeAttestationCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000207",
+        "issuer": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+        "validFrom": "2026-12-15T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "commitment": {
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000107",
+            "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "committedAt": "2026-12-01T09:00:00Z"
+          },
+          "reveal": {
+            "claim": {
+              "asset": "XYZ",
+              "direction": "up"
+            },
+            "salt": "ud3d3d3d3d3d3d3d3d3d3dw"
+          },
+          "outcome": {
+            "result": "up",
+            "matchesCommitment": true
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-15T09:00:00Z",
+          "verificationMethod": "did:key:z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK#z6Mksp9sfVKVpWAi43niHLXfGQ5NdCTEoiycLmrLPehquVqK",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2GqConxGxzivKxUMB53RBhR6TG3Kx7hS57ArSgWBPfvRik1eVGbNRgfMhiFYFejmU92AirDbVPdJD4B3RPwNWUco"
+        }
+      },
+      "settlerKey": "settler",
+      "commitment": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OutcomeCommitmentCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000107",
+        "issuer": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+        "validFrom": "2026-12-01T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkqB3fVxzXFbVUK2q1GPrLQzaxgwDGGVuxkDzaf5tsLnpo",
+          "claimType": "prediction",
+          "commitment": {
+            "algorithm": "sha-256-jcs",
+            "digest": "uDlMWPRx0Dw9Bq595vQdFiZ4tJj5_kSlV7WYwVpSPCeE",
+            "salted": true
+          },
+          "settlement": {
+            "method": "market-settlement",
+            "resolutionCriteria": "price at expiry"
+          }
+        }
+      },
+      "key": null,
+      "expected": [
+        "commitment_invalid:proof_malformed"
+      ]
+    }
+  ]
+}

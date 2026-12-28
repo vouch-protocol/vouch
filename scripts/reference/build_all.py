@@ -5,8 +5,8 @@
     python3 scripts/reference/build_all.py --api      # also build the Python
                                                       # and TypeScript API pages
 
-The data files (website/src/app/reference/_data/*.json and
-go-sidecar/openapi.json) are committed. The API pages are build output, made
+The data files (website/src/app/reference/_data/*.json,
+go-sidecar/openapi.json and the help tables gen_help.py writes) are committed. The API pages are build output, made
 before each website deploy.
 """
 
@@ -22,6 +22,7 @@ GENERATORS = [
     "gen_cli.py",
     "gen_cli_flags_md.py",
     "gen_sidecar.py",
+    "gen_help.py",
     "gen_refusals.py",
     "gen_sdks.py",
 ]

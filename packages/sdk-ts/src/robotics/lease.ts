@@ -22,7 +22,7 @@
 
 import type { Signer } from '../signer';
 
-import type { PhysicalAction } from './capability';
+import { type PhysicalAction, scopeProblems } from './capability';
 import {
   defined,
   isoSeconds,
@@ -58,6 +58,8 @@ export async function buildDelegationLease(
   opts: BuildDelegationLeaseOptions
 ): Promise<Record<string, unknown>> {
   if (!(opts.validSeconds > 0)) throw new RoboticsError('validSeconds must be positive');
+  const problems = scopeProblems(opts.scope);
+  if (problems.length > 0) throw new RoboticsError(problems.join('; '));
   const issued = opts.validFrom ?? new Date();
   return signedBuild(
     'build_delegation_lease',

@@ -32,7 +32,8 @@ and at all lower levels passes.
   signs the same bytes)
 - `eddsa-jcs-2022` sign and verify
 - the validity window: an expired or not-yet-valid credential is rejected
-- replay resistance: one credential shown twice to a verifier is accepted once
+- replay resistance: one credential shown twice to a verifier is accepted once,
+  and the second answer has the code `nonce_replay`
 
 **L2 Structural-Security.** Everything in L1, plus:
 
@@ -46,7 +47,7 @@ and at all lower levels passes.
 - the post-quantum proof set: an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024`
   proof over the same document
 - the Heartbeat renewal chain
-- an M-of-N validator quorum
+- an M-of-N vitals service quorum
 
 Robotics is a separate profile, Robotics Conformant. It's not part of L1 to L3.
 
@@ -71,7 +72,7 @@ It runs these checks in-process against the SDK:
 - the audit trail
 - the post-quantum proof set
 - the heartbeat chain
-- the validator quorum
+- the vitals service quorum
 
 It prints pass or fail for each check and the highest level that passed.
 

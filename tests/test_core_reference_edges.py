@@ -264,6 +264,12 @@ def test_a_receipt_without_deposited_at_gives_no_seal_time():
         (-1, "intent_seal_expired:sealed_at=2026-08-02T10:00:10Z,max_age=-1s"),
         (True, "intent_seal_expired:sealed_at=2026-08-02T10:00:10Z,max_age=Trues"),
         (10**30, None),
+        (2**64, None),
+        (10**400, None),
+        (
+            -(10**30),
+            "intent_seal_expired:sealed_at=2026-08-02T10:00:10Z,max_age=-9223372036854775808s",
+        ),
     ],
 )
 def test_a_seal_age_limit_may_be_any_number(max_age, reason):

@@ -28,8 +28,10 @@ The rules, in plain terms (the same in every language):
   exact integers (see :func:`rate_within`).
 * A policy may only get stricter: a key starting with "max" may be lowered, a
   key starting with "min" may be raised, any other value must be restated
-  unchanged, and an action's ``intent.amount`` stays within the parent's
-  ``maxSpend``.
+  unchanged. Under the parent's ``maxSpend`` an action (a view whose
+  ``subject`` names nobody: its intent names no delegatee) states its
+  ``intent.amount``, a number from zero up to the cap. A grant states none and
+  hands the cap on.
 * Every number in a budget or a rate is an integer of the right range.
 * Times follow the one strict grammar in :mod:`vouch.timefmt`, compared to the
   nanosecond.
@@ -298,8 +300,12 @@ def non_expansion(parent: dict, child: dict) -> Optional[str]:
     nothing can be shown to sit inside a malformed parent bound. Action and
     target sets must be subsets, a resource must sit inside its parent's,
     the validity window inside the parent's (to the nanosecond), the rate
-    never a burst the parent forbids, the policy equal or stricter, and an
-    ``intent.amount`` within the parent's ``maxSpend``.
+    never a burst the parent forbids, the policy equal or stricter, and,
+    under the parent's ``maxSpend``, an action's ``intent.amount`` stated and
+    within the cap. An action is a view whose ``subject`` is present and names
+    nobody, as :func:`capability_view` writes it for a credential with no
+    delegatee; a view with no ``subject`` key is compared on its dimensions
+    only.
     """
     dim = malformed_dimension(child)
     if dim is not None:

@@ -77,7 +77,7 @@ print(f"  {chain[0]['issuer']}  ->  {chain[0]['subject']}")
 ok, passport = Verifier.verify(
     cred,
     agent.public_key_jwk,
-    trusted_roots={principal.did: principal.public_key_jwk},
+    trusted_root={principal.did: principal.public_key_jwk},
 )
 print(f"\nVerifies: {ok} | agent intent: {passport.intent['resource']}")
 print("The verifier can see the action was authorized by the principal,")

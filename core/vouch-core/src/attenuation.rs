@@ -25,6 +25,9 @@
 //!   `child.limit <= parent.limit` and `child.limit * ceil(parent.window /
 //!   child.window) <= parent.limit` ([`rate_within`]).
 //! * Every number in a budget or a rate is an integer of the right range.
+//! * Under an effective `policy.maxSpend`, an action (a view whose subject
+//!   names nobody, [`is_action_view`]) states `intent.amount`, a number from
+//!   zero up to the cap. A grant states none and hands the cap on.
 //! * Times follow the one strict grammar in [`crate::time`], compared to the
 //!   nanosecond.
 //! * There is no fixed depth limit; a caller may set `maxDepth`. An encoded
@@ -90,6 +93,9 @@ pub enum DelegationReject {
     DelegationRevoked { link_index: usize },
     /// A link's `subject` does not match the next link's `issuer`.
     SubjectIssuerMismatch { link_index: usize },
+    /// A link's subject is a principal the chain already named (the root
+    /// issuer or an earlier link's subject): the chain delegates back to it.
+    DelegationCycle { link_index: usize },
     /// The root link's issuer is not in the verifier's trusted set.
     UntrustedPrincipal,
     /// The current instant is outside the chain's effective validity window.
@@ -105,6 +111,7 @@ impl DelegationReject {
             DelegationReject::VerifierBudgetExceeded { .. } => "verifier_budget_exceeded",
             DelegationReject::DelegationRevoked { .. } => "delegation_revoked",
             DelegationReject::SubjectIssuerMismatch { .. } => "subject_issuer_mismatch",
+            DelegationReject::DelegationCycle { .. } => "delegation_cycle",
             DelegationReject::UntrustedPrincipal => "untrusted_principal",
             DelegationReject::OutsideValidityWindow => "outside_validity_window",
             DelegationReject::Malformed { .. } => "malformed_delegation",
@@ -205,22 +212,72 @@ fn is_number(v: &Value) -> bool {
     matches!(v, Value::Number(_))
 }
 
-/// Equality in the JSON data model: numbers by value (9 == 9.0), a boolean is
-/// never a number, and containers compare element by element.
+/// A JSON number's exact integer value, when it is held as an integer.
+fn exact_integer(n: &serde_json::Number) -> Option<i128> {
+    n.as_i64()
+        .map(i128::from)
+        .or_else(|| n.as_u64().map(i128::from))
+}
+
+/// An integer against a finite float, exactly (no rounding of either).
+fn cmp_int_float(i: i128, f: f64) -> core::cmp::Ordering {
+    use core::cmp::Ordering;
+    // 2^127: every i128 is below it, and at or above -2^127.
+    const LIMIT: f64 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0;
+    if f >= LIMIT {
+        return Ordering::Less;
+    }
+    if f < -LIMIT {
+        return Ordering::Greater;
+    }
+    // `as` truncates toward zero; |f| < 2^127, so the cast is exact.
+    let t = f as i128;
+    match i.cmp(&t) {
+        Ordering::Equal => {
+            // t as f64 is exact: below 2^53 every integer is, and at or above
+            // it f is itself a whole number equal to t.
+            let frac = f - t as f64;
+            if frac > 0.0 {
+                Ordering::Less
+            } else if frac < 0.0 {
+                Ordering::Greater
+            } else {
+                Ordering::Equal
+            }
+        }
+        other => other,
+    }
+}
+
+/// Two JSON numbers compared by their exact values: integers as integers
+/// (so 2^53 + 1 is above 2^53), an integer against a float without
+/// rounding, two floats as floats. None only for a value that is not a
+/// finite number, which JSON cannot carry.
+pub fn compare_numbers(
+    x: &serde_json::Number,
+    y: &serde_json::Number,
+) -> Option<core::cmp::Ordering> {
+    match (exact_integer(x), exact_integer(y)) {
+        (Some(i), Some(j)) => Some(i.cmp(&j)),
+        (Some(i), None) => {
+            let f = y.as_f64().filter(|f| f.is_finite())?;
+            Some(cmp_int_float(i, f))
+        }
+        (None, Some(j)) => {
+            let f = x.as_f64().filter(|f| f.is_finite())?;
+            Some(cmp_int_float(j, f).reverse())
+        }
+        (None, None) => x.as_f64()?.partial_cmp(&y.as_f64()?),
+    }
+}
+
+/// Equality in the JSON data model: numbers by exact value (9 == 9.0), a
+/// boolean is never a number, and containers compare element by element.
 pub fn json_equal(a: &Value, b: &Value) -> bool {
     crate::nesting::deep_guard!(false; a, b);
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
-            if let (Some(i), Some(j)) = (x.as_i64(), y.as_i64()) {
-                return i == j;
-            }
-            if let (Some(i), Some(j)) = (x.as_u64(), y.as_u64()) {
-                return i == j;
-            }
-            match (x.as_f64(), y.as_f64()) {
-                (Some(i), Some(j)) => i == j,
-                _ => false,
-            }
+            compare_numbers(x, y) == Some(core::cmp::Ordering::Equal)
         }
         (Value::Array(x), Value::Array(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(i, j)| json_equal(i, j))
@@ -441,13 +498,17 @@ fn policy_not_weaker(parent: &Value, child: &Value) -> bool {
         };
         match (is_number(pv), is_number(cv)) {
             (true, true) => {
-                let (Some(pn), Some(cn)) = (pv.as_f64(), cv.as_f64()) else {
+                let (Value::Number(pn), Value::Number(cn)) = (pv, cv) else {
+                    return false;
+                };
+                // Compared exactly: integers past 2^53 do not round together.
+                let Some(order) = compare_numbers(cn, pn) else {
                     return false;
                 };
                 let weaker = if k.starts_with("max") {
-                    cn > pn // a raised ceiling is broader
+                    order == core::cmp::Ordering::Greater // a raised ceiling is broader
                 } else if k.starts_with("min") {
-                    cn < pn // a lowered floor is broader
+                    order == core::cmp::Ordering::Less // a lowered floor is broader
                 } else {
                     !json_equal(pv, cv) // unknown direction: must be restated
                 };
@@ -600,20 +661,51 @@ pub fn non_expansion(parent: &Value, child: &Value) -> core::result::Result<(), 
         }
     }
 
-    // spend: an action's intent.amount stays within the parent's maxSpend.
+    // spend: under the parent's maxSpend, an action states its intent.amount
+    // and it stays within the cap (Specification 9.3).
     if let Some(cap) = p_pol
         .and_then(|p| p.as_object())
         .and_then(|p| p.get("maxSpend"))
     {
-        if let Some(amount) = c_intent.get("amount") {
-            match (amount.as_f64(), cap.as_f64()) {
-                (Some(a), Some(c)) if a <= c => {}
-                _ => return Err(Dimension::Policy),
+        match c_intent.get("amount") {
+            Some(amount) => {
+                // A number from zero up to the cap, compared exactly. A
+                // negative amount is never within a spend cap.
+                let (Value::Number(a), Value::Number(c)) = (amount, cap) else {
+                    return Err(Dimension::Policy);
+                };
+                let zero = serde_json::Number::from(0u8);
+                let non_negative =
+                    compare_numbers(a, &zero).is_some_and(|o| o != core::cmp::Ordering::Less);
+                let within =
+                    compare_numbers(a, c).is_some_and(|o| o != core::cmp::Ordering::Greater);
+                if !(non_negative && within) {
+                    return Err(Dimension::Policy);
+                }
             }
+            // An action that states no amount cannot be shown to sit inside
+            // the cap. A grant states none: it hands the cap on.
+            None if is_action_view(child) => return Err(Dimension::Policy),
+            None => {}
         }
     }
 
     Ok(())
+}
+
+/// True when `view` is an action: its `subject` is present and names nobody
+/// (null, an empty string, or anything but a string), as
+/// [`crate::delegation::capability_view`] writes it for a credential whose
+/// intent names no delegatee. A grant's view names its delegatee. A view with
+/// no `subject` key at all states no role, and only its dimensions are
+/// compared.
+pub fn is_action_view(view: &Value) -> bool {
+    crate::nesting::deep_guard!(true; view); // too deep to read: an action, the stricter side
+    match view.get("subject") {
+        None => false,
+        Some(Value::String(s)) => s.is_empty(),
+        Some(_) => true,
+    }
 }
 
 /// The child's effective capability: any dimension it omits is inherited
@@ -774,6 +866,19 @@ pub fn validate_chain(
         windows.push(window(&effective).map_err(|e| malformed(e.to_string()))?);
     }
 
+    // Every principal appears once: the root issuer and each link's subject
+    // are all different DIDs, so the chain never delegates back to someone
+    // already in it.
+    let id = |s: Option<&str>| crate::grant_chain::principal_id(s.unwrap_or(""));
+    let mut seen: Vec<String> = vec![id(link_str(&chain[0], "issuer"))];
+    for (i, link) in chain.iter().enumerate() {
+        let subject = id(link_str(link, "subject"));
+        if seen.contains(&subject) {
+            return Err(DelegationReject::DelegationCycle { link_index: i });
+        }
+        seen.push(subject);
+    }
+
     // Effective validity window: the latest start and the earliest end.
     let eff_start = windows.iter().filter_map(|w| w.0).max();
     let eff_end = windows.iter().filter_map(|w| w.1).min();
@@ -834,7 +939,7 @@ pub fn validate_chain_json(request_json: &str) -> String {
     if let Err(e) = crate::nesting::check_text(request_json.as_bytes()) {
         return verdict_malformed(&format!("request {e}"));
     }
-    let req: Value = match serde_json::from_str(request_json) {
+    let req: Value = match crate::authority_state::parse_json_no_duplicates(request_json) {
         Ok(v) => v,
         Err(e) => return verdict_malformed(&format!("request json: {e}")),
     };
@@ -954,7 +1059,8 @@ fn reject_to_json(r: &DelegationReject) -> Value {
             o.insert("limit".into(), json!(limit));
         }
         DelegationReject::DelegationRevoked { link_index }
-        | DelegationReject::SubjectIssuerMismatch { link_index } => {
+        | DelegationReject::SubjectIssuerMismatch { link_index }
+        | DelegationReject::DelegationCycle { link_index } => {
             o.insert("linkIndex".into(), json!(link_index));
         }
         DelegationReject::Malformed { detail } => {
@@ -1535,5 +1641,43 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(verdict["code"], json!("malformed_delegation"));
+    }
+    #[test]
+    fn a_chain_that_returns_to_a_principal_is_refused() {
+        let run = |chain: Value| -> Value {
+            serde_json::from_str(&validate_chain_json(
+                &json!({"chain": chain, "nowIso": "2026-04-26T10:00:00Z"}).to_string(),
+            ))
+            .unwrap()
+        };
+        let link =
+            |i: &str, s: &str| json!({"issuer": i, "subject": s, "intent": {"action": "read"}});
+        let back = run(json!([
+            link("did:web:root", "did:web:a"),
+            link("did:web:a", "did:web:b"),
+            link("did:web:b", "did:web:a")
+        ]));
+        assert_eq!(back["code"], json!("delegation_cycle"), "{back}");
+        assert_eq!(back["linkIndex"], json!(2));
+        let to_root = run(json!([
+            link("did:web:root", "did:web:a"),
+            link("did:web:a", "did:web:root")
+        ]));
+        assert_eq!(to_root["code"], json!("delegation_cycle"));
+        let to_self = run(json!([link("did:web:root", "did:web:root")]));
+        assert_eq!(to_self["code"], json!("delegation_cycle"));
+        let straight = run(json!([
+            link("did:web:root", "did:web:a"),
+            link("did:web:a", "did:web:b")
+        ]));
+        assert_eq!(straight, json!({"valid": true}));
+    }
+
+    #[test]
+    fn a_request_naming_a_member_twice_is_refused() {
+        let text = r#"{"chain": [{"issuer":"did:web:r","subject":"did:web:a",
+            "intent":{"action":"delete","action":"read"}}], "nowIso": "2026-04-26T10:00:00Z"}"#;
+        let verdict: Value = serde_json::from_str(&validate_chain_json(text)).unwrap();
+        assert_eq!(verdict["code"], json!("malformed_delegation"), "{verdict}");
     }
 }

@@ -754,8 +754,10 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 	if ok, _, _ := VerifyWith(brokenCred, WithoutPinnedDidKey(), leafKey, roots, resolver, WithoutReplayStore()); ok {
 		t.Fatal("a broken ML member passed with its key known")
 	}
-	if ok, _, err := VerifyWith(brokenCred, WithoutPinnedDidKey(), leafKey, roots, WithoutReplayStore()); !ok || err != nil {
-		t.Fatalf("unknown grant ML key, classical check: %v %v", ok, err)
+	// Every proof on a grant verifies with a key the verifier knows, so an
+	// ML member whose key is not known refuses the grant.
+	if ok, _, _ := VerifyWith(brokenCred, WithoutPinnedDidKey(), leafKey, roots, WithoutReplayStore()); ok {
+		t.Fatal("a grant ML member passed with no key known")
 	}
 }
 

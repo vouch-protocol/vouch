@@ -267,11 +267,10 @@ def verify_integration_response(
     if not nonce or nonce != challenge.get("nonce"):
         return False, details
 
-    # The responder DID must be consistent with the proof's verification method,
-    # so the response proves control of the claimed DID's key.
+    # The proof must be for assertionMethod and name the responder DID, so
+    # the response proves control of the claimed DID's key.
     proof = response.get("proof") or {}
-    vm = proof.get("verificationMethod") if isinstance(proof, dict) else None
-    if not did or not isinstance(vm, str) or vm.split("#", 1)[0] != did:
+    if not did or not data_integrity._proof_bound_to_issuer(proof, did):
         return False, details
 
     # The response is signed over the issuer field too; keep it consistent.

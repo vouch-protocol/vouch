@@ -23,7 +23,7 @@
  */
 
 import * as crypto from 'crypto';
-import { createRequire } from 'node:module';
+import { packageRequire } from './node-builtin';
 
 import { core, coreJson } from './core';
 import {
@@ -55,20 +55,16 @@ let _mlDsa44: MlDsa44 | undefined;
 
 /**
  * Lazily resolve the ML-DSA-44 implementation from the optional
- * `@noble/post-quantum` peer dependency. Uses `createRequire` so it works in
- * both the CJS and ESM builds (esbuild rewrites a bare `require()` into a
- * throwing shim in ESM output, and empties `import.meta` in CJS output, so the
- * CJS build anchors on `__filename` instead). Throws a clear, actionable error
- * if the optional dependency is not installed.
+ * `@noble/post-quantum` peer dependency, with the package's own require
+ * (`packageRequire`), so it loads the same way in the CJS and ESM builds.
+ * Throws a clear, actionable error if the optional dependency is not
+ * installed.
  */
 export function getMlDsa44(): MlDsa44 {
   if (_mlDsa44) return _mlDsa44;
   let mod: { ml_dsa44?: MlDsa44; default?: { ml_dsa44?: MlDsa44 } };
   try {
-    const req = createRequire(
-      typeof __filename === 'string' ? __filename : import.meta.url
-    );
-    mod = req('@noble/post-quantum/ml-dsa');
+    mod = packageRequire()('@noble/post-quantum/ml-dsa');
   } catch (err) {
     throw new Error(
       'The hybrid post-quantum profile requires the optional peer dependency ' +
@@ -492,8 +488,12 @@ export interface ProofSetKeys {
  *   SLH-DSA member (proofValue of exactly 7856 bytes) with the SLH-DSA key.
  *   One failing member fails the whole set; a malformed member throws.
  *
- * Binding each member to the issuer (proofPurpose and verificationMethod) is
- * the caller's job; {@link Verifier.verify} does it for every member.
+ * A proof set speaks for the credential's `issuer`, which is a DID: every proof
+ * in it has `proofPurpose` `assertionMethod` and a `verificationMethod` that
+ * names a key of the issuer (the naming rule of {@link proofNamesIssuer}), as
+ * in {@link Verifier.verify}. Anything else makes the answer false. For a document
+ * that someone other than its issuer signed, check its Ed25519 proof with
+ * {@link verifyProof}.
  *
  * @example
  * ```ts
@@ -531,8 +531,8 @@ export function verifyProofSet(
 
 /**
  * Verify a dual proof: both the Ed25519 and the ML-DSA-44 proof in the array
- * MUST validate. Returns true only if the array is a proof set of those two
- * proofs and both validate. Accepts the pre-alignment
+ * MUST validate, and both name a key of the credential's issuer. Returns true
+ * only if the array is a proof set of those two proofs and both validate. Accepts the pre-alignment
  * `mldsa44-jcs-2026` identifier and the pre-alignment signing input; the
  * ML-DSA proofValue must be base64url ("u"). A set that also carries an
  * SLH-DSA proof fails here, because this call has no key to check it with;

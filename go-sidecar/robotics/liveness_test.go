@@ -23,7 +23,7 @@ func vectorScope() map[string]any {
 func TestMotionDigestMatchesVector(t *testing.T) {
 	v := loadVector(t)
 	c := NewMotionCollector(vectorScope())
-	if err := c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), NearHumans: false, Zone: "cell-3"}); err != nil {
+	if err := c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), NoHumansNear: true, Zone: "cell-3"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Record(MotionRecord{ForceN: fptr(20.0), SpeedMps: fptr(0.2), NearHumans: true, Zone: "cell-3"}); err != nil {
@@ -39,7 +39,7 @@ func TestMotionDigestMatchesVector(t *testing.T) {
 func TestMotionDigestCountsBreaches(t *testing.T) {
 	c := NewMotionCollector(vectorScope())
 	// In-envelope.
-	_ = c.Record(MotionRecord{ForceN: fptr(10.0), SpeedMps: fptr(0.4), Zone: "cell-3"})
+	_ = c.Record(MotionRecord{ForceN: fptr(10.0), SpeedMps: fptr(0.4), NoHumansNear: true, Zone: "cell-3"})
 	// Over the force cap.
 	_ = c.Record(MotionRecord{ForceN: fptr(120.0), Zone: "cell-3"})
 	// Disallowed zone.
@@ -59,7 +59,7 @@ func TestMotionDigestCountsBreaches(t *testing.T) {
 func TestHeartbeatBuildVerifyRoundTrip(t *testing.T) {
 	s := newRobot(t, "did:web:robot.example.com")
 	c := NewMotionCollector(vectorScope())
-	_ = c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), Zone: "cell-3"})
+	_ = c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), NoHumansNear: true, Zone: "cell-3"})
 	cred, err := BuildRobotHeartbeat(s, BuildHeartbeatOptions{
 		SessionID:       "sess-1",
 		IntervalIndex:   3,
@@ -100,7 +100,7 @@ func TestHeartbeatWrongTypeRejected(t *testing.T) {
 func TestIsLiveFreshAndInEnvelope(t *testing.T) {
 	s := newRobot(t, "did:web:robot.example.com")
 	c := NewMotionCollector(vectorScope())
-	_ = c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), Zone: "cell-3"})
+	_ = c.Record(MotionRecord{ForceN: fptr(12.0), SpeedMps: fptr(0.4), NoHumansNear: true, Zone: "cell-3"})
 	issued := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	cred, err := BuildRobotHeartbeat(s, BuildHeartbeatOptions{
 		SessionID: "s", IntervalIndex: 0, MotionDigest: c.Digest(), IntervalSeconds: 30, ValidFrom: issued,
@@ -140,6 +140,61 @@ func TestIsLiveBreachNotLive(t *testing.T) {
 	// Fresh but out of envelope: not live.
 	if live, _ := IsLive(cred, IsLiveOptions{Now: issued.Add(10 * time.Second)}); live {
 		t.Fatal("expected an out-of-envelope heartbeat to not be live even when fresh")
+	}
+}
+
+func TestIsLiveNeedsACheckedDigest(t *testing.T) {
+	s := newRobot(t, "did:web:robot.example.com")
+	issued := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	beat := func(d map[string]any) map[string]any {
+		cred, err := BuildRobotHeartbeat(s, BuildHeartbeatOptions{
+			SessionID: "s", IntervalIndex: 0, MotionDigest: d, IntervalSeconds: 30, ValidFrom: issued,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cred
+	}
+	live := func(cred map[string]any) bool {
+		ok, err := IsLive(cred, IsLiveOptions{Now: issued.Add(10 * time.Second)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+
+	// No scope: within envelope, but nothing was checked.
+	unscoped := NewMotionCollector(nil)
+	_ = unscoped.Record(MotionRecord{ForceN: fptr(1.0), SpeedMps: fptr(0.1), NoHumansNear: true})
+	if d := unscoped.Digest(); d["scopeChecked"] != false {
+		t.Fatalf("expected scopeChecked false with no scope, got %v", d["scopeChecked"])
+	}
+	if live(beat(unscoped.Digest())) {
+		t.Fatal("a heartbeat with no scope must not be live")
+	}
+
+	checked := NewMotionCollector(vectorScope())
+	_ = checked.Record(MotionRecord{ForceN: fptr(1.0), SpeedMps: fptr(0.1), NoHumansNear: true, Zone: "cell-3"})
+	good := checked.Digest()
+	if !live(beat(good)) {
+		t.Fatal("a checked in-envelope heartbeat must be live")
+	}
+
+	// A signed digest that says false, or leaves the flag out, is not live.
+	said := map[string]any{}
+	left := map[string]any{}
+	for k, v := range good {
+		said[k] = v
+		if k != "scopeChecked" {
+			left[k] = v
+		}
+	}
+	said["scopeChecked"] = false
+	if live(beat(said)) {
+		t.Fatal("a digest with scopeChecked false must not be live")
+	}
+	if live(beat(left)) {
+		t.Fatal("a digest without scopeChecked must not be live")
 	}
 }
 

@@ -1,5 +1,7 @@
 """Smoke tests for vouch.integrations.langgraph (pip install "vouch-protocol[langgraph]")."""
 
+import pytest
+
 from vouch import Signer, generate_identity
 from vouch.autosign import current_credential
 
@@ -53,12 +55,17 @@ def test_sign_node_signs_each_step():
     assert cred["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
 
-def test_sign_node_bare_decorator_runs():
-    from vouch.integrations.langgraph import sign_node
+def test_sign_node_bare_decorator_refuses_with_no_identity():
+    from vouch.integrations.langgraph import SigningRefusedError, sign_node
+
+    ran = []
 
     @sign_node
     def step(state: dict) -> dict:
+        ran.append(state)
         return {**state, "seen": True}
 
-    # No signer resolved here, so the step runs unsigned but still returns.
-    assert step({"x": 1})["seen"] is True
+    # No signer resolved here, so the step does not run.
+    with pytest.raises(SigningRefusedError, match="step was not run: .*run `vouch init`"):
+        step({"x": 1})
+    assert ran == []

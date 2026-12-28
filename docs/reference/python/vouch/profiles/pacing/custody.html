@@ -212,6 +212,12 @@ a provider the mandate does not name admits nothing. A mandate without
 sub-envelopes lets each provider admit up to the whole envelope, so it suits a
 single provider, and a breach across several providers shows up only at
 reconciliation.</p>
+
+<p>A provider's running total lives in its <code><a href="#AdmissionController">AdmissionController</a></code>, in the
+memory of one process. A restart loses it, and so does making a second
+controller for the same mandate: each starts again from zero. Save <code>tally</code>
+and <code>admitted</code> after each admission and pass them back when the controller
+is made again.</p>
 </div>
 
                 
@@ -507,7 +513,7 @@ reconciliation.</p>
                     <div class="decorator decorator-dataclass">@dataclass</div>
 
     <span class="def">class</span>
-    <span class="name">AdmissionController</span>:
+    <span class="name">AdmissionController</span><wbr>(<span class="base">vouch.profiles.pacing._common.LockedState</span>):
 
         
     </div>
@@ -518,6 +524,23 @@ reconciliation.</p>
 <p>The envelope is enforced at the point the resource is granted, so a breach
 is refused rather than reported later. When the mandate names per-provider
 sub-envelopes, this provider's own sub-envelope is the limit.</p>
+
+<p><code><a href="#AdmissionController.tally">tally</a></code> is everything admitted so far, and <code><a href="#AdmissionController.admitted">admitted</a></code> is the total for
+each workload. Admissions take turns, so threads may share one controller.</p>
+
+<p>Both live in this object only. After a restart, or in a second controller
+for the same mandate, the count starts from zero again. To carry on, save
+both and pass them back:
+<code>AdmissionController(..., tally=saved_tally, admitted=saved_admitted)</code>.
+Use one controller per mandate; two processes do not see each other's
+tally.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  The mandate does not verify, or the saved totals passed in
+are not whole numbers that add up.</li>
+</ul>
 </div>
 
 
@@ -610,7 +633,10 @@ sub-envelopes, this provider's own sub-envelope is the limit.</p>
     </div>
     <a class="headerlink" href="#AdmissionController.ceiling"></a>
     
-            <div class="docstring"><p>The mandate's per-workload ceiling, if it declares one.</p>
+            <div class="docstring"><p>The mandate's per-workload ceiling, or None when it declares none.</p>
+
+<p>A ceiling that is not a whole number, zero or more, reads as 0, and
+such a mandate admits nothing (see <code><a href="#AdmissionController.limit">limit()</a></code>).</p>
 </div>
 
 
@@ -641,6 +667,9 @@ sub-envelopes, this provider's own sub-envelope is the limit.</p>
     <a class="headerlink" href="#AdmissionController.admit"></a>
     
             <div class="docstring"><p>Admit a workload and issue its receipt, or refuse with a reason.</p>
+
+<p>A workload may be admitted in parts: the per-workload ceiling covers
+all the parts admitted under one <code>workload_id</code> together.</p>
 
 <p>Returns <code>(receipt, None)</code> on admission and <code>(None, reason)</code> on refusal.</p>
 </div>

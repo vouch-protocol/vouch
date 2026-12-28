@@ -91,6 +91,17 @@ func TestBodyErrorsFollowThePythonOrder(t *testing.T) {
 	}
 }
 
+// theCommand is what the sidecar tells the owner of the policy p.json to run.
+func theCommand(t *testing.T, action, target, resource string) string {
+	t.Helper()
+	file, err := filepath.Abs("p.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "To allow it, for that resource and everything under it, the owner runs this and starts the sidecar again (leave out --resource to allow every resource): " +
+		"vouch policy init " + file + " --signer --did " + testDID + " --action " + action + " --target " + target + " --resource " + resource
+}
+
 func TestMembersAreCheckedInThePythonOrder(t *testing.T) {
 	s := newTestSigner(t)
 	h := localHandler(t, s, serverConfig{defaultValidSeconds: 300, maxValidSeconds: 3600, policy: actionPolicy(t, "read")})
@@ -102,7 +113,7 @@ func TestMembersAreCheckedInThePythonOrder(t *testing.T) {
 		// any other member's type.
 		`{"intent":{"action":"read","resource":"r"},"validSeconds":"x"}`:               "intent.target is required and must be a string",
 		`{"intent":{"action":"read","resource":"r"},"reputationScore":"x"}`:            "intent.target is required and must be a string",
-		`{"intent":{"action":"write","target":"t","resource":"r"},"validSeconds":"x"}`: "the policy does not allow this sidecar to sign that (no matching rule)",
+		`{"intent":{"action":"write","target":"t","resource":"r"},"validSeconds":"x"}`: "the policy does not allow this sidecar to sign that (no matching rule). " + theCommand(t, "write", "t", "r"),
 		withIntent(`"validSeconds":"x"`):                                               lifetimeText,
 		withIntent(`"validSeconds":"60"`):                                              lifetimeText,
 		withIntent(`"validSeconds":1.0`):                                               lifetimeText,
@@ -365,12 +376,12 @@ func TestKeyPathFollowsLinksToARegularFile(t *testing.T) {
 	path, _ := keystorePath(store, testDID)
 	os.WriteFile(filepath.Join(store, "real"), identityFile(t, testDID, seedOf(5)), 0o600)
 	os.Symlink(filepath.Join(store, "real"), path)
-	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "is a link, and links are not followed there") {
 		t.Fatalf("a linked keystore file: %v", err)
 	}
 	os.Remove(path)
 	os.Symlink(filepath.Join(versioned, "key.json"), path)
-	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "no signing key") {
+	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "is a link, and links are not followed there") {
 		t.Fatalf("a keystore link that leads elsewhere: %v", err)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 )
 
 // SignOptions configures Signer.Sign.
@@ -72,33 +73,75 @@ type SignOptions struct {
 	// is clamped to the last grant's.
 	ParentChain []map[string]any
 
+	// GrantKeys checks the signatures of the parent grants whose issuer is
+	// not a did:key (a did:key grant is always checked). A grant that does not
+	// verify is refused. One whose key is not at hand is signed under, and
+	// OnUncheckedGrant is told.
+	GrantKeys GrantKeys
+
+	// OnUncheckedGrant is told, once the credential is signed, what could not
+	// be checked about a parent grant. nil writes one log line for each grant.
+	OnUncheckedGrant func(UncheckedGrant)
+
 	// CredentialStatus is an optional W3C credentialStatus entry, typically
 	// built via BuildStatusListEntry to reference a BitstringStatusListCredential
 	// (Specification §11.2). When non-nil, it is attached to the credential
 	// as the `credentialStatus` property.
 	CredentialStatus map[string]any
 
-	// PostQuantumSuites, for SignHybrid, names the post-quantum proofs of
-	// the proof set: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both. nil means
-	// the ML-DSA-44 proof, plus the SLH-DSA proof when the signer holds an
-	// SLH-DSA key. The Ed25519 proof is always there.
+	// PostQuantumSuites, for SignPostQuantum (and SignHybrid, its first
+	// name), names the post-quantum proofs of the proof set:
+	// mldsa44-jcs-2024, slhdsa128-jcs-2024 or both. nil means the ML-DSA-44
+	// proof, plus the SLH-DSA proof when the signer holds an SLH-DSA key. The
+	// Ed25519 proof is always there.
 	PostQuantumSuites []string
 }
 
 // Sign issues a Verifiable Credential with a Data Integrity proof using the
 // eddsa-jcs-2022 cryptosuite (Specification §5, §7.1). Returns the credential
 // as a map suitable for JSON serialization.
-func (s *Signer) Sign(opts SignOptions) (map[string]any, error) {
+func (s *Signer) Sign(opts SignOptions) (cred map[string]any, err error) {
+	end := s.startSignSpan(opts)
+	defer func() { end(cred, err) }()
+	return s.sign(opts)
+}
+
+func (s *Signer) sign(opts SignOptions) (map[string]any, error) {
 	request, err := s.issueRequest(opts)
 	if err != nil {
 		return nil, err
 	}
+	var cred map[string]any
 	if s.signFunc != nil {
-		return s.signWithBackend(request)
+		cred, err = s.signWithBackend(request)
+	} else {
+		seed := s.ed25519Private.Seed()
+		defer clear(seed)
+		cred, err = issue(request, map[string][]byte{"ed25519Seed": seed})
 	}
-	seed := s.ed25519Private.Seed()
-	defer clear(seed)
-	return issue(request, map[string][]byte{"ed25519Seed": seed})
+	if err != nil {
+		return nil, err
+	}
+	sayUnchecked(request, opts.OnUncheckedGrant)
+	return cred, nil
+}
+
+// CheckSignOptions runs every check Sign runs on opts (the intent, the
+// delegatee, the parent grant or chain and the lifetime) without signing,
+// and returns the error Sign would give. A host that asks a person before
+// signing calls it first, so nobody is asked about a request that cannot be
+// signed. Sign can still refuse later, for example when a parent grant
+// expires while the person decides.
+func (s *Signer) CheckSignOptions(opts SignOptions) error {
+	request, err := s.issueRequest(opts)
+	if err != nil {
+		return err
+	}
+	request["prepare"] = true
+	if _, err := core.IssueCredential(request, nil); err != nil {
+		return coreError(err)
+	}
+	return nil
 }
 
 // signWithBackend asks the core for the credential and the signing input,
@@ -184,6 +227,14 @@ func (s *Signer) DID() string {
 	return s.did
 }
 
+// noMLDSA44 is the refusal of a signer that holds no ML-DSA-44 key: an identity
+// saved or opened without one.
+func (s *Signer) noMLDSA44() error {
+	return fmt.Errorf("vouch: this signer has no ML-DSA-44 key, so it cannot sign post-quantum. Add one to the "+
+		"saved identity with `vouch init --did %s --add-post-quantum-key`, which keeps your key, and load it again",
+		shown.DID(s.did))
+}
+
 // AttachProof signs an already-built credential with an eddsa-jcs-2022 proof.
 func (s *Signer) AttachProof(credential map[string]any) (map[string]any, error) {
 	proof, err := BuildDataIntegrityProof(credential, BuildProofOptions{
@@ -204,11 +255,17 @@ func (s *Signer) MLDSA44VerificationMethodID() string {
 	return mldsaVM
 }
 
-// AttachHybridProof signs an already-built credential with the post-quantum
-// proof set (eddsa-jcs-2022 and mldsa44-jcs-2024).
+// AttachHybridProof signs an already-built credential with two signatures,
+// each a separate proof: Ed25519 (eddsa-jcs-2022) and ML-DSA-44
+// (mldsa44-jcs-2024). It makes those two whatever keys the signer holds,
+// never SLH-DSA; use AttachProofSet for a proof set that can carry the
+// SLH-DSA signature too.
 func (s *Signer) AttachHybridProof(credential map[string]any) (map[string]any, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: AttachHybridProof needs the raw keys and is not available for a backend Signer")
+	}
+	if s.mldsa44Private == nil {
+		return nil, s.noMLDSA44()
 	}
 	proof, err := BuildDualProof(credential, BuildDualProofOptions{
 		Ed25519PrivateKey:         s.ed25519Private,
@@ -292,6 +349,9 @@ func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (ma
 	if err != nil {
 		return nil, err
 	}
+	if ml && s.mldsa44Private == nil {
+		return nil, s.noMLDSA44()
+	}
 	opts := BuildDualProofOptions{
 		Ed25519PrivateKey:           s.ed25519Private,
 		Ed25519VerificationMethod:   s.VerificationMethodID(),
@@ -312,12 +372,42 @@ func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (ma
 	return credential, nil
 }
 
-// SignHybrid issues a credential under the post-quantum profile: a proof set
-// of separate proofs, eddsa-jcs-2022 and mldsa44-jcs-2024, over the same
+// SignPostQuantum signs an intent with post-quantum signatures too. This is
+// the name every Vouch Protocol SDK uses (signPostQuantum,
+// sign_post_quantum).
+//
+// The credential carries a proof set: separate proofs over the same
+// document. Which signatures it makes:
+//
+//   - Ed25519 (eddsa-jcs-2022), always.
+//   - With opts.PostQuantumSuites nil: ML-DSA-44 (mldsa44-jcs-2024), and
+//     SLH-DSA (slhdsa128-jcs-2024) too when the signer holds an SLH-DSA key.
+//   - With opts.PostQuantumSuites set: the ones it names, ML-DSA-44, SLH-DSA
+//     or both.
+//
+// So by default a signer with an SLH-DSA key makes three signatures, and one
+// without it makes two (Ed25519 and ML-DSA-44). An empty list, a name given
+// twice, or SLH-DSA named without that key is refused.
+//
+// SignHybrid is the same call under its first name and keeps working. Both
+// take the same options and make the same signatures.
+func (s *Signer) SignPostQuantum(opts SignOptions) (map[string]any, error) {
+	return s.SignHybrid(opts)
+}
+
+// SignHybrid is SignPostQuantum under its first name. It issues a credential
+// under the post-quantum profile: a proof set of separate proofs,
+// eddsa-jcs-2022 (Ed25519) and mldsa44-jcs-2024 (ML-DSA-44), over the same
 // document (Specification §13.2). A signer that holds an SLH-DSA-SHA2-128s
-// key adds an slhdsa128-jcs-2024 proof as a third member; opts.PostQuantumSuites
-// chooses the post-quantum proofs by name instead.
-func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
+// key adds an slhdsa128-jcs-2024 proof (SLH-DSA) as a third member;
+// opts.PostQuantumSuites chooses the post-quantum proofs by name instead.
+func (s *Signer) SignHybrid(opts SignOptions) (cred map[string]any, err error) {
+	end := s.startSignSpan(opts)
+	defer func() { end(cred, err) }()
+	return s.signHybrid(opts)
+}
+
+func (s *Signer) signHybrid(opts SignOptions) (map[string]any, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: SignHybrid is not supported for a backend Signer")
 	}
@@ -326,7 +416,7 @@ func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
 		return nil, err
 	}
 	if ml && (s.mldsa44Private == nil || s.mldsa44Public == nil) {
-		return nil, errors.New("vouch: this signer has no ML-DSA-44 key")
+		return nil, s.noMLDSA44()
 	}
 	request, err := s.issueRequest(opts)
 	if err != nil {
@@ -352,7 +442,12 @@ func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
 		secrets["slhdsa128SecretKey"] = s.slhdsa128Secret
 	}
 	request["postQuantum"] = true
-	return issue(request, secrets)
+	cred, err := issue(request, secrets)
+	if err != nil {
+		return nil, err
+	}
+	sayUnchecked(request, opts.OnUncheckedGrant)
+	return cred, nil
 }
 
 // issueRequest is the core's issuance request for opts (no keys).
@@ -386,6 +481,9 @@ func (s *Signer) issueRequest(opts SignOptions) (map[string]any, error) {
 	case opts.ParentCredential != nil:
 		request["parentCredential"] = opts.ParentCredential
 	}
+	if request["parentCredential"] != nil {
+		opts.GrantKeys.addTo(request)
+	}
 	if opts.CredentialID != "" {
 		request["credentialId"] = opts.CredentialID
 	}
@@ -400,13 +498,18 @@ func (s *Signer) issueRequest(opts SignOptions) (map[string]any, error) {
 
 // requestPlainJSON checks that a signing request has a JSON form, and
 // blames the part that has none: the intent, the parent grant, or another
-// field.
+// field. A whole float outside the 64-bit range is refused with the core's
+// message.
 func requestPlainJSON(request map[string]any) error {
 	if err := plainJSON(request["intent"]); err != nil {
 		return notPlainJSONError("the intent", err)
 	}
 	if parent, has := request["parentCredential"]; has {
 		if err := plainJSON(parent); err != nil {
+			var wide *core.WholeNumberError
+			if errors.As(err, &wide) {
+				return err
+			}
 			return errors.New(parentNotPlainJSON)
 		}
 	}
@@ -418,6 +521,12 @@ func requestPlainJSON(request map[string]any) error {
 
 // notPlainJSONError names what has no JSON form and why.
 func notPlainJSONError(what string, err error) error {
+	// A whole number outside the 64-bit range: the core's own message, the
+	// one signing gives for those digits.
+	var wide *core.WholeNumberError
+	if errors.As(err, &wide) {
+		return err
+	}
 	var e *notPlainJSON
 	if errors.As(err, &e) {
 		switch e.kind {
@@ -457,12 +566,19 @@ func issue(request map[string]any, secrets map[string][]byte) (map[string]any, e
 // It applies the same checks as signing: the last grant must be signed and
 // name agentDID as its delegatee, the grants must follow on from and be bound
 // to each other, and intent must stay inside the chain on every dimension
-// (resource, action, target and the rest of the non-expansion rule). A
-// refusal carries the same reason Sign gives.
+// (resource, action, target and the rest of the non-expansion rule), and the
+// signature of every grant must verify, for each issuer whose key is at hand
+// (see DelegationLinksWith). A refusal carries the same reason Sign gives.
 //
 // For a sub-grant (an intent that names a delegatee) Sign attaches no links;
 // it names the parent grant by digest instead (see GrantChain).
 func DelegationLinks(parent any, intent map[string]any, agentDID string) ([]map[string]any, error) {
+	return DelegationLinksWith(parent, intent, agentDID, GrantKeys{})
+}
+
+// DelegationLinksWith is DelegationLinks, with the keys or DID documents of
+// grant issuers that are not a did:key.
+func DelegationLinksWith(parent any, intent map[string]any, agentDID string, known GrantKeys) ([]map[string]any, error) {
 	if m, isMap := parent.(map[string]any); isMap && m == nil {
 		parent = nil
 	}
@@ -472,7 +588,13 @@ func DelegationLinks(parent any, intent map[string]any, agentDID string) ([]map[
 	if intent == nil {
 		return nil, errors.New("the intent must be an object")
 	}
-	request := map[string]any{"parentCredential": parent, "intent": intent, "signerDid": agentDID}
+	request := map[string]any{
+		"parentCredential": parent,
+		"intent":           intent,
+		"signerDid":        agentDID,
+		"now":              formatISO8601(timeNow().UTC()),
+	}
+	known.addTo(request)
 	if err := requestPlainJSON(request); err != nil {
 		return nil, err
 	}

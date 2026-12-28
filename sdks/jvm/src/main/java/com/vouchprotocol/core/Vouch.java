@@ -1,7 +1,6 @@
 package com.vouchprotocol.core;
 
 import com.sun.jna.Library;
-import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.PointerByReference;
 
@@ -21,6 +20,10 @@ public final class Vouch {
     /** Direct mapping of the C ABI. Functions return a heap C string (freed here). */
     interface Lib extends Library {
         Pointer vouch_version();
+        /** Fixed string owned by the library (never freed), or null. */
+        Pointer vouch_help_for(String reason, String detail);
+        /** Fixed string owned by the library (never freed), or null. */
+        Pointer vouch_code_for(String reason, String detail);
         Pointer vouch_canonicalize(String json, PointerByReference err);
         Pointer vouch_generate_ed25519(PointerByReference err);
         Pointer vouch_sign(String cred, String seedB64, String vm, String created, PointerByReference err);
@@ -38,7 +41,7 @@ public final class Vouch {
         Pointer vouch_grant_digest(String grantJson, PointerByReference err);
         Pointer vouch_authority_state_digest(String credentialJson, PointerByReference err);
         Pointer vouch_verify_authority_state_bound(String credentialJson, String requestJson, PointerByReference err);
-        Pointer vouch_voucher_authority(String voucherJson, PointerByReference err);
+        Pointer vouch_live_pass_authority(String livePassJson, PointerByReference err);
         Pointer vouch_check_attached_authority_state(String stateJson, String requestJson, PointerByReference err);
         Pointer vouch_verify_equivocation_proof(String proofJson, String publicKey, PointerByReference err);
         Pointer vouch_parse_did_webvh(String did, PointerByReference err);
@@ -66,13 +69,14 @@ public final class Vouch {
         Pointer vouch_verify_decision(String requestJson, PointerByReference err);
         Pointer vouch_verify_inputs_needed(String requestJson, PointerByReference err);
         Pointer vouch_issue_credential(String requestJson, PointerByReference err);
+        Pointer vouch_check_parent_grants(String requestJson, PointerByReference err);
         Pointer vouch_replay_identity(String requestJson, PointerByReference err);
         Pointer vouch_authority_state_rules(String requestJson, PointerByReference err);
         Pointer vouch_evaluate_authority_freshness(String requestJson, PointerByReference err);
         Pointer vouch_sign_authority_state(String requestJson, PointerByReference err);
         Pointer vouch_reasoning_rules(String requestJson, PointerByReference err);
         Pointer vouch_lineage_rules(String requestJson, PointerByReference err);
-        Pointer vouch_voucher_authority_problem(String subjectJson, PointerByReference err);
+        Pointer vouch_live_pass_authority_problem(String subjectJson, PointerByReference err);
         Pointer vouch_generate_mldsa44(PointerByReference err);
         Pointer vouch_mldsa44_sign(String secretB64, String publicB64, String messageB64, PointerByReference err);
         Pointer vouch_mldsa44_verify(String publicB64, String messageB64, String signatureB64, PointerByReference err);
@@ -80,11 +84,69 @@ public final class Vouch {
         void vouch_string_free(Pointer s);
     }
 
-    private static final Lib LIB = Native.load("vouch_core_uniffi", Lib.class);
+    private static final Lib LIB = NativeText.load(Lib.class);
 
     /** Thrown when the core reports an error. */
     public static final class VouchException extends RuntimeException {
-        public VouchException(String message) { super(message); }
+        private final String help;
+        private final String code;
+
+        public VouchException(String message) {
+            super(message);
+            this.help = helpFor(message, null);
+            this.code = codeFor(message, null);
+        }
+
+        /** What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. */
+        public String help() { return help; }
+
+        public String getHelp() { return help; }
+
+        /**
+         * One fixed word when a chain of grants was refused or a credential was
+         * already used, such as {@code scope_exceeds_parent}, or null when there
+         * is none. It is spelled the same in every language.
+         */
+        public String code() { return code; }
+
+        public String getCode() { return code; }
+    }
+
+    /**
+     * Help for a refusal reason (and its detail): one or two plain sentences on
+     * what to do next, or null when the core has none. Fixed text; it never
+     * repeats what the caller sent.
+     */
+    public static String helpFor(String reason, String detail) {
+        return fixedText(LIB::vouch_help_for, reason, detail);
+    }
+
+    /**
+     * The fixed code for a refusal reason (and its detail), such as
+     * {@code scope_exceeds_parent} or {@code nonce_replay}: one word, spelled the
+     * same in every language, or null when the refusal has none. Use it to show,
+     * log or test a refusal. The check itself decides whether a call may run.
+     */
+    public static String codeFor(String reason, String detail) {
+        return fixedText(LIB::vouch_code_for, reason, detail);
+    }
+
+    private static String fixedText(java.util.function.BiFunction<String, String, Pointer> lookup, String reason, String detail) {
+        if (reason == null || reason.isEmpty()) return null;
+        // The core reads text up to a zero byte. Text holding one gets no answer,
+        // as in every other language, so a cut-off prefix is never looked up.
+        if (reason.indexOf('\0') >= 0 || (detail != null && detail.indexOf('\0') >= 0)) return null;
+        Pointer p;
+        try {
+            p = lookup.apply(reason, (detail == null || detail.isEmpty()) ? null : detail);
+        } catch (VouchException refused) {
+            // Text that is not valid Unicode is never sent to the core, so it gets no help.
+            return null;
+        } catch (UnsatisfiedLinkError older) {
+            // A core library built before this lookup existed. The error itself still reaches the caller.
+            return null;
+        }
+        return p == null ? null : NativeText.read(p);
     }
 
     private Vouch() {}
@@ -92,11 +154,11 @@ public final class Vouch {
     private static String take(Pointer result, PointerByReference err) {
         if (result == null) {
             Pointer e = err.getValue();
-            String msg = (e == null) ? "unknown error" : e.getString(0);
+            String msg = (e == null) ? "unknown error" : NativeText.read(e);
             if (e != null) LIB.vouch_string_free(e);
             throw new VouchException(msg);
         }
-        String s = result.getString(0);
+        String s = NativeText.read(result);
         LIB.vouch_string_free(result);
         return s;
     }
@@ -106,7 +168,7 @@ public final class Vouch {
     /** Version of the underlying core. */
     public static String version() {
         Pointer p = LIB.vouch_version();
-        String s = p.getString(0);
+        String s = NativeText.read(p);
         LIB.vouch_string_free(p);
         return s;
     }
@@ -123,7 +185,17 @@ public final class Vouch {
         return take(LIB.vouch_generate_ed25519(err), err);
     }
 
-    /** Sign a credential (eddsa-jcs-2022), returning the credential with a proof attached. */
+    /**
+     * Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished
+     * credential, and return the credential with that proof on it. A proof that
+     * was already there is replaced. Every Vouch Protocol SDK that has this call
+     * names it attachProof. {@link #sign} is the earlier name for the same call.
+     */
+    public static String attachProof(String credentialJson, String seedB64, String verificationMethod, String created) {
+        return sign(credentialJson, seedB64, verificationMethod, created);
+    }
+
+    /** Sign a finished credential with one signature (Ed25519, the eddsa-jcs-2022 cryptosuite), returning the credential with a proof attached. {@link #attachProof} is the same call under the name every SDK shares. */
     public static String sign(String credentialJson, String seedB64, String verificationMethod, String created) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_sign(credentialJson, seedB64, verificationMethod, created, err), err);
@@ -159,7 +231,7 @@ public final class Vouch {
         return take(LIB.vouch_grant_digest(grantJson, err), err);
     }
 
-    /** The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a SessionVoucher records. Text that names a key twice is refused. */
+    /** The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a LivePass records. Text that names a key twice is refused. */
     public static String authorityStateDigest(String credentialJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_authority_state_digest(credentialJson, err), err);
@@ -171,13 +243,13 @@ public final class Vouch {
         return take(LIB.vouch_verify_authority_state_bound(credentialJson, requestJson, err), err);
     }
 
-    /** A SessionVoucher's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority. */
-    public static String voucherAuthority(String voucherJson) {
+    /** A LivePass's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority. */
+    public static String livePassAuthority(String livePassJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_voucher_authority(voucherJson, err), err);
+        return take(LIB.vouch_live_pass_authority(livePassJson, err), err);
     }
 
-    /** Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch. */
+    /** Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch. */
     public static String checkAttachedAuthorityState(String stateJson, String requestJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_check_attached_authority_state(stateJson, requestJson, err), err);
@@ -219,10 +291,10 @@ public final class Vouch {
         return take(LIB.vouch_presented_chain_problem(credentialTexts(credentials), err), err);
     }
 
-    /** The fleet verifier (credentials presented one by one, root first): trustedRoots maps each root DID to its base64 Ed25519 key, and optionsJson is {"nowIso", "clockSkewSeconds", "revoked", "requireAction", "requireTarget", "requireResource", "checkStatus", "statusLists"} (nowIso required). Returns JSON {ok, reason, leaf, rootDid}. {@link VouchFleet#verifyDelegatedChain} is the idiomatic entry point. */
-    public static String verifyDelegatedChain(java.util.List<String> credentials, java.util.Map<String, String> trustedRoots, String optionsJson) {
+    /** The fleet verifier (credentials presented one by one, root first): trustedRoot says who may issue the first credential, as a map from each root DID to its base64 Ed25519 key, and optionsJson is {"nowIso", "clockSkewSeconds", "revoked", "requireAction", "requireTarget", "requireResource", "checkStatus", "statusLists"} (nowIso required). Returns JSON {ok, reason, leaf, rootDid}. {@link VouchFleet#verifyDelegatedChain} is the idiomatic entry point. */
+    public static String verifyDelegatedChain(java.util.List<String> credentials, java.util.Map<String, String> trustedRoot, String optionsJson) {
         StringBuilder roots = new StringBuilder("{");
-        for (java.util.Map.Entry<String, String> e : trustedRoots.entrySet()) {
+        for (java.util.Map.Entry<String, String> e : trustedRoot.entrySet()) {
             if (roots.length() > 1) {
                 roots.append(',');
             }
@@ -258,7 +330,57 @@ public final class Vouch {
         return array.toString();
     }
 
-    /** Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (Ed25519 and ML-DSA-44; pass the ML-DSA-44 key, or null, and a supplied key means post-quantum is required). The earlier composite proof is refused. requirePostQuantum also requires it of every grant. Status and replay are the caller's. */
+    /**
+     * Verify a credential with the keys you hold, with named options. This is
+     * the form every Vouch Protocol SDK shares: C++, .NET and Swift use the
+     * same option names. It checks the signatures, the dates and the chain of
+     * grants. The Ed25519 signature is always needed. Every other signature on
+     * the credential (ML-DSA-44, SLH-DSA) must check out too, with its key
+     * from the options, and giving one of those keys makes that signature
+     * required. {@code trustedRoot} says who may start a chain of grants: one
+     * DID, a list of DIDs, or a map from DID to key. With none, a credential
+     * that carries a chain is refused. A map of keys cannot be used together
+     * with a post-quantum key or {@code requirePostQuantum}: for that, use
+     * {@link #verifyCredentialRequest} with {@code grantKeys}. Status is not
+     * checked here (see {@link #checkCredentialStatus}) and used credentials
+     * are not remembered (see {@link #replayKey}). Returns JSON {proofValid,
+     * timeValid, chainValid, valid, chainReason}. The positional
+     * {@code verifyWithKeys}, {@link #verifyWithRoots} and
+     * {@link #verifyWithRootKeys} are the earlier forms of this call and give
+     * the same answer.
+     *
+     * @throws IllegalArgumentException when the public key is missing, or a map
+     *     of keys is given together with a post-quantum option
+     */
+    public static String verifyWithKeys(String credentialJson, VerifyOptions options) {
+        if (options == null) {
+            throw new IllegalArgumentException("options are required");
+        }
+        if (options.publicKeyB64 == null || options.publicKeyB64.isEmpty()) {
+            throw new IllegalArgumentException("publicKeyB64 is required: give the issuer's Ed25519 public key");
+        }
+        String now = options.now != null ? options.now : VouchAgent.iso(java.time.Instant.now());
+        if (options.trustedRootKeys != null) {
+            if (options.mldsa44PublicKeyB64 != null || options.slhdsa128PublicKeyB64 != null || options.requirePostQuantum) {
+                throw new IllegalArgumentException(
+                        "a trusted root given as a map of keys cannot be used with mldsa44PublicKeyB64, slhdsa128PublicKeyB64 or requirePostQuantum: use verifyCredentialRequest, with the roots in trustedRoots and their keys in grantKeys");
+            }
+            return verifyWithRootKeys(credentialJson, options.publicKeyB64, now, options.clockSkewSeconds, options.trustedRootKeys);
+        }
+        StringBuilder roots = new StringBuilder("[");
+        for (String did : options.trustedRootDids) {
+            if (roots.length() > 1) {
+                roots.append(',');
+            }
+            // A missing DID goes to the core as it is, and the core refuses the list.
+            roots.append(did == null ? "null" : VouchCredentials.str(did));
+        }
+        roots.append(']');
+        return verifyWithKeys(credentialJson, options.publicKeyB64, options.mldsa44PublicKeyB64, options.slhdsa128PublicKeyB64,
+                now, options.clockSkewSeconds, roots.toString(), options.requirePostQuantum);
+    }
+
+    /** The earlier, positional form of {@link #verifyWithKeys(String, VerifyOptions)}, without an SLH-DSA key. It verifies one Ed25519 signature (eddsa-jcs-2022) or two signatures (Ed25519 and ML-DSA-44): pass the ML-DSA-44 key, or null, and a supplied key means that signature is required. The earlier composite proof is refused. requirePostQuantum also requires a post-quantum signature of every grant. Status and replay are the caller's. */
     public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum) {
         return verifyWithKeys(credentialJson, ed25519PublicB64, mldsaPublicB64, null, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum);
     }
@@ -301,7 +423,12 @@ public final class Vouch {
         return asBool(take(LIB.vouch_verify_proof_set(credentialJson, ed25519PublicB64, mldsaPublicB64, slhdsaPublicB64, err), err));
     }
 
-    /** Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). */
+    /** Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). It is named like {@link #generateEd25519} and {@link #generateMldsa44}. {@link #slhdsa128Generate} is the earlier name for the same call. */
+    public static String generateSlhdsa128() {
+        return slhdsa128Generate();
+    }
+
+    /** Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). {@link #generateSlhdsa128} is the same call under the name every SDK shares. */
     public static String slhdsa128Generate() {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_slhdsa128_generate("{}", err), err);
@@ -454,6 +581,15 @@ public final class Vouch {
         return take(LIB.vouch_issue_credential(requestJson, err), err);
     }
 
+    /**
+     * Check the signatures of a parent grant or grant chain with the keys at hand, as issueCredential
+     * does before it signs under one; returns {"refusal", "unchecked"}. Nothing is fetched.
+     */
+    public static String checkParentGrants(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_check_parent_grants(requestJson, err), err);
+    }
+
     /** The replay key and keep-until of a credential that has verified: {"key", "expiresAt", "singleUse"}. */
     public static String replayIdentity(String requestJson) {
         PointerByReference err = new PointerByReference();
@@ -468,7 +604,7 @@ public final class Vouch {
         return take(LIB.vouch_authority_state_rules(requestJson, err), err);
     }
 
-    /** Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus", "liveCosignOk"} to {"allow", "tier", "reason"}. */
+    /** Authority Freshness: {"tier", "livePassEpoch", "lastSeenEpoch", "currentStatus", "liveCosignOk"} to {"allow", "tier", "reason"}. */
     public static String evaluateAuthorityFreshness(String requestJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_evaluate_authority_freshness(requestJson, err), err);
@@ -480,10 +616,10 @@ public final class Vouch {
         return take(LIB.vouch_sign_authority_state(requestJson, err), err);
     }
 
-    /** Why a voucher's authority fields are not well formed: {"problem"} (null when they are). */
-    public static String voucherAuthorityProblem(String requestJson) {
+    /** Why a live pass's authority fields are not well formed: {"problem"} (null when they are). */
+    public static String livePassAuthorityProblem(String requestJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_voucher_authority_problem(requestJson, err), err);
+        return take(LIB.vouch_live_pass_authority_problem(requestJson, err), err);
     }
 
     /** Heartbeat lineage rules, {"fn", ...} to {"ok"}. */

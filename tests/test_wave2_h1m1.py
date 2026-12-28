@@ -1,12 +1,12 @@
 """Authority state by reference and session lineage.
 
 Authority: a state verifies only under its own issuer's key, a heartbeat
-signs the digest of the state it carries beside its body, the validator puts
-only what it verified into the voucher (capped by the state's validUntil),
+signs the digest of the state it carries beside its body, the vitals service puts
+only what it verified into the live pass (capped by the state's validUntil),
 keeps the highest epoch per (issuer, subject) until an operator's reset, and
 verifiers check the attached state themselves.
 
-Lineage: each new session names the one it follows, a validator keeps one
+Lineage: each new session names the one it follows, a vitals service keeps one
 chain head per agent, a newer session supersedes the head, and two openings
 that follow the same session in different sessions are a proof anyone can
 check, which freezes the agent's key.
@@ -43,7 +43,7 @@ from vouch.heartbeat.session import (
     HeartbeatSessionSuperseded,
 )
 from vouch.heartbeat.scheduler import HeartbeatScheduler
-from vouch.heartbeat.validator import HeartbeatValidator, MemoryHeartbeatStore
+from vouch.heartbeat.vitals import HeartbeatVitals, MemoryHeartbeatStore
 from vouch.heartbeat.lineage import (
     AgentLineageStore,
     LineageError,
@@ -54,8 +54,8 @@ from vouch.heartbeat.lineage import (
     verify_equivocation_proof,
 )
 from _agent_call import agent_call as verify_agent_call  # noqa: E402
-from vouch.heartbeat.voucher import verify_session_voucher, verify_session_voucher_quorum
-from vouch.credential import build_session_voucher, sign_session_voucher
+from vouch.heartbeat.live_pass import verify_live_pass, verify_live_pass_quorum
+from vouch.credential import build_live_pass, sign_live_pass
 
 T0 = datetime(2026, 12, 3, 6, 0, 0, tzinfo=timezone.utc)
 
@@ -91,13 +91,13 @@ def beat(scheduler: HeartbeatScheduler) -> Any:
         return e
 
 
-def answer_of(validator: HeartbeatValidator, signer: Signer, body: Dict[str, Any]) -> Any:
-    from vouch.servers.validator.server import _normalize
+def answer_of(vitals: HeartbeatVitals, signer: Signer, body: Dict[str, Any]) -> Any:
+    from vouch.servers.vitals.server import _normalize
 
-    result = validator.validate(body)
+    result = vitals.validate(body)
     out = _normalize(result)
     if result.ok:
-        out["session_voucher"] = sign_session_voucher(result.session_voucher, signer)
+        out["live_pass"] = sign_live_pass(result.live_pass, signer)
     return out
 
 
@@ -152,25 +152,25 @@ def test_the_state_digest_leaves_out_the_proof_and_refuses_duplicate_keys():
 
 
 # ---------------------------------------------------------------------------
-# H1: the validator records only what it verified
+# H1: the vitals service records only what it verified
 # ---------------------------------------------------------------------------
 
 
 def authority_setup(clock: Clock, **kw: Any):
     authority = did_key_signer()
     agent = did_key_signer()
-    validator = HeartbeatValidator(
-        validator_did="did:web:v.example",
+    vitals = HeartbeatVitals(
+        vitals_did="did:web:v.example",
         clock=clock,
         trusted_authorities=[authority.did],
         **kw,
     )
-    return authority, agent, validator
+    return authority, agent, vitals
 
 
-def test_the_voucher_records_the_verified_state_and_ends_with_it():
+def test_the_live_pass_records_the_verified_state_and_ends_with_it():
     clock = Clock()
-    authority, agent, validator = authority_setup(clock)
+    authority, agent, vitals = authority_setup(clock)
     state = sign_authority_state(
         authority, 7, subject_did=agent.did, valid_from=clock(), valid_seconds=60
     )
@@ -181,21 +181,21 @@ def test_the_voucher_records_the_verified_state_and_ends_with_it():
     body = request.to_dict()
     assert body["authorityStateDigest"] == authority_state_digest(state)
     assert "authorityState" in body
-    result = validator.validate(body)
+    result = vitals.validate(body)
     assert result.ok, result.reasons
-    subject = result.session_voucher["credentialSubject"]
+    subject = result.live_pass["credentialSubject"]
     assert subject["authorityStateDigest"] == authority_state_digest(state)
     assert (subject["authorityEpoch"], subject["authorityStatus"]) == (7, "active")
     assert subject["authorityIssuer"] == authority.did
     assert subject["sessionId"] == session.session_id
-    # The voucher's own window (120 s) is cut to the state's (60 s).
-    assert result.session_voucher["validUntil"] == state["validUntil"]
-    assert validator.highest_authority_epoch(agent.did) == 7
+    # The live pass's own window (120 s) is cut to the state's (60 s).
+    assert result.live_pass["validUntil"] == state["validUntil"]
+    assert vitals.highest_authority_epoch(agent.did) == 7
 
 
 def test_the_sidecar_is_not_signed_but_must_match_the_signed_digest():
     clock = Clock()
-    authority, agent, validator = authority_setup(clock)
+    authority, agent, vitals = authority_setup(clock)
     state = sign_authority_state(authority, 7, subject_did=agent.did, valid_from=clock())
     other = sign_authority_state(authority, 8, subject_did=agent.did, valid_from=clock())
     body = (
@@ -205,12 +205,12 @@ def test_the_sidecar_is_not_signed_but_must_match_the_signed_digest():
     )
     swapped = dict(body, authorityState=other)
     # The proof still verifies (the sidecar is outside it); the digest does not.
-    assert validator.validate(swapped).reasons == ["authority_state_digest_mismatch"]
+    assert vitals.validate(swapped).reasons == ["authority_state_digest_mismatch"]
     no_digest = (
         HeartbeatSession(subject_did=agent.did, signer=agent).build_request(now=clock()).to_dict()
     )
     no_digest["authorityState"] = state
-    assert validator.validate(no_digest).reasons == ["authority_state_digest_mismatch"]
+    assert vitals.validate(no_digest).reasons == ["authority_state_digest_mismatch"]
 
 
 @pytest.mark.parametrize(
@@ -223,9 +223,9 @@ def test_the_sidecar_is_not_signed_but_must_match_the_signed_digest():
         ("agent_epoch_differs", "authority_epoch_mismatch"),
     ],
 )
-def test_a_state_the_validator_cannot_take_is_refused(case, reason):
+def test_a_state_the_vitals_cannot_take_is_refused(case, reason):
     clock = Clock()
-    authority, agent, validator = authority_setup(clock, max_authority_state_seconds=600)
+    authority, agent, vitals = authority_setup(clock, max_authority_state_seconds=600)
     kw: Dict[str, Any] = {"subject_did": agent.did, "valid_from": clock()}
     signer = authority
     session_kw: Dict[str, Any] = {}
@@ -242,36 +242,36 @@ def test_a_state_the_validator_cannot_take_is_refused(case, reason):
     state = sign_authority_state(signer, 5, **kw)
     session = HeartbeatSession(subject_did=agent.did, signer=agent, **session_kw)
     session.authority_state = state  # set past the agent-side check
-    result = validator.validate(session.build_request(now=clock()).to_dict())
+    result = vitals.validate(session.build_request(now=clock()).to_dict())
     assert result.reasons == [reason]
 
 
 def test_epochs_are_kept_per_issuer_and_subject_until_an_operator_resets_them():
     clock = Clock()
-    authority, agent, validator = authority_setup(clock)
+    authority, agent, vitals = authority_setup(clock)
     newer = sign_authority_state(authority, 9, subject_did=agent.did, valid_from=clock())
     older = sign_authority_state(authority, 8, subject_did=agent.did, valid_from=clock())
-    assert validator.validate(
+    assert vitals.validate(
         HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=newer)
         .build_request(now=clock())
         .to_dict()
     ).ok
     # Long idle: the session is forgotten, the epoch is not.
-    clock.advance(validator.session_idle_seconds() + 60)
-    validator.store.known_sessions()
+    clock.advance(vitals.session_idle_seconds() + 60)
+    vitals.store.known_sessions()
     stale = HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=older)
     older_now = sign_authority_state(authority, 8, subject_did=agent.did, valid_from=clock())
     stale.authority_state = older_now
-    assert validator.validate(stale.build_request(now=clock()).to_dict()).reasons == [
+    assert vitals.validate(stale.build_request(now=clock()).to_dict()).reasons == [
         "authority_state_stale"
     ]
     # No state at all, once one was seen: refused.
     bare = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(bare.build_request(now=clock()).to_dict()).reasons == [
+    assert vitals.validate(bare.build_request(now=clock()).to_dict()).reasons == [
         "authority_state_missing"
     ]
-    assert validator.reset_authority(agent.did) == 1
-    assert validator.validate(
+    assert vitals.reset_authority(agent.did) == 1
+    assert vitals.validate(
         HeartbeatSession(subject_did=agent.did, signer=agent).build_request(now=clock()).to_dict()
     ).ok
     assert older is not None
@@ -279,34 +279,34 @@ def test_epochs_are_kept_per_issuer_and_subject_until_an_operator_resets_them():
 
 def test_an_expired_state_counts_as_none_once_one_was_seen():
     clock = Clock()
-    authority, agent, validator = authority_setup(clock)
+    authority, agent, vitals = authority_setup(clock)
     state = sign_authority_state(
         authority, 1, subject_did=agent.did, valid_from=clock(), valid_seconds=60
     )
     session = HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=state)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     clock.advance(120)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).reasons == [
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).reasons == [
         "authority_state_missing"
     ]
 
 
-def test_a_pushed_suspension_refuses_every_voucher():
+def test_a_pushed_suspension_refuses_every_live_pass():
     clock = Clock()
-    authority, agent, validator = authority_setup(clock)
+    authority, agent, vitals = authority_setup(clock)
     active = sign_authority_state(authority, 4, subject_did=agent.did, valid_from=clock())
     session = HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=active)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).ok
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     suspended = sign_authority_state(
         authority, 5, subject_did=agent.did, status=STATUS_SUSPENDED, valid_from=clock()
     )
-    assert validator.push_authority_state(suspended) == (True, "kept")
+    assert vitals.push_authority_state(suspended) == (True, "kept")
     clock.advance(60)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).reasons == [
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).reasons == [
         "authority_state_stale"
     ]
     # A state from an issuer nobody trusts is never kept.
-    assert validator.push_authority_state(sign_authority_state(did_key_signer(), 9))[0] is False
+    assert vitals.push_authority_state(sign_authority_state(did_key_signer(), 9))[0] is False
 
 
 def test_the_authority_records_outlive_a_restart(tmp_path):
@@ -314,9 +314,9 @@ def test_the_authority_records_outlive_a_restart(tmp_path):
     authority, agent = did_key_signer(), did_key_signer()
     path = str(tmp_path / "lineage.jsonl")
 
-    def validator() -> HeartbeatValidator:
-        return HeartbeatValidator(
-            validator_did="did:web:v.example",
+    def vitals() -> HeartbeatVitals:
+        return HeartbeatVitals(
+            vitals_did="did:web:v.example",
             clock=clock,
             trusted_authorities=[authority.did],
             lineage=LineageRegistry(path=path),
@@ -324,8 +324,8 @@ def test_the_authority_records_outlive_a_restart(tmp_path):
 
     state = sign_authority_state(authority, 6, subject_did=agent.did, valid_from=clock())
     session = HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=state)
-    assert validator().validate(session.build_request(now=clock()).to_dict()).ok
-    restarted = validator()
+    assert vitals().validate(session.build_request(now=clock()).to_dict()).ok
+    restarted = vitals()
     assert restarted.highest_authority_epoch(agent.did) == 6
     bare = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert restarted.validate(bare.build_request(now=clock()).to_dict()).reasons == [
@@ -333,14 +333,14 @@ def test_the_authority_records_outlive_a_restart(tmp_path):
     ]
 
 
-def test_quorum_members_build_the_same_voucher_from_the_carried_state():
+def test_quorum_members_build_the_same_live_pass_from_the_carried_state():
     clock = Clock()
     authority, agent = did_key_signer(), did_key_signer()
     signers = [did_key_signer() for _ in range(3)]
     members = [s.did for s in signers]
-    validators = [
-        HeartbeatValidator(
-            validator_did=s.did,
+    vitals_services = [
+        HeartbeatVitals(
+            vitals_did=s.did,
             quorum_members=members,
             clock=clock,
             trusted_authorities=[authority.did],
@@ -356,13 +356,13 @@ def test_quorum_members_build_the_same_voucher_from_the_carried_state():
         .to_dict()
     )
     copies = []
-    for v, s in zip(validators, signers):
+    for v, s in zip(vitals_services, signers):
         result = v.validate(body)
         assert result.ok, result.reasons
-        copies.append(sign_session_voucher(result.session_voucher, s))
+        copies.append(sign_live_pass(result.live_pass, s))
     bodies = {json.dumps({k: c[k] for k in c if k != "proof"}, sort_keys=True) for c in copies}
     assert len(bodies) == 1
-    assert verify_session_voucher_quorum(copies, members, 2, at_time=clock())[0]
+    assert verify_live_pass_quorum(copies, members, 2, at_time=clock())[0]
     assert copies[0]["credentialSubject"]["authorityEpoch"] == 2
 
 
@@ -373,26 +373,26 @@ def test_quorum_members_build_the_same_voucher_from_the_carried_state():
 
 def verifier_setup():
     clock = Clock()
-    authority, agent, validator = authority_setup(clock)
-    validator_key = did_key_signer()
-    validator.validator_did = validator_key.did
+    authority, agent, vitals = authority_setup(clock)
+    vitals_key = did_key_signer()
+    vitals.vitals_did = vitals_key.did
     state = sign_authority_state(authority, 5, subject_did=agent.did, valid_from=clock())
     session = HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=state)
-    result = validator.validate(session.build_request(now=clock()).to_dict())
+    result = vitals.validate(session.build_request(now=clock()).to_dict())
     assert result.ok, result.reasons
-    voucher = sign_session_voucher(result.session_voucher, validator_key)
+    live_pass = sign_live_pass(result.live_pass, vitals_key)
     credential = agent.sign(
         action="pay", target="x", resource="https://bank.example/pay", valid_from=clock()
     )
-    return clock, authority, agent, validator_key, state, voucher, credential
+    return clock, authority, agent, vitals_key, state, live_pass, credential
 
 
 def call(setup, **kw: Any):
-    clock, authority, agent, validator_key, state, voucher, credential = setup
+    clock, authority, agent, vitals_key, state, live_pass, credential = setup
     args: Dict[str, Any] = dict(
         public_key=agent.get_public_key_multikey(),
-        session_voucher=voucher,
-        voucher_public_key=validator_key.did,
+        live_pass=live_pass,
+        live_pass_public_key=vitals_key.did,
         consequence="sensitive",
         trusted_authorities=[authority.did],
         authority_state=state,
@@ -405,7 +405,7 @@ def call(setup, **kw: Any):
 
 def test_a_verifier_checks_the_attached_state_itself():
     setup = verifier_setup()
-    clock, authority, agent, validator_key, state, voucher, credential = setup
+    clock, authority, agent, vitals_key, state, live_pass, credential = setup
     assert call(setup).ok
     missing = call(setup, authority_state=None)
     assert not missing.ok and "authority_state_missing" in missing.reasons
@@ -417,15 +417,15 @@ def test_a_verifier_checks_the_attached_state_itself():
     assert "authority_state_digest_mismatch" in mismatch.reasons
     # The verifier's own record of a newer epoch still collapses the window.
     stale = call(setup, last_seen_authority_epoch=6)
-    assert "authority_epoch_stale:seen=6,voucher=5" in stale.reasons
+    assert "authority_epoch_stale:seen=6,live_pass=5" in stale.reasons
 
 
-def test_voucher_authority_fields_are_all_or_nothing():
-    validator_key = did_key_signer()
+def test_live_pass_authority_fields_are_all_or_nothing():
+    vitals_key = did_key_signer()
     agent = did_key_signer()
-    body = build_session_voucher(
+    body = build_live_pass(
         subject_did=agent.did,
-        validator_dids=[validator_key.did],
+        vitals_dids=[vitals_key.did],
         decay_lambda=0.01,
         initial_trust=1.0,
         max_ttl_seconds=3600,
@@ -434,49 +434,47 @@ def test_voucher_authority_fields_are_all_or_nothing():
     )
     body["credentialSubject"]["authorityStateDigest"] = "uEiA" + "A" * 43
     body["credentialSubject"]["authorityEpoch"] = 3
-    voucher = sign_session_voucher(body, validator_key)
-    ok, reason = verify_session_voucher(voucher, validator_key.did, at_time=T0)
-    assert not ok and reason.startswith("voucher_malformed")
+    live_pass = sign_live_pass(body, vitals_key)
+    ok, reason = verify_live_pass(live_pass, vitals_key.did, at_time=T0)
+    assert not ok and reason.startswith("live_pass_malformed")
 
 
-def test_a_lone_voucher_epoch_is_never_trusted():
-    validator_key, agent = did_key_signer(), did_key_signer()
-    voucher = sign_session_voucher(
-        build_session_voucher(
+def test_a_lone_live_pass_epoch_is_never_trusted():
+    vitals_key, agent = did_key_signer(), did_key_signer()
+    live_pass = sign_live_pass(
+        build_live_pass(
             subject_did=agent.did,
-            validator_dids=[validator_key.did],
+            vitals_dids=[vitals_key.did],
             decay_lambda=0.001,
             initial_trust=1.0,
             max_ttl_seconds=3600,
             scope=["agent_actions"],
             valid_seconds=300,
-            authority_epoch=9,  # what validators wrote from the agent's own claim
+            authority_epoch=9,  # what vitals_services wrote from the agent's own claim
         ),
-        validator_key,
+        vitals_key,
     )
     credential = agent.sign(action="pay", target="x", resource="https://bank.example/pay")
     verdict = verify_agent_call(
         credential,
         public_key=agent.get_public_key_multikey(),
-        session_voucher=voucher,
-        voucher_public_key=validator_key.did,
+        live_pass=live_pass,
+        live_pass_public_key=vitals_key.did,
         consequence="sensitive",
         last_seen_authority_epoch=9,
         replay_store=False,
     )
     assert not verdict.ok
-    assert "authority_epoch_unknown:voucher=?,seen=9" in verdict.reasons
+    assert "authority_epoch_unknown:live_pass=?,seen=9" in verdict.reasons
 
 
 # ---------------------------------------------------------------------------
-# M1: session lineage at the validator
+# M1: session lineage at the vitals service
 # ---------------------------------------------------------------------------
 
 
-def lineage_validator(clock: Clock, mode: str = "enforce", **kw: Any) -> HeartbeatValidator:
-    return HeartbeatValidator(
-        validator_did="did:web:v.example", clock=clock, session_lineage=mode, **kw
-    )
+def lineage_vitals(clock: Clock, mode: str = "enforce", **kw: Any) -> HeartbeatVitals:
+    return HeartbeatVitals(vitals_did="did:web:v.example", clock=clock, session_lineage=mode, **kw)
 
 
 def open_session(session: HeartbeatSession, clock: Clock) -> Dict[str, Any]:
@@ -500,48 +498,48 @@ def test_an_opening_names_genesis_then_the_session_before():
 
 def test_a_newer_session_supersedes_the_head():
     clock = Clock()
-    validator = lineage_validator(clock)
+    vitals = lineage_vitals(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(open_session(session, clock)).ok
+    assert vitals.validate(open_session(session, clock)).ok
     first = session.session_id
     copy_of = HeartbeatSession(subject_did=agent.did, signer=agent, session_id="urn:uuid:x")
     copy_of.predecessor = {"session": first}
     clock.advance(10)
-    assert validator.validate(open_session(copy_of, clock)).ok
+    assert vitals.validate(open_session(copy_of, clock)).ok
     clock.advance(50)
-    assert validator.validate(session.build_request(now=clock()).to_dict()).reasons == [
+    assert vitals.validate(session.build_request(now=clock()).to_dict()).reasons == [
         "session_superseded"
     ]
-    assert validator.lineage.head(agent.did)["session"] == "urn:uuid:x"
+    assert vitals.lineage.head(agent.did)["session"] == "urn:uuid:x"
 
 
 def test_two_openings_after_one_session_freeze_the_key_with_a_proof():
     clock = Clock()
-    validator = lineage_validator(clock)
+    vitals = lineage_vitals(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(open_session(session, clock)).ok
+    assert vitals.validate(open_session(session, clock)).ok
     first = session.session_id
     one = HeartbeatSession(subject_did=agent.did, signer=agent, session_id="urn:uuid:one")
     two = HeartbeatSession(subject_did=agent.did, signer=agent, session_id="urn:uuid:two")
     one.predecessor = two.predecessor = {"session": first}
     clock.advance(5)
-    assert validator.validate(open_session(one, clock)).ok
-    refused = validator.validate(open_session(two, clock))
+    assert vitals.validate(open_session(one, clock)).ok
+    refused = vitals.validate(open_session(two, clock))
     assert refused.reasons == ["agent_frozen"]
     proof = refused.equivocation
     assert verify_equivocation_proof(proof, agent.did) == (True, "equivocation_proven")
     assert verify_equivocation_proof(proof, did_key_signer().did)[0] is False
     # Every session of that key is refused from now on, with the proof.
     clock.advance(10)
-    later = validator.validate(one.build_request(now=clock()).to_dict())
+    later = vitals.validate(one.build_request(now=clock()).to_dict())
     assert later.reasons == ["agent_frozen"] and later.equivocation == proof
-    assert validator.lineage.equivocations(agent.did) == [proof]
+    assert vitals.lineage.equivocations(agent.did) == [proof]
     # Time never clears it.
     clock.advance(30 * 24 * 3600)
     fresh = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(open_session(fresh, clock)).reasons == ["agent_frozen"]
+    assert vitals.validate(open_session(fresh, clock)).reasons == ["agent_frozen"]
 
 
 def test_a_freeze_is_cleared_only_by_a_new_key():
@@ -549,33 +547,33 @@ def test_a_freeze_is_cleared_only_by_a_new_key():
     holder = {}
     agent = named_signer("did:web:agent.example")
     holder["key"] = agent.get_public_key_multikey()
-    validator = lineage_validator(clock, key_resolver=lambda did: holder["key"])
+    vitals = lineage_vitals(clock, key_resolver=lambda did: holder["key"])
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(open_session(session, clock)).ok
+    assert vitals.validate(open_session(session, clock)).ok
     first = session.session_id
     for sid in ("urn:uuid:one", "urn:uuid:two"):
         s = HeartbeatSession(subject_did=agent.did, signer=agent, session_id=sid)
         s.predecessor = {"session": first}
-        validator.validate(open_session(s, clock))
+        vitals.validate(open_session(s, clock))
     rotated = named_signer(agent.did)
     with pytest.raises(HeartbeatError):
-        validator.rotate_agent_key(agent.did, "not a key")
-    assert validator.rotate_agent_key(agent.did, rotated.get_public_key_multikey()) is True
+        vitals.rotate_agent_key(agent.did, "not a key")
+    assert vitals.rotate_agent_key(agent.did, rotated.get_public_key_multikey()) is True
     holder["key"] = rotated.get_public_key_multikey()
     new = HeartbeatSession(subject_did=agent.did, signer=rotated)
-    assert validator.validate(open_session(new, clock)).ok
+    assert vitals.validate(open_session(new, clock)).ok
     # The old key stays frozen.
     holder["key"] = agent.get_public_key_multikey()
     old = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert validator.validate(open_session(old, clock)).reasons == ["agent_frozen"]
+    assert vitals.validate(open_session(old, clock)).reasons == ["agent_frozen"]
 
 
 def test_an_unknown_predecessor_is_refused_and_lineage_links_place_it():
     clock = Clock()
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    a = lineage_validator(clock)
-    b = lineage_validator(clock)
+    a = lineage_vitals(clock)
+    b = lineage_vitals(clock)
     opening = open_session(session, clock)
     assert a.validate(opening).ok and b.validate(opening).ok
     # B misses the next two sessions (it failed over).
@@ -594,11 +592,11 @@ def test_an_unknown_predecessor_is_refused_and_lineage_links_place_it():
     assert b.lineage.head(agent.did)["session"] == session.session_id
 
 
-def test_a_later_heartbeat_can_carry_the_opening_a_validator_missed():
+def test_a_later_heartbeat_can_carry_the_opening_a_vitals_missed():
     clock = Clock()
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    v = lineage_validator(clock)
+    v = lineage_vitals(clock)
     assert v.validate(open_session(session, clock)).ok
     session.start_new_session()
     session.build_request(now=clock())  # the opening, which v never gets
@@ -613,7 +611,7 @@ def test_a_later_heartbeat_can_carry_the_opening_a_validator_missed():
 
 def test_first_use_takes_any_predecessor_and_a_resent_opening_is_a_resend():
     clock = Clock()
-    v = lineage_validator(clock)
+    v = lineage_vitals(clock)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     session.predecessor = {"session": "urn:uuid:elsewhere"}
@@ -626,7 +624,7 @@ def test_first_use_takes_any_predecessor_and_a_resent_opening_is_a_resend():
 @pytest.mark.parametrize("requires_reset", [False, True])
 def test_a_lapsed_head_may_be_followed_unless_a_reset_is_asked_for(requires_reset):
     clock = Clock()
-    v = lineage_validator(clock, lapse_requires_reset=requires_reset)
+    v = lineage_vitals(clock, lapse_requires_reset=requires_reset)
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(open_session(session, clock)).ok
@@ -649,7 +647,7 @@ def test_a_lapsed_head_may_be_followed_unless_a_reset_is_asked_for(requires_rese
 
 def test_report_mode_refuses_nothing_and_keeps_no_freeze():
     clock = Clock()
-    v = lineage_validator(clock, mode="report")
+    v = lineage_vitals(clock, mode="report")
     agent = did_key_signer()
     s1 = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(open_session(s1, clock)).ok
@@ -663,7 +661,7 @@ def test_report_mode_refuses_nothing_and_keeps_no_freeze():
     assert v.lineage.equivocations(agent.did) == []
     clock.advance(10)
     assert v.validate(s1.build_request(now=clock()).to_dict()).ok  # never superseded
-    off = lineage_validator(clock, mode="off")
+    off = lineage_vitals(clock, mode="off")
     assert off.validate(
         open_session(HeartbeatSession(subject_did=agent.did, signer=agent), clock)
     ).ok
@@ -674,7 +672,7 @@ def test_the_lineage_file_outlives_a_restart(tmp_path):
     clock = Clock()
     path = str(tmp_path / "lineage.jsonl")
     agent = did_key_signer()
-    v = lineage_validator(clock, lineage=LineageRegistry(path=path))
+    v = lineage_vitals(clock, lineage=LineageRegistry(path=path))
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert v.validate(open_session(session, clock)).ok
     first = session.session_id
@@ -682,7 +680,7 @@ def test_the_lineage_file_outlives_a_restart(tmp_path):
     assert v.validate(open_session(session, clock)).ok
     # Written before the answer came back.
     assert session.session_id in open(path, encoding="utf-8").read()
-    restarted = lineage_validator(clock, lineage=LineageRegistry(path=path))
+    restarted = lineage_vitals(clock, lineage=LineageRegistry(path=path))
     stray = HeartbeatSession(subject_did=agent.did, signer=agent, predecessor={"session": first})
     assert restarted.validate(open_session(stray, clock)).reasons == ["agent_frozen"]
     again = LineageRegistry(path=path)
@@ -769,9 +767,9 @@ def test_a_verifier_given_a_proof_refuses_the_agent():
 # ---------------------------------------------------------------------------
 
 
-def single(validator: HeartbeatValidator, signer: Signer):
+def single(vitals: HeartbeatVitals, signer: Signer):
     async def submit(request: HeartbeatRequest) -> Any:
-        return answer_of(validator, signer, request.to_dict())
+        return answer_of(vitals, signer, request.to_dict())
 
     return submit
 
@@ -779,7 +777,7 @@ def single(validator: HeartbeatValidator, signer: Signer):
 def test_the_scheduler_reports_a_superseded_session_and_follows_it():
     clock = Clock()
     vkey = did_key_signer()
-    v = HeartbeatValidator(validator_did=vkey.did, clock=clock, session_lineage="enforce")
+    v = HeartbeatVitals(vitals_did=vkey.did, clock=clock, session_lineage="enforce")
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     sched = HeartbeatScheduler(
@@ -830,7 +828,7 @@ def test_the_lineage_file_is_written_before_the_opening_is_sent(tmp_path):
     # A restart: the new process sends the unconfirmed opening first, then
     # opens a session that follows it.
     vkey = did_key_signer()
-    v = HeartbeatValidator(validator_did=vkey.did, clock=clock, session_lineage="enforce")
+    v = HeartbeatVitals(vitals_did=vkey.did, clock=clock, session_lineage="enforce")
     restarted_store = AgentLineageStore(agent.did, str(tmp_path))
     restarted = HeartbeatSession(subject_did=agent.did, signer=agent, lineage_store=restarted_store)
     assert restarted.predecessor == {"session": session.session_id}
@@ -854,7 +852,7 @@ def test_the_lineage_file_is_written_before_the_opening_is_sent(tmp_path):
     restarted_store.close()
 
 
-def test_a_cold_start_follows_the_head_a_validator_reports():
+def test_a_cold_start_follows_the_head_a_vitals_reports():
     agent = did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     session.follow("urn:uuid:head")
@@ -866,6 +864,38 @@ def test_a_cold_start_follows_the_head_a_validator_reports():
 # ---------------------------------------------------------------------------
 # M1: replica identities
 # ---------------------------------------------------------------------------
+
+
+def test_an_agent_issues_replicas_as_its_signer_does():
+    import vouch
+    from vouch import Agent
+    from vouch.delegation.replica import issue_replica_identity
+
+    parent = Agent(persist=False)
+    replica, grant = issue_replica_identity(
+        parent, action="read", target="inbox", resource="https://mail.example/inbox"
+    )
+    assert grant["issuer"] == parent.did
+    assert replica.did != parent.did
+    call_cred = replica.sign(
+        action="read",
+        target="inbox",
+        resource="https://mail.example/inbox/1",
+        parent_credential=grant,
+    )
+    assert vouch.verify(call_cred, trusted_roots=[parent.did]).valid
+    # A copy that tries to do more than its grant is refused at signing.
+    try:
+        replica.sign(
+            action="delete",
+            target="inbox",
+            resource="https://mail.example/inbox/1",
+            parent_credential=grant,
+        )
+    except ValueError as no:
+        assert "non-expansion" in str(no)
+    else:
+        raise AssertionError("a wider call was signed")
 
 
 def test_replicas_act_under_one_grant_and_cannot_hand_it_on():
@@ -947,20 +977,200 @@ def test_replicas_act_under_one_grant_and_cannot_hand_it_on():
 fastapi = pytest.importorskip("fastapi")
 
 
-def service(validator: HeartbeatValidator, signer: Signer, token: str = "test-only-token"):
+def service(vitals: HeartbeatVitals, signer: Signer, token: str = "test-only-token"):
     from fastapi.testclient import TestClient
 
-    from vouch.servers.validator.server import create_validator_app
+    from vouch.servers.vitals.server import create_vitals_app
 
-    app = create_validator_app(validator, signer, revoke_token=token)
+    app = create_vitals_app(vitals, signer, revoke_token=token)
     return TestClient(app, base_url="http://127.0.0.1:8088")
+
+
+def test_what_a_revoked_authority_signed_counts_nowhere(tmp_path):
+    """Not at the vitals service, and not at a guard that gets an earlier live pass."""
+    from fastapi.testclient import TestClient
+
+    from vouch import Call, Guard
+    from vouch.policy import load_policy
+    from vouch.policy._revoked import RevokedList
+    from vouch.replay import MemoryNonceTracker
+    from vouch.servers.vitals.server import create_vitals_app
+    from vouch.status.authority import AuthorityEpochs
+
+    vkey, boss, agent = did_key_signer(), did_key_signer(), did_key_signer()
+    other = did_key_signer()
+    authorities = {one.did: one.get_public_key_multikey() for one in (boss, other)}
+    trust = {"issuers": [agent.did]}
+    rules = [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}]
+    policy = {
+        **{"version": 1, "target": "files", "trust": trust, "rules": rules},
+        "heartbeat": {"vitals": [vkey.did]},
+        "freshness": {"tiers": {"sensitive": {"authority": {"enforceEpoch": True}}}},
+    }
+    (tmp_path / "vouch-policy.json").write_text(json.dumps(policy))
+
+    def revoke(*dids):
+        entries = [{"did": did} for did in dids]
+        list_ = tmp_path / "vouch-revoked.json"
+        list_.write_text(json.dumps({"version": 1, "revoked": entries}))
+        for file in tmp_path.iterdir():
+            file.chmod(0o600)
+
+    revoke()
+    loaded = load_policy(str(tmp_path / "vouch-policy.json"), env={})
+    v = HeartbeatVitals(vitals_did=vkey.did, trusted_authorities=authorities)
+    app = create_vitals_app(v, vkey, revoked_list=RevokedList.of(loaded))
+    client = TestClient(app, base_url="http://127.0.0.1:8088")
+    epochs = AuthorityEpochs(authorities)
+    guard = Guard(loaded, replay_store=MemoryNonceTracker(), authority_source=epochs)
+
+    def heartbeat(authority, epoch):
+        state = sign_authority_state(authority, epoch, subject_did=agent.did)
+        epochs.publish(state)
+        session = HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=state)
+        answer = client.post("/heartbeat", json=session.build_request().to_dict())
+        return answer, session.session_id, state
+
+    def ask(live_pass):
+        signed = agent.sign({"action": "read", "target": "files", "resource": "x"})
+        call = Call("read", "x", tier="sensitive", live_pass=live_pass)
+        decision = guard.check(signed, call)
+        return "allowed" if decision.allowed else (decision.reason, decision.note)
+
+    good, session, _ = heartbeat(boss, 3)
+    live_pass = good.json()["live_pass"]
+    assert good.status_code == 200 and ask(live_pass) == "allowed"
+    assert client.get(f"/live-passes/{agent.did}/{session}").status_code == 200
+    revoke(boss.did)
+    assert ask(live_pass) == ("authority not fresh", "authority_revoked")
+    gone = client.get(f"/live-passes/{agent.did}/{session}")
+    assert (gone.status_code, gone.json()) == (404, {"error": "authority_revoked"})
+    status = client.get(f"/sessions/{agent.did}/{session}").json()
+    assert status["has_active_live_pass"] is False and status["revoked"] is False
+    refused, _, state = heartbeat(boss, 4)
+    assert refused.status_code == 422 and refused.json()["reasons"] == ["authority_revoked"]
+    pushed = client.post("/authority-state", json=state)
+    assert pushed.status_code == 422 and pushed.json()["reasons"] == ["authority_revoked"]
+    # On a tier that asks nothing of an authority, it is as if it said nothing.
+    signed = agent.sign({"action": "read", "target": "files", "resource": "x"})
+    decision = guard.check(signed, Call("read", "x", tier="routine", live_pass=live_pass))
+    assert decision.allowed, decision.note
+    # Another authority still counts, and a list that is damaged stops all.
+    good, _, _ = heartbeat(other, 5)
+    assert good.status_code == 200 and ask(good.json()["live_pass"]) == "allowed"
+    (tmp_path / "vouch-revoked.json").write_text("{")
+    assert ask(good.json()["live_pass"]) != "allowed"
+    refused, session, state = heartbeat(other, 6)
+    assert refused.status_code == 503
+    pushed = client.post("/authority-state", json=state)
+    assert (pushed.status_code, pushed.json()["reasons"]) == (503, ["revocation_unavailable"])
+    status = client.get(f"/sessions/{agent.did}/{session}")
+    assert (status.status_code, status.json()["error"]) == (200, "revocation_unavailable")
+
+
+def test_what_a_stolen_authority_said_before_it_was_revoked(tmp_path):
+    """It set an epoch nobody reaches, and suspended an agent. Once it is
+    revoked, the word of the other authority is enough."""
+    from fastapi.testclient import TestClient
+
+    from vouch import Call, Guard
+    from vouch.policy import load_policy
+    from vouch.policy._revoked import RevokedList
+    from vouch.replay import MemoryNonceTracker
+    from vouch.servers.vitals.server import create_vitals_app
+    from vouch.status.authority import AuthorityEpochs
+
+    vkey, rogue, good, agent = (did_key_signer() for _ in range(4))
+    authorities = {one.did: one.get_public_key_multikey() for one in (rogue, good)}
+    policy = {
+        **{"version": 1, "target": "files", "trust": {"issuers": [agent.did]}},
+        "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+        "heartbeat": {"vitals": [vkey.did]},
+        "freshness": {"tiers": {"sensitive": {"authority": {"enforceEpoch": True}}}},
+    }
+    (tmp_path / "vouch-policy.json").write_text(json.dumps(policy))
+    revoked = tmp_path / "vouch-revoked.json"
+    revoked.write_text('{"version": 1, "revoked": []}')
+    for file in tmp_path.iterdir():
+        file.chmod(0o600)
+    loaded = load_policy(str(tmp_path / "vouch-policy.json"), env={})
+    mine = ["did:web:mine.example"]  # the caller's own answer goes on counting
+    v = HeartbeatVitals(
+        vitals_did=vkey.did, trusted_authorities=authorities, is_revoked=mine.__contains__
+    )
+    app = create_vitals_app(v, vkey, revoked_list=RevokedList.of(loaded))
+    client = TestClient(app, base_url="http://127.0.0.1:8088")
+    epochs = AuthorityEpochs(authorities)
+    guard = Guard(loaded, replay_store=MemoryNonceTracker(), authority_source=epochs)
+    for status in ("active", "suspended"):
+        epoch = {"active": 1000, "suspended": 1001}[status]
+        state = sign_authority_state(rogue, epoch, subject_did=agent.did, status=status)
+        epochs.publish(state)
+        assert client.post("/authority-state", json=state).status_code == 200
+    assert epochs.epoch(agent.did) == 1001
+
+    def beat(**kwargs):
+        session = HeartbeatSession(subject_did=agent.did, signer=agent, **kwargs)
+        return client.post("/heartbeat", json=session.build_request().to_dict())
+
+    state = sign_authority_state(good, 2, subject_did=agent.did)
+    assert epochs.publish(state) == 1001  # the highest of all
+    refused = beat(authority_state=state)
+    assert refused.json()["reasons"] == ["authority_status_not_active"]
+    revoked.write_text(json.dumps({"version": 1, "revoked": [{"did": rogue.did}]}))
+    assert beat().status_code == 200  # nobody that counts has said a word yet
+    assert v.highest_authority_epoch(agent.did) is None
+    answer = beat(authority_state=state)
+    assert answer.status_code == 200, answer.json()
+    assert v.highest_authority_epoch(agent.did) == 2
+    signed = agent.sign({"action": "read", "target": "files", "resource": "x"})
+    live_pass = answer.json()["live_pass"]
+    decision = guard.check(signed, Call("read", "x", tier="sensitive", live_pass=live_pass))
+    assert decision.allowed, decision.note
+    assert v.is_revoked(mine[0]) and not v.is_revoked(good.did)
+    # The caller's own answer counts for the live passes that are out, too.
+    where = f"{agent.did}/{live_pass['credentialSubject']['sessionId']}"
+    assert client.get(f"/live-passes/{where}").status_code == 200
+    mine.append(good.did)
+    gone = client.get(f"/live-passes/{where}")
+    assert (gone.status_code, gone.json()) == (404, {"error": "authority_revoked"})
+    assert client.get(f"/sessions/{where}").json()["has_active_live_pass"] is False
+
+
+def test_an_authority_revoked_while_a_heartbeat_is_checked(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from vouch.policy import Policy
+    from vouch.policy._revoked import RevokedList
+    from vouch.servers.vitals.server import create_vitals_app
+
+    vkey, boss, agent = did_key_signer(), did_key_signer(), did_key_signer()
+    held = tmp_path / "vouch-revoked.json"
+    held.write_text('{"version": 1, "revoked": []}')
+    held.chmod(0o600)
+    policy = Policy.from_dict({"version": 1, "checks": {"revokedList": str(held)}}, env={})
+    v = HeartbeatVitals(vitals_did=vkey.did, trusted_authorities=[boss.did])
+    real = v.validate
+
+    def slow(body):
+        result = real(body)
+        held.write_text(json.dumps({"version": 1, "revoked": [{"did": boss.did}]}))
+        return result
+
+    v.validate = slow
+    app = create_vitals_app(v, vkey, revoked_list=RevokedList.of(policy))
+    client = TestClient(app, base_url="http://127.0.0.1:8088")
+    state = sign_authority_state(boss, 1, subject_did=agent.did)
+    session = HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=state)
+    answer = client.post("/heartbeat", json=session.build_request().to_dict())
+    assert (answer.status_code, answer.json()["reasons"]) == (422, ["authority_revoked"])
 
 
 def test_the_service_publishes_proofs_heads_and_takes_states():
     clock = Clock()
     vkey, authority, agent = did_key_signer(), did_key_signer(), did_key_signer()
-    v = HeartbeatValidator(
-        validator_did=vkey.did,
+    v = HeartbeatVitals(
+        vitals_did=vkey.did,
         clock=clock,
         session_lineage="enforce",
         trusted_authorities=[authority.did],
@@ -1013,13 +1223,13 @@ def test_the_service_publishes_proofs_heads_and_takes_states():
 
 def test_state_pushes_are_rate_limited():
     vkey = did_key_signer()
-    client = service(HeartbeatValidator(validator_did=vkey.did), vkey)
+    client = service(HeartbeatVitals(vitals_did=vkey.did), vkey)
     codes = [client.post("/authority-state", json={"a": 1}).status_code for _ in range(40)]
     assert 429 in codes
 
 
-def test_the_validator_flags_set_authorities_and_lineage(tmp_path, monkeypatch):
-    from vouch.servers.validator import server as validator_server
+def test_the_vitals_flags_set_authorities_and_lineage(tmp_path, monkeypatch):
+    from vouch.servers.vitals import server as vitals_server
     from vouch.keys import KeyManager
 
     keys = tmp_path / "keys"
@@ -1030,12 +1240,12 @@ def test_the_validator_flags_set_authorities_and_lineage(tmp_path, monkeypatch):
     )
     authority = did_key_signer()
     web = named_signer("did:web:treasury.example")
-    from _validator_args import parse_validator_args
+    from _vitals_args import parse_vitals_args
 
     parser = argparse.ArgumentParser()
-    validator_server.add_arguments(parser)
-    args = parse_validator_args(
-        validator_server.add_arguments,
+    vitals_server.add_arguments(parser)
+    args = parse_vitals_args(
+        vitals_server.add_arguments,
         [
             "--dev",
             "--did",
@@ -1051,13 +1261,13 @@ def test_the_validator_flags_set_authorities_and_lineage(tmp_path, monkeypatch):
             str(tmp_path / "data"),
         ],
     )
-    app, _ = validator_server.build_validator(args)
+    app, _ = vitals_server.build_vitals(args)
     v = app.state.coordinator
     assert set(v._trusted) == {authority.did, web.did}
     assert v.session_lineage == "enforce" and v.lapse_requires_reset is True
     assert os.path.dirname(v.lineage._path) == str(tmp_path / "data")
-    bad = parse_validator_args(
-        validator_server.add_arguments,
+    bad = parse_vitals_args(
+        vitals_server.add_arguments,
         [
             "--dev",
             "--did",
@@ -1068,8 +1278,8 @@ def test_the_validator_flags_set_authorities_and_lineage(tmp_path, monkeypatch):
             str(tmp_path / "data2"),
         ],
     )
-    with pytest.raises(validator_server.ValidatorSetupError):
-        validator_server.build_validator(bad)
+    with pytest.raises(vitals_server.VitalsSetupError):
+        vitals_server.build_vitals(bad)
 
 
 def test_memory_store_is_unchanged_by_lineage_latches():

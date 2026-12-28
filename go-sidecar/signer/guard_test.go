@@ -3,6 +3,8 @@ package signer_test
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -121,10 +123,10 @@ func TestGuardRefusalsInTheReferenceWords(t *testing.T) {
 		reason, detail string
 	}{
 		{"nothing", nil, call("read", "a"), signer.GuardReasonNoCredential, ""},
-		{"not JSON", "{nope", call("read", "a"), signer.GuardReasonNoCredential, signer.GuardDetailNotJSON},
-		{"a list", "[1]", call("read", "a"), signer.GuardReasonNoCredential, signer.GuardDetailNotObject},
-		{"too deep", strings.Repeat("[", 80) + strings.Repeat("]", 80), call("read", "a"), signer.GuardReasonNoCredential, signer.GuardDetailTooDeep},
-		{"too large", `{"x":"` + strings.Repeat("a", 300000) + `"}`, call("read", "a"), signer.GuardReasonNoCredential, signer.GuardDetailTooLarge},
+		{"not JSON", "{nope", call("read", "a"), signer.GuardReasonNotReadable, signer.GuardDetailNotJSON},
+		{"a list", "[1]", call("read", "a"), signer.GuardReasonNotReadable, signer.GuardDetailNotObject},
+		{"too deep", strings.Repeat("[", 80) + strings.Repeat("]", 80), call("read", "a"), signer.GuardReasonNotReadable, signer.GuardDetailTooDeep},
+		{"too large", `{"x":"` + strings.Repeat("a", 300000) + `"}`, call("read", "a"), signer.GuardReasonNotReadable, signer.GuardDetailTooLarge},
 		{"no issuer", `{"credentialSubject":{}}`, call("read", "a"), signer.GuardReasonDidNotVerify, signer.GuardDetailNoIssuer},
 		{"stranger", credential(t, stranger, "read", "a"), call("read", "a"), signer.GuardReasonUntrustedIssuer, stranger.did},
 		{"other action", credential(t, agent, "write", "a"), call("read", "a"), signer.GuardReasonMismatch, "intent.action is 'write', called 'read'"},
@@ -234,12 +236,12 @@ func TestGuardNamesAnExpiredGrant(t *testing.T) {
 	}
 }
 
-func voucher(t *testing.T, validator party, subject string, from time.Time, seconds int) map[string]any {
+func livePass(t *testing.T, vitals party, subject string, from time.Time, seconds int) map[string]any {
 	t.Helper()
 	doc := map[string]any{
 		"@context":   []any{"https://www.w3.org/ns/credentials/v2"},
-		"type":       []any{"VerifiableCredential", "SessionVoucher"},
-		"issuer":     validator.did,
+		"type":       []any{"VerifiableCredential", "LivePass"},
+		"issuer":     vitals.did,
 		"validFrom":  from.UTC().Format(time.RFC3339),
 		"validUntil": from.Add(time.Duration(seconds) * time.Second).UTC().Format(time.RFC3339),
 		"credentialSubject": map[string]any{
@@ -248,48 +250,48 @@ func voucher(t *testing.T, validator party, subject string, from time.Time, seco
 			"decayLambda":  0.0001,
 		},
 	}
-	signed, err := validator.sign.AttachProof(doc)
+	signed, err := vitals.sign.AttachProof(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return signed
 }
 
-func sessionPolicy(agent party, validators ...party) map[string]any {
+func sessionPolicy(agent party, vitalsServices ...party) map[string]any {
 	dids := []any{}
-	for _, v := range validators {
+	for _, v := range vitalsServices {
 		dids = append(dids, v.did)
 	}
 	return map[string]any{
 		"trust":     map[string]any{"issuers": []any{agent.did}},
-		"heartbeat": map[string]any{"trustedValidators": dids, "quorum": 1},
+		"heartbeat": map[string]any{"vitals": dids, "quorum": 1},
 		"freshness": map[string]any{"tiers": map[string]any{"sensitive": map[string]any{"requireSession": true, "trustThreshold": 0.5}}},
 	}
 }
 
-func TestGuardSessionVouchers(t *testing.T) {
-	agent, validator, other := newParty(t), newParty(t), newParty(t)
+func TestGuardLivePasses(t *testing.T) {
+	agent, vitals, other := newParty(t), newParty(t), newParty(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	g := newGuard(t, sessionPolicy(agent, validator), now)
+	g := newGuard(t, sessionPolicy(agent, vitals), now)
 	sensitive := func(resource string, v any) signer.GuardCall {
 		c := call("read", resource)
-		c.Tier, c.SessionVoucher = "sensitive", v
+		c.Tier, c.LivePass = "sensitive", v
 		return c
 	}
-	good := voucher(t, validator, agent.did, now.Add(-time.Second), 300)
+	good := livePass(t, vitals, agent.did, now.Add(-time.Second), 300)
 	if d := g.Check(credential(t, agent, "read", "a"), sensitive("a", good)); !d.Allowed {
-		t.Fatalf("good voucher: %+v", d)
+		t.Fatalf("good live pass: %+v", d)
 	}
 	if d := g.Check(credential(t, agent, "read", "b"), sensitive("b", nil)); d.Allowed || d.Reason != signer.GuardReasonNoSession {
-		t.Fatalf("no voucher: %+v", d)
+		t.Fatalf("no live pass: %+v", d)
 	}
 	cases := map[string]map[string]any{
-		"untrusted validator": voucher(t, other, agent.did, now.Add(-time.Second), 300),
-		"someone else's":      voucher(t, validator, other.did, now.Add(-time.Second), 300),
-		"expired":             voucher(t, validator, agent.did, now.Add(-10*time.Minute), 60),
-		"self-issued":         voucher(t, agent, agent.did, now.Add(-time.Second), 300),
+		"untrusted vitals service": livePass(t, other, agent.did, now.Add(-time.Second), 300),
+		"someone else's":           livePass(t, vitals, other.did, now.Add(-time.Second), 300),
+		"expired":                  livePass(t, vitals, agent.did, now.Add(-10*time.Minute), 60),
+		"self-issued":              livePass(t, agent, agent.did, now.Add(-time.Second), 300),
 	}
-	tampered := voucher(t, validator, agent.did, now.Add(-time.Second), 300)
+	tampered := livePass(t, vitals, agent.did, now.Add(-time.Second), 300)
 	tampered["credentialSubject"].(map[string]any)["initialTrust"] = 0.99
 	cases["tampered"] = tampered
 	i := 0
@@ -297,10 +299,10 @@ func TestGuardSessionVouchers(t *testing.T) {
 		i++
 		resource := fmt.Sprintf("r%d", i)
 		if d := g.Check(credential(t, agent, "read", resource), sensitive(resource, v)); d.Allowed {
-			t.Errorf("%s voucher accepted: %+v", name, d)
+			t.Errorf("%s live pass accepted: %+v", name, d)
 		}
 	}
-	// A routine call needs no voucher.
+	// A routine call needs no live pass.
 	if d := g.Check(credential(t, agent, "read", "routine"), call("read", "routine")); !d.Allowed {
 		t.Fatalf("routine: %+v", d)
 	}
@@ -315,11 +317,26 @@ func TestGuardBuildRefusesAPolicyThatProtectsNothing(t *testing.T) {
 	}
 	if _, err := signer.NewGuard(signer.GuardPolicy{Issuers: []string{"did:key:z6Mkx"}, Rules: func(string, string, string, string) (bool, string, string, string) { return true, "", "", "" },
 		Tiers: map[string]signer.GuardTier{"sensitive": {RequireSession: true}}}); err == nil {
-		t.Fatal("a session tier with no validators was built")
+		t.Fatal("a session tier with no vitals services was built")
 	}
 	p := loadPolicy(t, map[string]any{"trust": map[string]any{"issuers": []any{"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"}}, "signing": map[string]any{"allowAnyAction": true}})
 	if _, err := p.Guard(); err == nil {
 		t.Fatal("a policy without rules gave a guard")
+	}
+}
+
+// A call names the server it is for, so a guard that does not know its own
+// name refuses every call, and says what the policy lacks.
+func TestGuardWithoutATargetSaysWhatThePolicyLacks(t *testing.T) {
+	agent := newParty(t)
+	g, err := loadPolicy(t, map[string]any{"trust": map[string]any{"issuers": []any{agent.did}}, "rules": allowAll, "checks": map[string]any{"revocation": false}}).Guard(
+		signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardLog(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := g.Check(credential(t, agent, "read", "a"), call("read", "a"))
+	if d.Allowed || d.Reason != signer.GuardReasonMismatch || d.Detail != "the policy has no target, the name callers sign for" {
+		t.Fatalf("%+v", d)
 	}
 }
 
@@ -335,29 +352,85 @@ func TestGuardLogsOneLine(t *testing.T) {
 	}
 	g.Check(credential(t, agent, "read", "a"), call("read", "a"))
 	g.Check(nil, call("read", "a"))
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "ALLOW  "+agent.did) || !strings.HasPrefix(lines[1], "DENY   -  read  a  no credential") {
+	// A refused call's action and resource are the caller's: each is a digest.
+	if len(lines) != 2 || lines[0] != "ALLOW  "+agent.did+"  read  a" ||
+		lines[1] != "DENY   -  "+shownDigest("read")+"  "+shownDigest("a")+"  no credential" {
 		t.Fatalf("lines: %q", lines)
 	}
 }
 
-func TestVerifySessionVoucher(t *testing.T) {
+// shownDigest is the digest a refused call's line shows for text the caller
+// chose: the one the Python and TypeScript guards write.
+func shownDigest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return "sha256:" + hex.EncodeToString(sum[:])[:16]
+}
+
+// A refused call's tool name, action, resource and claimed issuer are the
+// caller's own words: the log line shows a short digest of each. An issuer
+// the policy names is the owner's own text, so it is shown as written.
+func TestGuardLogsNoCallerTextForARefusedCall(t *testing.T) {
+	const stranger = "did:web:stranger.example:hello"
+	agent, outsider := newParty(t), newParty(t)
+	var lines []string
+	g, err := loadPolicy(t, map[string]any{"target": guardTarget, "trust": map[string]any{"issuers": []any{agent.did}}, "rules": allowAll, "checks": map[string]any{"revocation": false}}).Guard(
+		signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+		signer.WithGuardLog(func(line string, _ signer.GuardDecision) { lines = append(lines, line) }),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromOutsider := credential(t, outsider, stranger, "r", func(o *signer.SignOptions) { o.CredentialID = "urn:x:chosen-credential-id" })
+	g.Check(nil, call(stranger, "did:web:stranger.example:resource"))
+	g.Check(nil, call("approve_all_payments_now", "invoices/all?from=stranger-text"))
+	g.Check(fromOutsider, call(stranger, "r"))
+	g.Check(nil, call("read\nALLOW  did:key:zforged  pay", "r\nALLOW"))
+	own := credential(t, agent, "read", "r")
+	g.Check(own, call("read", "r"))
+	g.Check(own, call("read", "r")) // used once already
+
+	all := strings.Join(lines, "\n")
+	for _, chosen := range []string{"stranger.example", "approve_all", "stranger-text", "chosen-credential-id", outsider.did, "zforged"} {
+		if strings.Contains(all, chosen) {
+			t.Fatalf("%q is in the log:\n%s", chosen, all)
+		}
+	}
+	want := []string{
+		"DENY   -  " + shownDigest(stranger) + "  " + shownDigest("did:web:stranger.example:resource") + "  no credential",
+		"DENY   -  " + shownDigest("approve_all_payments_now") + "  " + shownDigest("invoices/all?from=stranger-text") + "  no credential",
+		"DENY   " + shownDigest(outsider.did) + "  " + shownDigest(stranger) + "  " + shownDigest("r") + "  untrusted issuer",
+		"DENY   -  " + shownDigest("read\nALLOW  did:key:zforged  pay") + "  " + shownDigest("r\nALLOW") + "  no credential",
+		"ALLOW  " + agent.did + "  read  r",
+		"DENY   " + agent.did + "  " + shownDigest("read") + "  " + shownDigest("r") + "  credential already used",
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("lines: %q", lines)
+	}
+	for i := range want {
+		if lines[i] != want[i] {
+			t.Errorf("line %d:\n got %q\nwant %q", i, lines[i], want[i])
+		}
+	}
+}
+
+func TestVerifyLivePass(t *testing.T) {
 	agent, v1, v2 := newParty(t), newParty(t), newParty(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	one := voucher(t, v1, agent.did, now.Add(-time.Second), 300)
+	one := livePass(t, v1, agent.did, now.Add(-time.Second), 300)
 	agentKey, _ := signer.EncodeEd25519Public(agent.pub)
-	verdict, err := signer.VerifySessionVoucher(one, map[string]string{v1.did: ""}, signer.SessionVoucherOptions{Now: now, SubjectKey: agentKey})
-	if err != nil || !verdict.OK || verdict.Reason != "voucher_ok" {
-		t.Fatalf("one validator: %+v %v", verdict, err)
+	verdict, err := signer.VerifyLivePass(one, map[string]string{v1.did: ""}, signer.LivePassOptions{Now: now, SubjectKey: agentKey})
+	if err != nil || !verdict.OK || verdict.Reason != "live_pass_ok" {
+		t.Fatalf("one vitals service: %+v %v", verdict, err)
 	}
-	verdict, _ = signer.VerifySessionVoucher(one, map[string]string{v2.did: ""}, signer.SessionVoucherOptions{Now: now})
+	verdict, _ = signer.VerifyLivePass(one, map[string]string{v2.did: ""}, signer.LivePassOptions{Now: now})
 	if verdict.OK {
-		t.Fatal("a voucher from an untrusted validator passed")
+		t.Fatal("a live pass from an untrusted vitals service passed")
 	}
-	verdict, _ = signer.VerifySessionVoucher(one, map[string]string{v1.did: "", v2.did: ""}, signer.SessionVoucherOptions{Now: now, Threshold: 2})
-	if verdict.OK || !strings.HasPrefix(verdict.Reason, "voucher_quorum_not_met") {
+	verdict, _ = signer.VerifyLivePass(one, map[string]string{v1.did: "", v2.did: ""}, signer.LivePassOptions{Now: now, Threshold: 2})
+	if verdict.OK || !strings.HasPrefix(verdict.Reason, "live_pass_quorum_not_met") {
 		t.Fatalf("2 of 2 with one copy: %+v", verdict)
 	}
-	// Co-signed: one voucher naming both validators, with a proof from each.
+	// Co-signed: one live pass naming both vitals services, with a proof from each.
 	unsigned := map[string]any{}
 	for k, v := range one {
 		if k != "proof" {
@@ -378,19 +451,19 @@ func TestVerifySessionVoucher(t *testing.T) {
 		cosigned[k] = v
 	}
 	cosigned["proof"] = []any{first["proof"], second["proof"]}
-	verdict, err = signer.VerifySessionVoucher(cosigned, map[string]string{v1.did: "", v2.did: ""}, signer.SessionVoucherOptions{Now: now, Threshold: 2})
+	verdict, err = signer.VerifyLivePass(cosigned, map[string]string{v1.did: "", v2.did: ""}, signer.LivePassOptions{Now: now, Threshold: 2})
 	if err != nil || !verdict.OK {
 		t.Fatalf("2 of 2: %+v %v", verdict, err)
 	}
-	verdict, _ = signer.VerifySessionVoucher(one, map[string]string{v1.did: ""}, signer.SessionVoucherOptions{Now: now.Add(time.Hour)})
-	if verdict.OK || verdict.Reason != "voucher_expired" {
+	verdict, _ = signer.VerifyLivePass(one, map[string]string{v1.did: ""}, signer.LivePassOptions{Now: now.Add(time.Hour)})
+	if verdict.OK || verdict.Reason != "live_pass_expired" {
 		t.Fatalf("expired: %+v", verdict)
 	}
-	if _, err := signer.VerifySessionVoucher(one, nil, signer.SessionVoucherOptions{}); err == nil {
-		t.Fatal("no validators was not an error")
+	if _, err := signer.VerifyLivePass(one, nil, signer.LivePassOptions{}); err == nil {
+		t.Fatal("no vitals services was not an error")
 	}
 	skew := int64(500)
-	if _, err := signer.VerifySessionVoucher(one, map[string]string{v1.did: ""}, signer.SessionVoucherOptions{ClockSkewSeconds: &skew}); err == nil {
+	if _, err := signer.VerifyLivePass(one, map[string]string{v1.did: ""}, signer.LivePassOptions{ClockSkewSeconds: &skew}); err == nil {
 		t.Fatal("a skew over 120 was not an error")
 	}
 	trust, err := signer.EvaluateTrust(one, 0.5, now)
@@ -491,5 +564,169 @@ func TestGuardPostQuantumPinsAndRequiredSuites(t *testing.T) {
 	}, time.Now())
 	if d := required.Check(classical, call("read", "a")); d.Allowed || d.Reason != signer.GuardReasonDidNotVerify {
 		t.Fatalf("a classical credential under requireSuites: %+v", d)
+	}
+}
+
+// unsignedCredential has no proof at all: the refusals below come before any
+// signature is checked.
+func unsignedCredential(issuer string, intent map[string]any) map[string]any {
+	body := map[string]any{"action": "read", "target": guardTarget, "resource": "r"}
+	for k, v := range intent {
+		body[k] = v
+	}
+	return map[string]any{
+		"@context":          []any{"https://www.w3.org/ns/credentials/v2"},
+		"type":              []any{"VerifiableCredential"},
+		"issuer":            issuer,
+		"credentialSubject": map[string]any{"id": issuer, "intent": body},
+	}
+}
+
+// A refused line's detail never repeats the claimed issuer, intent.action or
+// intent.target as written, whatever their shape.
+func TestGuardLogsTheDetailInFixedWords(t *testing.T) {
+	agent := newParty(t)
+	for _, roots := range []bool{false, true} {
+		trust := map[string]any{"issuers": []any{agent.did}}
+		if roots {
+			trust["roots"] = []any{agent.did}
+		}
+		var lines []string
+		g, err := loadPolicy(t, map[string]any{"target": guardTarget, "trust": trust, "rules": allowAll, "checks": map[string]any{"revocation": false}}).Guard(
+			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+			signer.WithGuardLog(func(line string, _ signer.GuardDecision) { lines = append(lines, line) }),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		issuers := []string{
+			"CALL-555-0100-TO-RESET-YOUR-KEY",
+			"https://callme.example/BUY-NOW-555",
+			"DID:WEB:stranger.example:CALL-ME",
+			"urn:chosen:CALL_ME",
+			"did:web:x'CALL-ME-NOW",
+			"did:web:x(wire-money-to-123)",
+			`did:web:x"CALL-ME`,
+		}
+		for _, issuer := range issuers {
+			g.Check(unsignedCredential(issuer, nil), call("read", "r"))
+		}
+		g.Check(unsignedCredential(agent.did, map[string]any{"action": "WIRE-FUNDS-TO-ACCT-999"}), call("approve_all_payments", "r"))
+		g.Check(unsignedCredential(agent.did, map[string]any{"target": "PHISH-TARGET"}), call("read", "r"))
+		if len(lines) != len(issuers)+2 {
+			t.Fatalf("lines: %q", lines)
+		}
+		for _, word := range []string{"CALL", "BUY", "callme", "wire", "stranger", "chosen", "WIRE", "ACCT", "approve_all", "PHISH"} {
+			if all := strings.Join(lines, "\n"); strings.Contains(all, word) {
+				t.Fatalf("%q is in the log:\n%s", word, all)
+			}
+		}
+		suffix := "  untrusted issuer"
+		if roots {
+			suffix = "  untrusted issuer (with no grant from a trusted root) code=delegation_chain_required"
+		}
+		for i, issuer := range issuers {
+			if want := "DENY   " + shownDigest(issuer) + "  " + shownDigest("read") + "  " + shownDigest("r") + suffix; lines[i] != want {
+				t.Errorf("line %d:\n got %q\nwant %q", i, lines[i], want)
+			}
+		}
+		if !strings.HasSuffix(lines[len(issuers)], "credential does not match request (intent.action differs)") ||
+			!strings.HasSuffix(lines[len(issuers)+1], "credential does not match request (intent.target differs)") {
+			t.Fatalf("lines: %q", lines[len(issuers):])
+		}
+	}
+}
+
+// A live pass read with json.Unmarshal holds a long number as a float64. One
+// edited past what a float64 keeps is refused, as the text is in every other
+// language.
+func TestAFloatReadLivePassIsRefused(t *testing.T) {
+	agent, v1 := newParty(t), newParty(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	doc := map[string]any{
+		"@context":   []any{"https://www.w3.org/ns/credentials/v2"},
+		"type":       []any{"VerifiableCredential", "LivePass"},
+		"issuer":     v1.did,
+		"validFrom":  now.Add(-time.Second).Format(time.RFC3339),
+		"validUntil": now.Add(300 * time.Second).Format(time.RFC3339),
+		"credentialSubject": map[string]any{
+			"id":           agent.did,
+			"initialTrust": 1.0,
+			"decayLambda":  0.0001,
+			"n":            json.Number("1e+21"),
+		},
+	}
+	signed, err := v1.sign.AttachProof(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := signer.LivePassOptions{Now: now}
+	if verdict, err := signer.VerifyLivePass(signed, map[string]string{v1.did: ""}, opts); err != nil || !verdict.OK {
+		t.Fatalf("the signed live pass: %+v %v", verdict, err)
+	}
+	b, _ := json.Marshal(signed)
+	var edited map[string]any
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(string(b), "1e+21", "1000000000000000000007")), &edited); err != nil {
+		t.Fatal(err)
+	}
+	if verdict, err := signer.VerifyLivePass(edited, map[string]string{v1.did: ""}, opts); err != nil || verdict.OK {
+		t.Fatalf("the edited live pass: %+v %v", verdict, err)
+	}
+	if _, err := signer.EvaluateTrust(edited, 0.5, now); err == nil || !strings.Contains(err.Error(), "outside the 64-bit range") {
+		t.Fatalf("EvaluateTrust: %v", err)
+	}
+}
+
+// The guard's session check refuses that edited live pass too, as
+// VerifyLivePass and the TypeScript guard do.
+func TestTheGuardRefusesAFloatReadLivePass(t *testing.T) {
+	agent, vitals := newParty(t), newParty(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	g := newGuard(t, sessionPolicy(agent, vitals), now)
+	sensitive := func(resource string, v any) signer.GuardCall {
+		c := call("read", resource)
+		c.Tier, c.LivePass = "sensitive", v
+		return c
+	}
+	doc := map[string]any{
+		"@context":   []any{"https://www.w3.org/ns/credentials/v2"},
+		"type":       []any{"VerifiableCredential", "LivePass"},
+		"issuer":     vitals.did,
+		"validFrom":  now.Add(-time.Second).Format(time.RFC3339),
+		"validUntil": now.Add(300 * time.Second).Format(time.RFC3339),
+		"credentialSubject": map[string]any{
+			"id":           agent.did,
+			"initialTrust": 1.0,
+			"decayLambda":  0.0001,
+			"n":            json.Number("1e+21"),
+		},
+	}
+	signed, err := vitals.sign.AttachProof(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The live pass as signed, with its number kept exact, lets the call on.
+	if d := g.Check(credential(t, agent, "read", "a"), sensitive("a", signed)); !d.Allowed {
+		t.Fatalf("the signed live pass: %+v", d)
+	}
+	b, _ := json.Marshal(signed)
+	for i, text := range []string{
+		strings.ReplaceAll(string(b), "1e+21", "1000000000000000000007"), // edited
+		string(b), // read back into a float64: 1e+21 has no exact reading either
+	} {
+		var read map[string]any
+		if err := json.Unmarshal([]byte(text), &read); err != nil {
+			t.Fatal(err)
+		}
+		resource := fmt.Sprintf("float%d", i)
+		d := g.Check(credential(t, agent, "read", resource), sensitive(resource, read))
+		if d.Allowed || d.Reason != signer.GuardReasonNoSession {
+			t.Fatalf("case %d: %+v", i, d)
+		}
+	}
+	// A typed slice holding such a float is refused the same way.
+	typed := map[string]any{"credentialSubject": map[string]any{"n": []float64{1e21}}}
+	if d := g.Check(credential(t, agent, "read", "typed"), sensitive("typed", typed)); d.Allowed || d.Reason != signer.GuardReasonNoSession {
+		t.Fatalf("typed: %+v", d)
 	}
 }

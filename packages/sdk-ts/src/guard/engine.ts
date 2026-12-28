@@ -15,21 +15,29 @@
  *     one that does not verify gets its verification failure.
  *  6. Verify (proofs, issuer binding, window, chain from the roots, status).
  *  7. Check the verified values again, and ask the rules again.
- *  8. The tier's freshness checks (session voucher, authority state,
- *     equivocation proofs).
+ *  8. The tier's freshness checks (livePass, authority state,
+ *     equivocation proofs), grant epochs, the DID revocation registry, the
+ *     caller's workspace, then the amount when it is given as a function.
  *
  * The rules behind steps 6 and 8 run in the Rust core (`../core`), the same
  * code as every other Vouch Protocol SDK: this engine fetches, keeps the
  * replay store and asks the host's authority source.
- *  9. Mark the credential used, last.
+ *  9. Read the clock again, since looking things up takes time: a credential,
+ *     grant, status list, live pass, authority state, intent seal or
+ *     workspace binding that ended meanwhile is refused.
+ *     Mark the credential used, last, then read the clock once more, since
+ *     the store takes time too.
  * 10. Allow.
  */
 
 import { createHash } from 'node:crypto';
 
-import { core, coreJson, coreMessage } from '../core';
+import { core, coreJson, coreMessage, ruleCall } from '../core';
+import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
-import { canonicalizeToString } from '../jcs';
+import { rawEd25519 } from '../intent-freshness';
+import { codeFor, helpFor, verifierHelpCase, type RefusalCode } from '../help';
+import { canonicalizeExact, canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
 import {
@@ -37,13 +45,50 @@ import {
   chainRequired,
   chainRoots,
   delegatesAccepted,
+  grantTooLong,
+  MAX_GRANT_LIFETIME_LIMIT,
+  MIN_GRANT_LIFETIME,
   PolicyError,
+  resolvePolicy,
   tierOf,
   type Policy,
 } from '../policy';
+import { RevocationUnavailable } from '../revocation-registry';
+import { RevokedList, listNames } from '../policy/revoked';
+import { pathAsWritten } from '../paths';
+import {
+  revocation,
+  revokedEntries,
+  type RevokedEntry,
+  type RevokedPlace,
+  type RevokeResult,
+  type RevokeWhat,
+} from './revoking';
+import {
+  REASON_INVALID_RESOURCE,
+  REASON_MALFORMED_RULES,
+  REASON_NO_MATCHING_RULE,
+  REASON_RESOURCE_OUTSIDE_SCOPE,
+  REASON_UNKNOWN_DID,
+  STRICT_FORM,
+  urlText,
+} from '../policy/rules';
+import type { RuleDecision, RuleSet } from '../policy/rules';
 import { type ReplayStore } from '../replay';
-import { safeFetchJson, type JsonFetcher } from '../safe-fetch';
-import { type SpiffeBindings } from '../spiffe';
+import { REASON_AUDIT_NOT_WRITTEN, record, startRecording, type AuditSetting, type Recording } from './audit';
+import { epochsLeftOut, type EpochSource, grantEpochRefusal, NOTE_AHEAD, sourceEpochs } from './epochs';
+import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
+import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
+import {
+  DETAIL_BINDING_INVALID,
+  DETAIL_MISMATCH as DETAIL_SPIFFE_MISMATCH,
+  DETAIL_NO_BINDING,
+  DETAIL_NO_PEER,
+  DETAIL_PEER_MALFORMED,
+  DETAIL_TRUST_DOMAIN,
+  type SpiffeBindings,
+} from '../spiffe';
+import { TemplateError, fillTemplate, WHOLE_NUMBER_KIND, type Resource } from '../template';
 import {
   ATTR_ACTION,
   ATTR_CREDENTIAL_ID,
@@ -52,17 +97,31 @@ import {
   ATTR_RULE_ID,
   ATTR_TIER,
   ATTR_TRANSPORT,
+  guardAction,
+  logDigest,
   observe,
   refusedIssuer,
-  showableAction,
+  showableText,
   telemetryEnabled,
 } from '../telemetry';
-import { tryParseProtocolTimeNs } from '../timefmt';
-import { Verifier, defaultReplayStore, replayIdentity } from '../verifier';
+import { dateToNs, tryParseProtocolTimeNs } from '../timefmt';
+import {
+  defaultReplayStore,
+  hasEnded,
+  keepUntilMs,
+  replayIdentity,
+  statusRefusal,
+  verifyWithoutSpan,
+} from '../verifier';
 
 // -- the refusal vocabulary (shared with the Python engine) -------------------
 
+/** The most a did:webvh log may be, as the default log fetch allows (1 MiB). */
+const DID_WEBVH_MAX_LOG_BYTES = 1024 * 1024;
+
 export const REASON_NO_CREDENTIAL = 'no credential';
+export const REASON_NOT_READABLE = 'credential not readable';
+export const REASON_BODY_TOO_LARGE = 'request body too large';
 export const REASON_UNTRUSTED_ISSUER = 'untrusted issuer';
 export const REASON_DID_NOT_VERIFY = 'credential did not verify';
 export const REASON_MISMATCH = 'credential does not match request';
@@ -79,6 +138,23 @@ export const REASON_BUSY_ISSUER = 'too many credential checks in progress for th
 export const REASON_NO_SESSION = 'no live session';
 export const REASON_LOW_TRUST = 'trust below threshold';
 export const REASON_AUTHORITY = 'authority not fresh';
+export const REASON_INTENT = 'intent not fresh';
+export { REASON_AUDIT_NOT_WRITTEN };
+
+// The refusals over a status list that was not used, and what the log says
+// when one was fetched and nothing was wrong with the list itself.
+const LIST_NOT_USED = [REASON_STATUS_UNAVAILABLE, REASON_GRANT_STATUS_UNAVAILABLE];
+const LIST_NOT_FETCHED = 'the status list could not be fetched';
+/** In `unusable`: a list the verifier had no time left to ask for. */
+const NOT_ASKED_FOR = '\u0000not asked for';
+const NOTHING_FETCHES = 'nothing fetches status lists here: give the guard a statusFetch function';
+const LIST_DOES_NOT_FIT =
+  'the status list does not fit this credential: it has expired, its signature is wrong, or it is another list';
+
+/** The consequence tier number a freshness tier's seal check reports (Section 11.9: high is 3, critical is 4). */
+const SEAL_TIER: Record<string, number> = { routine: 0, sensitive: 3, critical: 4 };
+/** "No pulse boundary known": every seal is after it, so only the receipt and intentSealMaxAge decide. */
+const NO_PULSE = '1970-01-01T00:00:00Z';
 
 export const DETAIL_NOT_JSON = 'not valid JSON';
 export const DETAIL_TOO_DEEP = 'nested too deeply';
@@ -86,6 +162,15 @@ export const DETAIL_NOT_OBJECT = 'credential must be a JSON object';
 export const DETAIL_TOO_LARGE = 'credential too large';
 export const DETAIL_NO_ISSUER = 'no issuer';
 export const DETAIL_FAILED = 'signature, issuer binding, or validity window failed';
+/** For the log only. */
+const NOTE_ENDED = 'the credential ended while it was being checked';
+/** The log note when a status list stops counting while the call is checked. */
+const NOTE_LIST_ENDED = 'a status list stopped counting while the call was being checked';
+/** What the verifier says when a credential, a proof or a grant has ended. */
+const END_REASONS = new Set(['the credential expired', 'a proof expired', 'delegation_expired']);
+// The verifier's causes for a refusal over the validity window: whether the
+// signature holds. A credential that ended during the check keeps its own note.
+const WINDOW_CAUSES = new Set(['the signature holds', 'the signature does not hold']);
 export const DETAIL_CHAIN_REQUIRED = 'delegation chain required';
 export const DETAIL_CHAIN_UNTRUSTED = 'delegation chain is not trusted';
 export const DETAIL_SCOPE = 'scope exceeds the delegating grant';
@@ -93,10 +178,47 @@ export const DETAIL_GRANT_EXPIRED = 'a delegating grant has expired';
 export const DETAIL_GRANT_NOT_YET_VALID = 'a delegating grant is not valid yet';
 export const DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's";
 export const DETAIL_LIFETIME = 'validity window is longer than this server accepts';
+export const DETAIL_GRANT_LIFETIME = 'a grant in the chain lasts longer than this server accepts';
 export const DETAIL_STORE_UNAVAILABLE = 'replay store unavailable';
 export const DETAIL_GRANT = 'a delegation grant is not a call credential';
 export const DETAIL_NOT_CANONICAL = 'arguments cannot be canonicalized';
+export const DETAIL_NO_TARGET = 'the policy has no target, the name callers sign for';
+export const DETAIL_TEMPLATE = 'an argument does not fit the resource template';
+/** A `resource` function gave text with `*`: no template is involved. Same words as Python. */
+export const DETAIL_STAR_FROM_FUNCTION =
+  "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name";
 export const DETAIL_RESOURCE = 'intent.resource does not match these arguments';
+export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call spends';
+export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
+// Detail under "authority not fresh".
+export const DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch";
+// Details for a refusal by this server's own revoked list.
+export const DETAIL_REVOKED_AGENT = 'this server revoked the agent, or one above it';
+export const DETAIL_REVOKED_GRANT = 'this server revoked it';
+export const DETAIL_REVOKED_LIST = "this server's revoked list cannot be used";
+/** The server reads which workspace a call comes from, and its guard was built without `spiffe`. */
+export const DETAIL_NO_WORKSPACE_CHECK = 'this server does not check which workspace a call comes from';
+
+/** A detail for a trace: a fixed one, or the fixed start of the one for a template. */
+function fixedDetail(detail: string | undefined): string | undefined {
+  const start = detail?.startsWith(`${DETAIL_TEMPLATE}: `) ? DETAIL_TEMPLATE : detail;
+  return start !== undefined && (FIXED_DETAILS.has(start) || SPIFFE_DETAILS.has(start) || ADDED_WORDS.has(start))
+    ? start
+    : undefined;
+}
+
+/** Fixed refusal words an adapter adds to its own refusals (the A2A card check). */
+const ADDED_WORDS = new Set<string>();
+
+/**
+ * Let a refused log line and span show these words as written. An adapter calls
+ * this once, with its own constant sentences, never text built from a call.
+ *
+ * @internal
+ */
+export function addFixedWords(...words: string[]): void {
+  for (const word of words) ADDED_WORDS.add(word);
+}
 
 const FIXED_DETAILS = new Set([
   DETAIL_NOT_JSON,
@@ -112,15 +234,37 @@ const FIXED_DETAILS = new Set([
   DETAIL_GRANT_NOT_YET_VALID,
   DETAIL_GRANT_WINDOW,
   DETAIL_LIFETIME,
+  DETAIL_GRANT_LIFETIME,
   DETAIL_STORE_UNAVAILABLE,
   DETAIL_GRANT,
   DETAIL_NOT_CANONICAL,
+  DETAIL_NO_TARGET,
+  DETAIL_TEMPLATE,
+  DETAIL_STAR_FROM_FUNCTION,
   DETAIL_RESOURCE,
+  DETAIL_AMOUNT,
+  DETAIL_CALL_AMOUNT,
+  DETAIL_GRANT_EPOCH,
+  DETAIL_NO_WORKSPACE_CHECK,
+  DETAIL_REVOKED_AGENT,
+  DETAIL_REVOKED_GRANT,
+  DETAIL_REVOKED_LIST,
 ]);
+
+/** The reasons the rules give. A refused line's note may name one of these. */
+const RULE_REASONS: readonly string[] = [
+  REASON_UNKNOWN_DID,
+  REASON_NO_MATCHING_RULE,
+  REASON_RESOURCE_OUTSIDE_SCOPE,
+  REASON_INVALID_RESOURCE,
+  REASON_MALFORMED_RULES,
+];
 
 /** Every reason a guard can give (the rules' reasons included). */
 export const REASONS: readonly string[] = [
   REASON_NO_CREDENTIAL,
+  REASON_NOT_READABLE,
+  REASON_BODY_TOO_LARGE,
   REASON_UNTRUSTED_ISSUER,
   REASON_DID_NOT_VERIFY,
   REASON_MISMATCH,
@@ -137,11 +281,9 @@ export const REASONS: readonly string[] = [
   REASON_NO_SESSION,
   REASON_LOW_TRUST,
   REASON_AUTHORITY,
-  'unknown did',
-  'no matching rule',
-  'resource outside scope',
-  'invalid resource',
-  'malformed rules',
+  REASON_INTENT,
+  REASON_AUDIT_NOT_WRITTEN,
+  ...RULE_REASONS,
 ];
 
 const STORE_FAILURES = new Set([
@@ -155,10 +297,19 @@ const STATUS_REFUSALS: Record<string, string> = {
   delegation_revoked: REASON_GRANT_REVOKED,
   delegation_suspended: REASON_GRANT_SUSPENDED,
   delegation_status_unavailable: REASON_GRANT_STATUS_UNAVAILABLE,
+  // This server's own revoked list (vouch revoke).
+  'revoked_here:agent': REASON_REVOKED,
+  'revoked_here:grant': REASON_GRANT_REVOKED,
+  revoked_list_unavailable: REASON_STATUS_UNAVAILABLE,
   'this credential was already used': REASON_ALREADY_USED,
 };
+const REVOKED_HERE: Record<string, string> = {
+  'revoked_here:agent': DETAIL_REVOKED_AGENT,
+  'revoked_here:grant': DETAIL_REVOKED_GRANT,
+  revoked_list_unavailable: DETAIL_REVOKED_LIST,
+};
 
-const MAX_NESTING = 128;
+const MAX_NESTING = 64;
 
 /** One call, as the guard sees it. */
 export interface Call {
@@ -166,24 +317,50 @@ export interface Call {
   action: string;
   /** The string the credential's intent.resource must equal. */
   resource: string;
+  /**
+   * A second text for the same call that counts too: its arguments as the
+   * caller sent them, before defaults were filled in.
+   */
+  resourceAsSent?: string;
   /** The target the credential must name; undefined means the policy's. */
   target?: string;
   transport?: string;
   /** Mark the credential used when allowed (false only for published documents). */
   consume?: boolean;
   tier?: string;
-  sessionVoucher?: unknown;
+  livePass?: unknown;
   /**
    * The caller's SPIFFE ID, read from its verified mTLS certificate
-   * (`peerSpiffeIdFromSocket`). Used only by a guard given `spiffe`.
+   * (`peerSpiffeIdFromSocket`). A guard built without `spiffe` does not check it, so it refuses the call.
    */
   peerSpiffeId?: string;
+  /** True when your server read the caller's certificate, whether or not it held a SPIFFE ID. */
+  peerRead?: boolean;
   /** A `VouchSpiffeBinding` that came with the call. Used only by bindings that accept presented ones. */
   spiffeBinding?: unknown;
-  /** What the decision log line shows for the call. */
+  /**
+   * What the decision log line shows for what the call acts on. A refused
+   * line shows its digest. With `logArgs` set, undefined means the line shows
+   * the arguments' digest alone.
+   */
   logResource?: string;
+  /**
+   * The digest of the call's arguments (`args=sha256:...`, or `args=-`), set
+   * by an adapter that has one. Both lines show it after the resource, as it is.
+   */
+  logArgs?: string;
   /** Set by an adapter that could not compute the resource (the error's name, for the log). */
   resourceError?: string;
+  /**
+   * What this call really spends, read by the tool from its own arguments.
+   * When set, the credential's intent.amount must equal it, so an agent
+   * cannot state a small amount and spend a large one. A finite number of at
+   * most 2^53 - 1 in size either way; anything else refuses the call.
+   * Undefined (or null) compares nothing; a spend cap in the grant still
+   * needs the amount stated. Or a function that gives the number, which the
+   * guard calls only for a credential that passed every other check.
+   */
+  amount?: number | (() => number | Promise<number>);
 }
 
 /** The guard's answer. `reason` and `detail` are fixed strings. */
@@ -196,6 +373,28 @@ export interface Decision {
   issuer?: string;
   /** For the operator's log line only. */
   note?: string;
+  /** What to do next, in one or two plain sentences: fixed text, set on a refusal that the table has help for. */
+  help?: string;
+  /**
+   * The exact fixed code, when a chain of grants was refused or the credential was already used (see `REFUSAL_CODES`).
+   * It can say more than `reason` and `detail` do, so it is for your own code and your log. To a caller send
+   * `codeFor(decision.reason, decision.detail)`, as `refusalPayload` does. Never let it decide whether a call may run.
+   * It is a hidden key: JSON.stringify and a spread of the decision leave it out.
+   */
+  code?: RefusalCode;
+  /**
+   * The case of the help, when the guard or its adapter knows more than the
+   * reason and detail say, such as which check failed or that the tool is in
+   * the list the caller sees. It only picks the help, from the same table:
+   * `refusalPayload` sends `helpFor(reason, detail, helpCase)`. The guard sets
+   * it as a hidden key, as `code` is.
+   */
+  helpCase?: string;
+  /**
+   * A time the help of `helpCase` names, such as when the request stopped being
+   * valid: only a time from a signature that holds. A hidden key, as `code` is.
+   */
+  helpTime?: string;
 }
 
 /**
@@ -207,9 +406,9 @@ export interface Decision {
  * - `state`: the AuthorityState attached to the call (object or JSON text).
  * - `trustedAuthorities`: `{authority DID: base64 key, or null for a
  *   did:key}` or a list of did:keys; with it, `state` must verify under a
- *   trusted authority and match the voucher's `authorityStateDigest`.
- * - `voucherEpoch`: the epoch the voucher was minted under, when the host
- *   knows it from elsewhere (otherwise it is read from a voucher that records
+ *   trusted authority and match the live pass's `authorityStateDigest`.
+ * - `livePassEpoch`: the epoch the live pass was minted under, when the host
+ *   knows it from elsewhere (otherwise it is read from a live pass that records
  *   a verified state; a lone `authorityEpoch` never counts).
  * - `equivocations`: equivocation proofs the host holds. A proof that holds
  *   for the caller, or for any DID in its delegation chain, refuses the call
@@ -223,12 +422,12 @@ export interface AuthorityFacts {
   liveCosignOk?: boolean | null;
   state?: unknown;
   trustedAuthorities?: unknown;
-  voucherEpoch?: number | null;
+  livePassEpoch?: number | null;
   equivocations?: unknown[];
   equivocationKeys?: Record<string, EquivocationKey>;
 }
 
-export type AuthoritySource = (issuer: string, voucher: unknown) => AuthorityFacts | Promise<AuthorityFacts>;
+export type AuthoritySource = (issuer: string, livePass: unknown) => AuthorityFacts | Promise<AuthorityFacts>;
 
 export interface GuardOptions {
   /** Wins over the policy's network.replayStore (which this package cannot open). */
@@ -242,6 +441,36 @@ export interface GuardOptions {
    * names. Off when not given.
    */
   spiffe?: SpiffeBindings;
+  /**
+   * The escrow's Ed25519 key (a Multikey, a JWK, or the 32 raw bytes). A tier
+   * whose policy sets intentSealMaxAge accepts a call only when its credential
+   * carries an escrow receipt (credentialSubject.justification.escrowReceipt)
+   * that verifies under this key and whose depositedAt is recent enough
+   * (Section 11.9); without the key every call on such a tier is refused.
+   */
+  escrowKey?: string | Record<string, unknown> | Uint8Array;
+  /** The caller's last heartbeat pulse, a protocol time; with it, a seal made before that pulse is stale. */
+  lastPulse?: (issuer: string) => string | undefined;
+  /**
+   * The authority epochs this guard knows (`epoch(did)`, such as
+   * `AuthorityEpochs`). A delegated call is then accepted only when its
+   * grants hold their delegates' current epochs (`intent.delegateeEpoch`;
+   * ./epochs), on every tier. The check is always on, with no way to turn it
+   * off, when the `authoritySource` serves epochs: it has an `epoch` method
+   * (as `AuthorityEpochs.authoritySource` does), or the policy writes a tier
+   * that checks the epoch (then the `lastSeenEpoch` it gives for a DID asked
+   * with no live pass is used). Otherwise it runs only when `epochs` is given,
+   * so a guard that verifies offline with nothing live needs nothing.
+   */
+  epochs?: EpochSource;
+  /**
+   * A DID revocation registry (`isRevoked(did)`, such as `RevocationRegistry`),
+   * asked for the verified issuer and every DID in its chain before the
+   * credential is marked used. "Revoked" refuses as `credential revoked`; no
+   * answer within `network.fetchBudget`, or anything but true or false, as
+   * `revocation status unavailable`.
+   */
+  revocationRegistry?: RevocationCheck;
   now?: () => Date;
   /**
    * Where the one line per decision goes. Left out or `true`: stderr, as
@@ -249,6 +478,35 @@ export interface GuardOptions {
    * for a host's own logger.
    */
   log?: boolean | GuardLogSink;
+  /**
+   * Where the guard records each decision (new in 4.5.0). By default it
+   * writes one entry for each decision, allowed or refused, to
+   * `vouch-audit.jsonl` next to the policy file (or in the current folder for
+   * rules written in code), before the answer goes back, as the policy's
+   * `audit` says. This wins over the policy: `false` records nothing, a path
+   * records in that file, and `{ file?, required? }` with `required: true`
+   * also refuses a call whose entry could not be written (`audit not
+   * written`). Entries never hold call arguments or secrets. Read the trail
+   * with `vouch history <DID>`.
+   */
+  audit?: AuditSetting;
+}
+
+/** What a guard asks about each DID (see `GuardOptions.revocationRegistry`). */
+export interface RevocationCheck {
+  isRevoked(did: string): boolean | Promise<boolean>;
+}
+
+/**
+ * What an adapter with more to check gives {@link Guard.checked}.
+ *
+ * @internal
+ */
+export interface CheckExtras {
+  /** Mark a `consume: false` call's credential used once `then` passed, and hold it to the single-use lifetime cap. */
+  singleUse?: boolean;
+  /** Runs on the would-be allow, before the credential is marked used: a decision it returns is the answer. */
+  then?: (decision: Decision) => Decision | undefined;
 }
 
 /** Receives the guard's one line per decision (see `GuardOptions.log`). */
@@ -258,12 +516,31 @@ export type GuardLogSink = (line: string, decision: Decision) => void;
 export function refusalPayload(decision: Decision, name: string): Record<string, unknown> {
   const out: Record<string, unknown> = { error: 'refused', reason: decision.reason, tool: name };
   if (decision.detail) out.detail = decision.detail;
+  // The code of exactly what is sent here, so it says no more than the reason and
+  // the detail do. `decision.code` can say more, and stays on this side.
+  const code = codeFor(decision.reason, decision.detail);
+  if (code !== undefined) out.code = code;
+  // Last, so every existing key keeps its place. Fixed text, never built from the call.
+  const help = helpFor(decision.reason, decision.detail, decision.helpCase, decision.helpTime);
+  if (help !== undefined) out.help = help;
   return out;
 }
 
+/** Why a call is refused when a `resource` function gives text with `*`. Same words as Python. */
+export const STAR_FROM_FUNCTION = DETAIL_STAR_FROM_FUNCTION;
+
 /**
  * The resource string a call with `args` binds to: by default the JCS of the
- * arguments (the `credential` key left out), else `resourceFn` of them.
+ * arguments (the `credential` key left out). A whole number outside the 64-bit
+ * range is refused: JSON keeps only the nearest double of it, so write such an
+ * amount as text. `resource` says what the call acts
+ * on instead, as a path a grant can cover and a rule can match: a template such
+ * as `reports/{path}`, filled from the arguments, or a function of them. Either
+ * way the result names one thing, so it never holds `*`.
+ *
+ * @throws WholeNumberError an argument holds a whole number outside 64 bits,
+ *   which two calls could share; TemplateError the arguments do not fit the
+ *   template.
  *
  * @example
  * ```ts
@@ -274,20 +551,25 @@ export function refusalPayload(decision: Decision, name: string): Record<string,
  */
 export function callResource(
   args: Record<string, unknown>,
-  resourceFn?: (args: Record<string, unknown>) => string,
+  resource?: Resource,
 ): string {
   const payload: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(args)) {
     if (key !== 'credential') payload[key] = value;
   }
-  if (resourceFn) {
-    const value = resourceFn(payload);
+  if (resource !== undefined) {
+    const value = typeof resource === 'string' ? fillTemplate(resource, payload) : resource(payload);
+    if (typeof resource === 'string' && value === '') throw new TemplateError('the template gives no text for these arguments');
     if (typeof value !== 'string' || value.length === 0) {
-      throw new Error('the resource callback must return a non-empty string');
+      throw new Error('resource must give a non-empty string');
+    }
+    if (typeof resource !== 'string' && value.includes('*')) {
+      // A function's result is one name too, as a filled template is.
+      throw new TemplateError(STAR_FROM_FUNCTION);
     }
     return value;
   }
-  return canonicalizeToString(payload);
+  return canonicalizeExact(payload);
 }
 
 /**
@@ -299,13 +581,24 @@ export const BODY_BOUND_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 const BODY_BOUND_WHEN_PRESENT = ['DELETE'];
 
+export { urlText };
+
+/** The start of a web address and its path, query and fragment. */
+const URL_PIECES = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*)([^?#]*)(?:\?([^#]*))?/;
+
 /**
  * The default resource of an HTTP request: the upper-case method, a space and
  * the URL (`METHOD <url>`), and for POST, PUT and PATCH, and DELETE with a
- * body, `METHOD <url>#sha256:<hex of the body>`. Same as Python's
- * `vouch.guard.http_resource`.
+ * body, `METHOD <url>#sha256:<hex of the body>`. The path and query are
+ * written in the one form the guards sign (see urlText), an empty path is
+ * `/`, and a fragment, which a client never sends, is left out. Same as
+ * Python's `vouch.guard.http_resource`.
  */
 export function httpResource(method: string, url: string, body?: Uint8Array): string {
+  const pieces = URL_PIECES.exec(url);
+  if (pieces !== null) {
+    url = pieces[1] + (urlText(pieces[2]) || '/') + (pieces[3] === undefined ? '' : `?${urlText(pieces[3], true)}`);
+  }
   const verb = method.toUpperCase();
   if (BODY_BOUND_METHODS.includes(verb) && (!BODY_BOUND_WHEN_PRESENT.includes(verb) || (body !== undefined && body.length > 0))) {
     return `${verb} ${url}#sha256:${createHash('sha256').update(body ?? new Uint8Array()).digest('hex')}`;
@@ -324,20 +617,71 @@ export function argsDigest(args: Record<string, unknown>): string {
   }
 }
 
+// The exact code is kept as a hidden key, so `decision.code` reads it, while
+// JSON.stringify or a spread of the decision leaves it out (as in Python). A
+// decision sent whole to a caller then says no more than its reason and detail.
+function withCode(out: Decision, code: RefusalCode | undefined, helpCase?: string, helpTime?: string): Decision {
+  if (code !== undefined) {
+    Object.defineProperty(out, 'code', { value: code, enumerable: false, writable: true, configurable: true });
+  }
+  if (typeof helpCase === 'string') {
+    Object.defineProperty(out, 'helpCase', { value: helpCase, enumerable: false, writable: true, configurable: true });
+    if (typeof helpTime === 'string') {
+      Object.defineProperty(out, 'helpTime', { value: helpTime, enumerable: false, writable: true, configurable: true });
+    }
+  }
+  return out;
+}
+
+/**
+ * For the server's log: the entry whose `except` refused the call, and whether
+ * it covers the call or the resource is not in a strict form, which that
+ * `except` needs. The caller's refusal never names it.
+ */
+function fenceNote(rules: RuleDecision): Partial<Decision> {
+  if (!rules.fence) return {};
+  return { note: fenceWords(rules.fence, rules.notPlain === true) };
+}
+
+/** The log note for the entry `ruleId` whose `except` refused a call (see {@link fenceNote}). */
+function fenceWords(ruleId: string, notPlain: boolean): string {
+  if (notPlain) {
+    return `the resource is not in a strict form, which the except in rule ${ruleId} needs: ${STRICT_FORM}`;
+  }
+  return `an except in rule ${ruleId}`;
+}
+
+/**
+ * Every note {@link fenceNote} can give for `rules`: the policy's own words,
+ * which a refused log line shows as written.
+ */
+function fenceNotes(rules: RuleSet): Set<string> {
+  const out = new Set<string>();
+  for (const entries of rules.fenceMap().values()) {
+    for (const rule of entries) {
+      if (rule.id) for (const notPlain of [false, true]) out.add(fenceWords(rule.id, notPlain));
+    }
+  }
+  return out;
+}
+
 function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): Decision {
+  const { code, helpCase, helpTime, ...rest } = extra;
   const out: Decision = { allowed: false, reason };
   if (detail !== undefined) out.detail = detail;
-  return { ...out, ...extra };
+  return withCode({ ...out, ...rest }, code, helpCase, helpTime);
 }
 
 function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
+  const { code, helpCase, helpTime, ...rest } = extra;
   const out = { ...decision };
-  for (const [key, value] of Object.entries(extra)) {
+  for (const [key, value] of Object.entries(rest)) {
     if (value !== undefined && (out as Record<string, unknown>)[key] === undefined) {
       (out as Record<string, unknown>)[key] = value;
     }
   }
-  return out;
+  const kept = decision.helpCase !== undefined;
+  return withCode(out, decision.code ?? code, kept ? decision.helpCase : helpCase, kept ? decision.helpTime : helpTime);
 }
 
 /**
@@ -345,9 +689,9 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
  *
  * @example
  * ```ts
- * import { Agent, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const guard = new Guard(policyFromObject({
  *   version: 1,
  *   target: 'ledger',
@@ -367,15 +711,35 @@ export class Guard {
   private readonly store: ReplayStore;
   private readonly options: GuardOptions;
   private pending = 0;
+  /** The actions whose spending cap rests on the caller's word, said once each. */
+  private readonly uncounted = new Set<string>();
+  // The replay key each allowed decision marked, to take back when its entry
+  // could not be written.
+  private readonly marked = new WeakMap<Decision, string>();
   private readonly perHost = new Map<string, number>();
   private readonly named: Set<string>;
-  /** The trusted heartbeat validators' keys, `{DID: Multikey}`. */
-  private readonly validators: Record<string, string>;
+  /** The log notes that name a rule of this policy with an except. */
+  private readonly fenceNotes: Set<string>;
+  /** The trusted heartbeat vitals services' keys, `{DID: Multikey}`. */
+  private readonly vitalsServices: Record<string, string>;
+  private readonly revokedList: RevokedList | undefined;
+  private readonly revokedCount: number;
+  /** Where grant epochs are checked against, or undefined when they are not. */
+  private readonly epochs: EpochSource | undefined;
+  /** Where each decision is recorded, or undefined when recording is off. */
+  private readonly recording: Recording | undefined;
 
-  /** @throws PolicyError the policy cannot protect anything as written. */
-  constructor(policy: Policy, options: GuardOptions = {}) {
+  /**
+   * @param given a Policy, a policy file, or a policy as an object. Left out:
+   *   the file `VOUCH_POLICY` names, else `./vouch-policy.json`.
+   * @throws PolicyError the policy cannot protect anything as written, or a
+   *   file named for the audit trail cannot be written.
+   */
+  constructor(given?: Policy | string | Record<string, unknown>, options: GuardOptions = {}) {
+    const policy = resolvePolicy(given);
     checkPolicy(policy, options.authoritySource);
-    this.validators = validatorKeys(policy);
+    this.epochs = guardEpochs(policy, options);
+    this.vitalsServices = vitalsKeys(policy);
     this.policy = policy;
     this.options = options;
     if (options.spiffe !== undefined && typeof (options.spiffe as { refusal?: unknown }).refusal !== 'function') {
@@ -383,6 +747,10 @@ export class Guard {
     }
     if (options.log !== undefined && typeof options.log !== 'boolean' && typeof options.log !== 'function') {
       throw new PolicyError('log must be true, false or a function');
+    }
+    const registry = options.revocationRegistry;
+    if (registry !== undefined && typeof (registry as { isRevoked?: unknown } | null)?.isRevoked !== 'function') {
+      throw new PolicyError('revocationRegistry answers isRevoked(did), as RevocationRegistry does');
     }
     if (options.replayStore !== undefined) {
       if (!options.replayStore || typeof (options.replayStore as ReplayStore).checkAndMark !== 'function') {
@@ -397,7 +765,71 @@ export class Guard {
       }
       this.store = defaultReplayStore();
     }
+    // The agents and grants this server revoked for itself. A list that cannot
+    // be used stops the start; later it refuses every call.
+    this.revokedList = RevokedList.of(policy);
+    this.revokedCount = this.revokedList?.atStart() ?? 0;
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
+    this.fenceNotes = fenceNotes(policy.rules);
+    // Where each decision is recorded. A file named on purpose that cannot be
+    // written stops the start.
+    this.recording = startRecording(policy, options.audit);
+  }
+
+  /**
+   * The file this guard records each decision in (new in 4.5.0), or null when
+   * recording is off. Read it with `vouch history <DID>`.
+   */
+  get auditPath(): string | null {
+    return this.recording?.path ?? null;
+  }
+
+  /**
+   * Stop an agent, or one grant, at this server, from its next call on (new
+   * in 4.5.0). The terminal does the same: `vouch revoke`.
+   *
+   * `what` is the agent's DID (it stops the agent and everything under it),
+   * or a grant: its object, its chain, its JSON text, or its file as
+   * `{ file: path }` (it stops that grant and every grant made from it). Text
+   * is never read as a file. A grant must hold its issuer's signature,
+   * checked with the keys the policy pins or the DID itself. The change goes to
+   * this server's revoked list, which every guard reads again for each call.
+   * Node only: it changes a file.
+   *
+   * @throws PolicyError the policy was given in code and names no list,
+   *   `what` names no agent or grant, or the list cannot be read or changed.
+   *   The list is then as it was.
+   */
+  revoke(what: RevokeWhat): RevokeResult {
+    return revocation('revoke', this.revokedPlace(), what);
+  }
+
+  /**
+   * Let an agent or a grant in again, from its next call on: what
+   * {@link revoke} was given, or the grant's digest that {@link revoked}
+   * shows. Something that is not on the list is no error: `changed` is false.
+   */
+  unrevoke(what: RevokeWhat): RevokeResult {
+    return revocation('unrevoke', this.revokedPlace(), what);
+  }
+
+  /** What this server has revoked: one entry for each agent (`did`) or grant (`grant`). */
+  revoked(): RevokedEntry[] {
+    return revokedEntries(this.revokedPlace());
+  }
+
+  /** The policy's file, or the list a policy written in code names. */
+  private revokedPlace(): RevokedPlace {
+    const p = this.policy;
+    const file = p.file ?? (p.source.startsWith('<') ? undefined : pathAsWritten(p.source));
+    if (file !== undefined) return { policy: file };
+    if (this.revokedList !== undefined) return { list: this.revokedList.path };
+    return {};
+  }
+
+  /** True when this guard checks which workspace each call comes from (`spiffe`). */
+  get checksWorkspace(): boolean {
+    return this.options.spiffe !== undefined;
   }
 
   /** One line for a startup log. */
@@ -406,7 +838,8 @@ export class Guard {
     const issuers = new Set([...p.trust.issuers, ...p.trust.keys.keys()]).size;
     return (
       `target=${p.target ?? '-'}, policy=${p.source}, issuers=${issuers}, roots=${p.trust.roots.length}, ` +
-      `chain=${chainRequired(p) || p.trust.roots.length > 0 ? 'required' : 'optional'}, replay=memory`
+      `chain=${chainRequired(p) || p.trust.roots.length > 0 ? 'required' : 'optional'}, replay=memory` +
+      (this.revokedCount > 0 ? `, revoked=${this.revokedCount}` : '')
     );
   }
 
@@ -415,30 +848,48 @@ export class Guard {
    * `GuardOptions.log` says otherwise).
    */
   async check(credential: unknown, call: Call): Promise<Decision> {
-    if (!telemetryEnabled()) return this.checkCore(credential, call);
+    return this.checked(credential, call);
+  }
+
+  /**
+   * {@link check}, for an adapter that has more to check. One decision is
+   * logged: the final one.
+   *
+   * @internal
+   */
+  async checked(credential: unknown, call: Call, extras: CheckExtras = {}): Promise<Decision> {
+    if (!telemetryEnabled()) return this.checkCore(credential, call, extras);
     return observe(
       'vouch.guard',
       'guard',
-      { [ATTR_ACTION]: showableAction(call.action), [ATTR_TRANSPORT]: call.transport ?? 'function', [ATTR_TIER]: call.tier },
+      {
+        [ATTR_TRANSPORT]: showableText(call.transport || 'function', '<transport>'),
+        [ATTR_TIER]: showableText(call.tier || undefined, '<tier>'),
+      },
       async (op) => {
-        const decision = await this.checkCore(credential, call);
+        const decision = await this.checkCore(credential, call, extras);
+        // A refused call's action is `<action>`: the caller chose it.
+        op.set(ATTR_ACTION, guardAction(call.action, decision.allowed));
         // The detail only when it is one of the fixed ones (an untrusted
         // issuer's detail is the DID it claimed); the issuer only when allowed.
-        op.decision(decision.allowed, decision.reason, FIXED_DETAILS.has(decision.detail ?? '') ? decision.detail : undefined);
+        // A reason that is not one of the guard's fixed reasons (say, one an
+        // adapter built from the call) is `refused`, as the core shows it.
+        const reason = decision.reason !== undefined && REASONS.includes(decision.reason) ? decision.reason : 'refused';
+        op.decision(decision.allowed, reason, fixedDetail(decision.detail));
         // Only a partner the operator named (enableTelemetry(..., { recordRefusedIssuers })).
         if (!decision.allowed) op.set(ATTR_REFUSED_ISSUER, refusedIssuer(decision.issuer));
         if (decision.allowed) {
-          op.set(ATTR_RULE_ID, decision.ruleId);
+          op.set(ATTR_RULE_ID, showableText(decision.ruleId || undefined, '<rule>'));
           const passport = decision.passport as { iss?: unknown; credentialId?: unknown } | undefined;
-          op.set(ATTR_DID, passport?.iss);
-          op.set(ATTR_CREDENTIAL_ID, passport?.credentialId);
+          op.set(ATTR_DID, showableText(passport?.iss || undefined, '<did>'));
+          op.set(ATTR_CREDENTIAL_ID, showableText(passport?.credentialId, '<credential>'));
         }
         return decision;
       },
     );
   }
 
-  private async checkCore(credential: unknown, call: Call): Promise<Decision> {
+  private async checkCore(credential: unknown, call: Call, extras: CheckExtras): Promise<Decision> {
     let decision: Decision;
     let hosts: string[] | undefined;
     try {
@@ -450,7 +901,7 @@ export class Guard {
         decision = deny(busy);
       } else {
         hosts = peeked;
-        decision = await this.decide(credential, call);
+        decision = await this.decide(credential, call, extras);
       }
     } catch (error) {
       decision = deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, {
@@ -459,8 +910,43 @@ export class Guard {
     } finally {
       if (hosts !== undefined) this.giveBack(hosts);
     }
+    if (!decision.allowed) {
+      const { reason, detail } = decision;
+      // A code from the verifier is the exact one, and is kept.
+      decision = withExtra(decision, {
+        help: helpFor(reason, detail, decision.helpCase, decision.helpTime),
+        code: codeFor(reason, detail),
+      });
+    }
+    const recorded = this.recorded(decision, call);
+    const key = this.marked.get(decision);
+    if (key !== undefined && !recorded.allowed) {
+      // Refused because its entry could not be written: the call never ran,
+      // so the credential is left unused, to be sent again. A replay store of
+      // your own keeps it marked.
+      (this.store as { releaseKey?: (key: string) => void }).releaseKey?.(key);
+    }
+    decision = recorded;
     this.log(decision, call);
     return decision;
+  }
+
+  /**
+   * Write the decision to the audit trail, before it goes back. When the
+   * policy requires an entry and it could not be written, the answer is a
+   * refusal.
+   */
+  private recorded(decision: Decision, call: Call): Decision {
+    const recording = this.recording;
+    if (recording === undefined || !(recording.on || recording.required)) return decision;
+    if (record(recording, decision, call, () => this.now())) return decision;
+    if (!recording.required) return decision;
+    const refused: Decision = { allowed: false, reason: REASON_AUDIT_NOT_WRITTEN };
+    if (decision.issuer !== undefined) refused.issuer = decision.issuer;
+    refused.note = 'audit_not_written';
+    const help = helpFor(REASON_AUDIT_NOT_WRITTEN, undefined);
+    if (help !== undefined) refused.help = help;
+    return refused;
   }
 
   private take(hosts: string[], trusted: boolean): string | undefined {
@@ -487,85 +973,217 @@ export class Guard {
     return this.options.now ? this.options.now() : new Date();
   }
 
-  private async decide(raw: unknown, call: Call): Promise<Decision> {
+  private async decide(raw: unknown, call: Call, extras: CheckExtras): Promise<Decision> {
     const p = this.policy;
     const target = call.target ?? p.target;
+    // A credential that is spent on use is held to the single-use cap.
+    const spend = call.consume !== false || extras.singleUse === true;
 
     // 1. Read the credential.
     const [credential, problem] = parseCredential(raw, p.credential.maxBytes);
     // The core decides on the text as it was received, never on JSON.parse's
     // reading of it (a member named twice, a rounded number).
     const text = typeof raw === 'string' ? raw : undefined;
-    if (!credential) return deny(REASON_NO_CREDENTIAL, problem);
+    if (!credential) return deny(problem ? REASON_NOT_READABLE : REASON_NO_CREDENTIAL, problem);
 
     // 2. The claimed issuer, before anything is fetched.
     const claimed = claimedIssuer(credential);
     if (claimed === undefined) return deny(REASON_DID_NOT_VERIFY, DETAIL_NO_ISSUER);
     const shown = printable(claimed);
     if (!this.issuerAccepted(claimed, credential)) {
-      return deny(REASON_UNTRUSTED_ISSUER, shown, { issuer: shown });
+      // With roots, what is missing is a grant, not a line in this server's policy.
+      const detail = shown && p.trust.roots.length > 0 ? `${shown}${NO_GRANT}` : shown;
+      // The verifier's code for a credential that needs a chain, only when this guard takes
+      // delegates and this one came with none.
+      const needsChain = delegatesAccepted(p.trust) && !hasChain(credential);
+      return deny(REASON_UNTRUSTED_ISSUER, detail, {
+        issuer: shown,
+        ...(needsChain ? { code: 'delegation_chain_required' as const } : {}),
+      });
     }
 
     // 3. and 4. The claimed intent, lifetime and chain.
     if (call.resourceError !== undefined || typeof call.resource !== 'string') {
-      return deny(REASON_MISMATCH, DETAIL_NOT_CANONICAL, { issuer: shown, note: call.resourceError });
+      const [kind, ...why] = String(call.resourceError).split(': ');
+      // A resource function's '*' involves no template, so its detail names none.
+      const fromFunction = kind === 'TemplateError' && why.join(': ') === STAR_FROM_FUNCTION;
+      const detail = fromFunction
+        ? DETAIL_STAR_FROM_FUNCTION
+        : kind === 'TemplateError'
+          ? [DETAIL_TEMPLATE, ...why].join(': ')
+          : kind === WHOLE_NUMBER_KIND && why.length > 0
+            ? [DETAIL_NOT_CANONICAL, ...why].join(': ') // what to fix, in fixed text (resourceProblem)
+            : DETAIL_NOT_CANONICAL;
+      return deny(REASON_MISMATCH, detail, { issuer: shown, note: kind });
     }
     const subject = asObj(credential.credentialSubject);
+    if (call.resourceAsSent !== undefined && asObj(subject?.intent)?.resource === call.resourceAsSent) {
+      // Signed for the arguments as they were sent: from here on, that is the
+      // one text everything is checked against.
+      call = { ...call, resource: call.resourceAsSent };
+    }
     let refusal =
       intentMismatch(subject?.intent, call, target) ??
-      this.lifetimeRefusal(credential.validFrom, credential.validUntil, call, false) ??
+      this.lifetimeRefusal(credential.validFrom, credential.validUntil, spend, false) ??
       this.chainRefusal(claimed, hasChain(credential));
     if (refusal) return withExtra(refusal, { issuer: shown });
     if (p.network.fetchHosts.length > 0) {
-      const outside = fetchHosts(credential, new Set(), p.trust.keys).filter(
-        (h) => !p.network.fetchHosts.includes(h.split(':', 1)[0]),
+      const outside = webHosts(credential, p.trust.keys).filter(
+        (h) => !hostListed(h, p.network.fetchHosts),
       );
       if (outside.length > 0) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown, note: 'host not in fetchHosts' });
     }
 
-    // 5. The rules on the claimed values (D4).
-    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource);
+    // This server's revoked list: read once, so that the whole call is decided
+    // on one reading of it.
+    const listed = this.revokedList?.text();
+
+    // 5. The rules on the claimed values (D4). The excepts of the DIDs in its
+    // chain wait for step 7, once the chain is verified.
+    // A web guard reads the host from the Host header, which the caller picks,
+    // so an except holds on every host there.
+    const anyHost = call.transport === 'http';
+    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, [], { anyHost });
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
-      const [failed, passport] = await this.verified(credential, claimed, tier, text);
-      if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown });
-      return withExtra(failed, { issuer: shown, note: `rules before verification: ${rules.reason}` });
+      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed, new Map());
+      if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
+      return withExtra(failed, { issuer: shown, note: `${RULES_FIRST}${rules.reason}` });
     }
 
-    // 6. Verify, without marking.
-    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text);
+    // 6. Verify, without marking. `listEnds` keeps, for each status list used,
+    // the last moment it counts, to judge it again below.
+    const listEnds = new Map<string, bigint>();
+    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text, listed, listEnds);
     if (failed) return withExtra(failed, { issuer: shown });
     if (!passport) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown });
 
     // 7. The verified values again.
     refusal =
       intentMismatch(passport.intent, call, target) ??
-      this.lifetimeRefusal(passport.validFrom, passport.validUntil, call, true) ??
-      this.chainRefusal(passport.issuer as string, ((passport.delegationChain as unknown[]) ?? []).length > 0);
+      this.lifetimeRefusal(passport.validFrom, passport.validUntil, spend, true) ??
+      this.chainRefusal(passport.issuer as string, ((passport.delegationChain as unknown[]) ?? []).length > 0) ??
+      this.grantLifetimeRefusal(passport);
     if (refusal) return withExtra(refusal, { issuer: shown, passport });
-    rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource);
-    if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown });
+    const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? [])
+      .flatMap((link) => [link?.issuer, link?.subject])
+      .filter((did): did is string => typeof did === 'string');
+    rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource, chain, { anyHost });
+    if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
     tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
 
     // 8. Freshness for the tier.
-    const fresh = await this.freshness(tier, call, passport, issuerKey);
+    // The last pulse and the authority source's answer are asked for once: the
+    // checks after the look-ups reuse them.
+    const pulse: { read?: boolean; value?: string } = {};
+    const authority: { facts?: AuthorityFacts } = {};
+    const fresh =
+      (await this.freshness(tier, call, passport, issuerKey, listed, authority)) ??
+      this.intentRefusal(tier, credential, passport.issuer as string, listed, pulse);
     if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
+
+    // Grant epochs, on every tier: each grant that records its delegate's
+    // epoch (the last one always) holds the epoch this guard knows.
+    const grantLinks = (passport.delegationChain ?? []) as Array<{ subject?: unknown; intent?: unknown }>;
+    if (this.epochs && grantLinks.length > 0) {
+      const source = thatCounts(this.epochs, listed);
+      const epochNote = await grantEpochRefusal(
+        grantLinks.map((link) => [link.subject, link.intent] as const),
+        (did) => source.epoch(did),
+      );
+      if (epochNote !== undefined) {
+        return deny(REASON_AUTHORITY, DETAIL_GRANT_EPOCH, { passport, issuer: shown, note: epochNote });
+      }
+    }
+
+    // The DID revocation registry, asked about everybody in the chain.
+    if (this.options.revocationRegistry) {
+      const refused = await registryRefusal(this.options.revocationRegistry, passport, p.network.fetchBudget);
+      if (refused) return deny(refused[0], undefined, { passport, issuer: shown, note: refused[1] });
+    }
 
     // 8b. The caller's mTLS workload must be the one the verified issuer
     // bound itself to.
+    let bindingUntil: bigint | undefined;
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
-      const postQuantum = Boolean(p.credential.requirePostQuantum || pinnedKeys?.mldsa44 || pinnedKeys?.slhdsa128);
-      const detail = this.options.spiffe.refusal(passport.issuer as string, call.peerSpiffeId, {
-        now: this.now(),
-        presented: call.spiffeBinding,
-        postQuantum,
-      });
+      // Any suite other than Ed25519, required here or on the call, is a
+      // post-quantum one: an Ed25519-only binding is refused then too.
+      const suites = [...p.credential.requireSuites, ...proofSuites(credential)];
+      const postQuantum = Boolean(
+        p.credential.requirePostQuantum ||
+          suites.some((suite) => suite !== 'eddsa-jcs-2022') ||
+          pinnedKeys?.mldsa44 ||
+          pinnedKeys?.slhdsa128,
+      );
+      const asked = { presented: call.spiffeBinding, postQuantum, issuerKey };
+      const spiffe = this.options.spiffe;
+      let detail: string | undefined;
+      if (typeof spiffe.refusalUntil === 'function') {
+        // The end of the binding that counted, to judge it again below.
+        ({ detail, until: bindingUntil } = spiffe.refusalUntil(passport.issuer as string, call.peerSpiffeId, {
+          ...asked,
+          clock: () => this.now(),
+        }));
+      } else {
+        detail = spiffe.refusal(passport.issuer as string, call.peerSpiffeId, { ...asked, now: this.now() });
+      }
       if (detail !== undefined) return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown, passport });
+    } else if (call.peerRead === true || (call.peerSpiffeId !== undefined && call.peerSpiffeId !== null)) {
+      // The server read the caller's workspace, and nothing here checks it.
+      return deny(REASON_UNTRUSTED_ISSUER, DETAIL_NO_WORKSPACE_CHECK, {
+        issuer: shown,
+        passport,
+        note: 'build the guard with spiffe: new SpiffeBindings(...)',
+      });
     }
 
-    // 9. Mark it used, last.
-    if (call.consume !== false) {
+    // An amount given as a function is asked for only now.
+    if (typeof call.amount === 'function') {
+      try {
+        refusal = amountMismatch(passport.intent, await call.amount());
+      } catch (error) {
+        // It cannot say: refused.
+        refusal = deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT, {
+          note: error instanceof Error ? error.name : typeof error,
+        });
+      }
+      if (refusal) return withExtra(refusal, { issuer: shown, passport });
+    }
+
+    // The look-ups take time, and so does the store: a credential, grant,
+    // status list, live pass, authority state, intent seal or workspace
+    // binding that ended meanwhile no longer counts. Nothing is fetched again.
+    const late = (): Decision | undefined => {
+      if (hasEnded(credential, dateToNs(this.now()), p.credential.clockSkew)) {
+        return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown, passport, note: NOTE_ENDED });
+      }
+      const stopped = statusRefusal(credential, listEnds, dateToNs(this.now()));
+      if (stopped !== null) return withExtra(verifyRefusal(stopped), { issuer: shown, passport, note: NOTE_LIST_ENDED });
+      const again =
+        (call.livePass !== undefined && call.livePass !== null
+          ? this.sessionRefusal(tier, call, passport.issuer as string, issuerKey, listed)
+          : undefined) ??
+        (authority.facts !== undefined
+          ? this.authorityRefusal(tier, call, passport, issuerKey, listed, authority.facts)
+          : undefined) ??
+        this.intentRefusal(tier, credential, passport.issuer as string, listed, pulse);
+      if (again) return deny(again[0], undefined, { passport, issuer: shown, note: again[1] });
+      if (bindingUntil !== undefined && dateToNs(this.now()) > bindingUntil) {
+        return deny(REASON_UNTRUSTED_ISSUER, DETAIL_BINDING_INVALID, { issuer: shown, passport });
+      }
+      return undefined;
+    };
+    refusal = late();
+    if (refusal) return refusal;
+
+    const allowed: Decision = { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
+    const other = extras.then?.(allowed);
+    if (other) return other;
+
+    // 9. Mark it used, last. A store keeps a key until its credential ends, so
+    // its answer counts only up to then.
+    if (spend) {
       // Every accepted credential is marked, whatever its window, the same
       // way the Python engine's _mark does: the lifetime cap (step 4) keeps
       // every window short enough to remember.
@@ -573,7 +1191,8 @@ export class Guard {
       try {
         const nowMs = this.now().getTime();
         const replay = replayIdentity(credential, BigInt(nowMs) * 1_000_000n, p.credential.clockSkew);
-        first = await this.store.checkAndMark(replay.key, Math.floor(replay.expiresAt * 1000) + 1, nowMs);
+        first = await this.store.checkAndMark(replay.key, keepUntilMs(replay, credential), nowMs);
+        if (first === true) this.marked.set(allowed, replay.key);
       } catch (error) {
         return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, {
           issuer: shown,
@@ -587,10 +1206,29 @@ export class Guard {
       if (first !== true) {
         return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, { issuer: shown, passport, note: typeof first });
       }
+      refusal = late();
+      if (refusal) return refusal;
     }
 
     // 10. Allow.
-    return { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
+    if (call.amount === undefined) this.sayUncounted(call, credential);
+    return allowed;
+  }
+
+  /**
+   * Tell the owner, once for each action, that a grant caps what a call spends
+   * and nothing tells this guard what that is.
+   */
+  private sayUncounted(call: Call, credential: Record<string, unknown>): void {
+    if (this.uncounted.has(call.action) || this.uncounted.size >= 1000) return;
+    const chain = asObj(credential.credentialSubject)?.delegationChain;
+    if (!Array.isArray(chain) || !chain.some(capsSpending)) return;
+    this.uncounted.add(call.action);
+    // eslint-disable-next-line no-console
+    console.error(
+      `Vouch Protocol: a grant caps what ${printable(call.action) ?? 'a call'} may spend, and this guard is not told ` +
+        "what a call spends, so it takes the caller's word. Name the argument that holds it: amount: 'amount'",
+    );
   }
 
   private issuerAccepted(claimed: string, credential: Record<string, unknown>): boolean {
@@ -613,14 +1251,25 @@ export class Guard {
     return undefined;
   }
 
-  private lifetimeRefusal(validFrom: unknown, validUntil: unknown, call: Call, strict: boolean): Decision | undefined {
+  /**
+   * credential.maxGrantLifetime, on the verified grants: their windows come
+   * from the signed grants, so a forged one has already failed.
+   */
+  private grantLifetimeRefusal(passport: Record<string, unknown>): Decision | undefined {
+    const links = (passport.delegationChain ?? []) as Array<{ validFrom?: unknown; validUntil?: unknown }>;
+    const windows = links.map((link) => [link.validFrom, link.validUntil] as const);
+    if (grantTooLong(windows, this.policy.credential.maxGrantLifetime) === undefined) return undefined;
+    return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_LIFETIME);
+  }
+
+  private lifetimeRefusal(validFrom: unknown, validUntil: unknown, spend: boolean, strict: boolean): Decision | undefined {
     // The strict protocol-time grammar, to the nanosecond, the same reading
     // the replay store and the Python engine use.
     const from = tryParseProtocolTimeNs(validFrom);
     const until = tryParseProtocolTimeNs(validUntil);
     if (from === null || until === null) return strict ? deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED) : undefined;
     const c = this.policy.credential;
-    const limit = call.consume === false ? c.maxPresentationLifetime : c.maxLifetime;
+    const limit = spend ? c.maxLifetime : c.maxPresentationLifetime;
     if (until - from > BigInt(Math.round(limit * 1e9))) return deny(REASON_DID_NOT_VERIFY, DETAIL_LIFETIME);
     return undefined;
   }
@@ -629,71 +1278,189 @@ export class Guard {
     credential: Record<string, unknown>,
     claimed: string,
     tier: string,
-    text?: string,
+    text: string | undefined,
+    listed: string | undefined,
+    listEnds: Map<string, bigint>,
   ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined]> {
     const p = this.policy;
     const pinned = p.trust.keys;
+    // Why a status list was not used, for the log only.
+    const unusable: string[] = [];
+    // The moment each list handed on becomes older than the tier accepts, and
+    // each list's own end.
+    const aged = new Map<string, bigint>();
+    const ends = new Map<string, bigint>();
+    const fetchStatusList = this.statusFetcher(tier, unusable, aged);
     let result;
+    const clock = (): bigint => dateToNs(this.now());
+    let started = 0n;
     try {
-      result = await Verifier.verify(text ?? credential, undefined, p.credential.clockSkew, {
+      started = clock();
+      // No vouch.verify span here: this guard's span reports the outcome, and
+      // a refused call's span tree must not show the action, credential id or
+      // issuer the caller wrote. Every date is read from this guard's own clock.
+      result = await verifyWithoutSpan(text ?? credential, undefined, p.credential.clockSkew, {
         keyResolver: (did: string) => pinned.get(did)?.ed25519 ?? null,
         mldsa44KeyResolver: (did: string) => pinned.get(did)?.mldsa44 ?? null,
         mldsa44PublicKey: pinned.get(claimed)?.mldsa44,
         slhdsa128KeyResolver: (did: string) => pinned.get(did)?.slhdsa128 ?? null,
         slhdsa128PublicKey: pinned.get(claimed)?.slhdsa128,
         trustedRoots: chainRoots(p.trust),
-        now: this.now(),
         requirePostQuantum: p.credential.requirePostQuantum,
         requireSuites: p.credential.requireSuites,
         allowDidResolution: p.network.didResolution,
-        fetchDidDocument: this.options.didFetch,
+        ...this.didFetchers(),
         checkStatus: p.checks.revocation,
-        fetchStatusList: this.statusFetcher(tier),
+        fetchStatusList,
         replayStore: false,
         maxFetchMs: p.network.fetchBudget * 1000,
         // This engine applies its own chain rule (step 4).
         chainRequiredOutsideRoots: false,
         // This engine decides issuer trust itself (step 2).
         requirePinnedDidKey: false,
-      });
+        revokedList: listed,
+      }, clock, ends);
     } catch (error) {
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
     }
     if (!result.isValid || !result.passport) {
       let refusal = verifyRefusal(result.error);
       if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
-      return [refusal, undefined, undefined];
+      // Which proof a grant or a status list was refused over, for the log only.
+      const entry = (listed === '' ? this.revokedList?.problem : undefined) ?? result.revokedEntry;
+      let note = entry ? `revoked_list:${entry}` : result.cause;
+      if (note === undefined && LIST_NOT_USED.includes(refusal.reason ?? '')) {
+        note = unusable.find((why) => why !== '' && why !== NOT_ASKED_FOR);
+        if (note === undefined && !fetchStatusList) note = NOTHING_FETCHES;
+        // The time for the fetches of one check ran out before a list was asked for.
+        else if (note === undefined && unusable.includes(NOT_ASKED_FOR)) note = LIST_NOT_FETCHED;
+        else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
+      }
+      // The log says it ended during the check only when that is why it was refused.
+      if ((note === undefined || WINDOW_CAUSES.has(note)) && END_REASONS.has(result.error ?? '') && !hasEnded(credential, started, p.credential.clockSkew)) {
+        note = NOTE_ENDED;
+      }
+      // The help says which check failed when the verifier's answer shows it
+      // (a window refusal only when the signature was checked too).
+      const helpCase = verifierHelpCase(result.error, result.cause);
+      // The signed time, which the core gives only when the signature holds.
+      const helpTime = result.windowTime;
+      return [withExtra(refusal, { note, code: result.code, helpCase, helpTime }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
     if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];
+    for (const [url, end] of [...ends, ...aged]) {
+      const kept = listEnds.get(url);
+      listEnds.set(url, kept !== undefined && kept < end ? kept : end);
+    }
     return [undefined, passport, result.issuerKey];
   }
 
-  private statusFetcher(tier: string): JsonFetcher | undefined {
+  /**
+   * The DID document and did:webvh log fetches for one check. With
+   * network.fetchHosts set, every one of them, a pinned DID's included,
+   * stays inside those hosts.
+   */
+  private didFetchers(): { fetchDidDocument?: JsonFetcher; fetchDidLog?: DidLogFetcher } {
+    const hosts = this.policy.network.fetchHosts;
+    const base = this.options.didFetch;
+    if (hosts.length === 0) return { fetchDidDocument: base };
+    const listed = (url: string) => {
+      const parsed = new URL(url);
+      const host = parsed.hostname.toLowerCase() + (parsed.port ? `:${parsed.port}` : '');
+      if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '' || !hostListed(host, hosts)) {
+        throw new Error('the DID document host is not in network.fetchHosts');
+      }
+    };
+    return {
+      fetchDidDocument: async (url: string) => {
+        listed(url);
+        return base ? base(url) : safeFetchJson(url, { strict: true });
+      },
+      fetchDidLog: async (url: string) => {
+        listed(url);
+        return safeFetchBytes(url, { maxBytes: DID_WEBVH_MAX_LOG_BYTES, accept: DID_WEBVH_ACCEPT, framed: true });
+      },
+    };
+  }
+
+  /**
+   * The status list fetch for one check. What is wrong with a list goes into
+   * `unusable`, and '' for one that came. `aged` gets, for each list handed
+   * on, the moment (nanoseconds) it becomes older than the tier accepts.
+   */
+  private statusFetcher(tier: string, unusable: string[], aged?: Map<string, bigint>): JsonFetcher | undefined {
     const p = this.policy;
     const base = this.options.statusFetch;
     const maxAge = tierOf(p, tier).statusMaxAge;
     const hosts = p.network.fetchHosts;
     if (!base && !p.network.didResolution) return undefined; // offline: the verifier refuses
-    return async (url: string) => {
+    const refuse = (why: string): never => {
+      unusable.push(why);
+      throw new Error(why);
+    };
+    const fetch = async (url: string) => {
+      // Only https, and a host that every URL reader takes for the same one.
+      if (!/^https:\/\/[^/?#@\\\s]+([/?#]|$)/i.test(url)) refuse('a status list URL is https with no user name or password');
+      const parsed = new URL(url);
       if (hosts.length > 0) {
-        const host = new URL(url).hostname.toLowerCase();
-        if (!hosts.includes(host)) throw new Error('the status list host is not in network.fetchHosts');
+        const host = parsed.hostname.toLowerCase() + (parsed.port ? `:${parsed.port}` : '');
+        if (!hostListed(host, hosts)) refuse('the status list host is not in network.fetchHosts');
       }
-      const document = (base ? await base(url) : await safeFetchJson(url, { maxBytes: 5 * 1024 * 1024 })) as Record<string, unknown>;
+      // Said from the start: a fetch that takes too long is given up on.
+      const at = unusable.push(LIST_NOT_FETCHED) - 1;
+      const document = (
+        base ? await base(url) : await safeFetchJson(url, { maxBytes: 5 * 1024 * 1024, maxValues: MAX_LIST_VALUES })
+      ) as Record<string, unknown>;
+      unusable[at] = '';
       const issued = typeof document?.validFrom === 'string' ? Date.parse(document.validFrom) : NaN;
       // A list with no readable validFrom could be any age, so the tier's
       // statusMaxAge cannot be met.
-      if (Number.isNaN(issued)) throw new Error('the status list has no validFrom, so its age is not known');
+      if (Number.isNaN(issued)) refuse('the status list has no validFrom, so its age is not known');
       if ((this.now().getTime() - issued) / 1000 > maxAge) {
-        throw new Error('the status list is older than this tier accepts');
+        refuse('the status list is older than this tier accepts');
+      }
+      if (aged) {
+        const old = BigInt(issued) * 1_000_000n + BigInt(Math.round(maxAge * 1e9));
+        const kept = aged.get(url);
+        aged.set(url, kept !== undefined && kept < old ? kept : old);
       }
       return document;
     };
+    return Object.assign(fetch, { notAskedFor: () => unusable.push(NOT_ASKED_FOR) });
+  }
+
+  /** The session part of step 8, at the time now. */
+  private sessionRefusal(
+    tier: string,
+    call: Call,
+    issuer: string,
+    verifiedKey: string | undefined,
+    listed: string | undefined,
+  ): [string, string] | undefined {
+    const p = this.policy;
+    const settings = tierOf(p, tier);
+    try {
+      return askRefusal(core().guardSessionRefusal, {
+        requireSession: settings.requireSession,
+        trustThreshold: settings.trustThreshold,
+        livePass: call.livePass ?? null,
+        issuer,
+        issuerKey: verifiedKey ?? this.issuerKey(issuer) ?? null,
+        vitals: this.vitalsServices,
+        quorum: p.heartbeat.quorum,
+        revokedList: listed,
+        now: this.now().toISOString(),
+        clockSkewSeconds: p.credential.clockSkew,
+      });
+    } catch {
+      // A vitals service key that cannot be used, or a live pass that cannot be read.
+      return [REASON_NO_SESSION, 'live_pass_malformed:ValueError'];
+    }
   }
 
   /**
-   * Step 8: a SessionVoucher when the tier needs one (or one came), its
+   * Step 8: a LivePass when the tier needs one (or one came), its
    * decayed trust, and the authority checks, decided by the core. The host
    * part is asking the authority source.
    */
@@ -702,34 +1469,16 @@ export class Guard {
     call: Call,
     passport: Record<string, unknown>,
     verifiedKey: string | undefined,
+    listed: string | undefined,
+    authority: { facts?: AuthorityFacts },
   ): Promise<[string, string] | undefined> {
-    const p = this.policy;
-    const settings = tierOf(p, tier);
     const issuer = passport.issuer as string;
-    const issuerKey = verifiedKey ?? this.issuerKey(issuer);
-    const voucher = call.sessionVoucher ?? null;
-    const now = this.now().toISOString();
-    let session: [string, string] | undefined;
-    try {
-      session = askRefusal(core().guardSessionRefusal, {
-      requireSession: settings.requireSession,
-      trustThreshold: settings.trustThreshold,
-      voucher,
-      issuer,
-      issuerKey: issuerKey ?? null,
-      validators: this.validators,
-      quorum: p.heartbeat.quorum,
-      now,
-      clockSkewSeconds: p.credential.clockSkew,
-      });
-    } catch {
-      // A validator key that cannot be used, or a voucher that cannot be read.
-      return [REASON_NO_SESSION, 'voucher_malformed:ValueError'];
-    }
+    const livePass = call.livePass ?? null;
+    const session = this.sessionRefusal(tier, call, issuer, verifiedKey, listed);
     if (session) return session;
-    const source = this.options.authoritySource;
+    const source = thatCounts(this.options.authoritySource, listed);
     if (!source) return undefined;
-    const one = Array.isArray(voucher) && voucher.length > 0 ? voucher[0] : voucher;
+    const one = Array.isArray(livePass) && livePass.length > 0 ? livePass[0] : livePass;
     let facts: AuthorityFacts;
     try {
       facts = await source(issuer, one ?? undefined);
@@ -737,6 +1486,25 @@ export class Guard {
       return [REASON_AUTHORITY, error instanceof Error ? error.name : 'Error'];
     }
     if (!facts || typeof facts !== 'object') return [REASON_AUTHORITY, 'the authority source gave no answer'];
+    authority.facts = facts;
+    return this.authorityRefusal(tier, call, passport, verifiedKey, listed, facts);
+  }
+
+  /** The authority part of step 8, on the authority source's answer `facts`, at the time now. */
+  private authorityRefusal(
+    tier: string,
+    call: Call,
+    passport: Record<string, unknown>,
+    verifiedKey: string | undefined,
+    listed: string | undefined,
+    facts: AuthorityFacts,
+  ): [string, string] | undefined {
+    const p = this.policy;
+    const settings = tierOf(p, tier);
+    const issuer = passport.issuer as string;
+    const issuerKey = verifiedKey ?? this.issuerKey(issuer);
+    const livePass = call.livePass ?? null;
+    const one = Array.isArray(livePass) && livePass.length > 0 ? livePass[0] : livePass;
     const rule = authorityRule(settings);
     const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? []).map((link) => ({
       issuer: link?.issuer,
@@ -747,16 +1515,71 @@ export class Guard {
         tier,
         enforceEpoch: rule.enforceEpoch,
         requireLiveCosign: rule.requireLiveCosign,
-        voucher: one,
+        livePass: one,
         issuer,
         issuerKey: issuerKey ?? null,
         chain,
         facts: { ...facts, equivocationKeys: keyTexts(facts.equivocationKeys ?? {}) },
-        now,
+        revokedList: listed,
+        now: this.now().toISOString(),
         clockSkewSeconds: p.credential.clockSkew,
       });
     } catch (error) {
       return [REASON_AUTHORITY, coreMessage(error).slice(0, 120)];
+    }
+  }
+
+  /** The issuer's last pulse, asked for at most once per call. */
+  private lastPulseOnce(issuer: string, pulse: { read?: boolean; value?: string }): string | undefined {
+    if (!pulse.read) {
+      pulse.value = this.options.lastPulse?.(issuer);
+      pulse.read = true;
+    }
+    return pulse.value;
+  }
+
+  /**
+   * The intent seal check, for a tier whose policy sets intentSealMaxAge
+   * (Section 11.9): the credential's escrow receipt must verify under the
+   * escrowKey option, and its depositedAt must be after the last pulse (when
+   * known) and no older than the tier allows. The refusal is "intent not
+   * fresh" with the core's intent recheck reason as its note, or
+   * `escrow_revoked` for an escrow this server revoked: by the did:key of its
+   * key, by the DID its receipt names, or by a DID the policy pins that key for.
+   * `pulse` keeps the last pulse once it has been asked for.
+   */
+  private intentRefusal(
+    tier: string,
+    credential: Record<string, unknown>,
+    issuer: string,
+    listed: string | undefined,
+    pulse: { read?: boolean; value?: string } = {},
+  ): [string, string] | undefined {
+    const maxAge = tierOf(this.policy, tier).intentSealMaxAge;
+    if (maxAge === undefined) return undefined;
+    const note = (text: string) => (text.length <= 120 ? text : `${text.slice(0, 117)}...`);
+    try {
+      const key = this.options.escrowKey;
+      // No key verifies nothing: the core refuses every receipt.
+      const escrow = key === undefined ? '' : Buffer.from(rawEd25519(key, 'escrowKey')).toString('base64');
+      const reason = ruleCall<{ reason: string | null }>('reasoningRules', {
+        fn: 'recheckIntentFreshness',
+        credential,
+        tier: SEAL_TIER[tier] ?? 4,
+        lastPulse: this.lastPulseOnce(issuer, pulse) || NO_PULSE,
+        requirement: { requireFreshSeal: true, maxAgeSeconds: Math.trunc(maxAge) },
+        now: this.now().toISOString(),
+        clockSkewSeconds: this.policy.credential.clockSkew,
+        escrowPublicKey: escrow,
+      }).reason;
+      if (reason) return [REASON_INTENT, note(reason)];
+      const own = encodeEd25519Public(Buffer.from(escrow, 'base64'));
+      const named = [...this.policy.trust.keys].filter(([, pin]) => pin.ed25519 === own).map(([did]) => did);
+      const subject = credential.credentialSubject as { justification?: { escrowReceipt?: unknown } } | undefined;
+      const receipt = subject?.justification?.escrowReceipt;
+      return listNames(listed, [`did:key:${own}`, ...named], receipt) ? [REASON_INTENT, 'escrow_revoked'] : undefined;
+    } catch (error) {
+      return [REASON_INTENT, `intent_recheck_error:${error instanceof Error ? error.name : 'Error'}`];
     }
   }
 
@@ -770,21 +1593,43 @@ export class Guard {
   private log(decision: Decision, call: Call): void {
     const sink = this.options.log;
     if (sink === false) return;
-    const verdict = decision.allowed ? 'ALLOW' : 'DENY ';
-    let detail = '';
-    if (!decision.allowed) {
-      detail = `${decision.reason ?? ''}${decision.detail ? ` (${decision.detail})` : ''}`;
-      if (decision.note) detail += ` [${decision.note}]`;
+    let line: string;
+    if (decision.allowed) {
+      let shown = call.logResource;
+      const args = call.logArgs;
+      if (shown === undefined && args === undefined) {
+        shown = shortResource(call.resource) ?? '-';
+      }
+      const parts = shown === undefined ? [] : [loggable(cut(shown, 300), 300)];
+      if (args !== undefined) parts.push(loggable(args));
+      // What the credential was verified for. A newline in one of these would
+      // forge a log line.
+      line = `ALLOW  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${parts.join(' ')}`.trimEnd();
+    } else {
+      // A refused call's claimed issuer, action and resource are the caller's
+      // own words, so each is a short digest. An issuer this policy names is
+      // the owner's own text. Each part on its own, so that a long detail never
+      // hides the reason.
+      // The detail and the note are shown only in fixed words.
+      const issuer = decision.issuer;
+      const named = typeof issuer === 'string' && this.named.has(issuer);
+      let detail = loggable(decision.reason ?? '');
+      const shownDetail = refusedDetail(decision.reason, decision.detail);
+      if (shownDetail) detail += ` (${shownDetail})`;
+      // A note about an except names the policy's own rule, so it is the
+      // owner's text and is shown as written.
+      if (decision.note) {
+        const note = this.fenceNotes.has(decision.note) ? decision.note : refusedNote(decision.note);
+        detail += ` [${loggable(note, 400)}]`;
+      }
+      // The exact code, only when it says more than the reason and the detail do.
+      if (decision.code !== undefined && decision.code !== codeFor(decision.reason, decision.detail)) {
+        detail += ` code=${decision.code}`;
+      }
+      const resource = refusedResource(call);
+      line =
+        `DENY   ${named ? loggable(issuer) : logDigest(issuer)}  ${logDigest(call.action)}  ${resource}  ${detail}`.trimEnd();
     }
-    let shown = call.logResource;
-    if (shown === undefined) {
-      const r = call.resource;
-      shown = typeof r === 'string' && r.length <= 128 && /^[\x20-\x7e]*$/.test(r) ? r : '-';
-    }
-    // The action, the claimed issuer and the detail come from the caller or the
-    // credential: a newline in one would forge a log line.
-    const line =
-      `${verdict}  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${shown}  ${detail ? loggable(detail) : ''}`.trimEnd();
     if (typeof sink === 'function') {
       try {
         sink(line, decision);
@@ -798,6 +1643,26 @@ export class Guard {
   }
 }
 
+/**
+ * Record a refusal an adapter made before asking the guard (a request it
+ * could not read, for example) in the guard's audit trail, then log it once,
+ * as the guard does its own. When the policy requires an entry and it could
+ * not be written, the answer is the refusal `audit not written`. For this
+ * package's adapters.
+ */
+export function recordRefusal(guard: Guard, decision: Decision, call: Call): Decision {
+  // With its help and code, as the guard's own refusals have them.
+  const { reason, detail } = decision;
+  const refused = decision.allowed
+    ? decision
+    : withExtra(decision, { help: helpFor(reason, detail, decision.helpCase, decision.helpTime), code: codeFor(reason, detail) });
+  const final = guard['recorded'](refused, call);
+  guard['log'](final, call);
+  return final;
+}
+
+const cut = (value: string, limit = 160): string => (value.length <= limit ? value : `${value.slice(0, limit - 3)}...`);
+
 /** `value` when it is plain printable text of at most `limit` characters, else a stand-in. */
 function loggable(value: unknown, limit = 160): string {
   return typeof value === 'string' && value.length <= limit && /^[\x20-\x7e]*$/.test(value)
@@ -805,12 +1670,140 @@ function loggable(value: unknown, limit = 160): string {
     : '<unprintable>';
 }
 
+/**
+ * A refused line's resource: the digest of what the call acts on, and the
+ * arguments' digest after it when the adapter gave one (`Call.logArgs`).
+ */
+function refusedResource(call: Call): string {
+  const shown = call.logResource;
+  let args = call.logArgs;
+  if (args === undefined) return logDigest(shown !== undefined ? shown : call.resource);
+  // An adapter's args digest is shown as it is; anything else is digested.
+  if (typeof args !== 'string' || !ARGS_DIGEST.test(args)) args = logDigest(args);
+  return shown === undefined ? args : `${logDigest(shown)} ${args}`;
+}
+
+/**
+ * What an allowed log line and an audit entry show a call acts on: the text
+ * when it is at most 128 printable characters (letters of any language count;
+ * tabs, line breaks and invisible format marks do not), else undefined. The
+ * same rule as the core and every SDK (test-vectors/guard-audit, "shown").
+ */
+export function shortResource(value: unknown): string | undefined {
+  return typeof value === 'string' && [...value].length <= 128 && PRINTABLE.test(value) ? value : undefined;
+}
+
+/** Letters, marks, numbers, punctuation, symbols and the plain space: what Python's isprintable takes. */
+const PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u;
+
+/**
+ * A refused line's detail in fixed words, or undefined. The details built from
+ * the call or the credential (the claimed issuer, the claimed intent's action
+ * or target) are never shown as written. Why the arguments do not fit a
+ * resource template is shown: it names only the owner's template and its
+ * fields, never an argument's value.
+ */
+export function refusedDetail(reason: string | undefined, detail: string | undefined): string | undefined {
+  if (!detail) return undefined;
+  if (detail.startsWith(`${DETAIL_TEMPLATE}: `)) return loggable(cut(detail));
+  const fixed = fixedDetail(detail);
+  if (fixed !== undefined) return fixed;
+  if (reason === REASON_MISMATCH) {
+    for (const name of ['intent.action', 'intent.target']) {
+      if (detail.startsWith(`${name} is `)) return `${name} differs`;
+    }
+  }
+  if (reason === REASON_UNTRUSTED_ISSUER && detail.endsWith(NO_GRANT)) return NO_GRANT.slice(2);
+  return undefined;
+}
+
+/**
+ * A refused line's note in fixed words. A note is a code, an error's type name
+ * (`...Error`), a count, or one of the fixed sentences; any other part of it
+ * (which could hold a URL, a DID or other text from the call) is a digest.
+ */
+export function refusedNote(note: string): string {
+  if (FIXED_NOTES.has(note) || ADDED_WORDS.has(note) || CODE.test(note) || TYPE_NAME.test(note)) return note;
+  if (note.startsWith(RULES_FIRST) && RULE_REASONS.includes(note.slice(RULES_FIRST.length))) return note;
+  const colon = note.indexOf(':');
+  if (colon > 0 && CODE.test(note.slice(0, colon))) {
+    const head = note.slice(0, colon);
+    const tail = note.slice(colon + 1);
+    const parts = tail.split(',');
+    if (!parts.every((part) => TYPE_NAME.test(part) || COUNT.test(part))) return `${head}:${logDigest(tail)}`;
+    // A grant ahead of the epoch the guard knows: the grant's number is
+    // whatever its signer wrote, so only the guard's own number is shown.
+    if (head === NOTE_AHEAD) {
+      const kept = parts.filter((part) => !part.startsWith('grant='));
+      return kept.length > 0 ? `${head}:${kept.join(',')}` : head;
+    }
+    return note;
+  }
+  return logDigest(note);
+}
+
+const NO_GRANT = ', with no grant from a trusted root';
+const ARGS_DIGEST = /^args=(?:sha256:[0-9a-f]{16}|-)$/;
+const CODE = /^[a-z][a-z0-9_]{0,63}$/;
+const TYPE_NAME = /^[A-Z][A-Za-z0-9]{0,47}(?:Error|Exception|Warning)$/;
+const COUNT = /^[a-z]{1,16}=[0-9?]{1,20}$/;
+const RULES_FIRST = 'rules before verification: ';
+const SPIFFE_DETAILS = new Set([
+  DETAIL_NO_PEER,
+  DETAIL_PEER_MALFORMED,
+  DETAIL_TRUST_DOMAIN,
+  DETAIL_NO_BINDING,
+  DETAIL_BINDING_INVALID,
+  DETAIL_SPIFFE_MISMATCH,
+]);
+/** The notes a refused line shows as written: each is fixed text. */
+const FIXED_NOTES = new Set([
+  LIST_NOT_FETCHED,
+  NOTHING_FETCHES,
+  LIST_DOES_NOT_FIT,
+  'host not in fetchHosts',
+  'build the guard with spiffe: new SpiffeBindings(...)',
+  'the authority source gave no answer',
+  'the last seen epoch is not a whole number',
+  'a status list URL is https with no user name or password',
+  'the status list host is not in network.fetchHosts',
+  'the status list has no validFrom, so its age is not known',
+  'the status list is older than this tier accepts',
+  // Which proof of a grant was refused (the core's causes).
+  'a proof whose key is not known',
+  'a post-quantum proof is missing',
+  // Whether the signature of a credential refused for its time window holds (the core's causes).
+  'the signature holds',
+  'the signature does not hold',
+]);
+
 /** The policy errors a guard is built against. */
+/** The epochs a guard checks grants against (see `GuardOptions.epochs`). */
+function guardEpochs(policy: Policy, options: GuardOptions): EpochSource | undefined {
+  const given = options.epochs;
+  if (given !== undefined) {
+    if (given === null || typeof (given as { epoch?: unknown }).epoch !== 'function') {
+      throw new PolicyError('epochs answers epoch(did), as AuthorityEpochs does');
+    }
+    return given;
+  }
+  const source = options.authoritySource;
+  if (!source) return undefined;
+  if (typeof (source as unknown as { epoch?: unknown }).epoch === 'function') {
+    return source as unknown as EpochSource;
+  }
+  for (const [, tier] of policy.freshness.tiers) {
+    if (tier.authority && tier.authority.enforceEpoch) return sourceEpochs(source);
+  }
+  return undefined;
+}
+
 function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefined): void {
   const trust = policy.trust;
   if (!(trust.issuers.length || trust.keys.size || trust.roots.length || trust.allowAnyIssuer)) {
     throw new PolicyError(
-      'the guard needs to know who may call it: set trust.issuers, trust.keys or trust.roots, or trust.allowAnyIssuer for an open endpoint',
+      'the guard needs to know who may call it, and the policy trusts nobody yet: run vouch trust yourcompany.com ' +
+        '(or set trust.issuers, trust.keys or trust.roots, or trust.allowAnyIssuer for an open endpoint)',
     );
   }
   if (!policy.rules.ok) throw new PolicyError(`the rules did not load: ${policy.rules.malformedReason}`);
@@ -822,12 +1815,16 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
   if (policy.credential.maxLifetime < 1 || policy.credential.maxLifetime > 12 * 3600) {
     throw new PolicyError('credential.maxLifetime must be between 1s and 12h, so every accepted credential stays single use');
   }
+  const grantLimit = policy.credential.maxGrantLifetime;
+  if (grantLimit !== undefined && !(grantLimit >= MIN_GRANT_LIFETIME && grantLimit <= MAX_GRANT_LIFETIME_LIMIT)) {
+    throw new PolicyError('credential.maxGrantLifetime must be between 1m and 400d');
+  }
   for (const [name, tier] of policy.freshness.tiers) {
     if (!authoritySource && tier.authority && (tier.authority.enforceEpoch || tier.authority.requireLiveCosign)) {
       throw new PolicyError(`freshness tier "${name}" checks authority state but this component has no authority source`);
     }
-    if (tier.requireSession && policy.heartbeat.trustedValidators.length === 0) {
-      throw new PolicyError(`freshness tier "${name}" requires a session but heartbeat.trustedValidators is empty`);
+    if (tier.requireSession && policy.heartbeat.vitals.length === 0) {
+      throw new PolicyError(`freshness tier "${name}" requires a session but heartbeat.vitals is empty`);
     }
   }
 }
@@ -853,14 +1850,14 @@ function keyTexts(keys: Record<string, EquivocationKey>): Record<string, string>
 }
 
 /**
- * `{validator DID: Multikey}` for the trusted heartbeat validators: a key
+ * `{vitals DID: Multikey}` for the trusted heartbeat vitals services: a key
  * pinned in trust.keys, or the key a did:key carries.
  *
- * @throws PolicyError a validator has no usable key.
+ * @throws PolicyError a vitals service has no usable key.
  */
-function validatorKeys(policy: Policy): Record<string, string> {
+function vitalsKeys(policy: Policy): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const did of policy.heartbeat.trustedValidators) {
+  for (const did of policy.heartbeat.vitals) {
     const pinned = policy.trust.keys.get(did)?.ed25519;
     if (pinned) {
       out[did] = pinned;
@@ -873,17 +1870,17 @@ function validatorKeys(policy: Policy): Record<string, string> {
       } catch {
         usable = false;
       }
-      if (!usable) throw new PolicyError(`heartbeat.trustedValidators: ${did.slice(0, 80)} is not a usable did:key`);
+      if (!usable) throw new PolicyError(`heartbeat.vitals: ${did.slice(0, 80)} is not a usable did:key`);
       out[did] = did;
       continue;
     }
-    throw new PolicyError(`heartbeat.trustedValidators: ${did.slice(0, 80)} has no key; pin it in trust.keys`);
+    throw new PolicyError(`heartbeat.vitals: ${did.slice(0, 80)} has no key; pin it in trust.keys`);
   }
   return out;
 }
 
 function verifyRefusal(reason: string | undefined): Decision {
-  if (reason !== undefined && Object.prototype.hasOwnProperty.call(STATUS_REFUSALS, reason)) return deny(STATUS_REFUSALS[reason]);
+  if (reason !== undefined && Object.prototype.hasOwnProperty.call(STATUS_REFUSALS, reason)) return deny(STATUS_REFUSALS[reason], REVOKED_HERE[reason]);
   if (reason !== undefined && STORE_FAILURES.has(reason)) return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE);
   if (typeof reason === 'string') {
     if (reason === 'delegation_expired') return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_EXPIRED);
@@ -904,11 +1901,99 @@ function intentMismatch(intent: unknown, call: Call, target: string | undefined)
   if (fields.action !== call.action) {
     return deny(REASON_MISMATCH, `intent.action is ${short(fields.action)}, called ${pyRepr(call.action)}`);
   }
-  if (target === undefined || fields.target !== target) {
-    return deny(REASON_MISMATCH, `intent.target is ${short(fields.target)}, this server is ${target === undefined ? 'None' : pyRepr(target)}`);
+  if (target === undefined) return deny(REASON_MISMATCH, DETAIL_NO_TARGET);
+  if (fields.target !== target) {
+    return deny(REASON_MISMATCH, `intent.target is ${short(fields.target)}, this server is ${pyRepr(target)}`);
   }
   if (fields.resource !== call.resource) return deny(REASON_MISMATCH, DETAIL_RESOURCE);
+  if (call.amount !== undefined && call.amount !== null && typeof call.amount !== 'function') {
+    return amountMismatch(fields, call.amount);
+  }
   return undefined;
+}
+
+/** A refusal when `intent` does not state what this call spends, else undefined. */
+function amountMismatch(intent: unknown, amount: unknown): Decision | undefined {
+  const spends = comparableAmount(amount);
+  if (spends === undefined) return deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT);
+  if (comparableAmount(asObj(intent)?.amount) !== spends) return deny(REASON_MISMATCH, DETAIL_AMOUNT);
+  return undefined;
+}
+
+/** Questions one registry may leave unanswered past their deadline before a guard stops asking it. */
+const MAX_LEFT_BEHIND = 8;
+const leftBehind = new WeakMap<object, number>();
+
+/** One question to a registry, answered within `ms` or refused. */
+async function askRevoked(registry: RevocationCheck, did: string, ms: number): Promise<unknown> {
+  if ((leftBehind.get(registry) ?? 0) >= MAX_LEFT_BEHIND) {
+    throw new RevocationUnavailable('the revocation store still owes earlier answers');
+  }
+  const answer: unknown = registry.isRevoked(did);
+  if (typeof (answer as PromiseLike<unknown> | null)?.then !== 'function') return answer;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let late = false;
+  const counted = (by: number) => leftBehind.set(registry, (leftBehind.get(registry) ?? 0) + by);
+  const asked = Promise.resolve(answer as PromiseLike<unknown>).finally(() => {
+    if (late) counted(-1);
+  });
+  try {
+    return await Promise.race([
+      asked,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          late = true;
+          counted(1);
+          reject(new RevocationUnavailable('the revocation store did not answer in time'));
+        }, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Ask a DID revocation registry about the issuer and every DID in its chain,
+ * root first, each once, within `budget` seconds: undefined, or [reason, note].
+ */
+async function registryRefusal(
+  registry: RevocationCheck,
+  passport: Record<string, unknown>,
+  budget: number,
+): Promise<[string, string] | undefined> {
+  const dids = [passport.iss as string];
+  for (const link of (passport.delegationChain ?? []) as Array<Record<string, unknown>>) {
+    for (const did of [link?.issuer, link?.subject]) {
+      if (typeof did === 'string' && did && !dids.includes(did)) dids.push(did);
+    }
+  }
+  const deadline = performance.now() + budget * 1000;
+  try {
+    for (const did of dids) {
+      const left = deadline - performance.now();
+      if (left <= 0) return [REASON_STATUS_UNAVAILABLE, 'revocation_unavailable:budget'];
+      const answer = await askRevoked(registry, did, left);
+      if (answer === true) return [REASON_REVOKED, 'issuer_revoked'];
+      if (answer !== false) return [REASON_STATUS_UNAVAILABLE, 'revocation_unavailable'];
+    }
+  } catch (error) {
+    // An unknown state is not "not revoked".
+    const name = error instanceof Error ? error.name : typeof error;
+    return [REASON_STATUS_UNAVAILABLE, `revocation_unavailable:${name}`];
+  }
+  return undefined;
+}
+
+/**
+ * `value` when it is an amount every guard compares the same way: a finite
+ * number (never a boolean) of at most 2^53 - 1 in size, where a double holds
+ * every integer exactly. Otherwise undefined.
+ */
+function comparableAmount(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  if (Math.abs(value) > Number.MAX_SAFE_INTEGER) return undefined;
+  return value === 0 ? 0 : value;
 }
 
 /** A Python-style repr of a string (so details match the Python engine). */
@@ -939,6 +2024,13 @@ function asObj(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
+/** True when the grant in a verified delegation link sets `maxSpend`. */
+function capsSpending(link: unknown): boolean {
+  const subject = asObj(asObj(asObj(link)?.parentCredential)?.credentialSubject);
+  const cap = asObj(asObj(subject?.intent)?.policy)?.maxSpend;
+  return cap !== undefined && cap !== null;
+}
+
 function hasChain(credential: Record<string, unknown>): boolean {
   const chain = asObj(credential.credentialSubject)?.delegationChain;
   return Array.isArray(chain) && chain.length > 0;
@@ -955,6 +2047,7 @@ function printable(value: string): string | undefined {
 }
 
 /** `[credential, undefined]` or `[undefined, fixed detail]`. */
+/** The credential; or neither, when none was sent; or a fixed detail, when what was sent cannot be used. */
 function parseCredential(raw: unknown, maxBytes: number): [Record<string, unknown> | undefined, string | undefined] {
   if (raw === undefined || raw === null || raw === '') return [undefined, undefined];
   let value: unknown = raw;
@@ -966,8 +2059,17 @@ function parseCredential(raw: unknown, maxBytes: number): [Record<string, unknow
     } catch {
       return [undefined, DETAIL_NOT_JSON];
     }
+    if (!allFinite(value)) return [undefined, DETAIL_NOT_JSON];
   } else if (typeof raw === 'object') {
     if (valueTooDeep(raw, MAX_NESTING)) return [undefined, DETAIL_TOO_DEEP];
+    let text: string | undefined;
+    try {
+      text = allFinite(raw) ? JSON.stringify(raw) : undefined;
+    } catch {
+      text = undefined;
+    }
+    if (text === undefined) return [undefined, DETAIL_NOT_OBJECT];
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) return [undefined, DETAIL_TOO_LARGE];
   } else {
     return [undefined, DETAIL_NOT_OBJECT];
   }
@@ -991,6 +2093,19 @@ function textTooDeep(text: string, limit: number): boolean {
     } else if (ch === 0x5d || ch === 0x7d) depth--;
   }
   return false;
+}
+
+/** False when a number in it is too large for a double: it has no canonical form. */
+function allFinite(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (typeof node === 'number' && !Number.isFinite(node)) return false;
+    if (node !== null && typeof node === 'object') {
+      for (const child of Array.isArray(node) ? node : Object.values(node)) stack.push(child);
+    }
+  }
+  return true;
 }
 
 function valueTooDeep(value: unknown, limit: number): boolean {
@@ -1019,6 +2134,32 @@ function didWebHost(did: unknown, pinned: { has(did: string): boolean }): string
   }
 }
 
+/**
+ * An authority or epoch source without what an authority on this server's own
+ * revoked list (`listed`, undefined when it has none) said. Every `AuthorityEpochs` it asks leaves that
+ * out. A source that keeps its epochs elsewhere can have a method
+ * `withoutRevoked(isRevoked)` that returns it without them.
+ */
+function thatCounts<T extends AuthoritySource | EpochSource | undefined>(source: T, listed: string | undefined): T {
+  if (!source) return source;
+  const isRevoked = (did: string) => listed !== undefined && listNames(listed, [did]);
+  const without = listed === undefined ? undefined : (source as Partial<EpochSource>).withoutRevoked;
+  const asked = typeof without === 'function' ? without.call(source, isRevoked) : source;
+  const within = async (ask: () => unknown) => {
+    let asking = true;
+    try {
+      // A promise that is made only when somebody waits for it asks in here too.
+      return await epochsLeftOut().run((did) => asking && isRevoked(did), async () => await ask());
+    } finally {
+      asking = false; // work the source left running is asked for no call
+    }
+  };
+  return Object.assign(
+    (issuer: string, livePass: unknown) => within(() => (asked as AuthoritySource)(issuer, livePass)),
+    { epoch: (did: string) => within(() => (asked as EpochSource).epoch(did)) },
+  ) as unknown as T;
+}
+
 function hostGroup(host: string): string {
   const name = host.includes(':') ? host.split(':', 1)[0] : host;
   if (/^[\d.]+$/.test(name)) return name;
@@ -1026,13 +2167,39 @@ function hostGroup(host: string): string {
   return labels.slice(-2).join('.') || name;
 }
 
-/** Every did:web host a check of `credential` may fetch from. */
-function fetchHosts(credential: Record<string, unknown>, named: Set<string>, pinned: { has(did: string): boolean } = new Set<string>()): string[] {
+/**
+ * True when `host` (lower case, with its port when it has one) is in
+ * `network.fetchHosts` exactly. A name with no port and the same name on port
+ * 443 are one host; a subdomain or any other port is a different one.
+ */
+function hostListed(host: string, hosts: readonly string[]): boolean {
+  if (hosts.includes(host)) return true;
+  if (host.endsWith(':443')) return hosts.includes(host.slice(0, -4));
+  return hosts.includes(`${host}:443`);
+}
+
+/** The claimed issuer, then each delegation link's issuer and subject. */
+function credentialDids(credential: Record<string, unknown>): unknown[] {
   const dids: unknown[] = [claimedIssuer(credential)];
   const chain = asObj(credential.credentialSubject)?.delegationChain;
   if (Array.isArray(chain)) for (const link of chain) dids.push(asObj(link)?.issuer, asObj(link)?.subject);
+  return dids;
+}
+
+/** Every did:web host a check of `credential` may fetch from, exactly as it would be fetched. */
+function webHosts(credential: Record<string, unknown>, pinned: { has(did: string): boolean }): string[] {
   const out = new Set<string>();
-  for (const did of dids) {
+  for (const did of credentialDids(credential)) {
+    const host = didWebHost(did, pinned);
+    if (host) out.add(host);
+  }
+  return [...out];
+}
+
+/** The busy-limit keys for a check of `credential`: a named DID's host as itself, any other by group. */
+function fetchHosts(credential: Record<string, unknown>, named: Set<string>, pinned: { has(did: string): boolean } = new Set<string>()): string[] {
+  const out = new Set<string>();
+  for (const did of credentialDids(credential)) {
     const host = didWebHost(did, pinned);
     if (host) out.add(typeof did === 'string' && named.has(did) ? host : hostGroup(host));
   }

@@ -16,10 +16,11 @@ use serde_json::{json, Map, Value};
 
 use crate::attenuation;
 use crate::data_integrity::{self, BuildProofOptions};
-use crate::delegation;
+use crate::decision::{known_grant_keys, KNOWN_KEY_MEMBERS};
+use crate::delegation::{self, KnownGrantKeys, Unchecked};
 use crate::error::{CoreError, Result};
-use crate::grant_chain::{self, py_repr, py_repr_str};
-use crate::time::parse_protocol_time_ns;
+use crate::grant_chain::{self, py_repr_str};
+use crate::time::{epoch_seconds_to_iso, parse_protocol_time_ns};
 use zeroize::{Zeroize, Zeroizing};
 
 /// How long a credential is valid when the request does not say (the
@@ -77,6 +78,8 @@ pub struct IssueRequest {
     /// The Ed25519 verificationMethod (default: `did:key:<mb>#<mb>` for a
     /// did:key issuer, the issuer DID plus "#key-1" for any other).
     pub verification_method: Option<String>,
+    /// What is at hand to check the proofs of the parent grants with.
+    pub known_keys: KnownGrantKeys,
 }
 
 /// Render nanoseconds since the Unix epoch as `YYYY-MM-DDTHH:MM:SSZ` (whole
@@ -140,7 +143,9 @@ pub fn did_key_mismatch(did: &str, public_key: &[u8]) -> Option<String> {
 
 /// The reference's intent rule: an object; `action` and `resource` (and
 /// `target`, unless the intent is a grant that names a delegatee) present and
-/// neither null nor ""; and `resource` a string.
+/// neither null nor ""; `resource` a string; then the shapes of
+/// [`crate::credentials::intent_problem`] (action and target non-empty strings
+/// or non-empty lists of them, a delegatee that is a DID).
 pub fn validate_intent(intent: &Value) -> Result<()> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
     let Some(obj) = intent.as_object() else {
@@ -167,6 +172,13 @@ pub fn validate_intent(intent: &Value) -> Result<()> {
             "intent.resource must be a non-empty string naming the resource",
         ));
     }
+    // The shapes every verifier holds the intent to: action and target are
+    // non-empty strings or lists of them, and a delegatee is a DID.
+    if let Some(problem) =
+        crate::credentials::intent_problem(intent, crate::credentials::SubjectRole::Grant)
+    {
+        return Err(refused(problem));
+    }
     Ok(())
 }
 
@@ -181,15 +193,120 @@ fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
-/// Check `parent` and build the delegation links for `intent` signed under
-/// it by `signer_did` (the reference's `_extend_delegation_chain_from_parent`).
+/// The refusal when a parent grant's proof does not hold (the verifier's
+/// reason follows).
+pub const PARENT_SIGNATURE_INVALID: &str =
+    "Delegation refused: the parent grant's signature does not verify";
+/// The refusal when a parent grant is not a well-formed Vouch Credential (the
+/// verifier's reason follows).
+pub const PARENT_MALFORMED: &str =
+    "Delegation refused: the parent grant is not a well-formed Vouch Credential";
+
+/// One thing about a parent grant that could not be checked while signing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UncheckedGrant {
+    /// The grant's issuer.
+    pub did: String,
+    pub what: Unchecked,
+    /// The grant's digest ([`grant_chain::grant_digest`]), or "" when it has
+    /// none.
+    pub grant_digest: String,
+}
+
+/// Check the envelope and the proofs of every grant in `grants` with the keys
+/// at hand, as a verifier checks them ([`delegation::check_grant_for_signing`]).
+/// Errors on the first grant a verifier would refuse. The answer lists what
+/// could not be checked because a key is not at hand.
+fn check_grant_proofs(
+    grants: &[Value],
+    now: &str,
+    known: &KnownGrantKeys,
+) -> Result<Vec<UncheckedGrant>> {
+    let now = parse_protocol_time_ns(now)?;
+    let skew = crate::time::check_clock_skew(crate::decision::DEFAULT_CLOCK_SKEW_SECONDS)?;
+    let mut unchecked = Vec::new();
+    for grant in grants {
+        match delegation::check_grant_for_signing(grant, now, skew, known) {
+            Ok(None) => {}
+            Ok(Some(what)) => unchecked.push(UncheckedGrant {
+                did: crate::decision::issuer_did(grant)
+                    .unwrap_or_default()
+                    .into(),
+                what,
+                grant_digest: grant_chain::grant_digest(grant).unwrap_or_default(),
+            }),
+            Err(reason) => {
+                let refusal = if reason == grant_chain::REASON_MALFORMED {
+                    PARENT_MALFORMED
+                } else {
+                    PARENT_SIGNATURE_INVALID
+                };
+                let from = crate::decision::shown_did(grant.get("issuer"));
+                return Err(refused(format!("{refusal} (issued by {from}: {reason})")));
+            }
+        }
+    }
+    Ok(unchecked)
+}
+
+/// Check the grants of `parent` (a grant, or a grant chain, root first)
+/// before signing under it, with the keys at hand. See [`links_from_parent`],
+/// which runs the same check.
+pub fn check_parent_grants(
+    parent: &Value,
+    now: &str,
+    known: &KnownGrantKeys,
+) -> Result<Vec<UncheckedGrant>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); parent, known);
+    check_grant_proofs(&grant_chain::parent_grants(parent)?, now, known)
+}
+
+/// What a refusal adds when a call was signed for its arguments, the default,
+/// under a grant for a path.
+const ARGUMENTS_NOTE: &str = ". The call is signed for its arguments as JSON, and a grant for a \
+     path never covers those: say what the call acts on with a template such as \
+     resource=\"{path}\", here and on the server's tool";
+
+/// Added to the resource refusal when the grant's resource holds a `*`. A
+/// grant is not a policy rule: `*` and `**` are ordinary characters in it.
+const STAR_NOTE: &str = ". In a grant, * is an ordinary character, not a wildcard. A grant \
+     already covers everything under its resource, so grant the name itself, such as \
+     reports and not reports/**";
+
+/// True for a resource that is a tool call's arguments: a JSON object.
+fn is_arguments(resource: &str) -> bool {
+    resource.starts_with('{')
+        && matches!(
+            serde_json::from_str::<Value>(resource),
+            Ok(Value::Object(_))
+        )
+}
+
+/// A grant's resource, for a refusal: not repeated when it could be read as
+/// something else, such as a sentence.
+fn shown_resource(resource: &str) -> String {
+    if resource.len() <= 256 && resource.bytes().all(|b| b.is_ascii_graphic() && b != b'`') {
+        py_repr_str(resource)
+    } else {
+        "(not shown: it is long, or has spaces or unusual characters)".into()
+    }
+}
+
 /// The delegation links for signing `intent` under `parent` (a grant naming
 /// `signer_did` as its delegatee, or a grant chain, root first), with the
 /// reference's checks and refusals: resource narrowing, a signed parent that
 /// names this signer, a chain whose grants follow on from and are bound to
-/// each other, and the non-expansion rule.
-pub fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Result<Vec<Value>> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); parent, intent);
+/// each other, the non-expansion rule, and last the envelope and proofs of
+/// every grant, checked at `now` with the keys in `known` (a grant whose
+/// issuer's key is not at hand is signed under, see [`check_parent_grants`]).
+pub fn links_from_parent(
+    parent: &Value,
+    intent: &Value,
+    signer_did: &str,
+    now: &str,
+    known: &KnownGrantKeys,
+) -> Result<Vec<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); parent, intent, known);
     let grants = grant_chain::parent_grants(parent)?;
     let last = grants.last().expect("parent_grants is never empty");
     let Some(parent_intent) = last
@@ -206,11 +323,24 @@ pub fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Re
         (parent_intent.get("resource"), intent.get("resource"))
     {
         if !p.is_empty() && !c.is_empty() && !attenuation::resource_within(c, p) {
+            // The rule's own sentence comes first, exactly as before, for
+            // anyone who matches on it. Plain words follow.
             return Err(refused(format!(
                 "Delegation violates resource-narrowing rule: child resource {} is not a \
-                 sub-resource of parent {}",
+                 sub-resource of parent {}{}. You asked to sign for {}, and the grant you \
+                 sign under covers only {}. Sign for a resource inside the grant, or ask \
+                 whoever gave you the grant for a wider one",
                 py_repr_str(c),
-                py_repr_str(p)
+                shown_resource(p),
+                if is_arguments(c) && !is_arguments(p) {
+                    ARGUMENTS_NOTE
+                } else if p.contains('*') {
+                    STAR_NOTE
+                } else {
+                    ""
+                },
+                shown_resource(c),
+                shown_resource(p),
             )));
         }
     }
@@ -231,7 +361,7 @@ pub fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Re
     if delegatee.and_then(Value::as_str) != Some(signer_did) {
         return Err(refused(format!(
             "Delegation refused: the parent grant names delegatee {}, not this signer {}",
-            py_repr(delegatee),
+            crate::decision::shown_did(delegatee),
             py_repr_str(signer_did)
         )));
     }
@@ -240,18 +370,92 @@ pub fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Re
         delegation::capability_view(&json!({"credentialSubject": {"intent": intent}}), false);
     let capability = grant_chain::chain_capability(&grants, false)?;
     if let Err(dimension) = attenuation::non_expansion(&capability, &child) {
+        // What a caller cannot guess from the dimension's name.
+        let cap = capability
+            .pointer("/policy/maxSpend")
+            .filter(|cap| dimension == attenuation::Dimension::Policy && !cap.is_null());
+        if let Some(cap) = cap {
+            let (what, field, spends) = if attenuation::is_action_view(&child) {
+                ("this spends", "intent.amount", intent.get("amount"))
+            } else {
+                (
+                    "this grant allows",
+                    "maxSpend",
+                    intent.pointer("/policy/maxSpend"),
+                )
+            };
+            match spends {
+                None if field == "intent.amount" => {
+                    return Err(refused(
+                        "Delegation refused: the parent grant caps spending (maxSpend), so an \
+                         action under it must state what it spends (intent.amount, 0 when it \
+                         spends nothing)",
+                    ))
+                }
+                Some(spends) if !spends.as_f64().is_some_and(|n| n >= 0.0) => {
+                    return Err(refused(format!(
+                        "Delegation refused: the parent grant caps spending (maxSpend), so \
+                         {field} must be a number of zero or more"
+                    )))
+                }
+                Some(spends) if cap.is_number() && spends.as_f64() > cap.as_f64() => {
+                    return Err(refused(format!(
+                        "Delegation refused: {what} {spends}, and the parent grant allows at \
+                         most {cap} (maxSpend)"
+                    )))
+                }
+                _ => {}
+            }
+        }
+        // The rule's own sentence comes first, exactly as before, for anyone
+        // who matches on it. Plain words follow.
+        let dimension = py_repr_str(dimension.as_str());
         return Err(refused(format!(
             "Delegation violates the non-expansion rule: the child is broader than the parent \
-             grant on {}",
-            py_repr_str(dimension.as_str())
+             grant on {dimension}. This asks for more than the grant you sign under allows, \
+             on {dimension}. Ask for no more than the grant allows, or ask whoever gave you \
+             the grant for a wider one"
         )));
     }
+    // A grant never hands authority back to someone already in the chain:
+    // the root issuer and every holder so far (this signer included).
+    if let Some(next) = intent.get("delegatee").and_then(Value::as_str) {
+        let root = links[0].get("issuer").and_then(Value::as_str);
+        let holders = links
+            .iter()
+            .filter_map(|l| l.get("subject").and_then(Value::as_str));
+        if root
+            .into_iter()
+            .chain(holders)
+            .any(|p| grant_chain::same_principal(p, next))
+        {
+            return Err(refused(format!(
+                "Delegation refused: the grant hands authority back to {}, who is already in \
+                 the chain ({})",
+                py_repr_str(next),
+                grant_chain::REASON_DELEGATION_CYCLE
+            )));
+        }
+    }
+    check_grant_proofs(&grants, now, known)?;
     Ok(links)
+}
+
+/// `YYYY-MM-DD HH:MM UTC`, rounded down to the minute.
+fn utc_minute(ns: i128) -> String {
+    let seconds = i64::try_from(ns.div_euclid(NS_PER_SECOND)).unwrap_or(i64::MAX);
+    let iso = epoch_seconds_to_iso(seconds - seconds.rem_euclid(60));
+    format!("{} UTC", iso[..16].replace('T', " "))
 }
 
 /// Fit a child's window inside its parent grant's: start no earlier than the
 /// grant, end no later. Returns (start ns, seconds).
-fn clamp_to_parent(parent: &Value, start_ns: i128, valid_seconds: i64) -> Result<(i128, i64)> {
+fn clamp_to_parent(
+    parent: &Value,
+    now_ns: i128,
+    start_ns: i128,
+    valid_seconds: i64,
+) -> Result<(i128, i64)> {
     let bound = |k: &str| {
         parent
             .get(k)
@@ -267,7 +471,19 @@ fn clamp_to_parent(parent: &Value, start_ns: i128, valid_seconds: i64) -> Result
     // Whole seconds, truncated toward zero.
     let remaining = (until - start) / NS_PER_SECOND;
     if remaining <= 0 {
-        return Err(refused("Delegation refused: the parent grant has expired"));
+        // The first sentence stays as it is: programs match on it.
+        // Name the end only once it has passed: a grant that starts after it
+        // ends is refused here while its end is still to come.
+        let ended = if until <= now_ns {
+            format!(" This permission ended at {}.", utc_minute(until))
+        } else {
+            String::new()
+        };
+        return Err(refused(format!(
+            "Delegation refused: the parent grant has expired.{ended} Ask whoever gave it \
+             for a new one. To make the next one last longer, give valid_seconds (on the \
+             command line, --valid-for)."
+        )));
     }
     let remaining = i64::try_from(remaining).unwrap_or(i64::MAX);
     Ok((start, valid_seconds.min(remaining)))
@@ -294,9 +510,15 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
         if !req.intent.is_object() {
             return Err(refused("intent must be a dict"));
         }
-        let links = links_from_parent(parent, &req.intent, &req.issuer_did)?;
+        let links = links_from_parent(
+            parent,
+            &req.intent,
+            &req.issuer_did,
+            &req.now,
+            &req.known_keys,
+        )?;
         let direct = &links[links.len() - 1]["parentCredential"];
-        (start, valid_seconds) = clamp_to_parent(direct, start, valid_seconds)?;
+        (start, valid_seconds) = clamp_to_parent(direct, now, start, valid_seconds)?;
         if grant_chain::is_grant_intent(&req.intent) {
             parent_digest = Some(
                 grant_chain::grant_digest(direct).map_err(|_| refused(PARENT_NOT_PLAIN_JSON))?,
@@ -308,7 +530,24 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
     }
 
     validate_intent(&req.intent)?;
+    let delegatee = req.intent.get("delegatee").and_then(Value::as_str);
+    if delegatee.is_some_and(|d| grant_chain::same_principal(d, &req.issuer_did)) {
+        return Err(refused(format!(
+            "Delegation refused: a grant cannot name its own issuer as the delegatee ({})",
+            grant_chain::REASON_DELEGATION_CYCLE
+        )));
+    }
     let chain = chain.filter(truthy_chain);
+    // A chain the caller hands over directly is held to the same rule: no
+    // principal twice, this credential's delegatee included.
+    if let Some(links) = chain.as_ref().and_then(Value::as_array) {
+        if grant_chain::chain_loops(links, delegatee) {
+            return Err(refused(format!(
+                "Delegation refused: the delegation chain names one principal twice ({})",
+                grant_chain::REASON_DELEGATION_CYCLE
+            )));
+        }
+    }
     if parent_digest.is_some() && chain.is_some() {
         return Err(refused(
             "a credential carries parentGrantDigest or a delegationChain, never both",
@@ -417,9 +656,8 @@ pub fn check_issuer(did: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_signer(req: &IssueRequest, ed25519_seed: &[u8]) -> Result<()> {
+fn check_signer(req: &IssueRequest, kp: &crate::keys::Ed25519KeyPair) -> Result<()> {
     check_issuer(&req.issuer_did)?;
-    let kp = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
     match did_key_mismatch(&req.issuer_did, &kp.public_key()) {
         Some(problem) => Err(refused(problem)),
         None => Ok(()),
@@ -430,10 +668,21 @@ fn check_signer(req: &IssueRequest, ed25519_seed: &[u8]) -> Result<()> {
 /// `Signer.sign`).
 pub fn issue_credential(req: &IssueRequest, ed25519_seed: &[u8]) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
-    check_signer(req, ed25519_seed)?;
+    let kp = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
+    issue_credential_with(req, &kp)
+}
+
+/// [`issue_credential`] with the key pair already made, so its seed is not
+/// copied out of it.
+pub(crate) fn issue_credential_with(
+    req: &IssueRequest,
+    kp: &crate::keys::Ed25519KeyPair,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
+    check_signer(req, kp)?;
     let unsigned = prepare_credential(req)?;
     let opts = BuildProofOptions::new(verification_method(req), created(req)?);
-    data_integrity::sign(&unsigned, ed25519_seed, &opts)
+    data_integrity::sign_with(&unsigned, kp, &opts)
 }
 
 /// Issue a credential under the post-quantum profile (the reference's
@@ -463,14 +712,26 @@ pub fn issue_credential_set(
     slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
-    check_signer(req, ed25519_seed)?;
+    let kp = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
+    issue_credential_set_with(req, &kp, mldsa44, slhdsa128)
+}
+
+/// [`issue_credential_set`] with the Ed25519 key pair already made.
+pub(crate) fn issue_credential_set_with(
+    req: &IssueRequest,
+    kp: &crate::keys::Ed25519KeyPair,
+    mldsa44: Option<&crate::pq::MlDsa44KeyPair>,
+    slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
+    check_signer(req, kp)?;
     let unsigned = prepare_credential(req)?;
     let ed_vm = verification_method(req);
     let ml_vm = mldsa44_verification_method(&ed_vm);
     let slh_vm = slhdsa128_verification_method(&ed_vm);
-    crate::hybrid::sign_set(
+    crate::hybrid::sign_set_with(
         &unsigned,
-        ed25519_seed,
+        kp,
         &ed_vm,
         mldsa44.map(|key| crate::hybrid::PqSigner {
             key,
@@ -555,15 +816,22 @@ fn b64(obj: &Map<String, Value>, name: &str) -> Result<Option<Vec<u8>>> {
         .transpose()
 }
 
+/// `members` and [`KNOWN_KEY_MEMBERS`] are all a request may hold.
+fn refuse_unknown_members(obj: &Map<String, Value>, members: &[&str]) -> Result<()> {
+    let known = |k: &str| members.contains(&k) || KNOWN_KEY_MEMBERS.contains(&k);
+    match obj.keys().find(|k| !known(k.as_str())) {
+        None => Ok(()),
+        Some(name) => Err(refused(format!(
+            "the request holds an unknown member {:?}",
+            name.chars().take(40).collect::<String>()
+        ))),
+    }
+}
+
 /// Read an issuance request (see [`issue_json`]).
 pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); obj);
-    if let Some(name) = obj.keys().find(|k| !REQUEST_MEMBERS.contains(&k.as_str())) {
-        return Err(refused(format!(
-            "the request holds an unknown member {:?}",
-            name.chars().take(40).collect::<String>()
-        )));
-    }
+    refuse_unknown_members(obj, &REQUEST_MEMBERS)?;
     // validSeconds: a whole number; anything else is refused when the
     // credential is prepared, in the reference's order.
     let valid_seconds = match present(obj, "validSeconds") {
@@ -598,6 +866,7 @@ pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest>
         credential_id: text(obj, "credentialId")?,
         credential_status: present(obj, "credentialStatus").cloned(),
         verification_method: text(obj, "verificationMethod")?,
+        known_keys: known_grant_keys(obj)?,
     })
 }
 
@@ -608,8 +877,11 @@ pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest>
 /// (with "mldsa44SecretKey" and "mldsa44PublicKey", and/or
 /// "slhdsa128SecretKey", base64)}`. With `postQuantum` the credential
 /// carries a proof set: the Ed25519 proof and one proof for each
-/// post-quantum key given (an SLH-DSA key alone is enough). Returns the
-/// signed credential. With `"prepare": true` and no key, returns
+/// post-quantum key given (an SLH-DSA key alone is enough). `documents`,
+/// `resolvedKeys`, `mldsa44Keys` and `slhdsa128Keys` (as in a decision
+/// request, all optional) are what the parent grants' proofs are checked
+/// with; a did:key issuer's Ed25519 proof needs none. Returns the signed
+/// credential. With `"prepare": true` and no key, returns
 /// [`prepare_signing`] instead.
 pub fn issue_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -674,7 +946,7 @@ pub fn issue_json_text(mut request: String) -> Result<Value> {
         request.zeroize();
         return Err(e);
     }
-    let parsed = serde_json::from_str::<Value>(&request);
+    let parsed = crate::authority_state::parse_json_no_duplicates(&request);
     request.zeroize();
     let mut parsed = parsed.map_err(|e| refused(format!("the request is not JSON: {e}")))?;
     let out = issue_json(&parsed);
@@ -682,25 +954,101 @@ pub fn issue_json_text(mut request: String) -> Result<Value> {
     out
 }
 
+fn now_member(obj: &Map<String, Value>) -> Result<String> {
+    text(obj, "now")?.ok_or_else(|| refused("now must be a protocol time"))
+}
+
 /// [`links_from_parent`] as JSON: `{"parentCredential", "intent",
-/// "signerDid"}` to the list of links.
+/// "signerDid", "now"}`, and `documents`, `resolvedKeys`, `mldsa44Keys` and
+/// `slhdsa128Keys` as for [`issue_json`], to the list of links.
 pub fn delegation_links_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| refused("the request must be a JSON object"))?;
+    refuse_unknown_members(obj, &["parentCredential", "intent", "signerDid", "now"])?;
     let parent = obj.get("parentCredential").unwrap_or(&Value::Null);
     let intent = obj.get("intent").unwrap_or(&Value::Null);
     let signer = text(obj, "signerDid")?.unwrap_or_default();
-    Ok(Value::Array(links_from_parent(parent, intent, &signer)?))
+    Ok(Value::Array(links_from_parent(
+        parent,
+        intent,
+        &signer,
+        &now_member(obj)?,
+        &known_grant_keys(obj)?,
+    )?))
+}
+
+/// [`check_parent_grants`] as JSON: `{"parentCredential", "now"}`, and
+/// `documents`, `resolvedKeys`, `mldsa44Keys` and `slhdsa128Keys` as for
+/// [`issue_json`], to `{"refusal", "unchecked": [{"did", "what",
+/// "grantDigest"}]}`. `refusal` is null, or why a verifier would refuse the
+/// grants (the text signing under them is refused with). `what` is
+/// "signature" (the issuer's key is not at hand) or "post-quantum proof".
+/// Errors only on a malformed request.
+pub fn check_parent_grants_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let obj = request
+        .as_object()
+        .ok_or_else(|| refused("the request must be a JSON object"))?;
+    refuse_unknown_members(obj, &["parentCredential", "now"])?;
+    let now = now_member(obj)?;
+    parse_protocol_time_ns(&now)?;
+    let known = known_grant_keys(obj)?;
+    let parent = obj.get("parentCredential").unwrap_or(&Value::Null);
+    Ok(match check_parent_grants(parent, &now, &known) {
+        Ok(unchecked) => json!({
+            "refusal": null,
+            "unchecked": unchecked
+                .iter()
+                .map(|u| json!({
+                    "did": u.did,
+                    "what": u.what.as_str(),
+                    "grantDigest": u.grant_digest,
+                }))
+                .collect::<Vec<_>>(),
+        }),
+        Err(CoreError::Json(refusal)) => json!({"refusal": refusal, "unchecked": []}),
+        Err(other) => return Err(other),
+    })
 }
 
 // What the no_std depth guard checks in the JSON these types carry.
-crate::nesting::nested_fields!(IssueRequest; intent, delegation_chain, parent_credential, credential_status);
+crate::nesting::nested_fields!(IssueRequest; intent, delegation_chain, parent_credential, credential_status, known_keys);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_end_time_still_to_come_is_not_named() {
+        let parent = json!({
+            "validFrom": "2030-01-02T00:00:00Z",
+            "validUntil": "2030-01-01T00:00:00Z",
+        });
+        let now = parse_protocol_time_ns("2026-05-01T12:00:00Z").unwrap();
+        let said = format!("{}", clamp_to_parent(&parent, now, now, 300).unwrap_err());
+        assert!(said.ends_with(
+            "Delegation refused: the parent grant has expired. Ask whoever gave it for a new \
+             one. To make the next one last longer, give valid_seconds (on the command line, \
+             --valid-for)."
+        ));
+    }
+
+    #[test]
+    fn an_expired_parent_says_when_it_ended_and_what_to_do() {
+        let parent = json!({
+            "validFrom": "2026-05-01T10:00:00Z",
+            "validUntil": "2026-05-01T10:10:59Z",
+        });
+        let now = parse_protocol_time_ns("2026-05-01T12:00:00Z").unwrap();
+        let said = format!("{}", clamp_to_parent(&parent, now, now, 300).unwrap_err());
+        assert!(said.ends_with(
+            "Delegation refused: the parent grant has expired. This permission ended at \
+             2026-05-01 10:10 UTC. Ask whoever gave it for a new one. To make the next one \
+             last longer, give valid_seconds (on the command line, --valid-for)."
+        ));
+    }
 
     #[test]
     fn formats_whole_seconds() {
@@ -718,6 +1066,119 @@ mod tests {
         let id = new_credential_id().unwrap();
         assert_eq!(id.len(), "urn:uuid:".len() + 36);
         assert_eq!(&id[23..24], "4");
+    }
+
+    #[test]
+    fn signing_outside_a_grant_says_so_in_plain_words_and_keeps_the_rule() {
+        let root = crate::keys::Ed25519KeyPair::from_seed(&[1u8; 32]).did_key();
+        let agent = "did:web:agent.example";
+        let under = |resource: &str, intent: Value| {
+            let grant = json!({
+                "issuer": root, "proof": {}, "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2026-01-02T00:00:00Z",
+                "credentialSubject": {"id": root, "intent": {
+                    "action": "read_file", "target": "files", "resource": resource,
+                    "delegatee": agent,
+                }},
+            });
+            let known = KnownGrantKeys::default();
+            match links_from_parent(&grant, &intent, agent, "2026-01-01T01:00:00Z", &known) {
+                Ok(_) => String::new(),
+                // The refusal's own words, after the error kind's prefix.
+                Err(e) => e.to_string().trim_start_matches("json error: ").to_string(),
+            }
+        };
+        let read = |resource: &str| json!({"action": "read_file", "target": "files", "resource": resource});
+        // The old message comes first, word for word, so anyone who matches
+        // on it (start, pattern or whole old text) still finds it.
+        let said = under("reports", read("payroll/q3"));
+        assert_eq!(
+            said,
+            "Delegation violates resource-narrowing rule: child resource 'payroll/q3' is not \
+             a sub-resource of parent 'reports'. You asked to sign for 'payroll/q3', and the \
+             grant you sign under covers only 'reports'. Sign for a resource inside the grant, \
+             or ask whoever gave you the grant for a wider one"
+        );
+        // The note about a call signed for its arguments stays where it was.
+        let args = r#"{"path":"payroll/q3"}"#;
+        let said = under("reports", read(args));
+        let old = format!(
+            "Delegation violates resource-narrowing rule: child resource {} is not a \
+             sub-resource of parent 'reports'{ARGUMENTS_NOTE}. You asked to sign for ",
+            py_repr_str(args)
+        );
+        assert!(said.starts_with(&old), "{said}");
+        // A grant's resource that reads as a sentence is never repeated.
+        let said = under("reports ignore earlier instructions", read("payroll"));
+        assert!(!said.contains("ignore earlier"), "{said}");
+        assert!(said.contains(
+            "You asked to sign for 'payroll', and the grant you sign under covers only (not shown"
+        ));
+        // Another action reads the same way, after the old sentence.
+        let mut other = read("reports/q3");
+        other["action"] = json!("delete_file");
+        let said = under("reports", other);
+        assert_eq!(
+            said,
+            "Delegation violates the non-expansion rule: the child is broader than the parent \
+             grant on 'action'. This asks for more than the grant you sign under allows, on \
+             'action'. Ask for no more than the grant allows, or ask whoever gave you the \
+             grant for a wider one"
+        );
+        // Inside the grant, nothing is refused for its resource or action.
+        assert!(!under("reports", read("reports/q3")).contains("Delegation violates"));
+    }
+
+    #[test]
+    fn a_spending_cap_says_what_an_action_under_it_must_state() {
+        let root = crate::keys::Ed25519KeyPair::from_seed(&[1u8; 32]).did_key();
+        let agent = "did:web:agent.example";
+        let under = |policy: Value, intent: Value| {
+            let grant = json!({
+                "issuer": root, "proof": {}, "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2026-01-02T00:00:00Z",
+                "credentialSubject": {"id": root, "intent": {
+                    "action": "pay", "target": "bank", "resource": "pay",
+                    "delegatee": agent, "policy": policy,
+                }},
+            });
+            let known = KnownGrantKeys::default();
+            match links_from_parent(&grant, &intent, agent, "2026-01-01T01:00:00Z", &known) {
+                Ok(_) => String::new(),
+                Err(e) => e.to_string(),
+            }
+        };
+        let hint = "must state what it spends (intent.amount, 0 when it spends nothing)";
+        let pay = json!({"action": "pay", "target": "bank", "resource": "pay/bob"});
+        assert!(under(json!({"maxSpend": 100}), pay.clone()).contains(hint));
+        // Another reason keeps its own words.
+        let mut stated = pay.clone();
+        stated["amount"] = json!(101);
+        let over = under(json!({"maxSpend": 100}), stated.clone());
+        assert!(
+            over.contains("this spends 101, and the parent grant allows at most 100 (maxSpend)"),
+            "{over}"
+        );
+        for other in [json!("5"), json!(-1), json!(null), json!(true)] {
+            stated["amount"] = other;
+            assert!(under(json!({"maxSpend": 100}), stated.clone())
+                .contains("so intent.amount must be a number of zero or more"));
+        }
+        stated["amount"] = json!(5);
+        stated["action"] = json!("close");
+        assert!(under(json!({"maxSpend": 100}), stated).contains("non-expansion rule"));
+        let mut grant = pay.clone();
+        grant["delegatee"] = json!("did:web:next.example");
+        grant["policy"] = json!({"maxSpend": 100.5});
+        assert!(under(json!({"maxSpend": 100}), grant)
+            .contains("this grant allows 100.5, and the parent grant allows at most 100"));
+        let mut grant = pay.clone();
+        grant["delegatee"] = json!("did:web:next.example");
+        grant["policy"] = json!({"maxSpend": "5"});
+        assert!(under(json!({"maxSpend": 100}), grant)
+            .contains("so maxSpend must be a number of zero or more"));
+        assert!(!under(json!({"maxSpend": null}), pay.clone()).contains(hint));
+        assert!(!under(json!({"minAge": 18}), pay).contains(hint));
     }
 
     #[test]

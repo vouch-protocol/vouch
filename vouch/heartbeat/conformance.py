@@ -204,10 +204,7 @@ def verify_conformance_receipt(
     issuer = receipt.get("issuer")
     if not isinstance(proof, dict) or not isinstance(issuer, str) or not issuer:
         return False, {}
-    vm = proof.get("verificationMethod")
-    if proof.get("proofPurpose") != "assertionMethod":
-        return False, {}
-    if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer:
+    if not data_integrity._proof_bound_to_issuer(proof, issuer):
         return False, {}
     try:
         if not data_integrity.verify_proof(receipt, resolved):
@@ -394,7 +391,7 @@ def consumable_trust(
 
     # Trust-entropy half-life decay (see vouch.heartbeat.trust.half_life_seconds):
     # trust(t) = baseline * 0.5 ** (elapsed / half_life). Reusing the same model
-    # keeps this consistent with SessionVoucher decay across the SDK.
+    # keeps this consistent with LivePass decay across the SDK.
     half_life_seconds = half_life_days * 86400.0
     return baseline * (0.5 ** (elapsed_seconds / half_life_seconds))
 

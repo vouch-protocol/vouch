@@ -74,6 +74,15 @@
 
             </li>
             <li>
+                    <a class="variable" href="#TimeLeft">TimeLeft</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MAX_LEFT_BEHIND">MAX_LEFT_BEHIND</a>
+            </li>
+            <li>
+                    <a class="function" href="#ask_is_revoked">ask_is_revoked</a>
+            </li>
+            <li>
                     <a class="class" href="#RevocationStoreInterface">RevocationStoreInterface</a>
                             <ul class="memberlist">
                         <li>
@@ -141,6 +150,9 @@
                         </li>
                 </ul>
 
+            </li>
+            <li>
+                    <a class="function" href="#guard_problem">guard_problem</a>
             </li>
             <li>
                     <a class="variable" href="#RegistryTransport">RegistryTransport</a>
@@ -404,6 +416,52 @@ field does not break readers. The known fields must have their types.</p>
 
                             </div>
                 </section>
+                <section id="TimeLeft">
+                    <div class="attr variable">
+            <span class="name">TimeLeft</span>        =
+<span class="default_value">typing.Callable[[], float]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TimeLeft"></a>
+    
+    
+
+                </section>
+                <section id="MAX_LEFT_BEHIND">
+                    <div class="attr variable">
+            <span class="name">MAX_LEFT_BEHIND</span>        =
+<span class="default_value">8</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_LEFT_BEHIND"></a>
+    
+    
+
+                </section>
+                <section id="ask_is_revoked">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">ask_is_revoked</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">target</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">left</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">float</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#ask_is_revoked"></a>
+    
+            <div class="docstring"><p>What <code>target.is_revoked(did)</code> answers, without needing an event loop
+and with or without one running in this thread.</p>
+
+<p><code>target</code> is a store or a registry, ours or anyone's, with <code>is_revoked</code>
+sync or async. Our own classes are read directly. A subclass, a proxy or a
+patched object is asked through its own <code>is_revoked</code>, so what its author
+wrote always runs. The caller treats anything but True or False, and every
+exception, as "unknown".</p>
+</div>
+
+
+                </section>
                 <section id="RevocationStoreInterface">
                     <div class="attr class">
             
@@ -417,7 +475,16 @@ field does not break readers. The known fields must have their types.</p>
             <div class="docstring"><p>Abstract interface for revocation storage backends.</p>
 
 <p><code><a href="#RevocationStoreInterface.is_revoked">is_revoked</a></code> raises <code><a href="#RevocationUnavailable">RevocationUnavailable</a></code> when it cannot answer;
-it never answers "not revoked" because a store failed.</p>
+it never answers "not revoked" because a store failed. It answers True or
+False; a guard refuses the call on anything else.</p>
+
+<p>A guard asks in the middle of a check and waits for the answer. Write
+<code><a href="#RevocationStoreInterface.is_revoked">is_revoked</a></code> as a plain <code>def</code> when the store has a blocking client (give
+that client its own time limit: the guard cannot interrupt it). Written as
+<code>async def</code>, each question runs in an event loop of its own that ends
+with the answer, so open the connection inside the call and do not keep it
+between calls. At the guard's <code>network.fetchBudget</code> the question is
+cancelled and the call refused.</p>
 </div>
 
 
@@ -639,12 +706,18 @@ it never answers "not revoked" because a store failed.</p>
 or holds a record that does not parse: a revoked DID never reads as
 active because Redis was down.</p>
 
+<p>Use a blocking client with a time limit (<code>redis.Redis</code>). A guard waits
+for the answer in the middle of a check, and this client works from every
+thread. The store's async methods run it on a thread, so they never hold
+up an event loop. An async client (<code>redis.asyncio</code>) works for the async
+methods alone; a guard refuses to start with one.</p>
+
 <h6 id="example">Example:</h6>
 
 <blockquote>
   <div class="pdoc-code codehilite">
-<pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">redis.asyncio</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">redis</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">client</span> <span class="o">=</span> <span class="n">redis</span><span class="o">.</span><span class="n">Redis</span><span class="p">(</span><span class="n">host</span><span class="o">=</span><span class="s1">'localhost'</span><span class="p">,</span> <span class="n">port</span><span class="o">=</span><span class="mi">6379</span><span class="p">)</span>
+<pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">redis</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">client</span> <span class="o">=</span> <span class="n">redis</span><span class="o">.</span><span class="n">Redis</span><span class="o">.</span><span class="n">from_url</span><span class="p">(</span><span class="s2">"redis://localhost:6379"</span><span class="p">,</span> <span class="n">socket_timeout</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">store</span> <span class="o">=</span> <span class="n">RedisRevocationStore</span><span class="p">(</span><span class="n">client</span><span class="p">)</span>
 </code></pre>
   </div>
@@ -763,6 +836,21 @@ active because Redis was down.</p>
 
 
                             </div>
+                </section>
+                <section id="guard_problem">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">guard_problem</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">registry</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#guard_problem"></a>
+    
+            <div class="docstring"><p>Why a guard cannot ask this registry, or None. Raises nothing.</p>
+</div>
+
+
                 </section>
                 <section id="RegistryTransport">
                     <div class="attr variable">

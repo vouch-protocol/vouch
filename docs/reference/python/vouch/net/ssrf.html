@@ -56,6 +56,12 @@
                     <a class="variable" href="#MAX_JSON_DEPTH">MAX_JSON_DEPTH</a>
             </li>
             <li>
+                    <a class="variable" href="#MAX_LIST_VALUES">MAX_LIST_VALUES</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MAX_DOCUMENT_VALUES">MAX_DOCUMENT_VALUES</a>
+            </li>
+            <li>
                     <a class="class" href="#FetchError">FetchError</a>
                             <ul class="memberlist">
                 </ul>
@@ -95,7 +101,7 @@ Callers that use their own HTTP client disable redirects so a public host cannot
 302 to an internal one; <code><a href="#fetch_bytes">fetch_bytes</a></code> and <code><a href="#fetch_json">fetch_json</a></code> follow redirects
 themselves, validate every hop, pin the connection to the validated address, and
 bound the response size and the total time. The same fetch serves did:web
-resolution and the heartbeat validator's key lookups.</p>
+resolution and the heartbeat vitals service's key lookups.</p>
 </div>
 
                 
@@ -131,6 +137,7 @@ resolution and the heartbeat validator's key lookups.</p>
 
 <ul>
 <li>Scheme must be https (http only if allow_http is explicitly set).</li>
+<li>The URL carries no user name or password.</li>
 <li>The host must resolve exclusively to public, routable IP addresses.
 Every resolved address is checked to defend against a hostname that
 resolves to a mix of public and private addresses.</li>
@@ -199,6 +206,30 @@ resolves to a mix of public and private addresses.</li>
     
 
                 </section>
+                <section id="MAX_LIST_VALUES">
+                    <div class="attr variable">
+            <span class="name">MAX_LIST_VALUES</span>        =
+<span class="default_value">10000</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_LIST_VALUES"></a>
+    
+    
+
+                </section>
+                <section id="MAX_DOCUMENT_VALUES">
+                    <div class="attr variable">
+            <span class="name">MAX_DOCUMENT_VALUES</span>        =
+<span class="default_value">100000</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_DOCUMENT_VALUES"></a>
+    
+    
+
+                </section>
                 <section id="FetchError">
                     <div class="attr class">
             
@@ -219,7 +250,7 @@ a body that is not the expected format.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">fetch_bytes</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">url</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">5.0</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1048576</span>,</span><span class="param">	<span class="n">max_redirects</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3</span>,</span><span class="param">	<span class="n">accept</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'application/json'</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+        <span class="name">fetch_bytes</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">url</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">5.0</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1048576</span>,</span><span class="param">	<span class="n">max_redirects</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3</span>,</span><span class="param">	<span class="n">accept</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'application/json'</span>,</span><span class="param">	<span class="n">framed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
 
         
     </div>
@@ -236,6 +267,7 @@ is validated again before it is fetched. <code>max_redirects=0</code> refuses th
 must finish within three times <code>timeout</code>, and no single wait is longer
 than the time left.</li>
 <li>The body is read up to <code>max_bytes</code>; anything larger is refused.</li>
+<li>With <code>framed</code>, the answer must give a Content-Length or come in chunks.</li>
 </ul>
 
 <p>Raises SSRFError for an unsafe URL and FetchError for any other failure.</p>

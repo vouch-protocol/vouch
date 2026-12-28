@@ -52,6 +52,15 @@
             <li>
                     <a class="function" href="#custody_chain_ok">custody_chain_ok</a>
             </li>
+            <li>
+                    <a class="function" href="#build_bundle_custody_transfer">build_bundle_custody_transfer</a>
+            </li>
+            <li>
+                    <a class="function" href="#verify_bundle_custody_transfer">verify_bundle_custody_transfer</a>
+            </li>
+            <li>
+                    <a class="function" href="#bundle_custody_chain_ok">bundle_custody_chain_ok</a>
+            </li>
     </ul>
 
 
@@ -196,6 +205,65 @@ verifier's clock for any validity window (default: the wall clock).</p>
         
     </div>
     <a class="headerlink" href="#custody_chain_ok"></a>
+    
+            <div class="docstring"><p>True if the signed <code>BundleCustodyTransfer</code> credentials, in chain order,
+form an unbroken custody chain for <code>bundle_id</code> from <code>originator</code>.</p>
+
+<p>Every link must be signed by the custodian it names; the first
+previousCustodian is the originator, each later previousCustodian is the
+prior custodian, and epochs strictly increase. A link whose body names a
+custodian other than its signer breaks the chain.
+Each credential is verified here: <code>public_keys</code> is a <code>{did: key}</code> map
+or a resolver for the signers, <code>trusted_issuers</code> a set of member DIDs
+(with no keys, its did:key members verify under the keys inside their
+DIDs). With neither, nothing counts. <code>now</code> is the verifier's clock.</p>
+</div>
+
+
+                </section>
+                <section id="build_bundle_custody_transfer">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_bundle_custody_transfer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">relay_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">bundle_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">previous_custodian</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">epoch</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_bundle_custody_transfer"></a>
+    
+            <div class="docstring"><p>A relay signs acceptance of custody, linking to the previous custodian, forming a chain.</p>
+</div>
+
+
+                </section>
+                <section id="verify_bundle_custody_transfer">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_bundle_custody_transfer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">transfer</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">custodian_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">custodian_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_bundle_custody_transfer"></a>
+    
+            <div class="docstring"><p>Verify one transfer, bound to its issuer, whose <code>custodian</code> is that issuer.</p>
+
+<p>With <code>custodian_public_key</code> None, a did:key custodian verifies under
+its own key only when <code>custodian_did</code> names it. <code>now</code> is the
+verifier's clock for any validity window (default: the wall clock).</p>
+</div>
+
+
+                </section>
+                <section id="bundle_custody_chain_ok">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">bundle_custody_chain_ok</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">transfers</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">bundle_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">originator</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_issuers</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#bundle_custody_chain_ok"></a>
     
             <div class="docstring"><p>True if the signed <code>BundleCustodyTransfer</code> credentials, in chain order,
 form an unbroken custody chain for <code>bundle_id</code> from <code>originator</code>.</p>

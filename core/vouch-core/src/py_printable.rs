@@ -162,6 +162,17 @@ pub(crate) fn is_printable(c: char) -> bool {
     lo == 0 || cp > NON_PRINTABLE[2 * (lo - 1) + 1]
 }
 
+/// `text` cut to `limit` characters, with `...` at the end when something
+/// was cut, so the whole stays within `limit`.
+#[cfg(feature = "std")]
+pub(crate) fn cut(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.into();
+    }
+    let kept: String = text.chars().take(limit.saturating_sub(3)).collect();
+    format!("{kept}...")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

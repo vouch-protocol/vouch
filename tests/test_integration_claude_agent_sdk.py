@@ -181,9 +181,7 @@ async def test_an_expired_grant_is_refused():
 
 
 async def test_no_identity_means_the_tool_does_not_run(monkeypatch):
-    import vouch.integrations._toolsign as toolsign
-
-    monkeypatch.setattr(toolsign, "resolve_signer", lambda signer=None: None)
+    monkeypatch.setattr("vouch.autosign.resolve_signer", lambda signer=None: None)
     ran = []
     text, _ = await call(sign_tools([calendar(ran)]), "read_day", {"user": "a", "day": "b"})
     assert ran == [] and "no identity" in text
@@ -271,9 +269,7 @@ def _denied(answer):
 
 
 async def test_hook_in_raise_mode_still_denies_instead_of_raising(monkeypatch):
-    import vouch.integrations._toolsign as toolsign
-
-    monkeypatch.setattr(toolsign, "resolve_signer", lambda signer=None: None)
+    monkeypatch.setattr("vouch.autosign.resolve_signer", lambda signer=None: None)
     hook = signing_hook(on_refused="raise")
     reason = _denied(await hook(pre_tool_use("Bash", {"command": "rm -rf /tmp/x"}), "t1", None))
     assert "no identity" in reason

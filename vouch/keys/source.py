@@ -248,6 +248,10 @@ def _from_key_file_text(text: str, where: str) -> Tuple[str, Optional[str]]:
         return stripped, None
     try:
         keys = keyfile.loads(stripped)
+    except keyfile.KeyFileError as e:
+        if str(e) == keyfile._OLDER_FORMAT:  # fixed text: it says what to do
+            raise KeySourceError(f"VOUCH_KEY: {where}: {e}") from None
+        raise KeySourceError(f"VOUCH_KEY: {where} is not a key file ({type(e).__name__})") from None
     except Exception as e:  # noqa: BLE001 - one plain error, never echoing the text
         raise KeySourceError(f"VOUCH_KEY: {where} is not a key file ({type(e).__name__})") from None
     return keys.private_jwk(), keys.did
@@ -275,29 +279,62 @@ def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[s
     if spec.kind != "file":
         raise KeySourceError(f"VOUCH_KEY={spec.kind}: is not a key this tool reads directly")
     path = spec.value
-    from vouch.keys.keyfile import KeyFileError, check_key_file_mode
+    from vouch.keys.keyfile import KeyFileError, read_private_file
 
     try:
-        check_key_file_mode(path)
+        # Opened first, then checked on the open file: owner-only, a regular
+        # file, and a link only when the link is the user's own (or root's).
+        raw = read_private_file(path, 1024 * 1024)
+        text = raw[: 1024 * 1024].decode("utf-8")
     except KeyFileError as e:
         raise KeySourceError(f"VOUCH_KEY: {e}") from None
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            text = handle.read(1024 * 1024)
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         # Fixed text: the path came from VOUCH_KEY, and a mistyped VOUCH_KEY
         # may be the key itself.
         raise KeySourceError(f"VOUCH_KEY: cannot read the key file ({type(e).__name__})") from None
     return _from_key_file_text(text, "the key file")
 
 
-def did_key_for(private_jwk: str) -> str:
-    """The did:key of a private Ed25519 JWK's public half."""
+def key_place(spec: Optional[KeySpec], option: str = KEY_ENV) -> str:
+    """Where a key came from, for a message: ``option`` (``VOUCH_KEY`` or
+    ``--key``), or the key file or keyring entry it names."""
+    kind = {"file": "key file", "keyring": "keyring entry"}.get(getattr(spec, "kind", ""))
+    return f"the {kind} {option} names" if kind else option
+
+
+def check_private_half(
+    private_jwk: str, spec: Optional[KeySpec] = None, option: str = KEY_ENV
+) -> None:
+    """Raises KeySourceError, saying where the key came from (see
+    :func:`key_place`), when the private half (``d``) is not an Ed25519 key."""
+    try:
+        d = json.loads(private_jwk)["d"]
+        if len(base64.b64decode(d + "=" * (-len(d) % 4), b"-_", validate=True)) != 32:
+            raise ValueError("not 32 bytes")
+    except Exception as e:  # noqa: BLE001 - say what is wrong, never quote the key
+        raise KeySourceError(
+            f"{key_place(spec, option)} holds a key whose private half (d) is broken "
+            f"({type(e).__name__}): it must hold the whole private key, x and d"
+        ) from None
+
+
+def did_key_for(private_jwk: str, spec: Optional[KeySpec] = None, option: str = KEY_ENV) -> str:
+    """The did:key of a private Ed25519 JWK's public half. ``spec`` and
+    ``option`` say where the key came from (see :func:`key_place`).
+
+    Raises:
+      KeySourceError: the public half (``x``) is missing or broken.
+    """
     from vouch.did.key import did_key_from_ed25519_public
 
-    data = json.loads(private_jwk)
-    x = data["x"]
-    return did_key_from_ed25519_public(base64.urlsafe_b64decode(x + "=" * (-len(x) % 4)))
+    try:
+        x = json.loads(private_jwk)["x"]
+        return did_key_from_ed25519_public(base64.urlsafe_b64decode(x + "=" * (-len(x) % 4)))
+    except Exception as e:  # noqa: BLE001 - say what is wrong, never quote the key
+        raise KeySourceError(
+            f"{key_place(spec, option)} holds a key whose public half (x) is missing or broken "
+            f"({type(e).__name__}): it must hold the whole private key, x and d"
+        ) from None
 
 
 __all__ = [
@@ -311,7 +348,9 @@ __all__ = [
     "parse_key_spec",
     "private_jwk_to_multikey",
     "private_multikey_to_jwk",
+    "check_private_half",
     "did_key_for",
+    "key_place",
     "load_private_key",
     "removed_key_envs",
 ]

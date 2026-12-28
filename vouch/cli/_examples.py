@@ -35,6 +35,17 @@ EXAMPLES: Dict[str, List[Example]] = {
     "whoami": [
         Example("vouch whoami", "Print the DID of the saved identity.", True),
     ],
+    "unsigned": [
+        Example(
+            "vouch unsigned",
+            "Print what a signed call does when it cannot be signed: refuse or run.",
+        ),
+        Example(
+            "vouch unsigned run",
+            "Print the one line that lets such calls run unsigned, to run with sudo.",
+        ),
+        Example("vouch unsigned refuse", "Print the line that refuses such calls again."),
+    ],
     "did-document": [
         Example(
             "vouch did-document --out did.json",
@@ -77,6 +88,21 @@ EXAMPLES: Dict[str, List[Example]] = {
             " example) for eight hours, and save the grant to hand it.",
             True,
         ),
+        Example(
+            "vouch delegate --to did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK "
+            "--action read --resource reports --valid-for 30d "
+            "--status-list https://acme.com/status/agents.json --out grant.json",
+            "The same for 30 days, with a place in a list on your website, so you can take the "
+            "grant back on every server.",
+        ),
+    ],
+    "bind": [
+        Example(
+            "vouch bind spiffe://example.org/alice",
+            "Say that your agent runs in the workspace alice, and write that to bindings.json, "
+            "the file a server that checks workspaces reads.",
+            True,
+        ),
     ],
     "keys convert": [
         Example(
@@ -100,7 +126,7 @@ EXAMPLES: Dict[str, List[Example]] = {
     "history": [
         Example(
             "vouch history did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-            "Show one agent's timeline from this machine's flight recorder and validator data.",
+            "Show one agent's timeline from this machine's flight recorder and vitals service data.",
         ),
         Example(
             "vouch history did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK "
@@ -116,7 +142,10 @@ EXAMPLES: Dict[str, List[Example]] = {
     ],
     "trust": [
         Example(
-            "vouch trust acme.com", "Trust delegation chains that start at did:web:acme.com.", True
+            "vouch trust acme.com",
+            "Trust delegation chains that start at did:web:acme.com. In a folder with a "
+            "vouch-policy.json, that file is changed; anywhere else, your own policy.",
+            True,
         ),
         Example("vouch trust", "List the roots you trust.", True),
     ],
@@ -125,11 +154,41 @@ EXAMPLES: Dict[str, List[Example]] = {
             "vouch untrust acme.com", "Stop trusting chains that start at did:web:acme.com.", True
         ),
     ],
+    "revoke": [
+        Example(
+            "vouch revoke did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK "
+            "--policy vouch-policy.json",
+            "Stop this agent at your server, from its next call on.",
+        ),
+        Example(
+            "vouch revoke grant.json",
+            "Take back one grant, and every grant made from it.",
+        ),
+        Example("vouch revoke", "List what is stopped."),
+        Example(
+            "vouch revoke --undo did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+            "Let the agent in again.",
+        ),
+    ],
     "policy init": [
         Example(
-            "vouch policy init --target billing-api",
-            "Write a starter vouch-policy.json for the service billing-api.",
+            "vouch policy init --root yourcompany.com",
+            "Write a policy that works at once: anyone with a grant from yourcompany.com may "
+            "call, and may do what the grant allows.",
             True,
+        ),
+        Example(
+            "vouch policy init --root yourcompany.com --action read --resource reports",
+            "The same, and only to read reports and anything under reports/.",
+        ),
+        Example(
+            "vouch policy init --root yourcompany.com --target billing-api",
+            "The same for an HTTP API: callers sign for the name billing-api.",
+        ),
+        Example(
+            "vouch policy init --signer --action read,send_email",
+            "Write the policy of a signer: this machine's own identity may sign those two actions "
+            "and nothing else.",
         ),
     ],
     "policy check": [
@@ -264,6 +323,17 @@ EXAMPLES: Dict[str, List[Example]] = {
             "Also write an SVG badge with the grade.",
         ),
     ],
+    "connect": [
+        Example(
+            "VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp",
+            "Set up your AI assistant's connection to a protected server, under your grant.",
+        ),
+        Example(
+            "vouch connect --target files -- python3 server.py",
+            "The same for a server that is a program on this machine.",
+        ),
+        Example("vouch connect", "List the connections you have saved."),
+    ],
     "run": [
         Example(
             "vouch run --plan -- python3 agent.py",
@@ -290,14 +360,14 @@ EXAMPLES: Dict[str, List[Example]] = {
             "Run it with a key file, on another port.",
         ),
     ],
-    "validator": [
+    "vitals": [
         Example(
-            "vouch validator --dev --did did:web:localhost",
-            "Run a heartbeat validator with a throwaway key, for a local trial.",
+            "vouch vitals --dev --did did:web:localhost",
+            "Run a heartbeat vitals service with a throwaway key, for a local trial.",
         ),
         Example(
-            "vouch validator --policy vouch-policy.json --host 0.0.0.0 --port 8090",
-            "Run a validator for agents on other machines, behind a TLS proxy.",
+            "vouch vitals --policy vouch-policy.json --host 0.0.0.0 --port 8090",
+            "Run a vitals service for agents on other machines, behind a TLS proxy.",
         ),
     ],
     "onboard": [

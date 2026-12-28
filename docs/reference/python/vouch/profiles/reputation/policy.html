@@ -285,7 +285,9 @@ refused. Required.</li>
 <li><strong>public_key:</strong>  The snapshot issuer's key. A snapshot is refused without it.</li>
 <li><strong>at:</strong>  The moment to judge freshness at (aware datetime), default now.
 The snapshot's validFrom / validUntil and the policy's
-max_age_seconds are always checked against it.</li>
+max_age_seconds are always checked against it. The issuer's
+clock may differ from yours by 30 seconds, as in
+<code>verify_reputation_credential</code>.</li>
 <li><strong>allow_unsigned:</strong>  Accept a plain <code>{"composite": ..., "dimensions": ...}</code>
 dict. Off by default because nothing signs such a dict.</li>
 </ul>

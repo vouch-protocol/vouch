@@ -38,6 +38,9 @@
                     <a class="variable" href="#DEFAULT_TIMEOUT">DEFAULT_TIMEOUT</a>
             </li>
             <li>
+                    <a class="variable" href="#logger">logger</a>
+            </li>
+            <li>
                     <a class="class" href="#HttpTransport">HttpTransport</a>
                             <ul class="memberlist">
                         <li>
@@ -133,6 +136,18 @@ is derived from a potentially attacker-controlled DID.</p>
         
     </div>
     <a class="headerlink" href="#DEFAULT_TIMEOUT"></a>
+    
+    
+
+                </section>
+                <section id="logger">
+                    <div class="attr variable">
+            <span class="name">logger</span>        =
+<span class="default_value">&lt;Logger <a href="">vouch.profiles.transport.http_transport</a> (WARNING)&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#logger"></a>
     
     
 
@@ -234,7 +249,9 @@ is derived from a potentially attacker-controlled DID.</p>
 
 <p>Returns <code>None</code> (→ fallback) for any non-<code>did:web</code> identifier, since
 HTTP has no way to locate a location-independent DID. Raises
-<code>TransportUnavailable</code> if the DID Document cannot be fetched.</p>
+<code>TransportUnavailable</code> if the DID Document cannot be fetched,
+and <code><a href="../../net/ssrf.html#SSRFError">vouch.net.ssrf.SSRFError</a></code> if the inbox is at an unsafe address.
+The manager goes on to the next transport after either.</p>
 </div>
 
 
@@ -250,6 +267,21 @@ HTTP has no way to locate a location-independent DID. Raises
     <a class="headerlink" href="#HttpTransport.send"></a>
     
             <div class="docstring"><p>POST the sealed envelope to the peer's inbox over TLS.</p>
+
+<p>At most 1 MiB of the answer is read, and it is
+asked for uncompressed. When the peer took the envelope (a 2xx status)
+and its answer is larger, compressed, not JSON, or still not whole
+after 30 seconds, the envelope is delivered and the reply is
+<code>{"status": "accepted"}</code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TransportUnavailable:</strong>  the peer could not be reached, broke off,
+refused the envelope, or sent no status and headers within 30
+seconds.</li>
+<li><strong><a href="../../net/ssrf.html#SSRFError">vouch.net.ssrf.SSRFError</a>:</strong>  the peer's address is not safe to reach.</li>
+</ul>
 </div>
 
 

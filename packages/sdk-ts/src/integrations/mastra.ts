@@ -5,16 +5,17 @@
  * Mastra `Agent` (tools made with `createTool`) and returns the same record
  * with each tool signed: before a tool runs, the call is signed as a Vouch
  * Credential naming the tool (action), a target and the call's resource.
- * Under a grant (`parent`), a call outside the grant, over its `maxSpend`,
- * under an expired grant, or that cannot be signed for any other reason does
- * not run: the model gets the refusal as the tool's result and the run goes
- * on.
+ * With an `AgentIdentity` or a `Signer` as the signer, that credential
+ * carries one signature, Ed25519. Under a grant (`parentCredential`), a call
+ * outside the grant, over its `maxSpend`, under an expired grant, or that
+ * cannot be signed for any other reason does not run: the model gets the
+ * refusal as the tool's result and the run goes on.
  *
  * ```ts
  * import { Agent } from '@mastra/core/agent';
- * import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
  *
- * const me = await VouchAgent.create();
+ * const me = await AgentIdentity.create();
  * const agent = new Agent({
  *   name: 'calendar',
  *   instructions: 'Help with my calendar.',
@@ -31,40 +32,34 @@
  * dependency.
  */
 
-import { signAiSdkTools } from './ai-sdk';
-import type { AiSdkIntentField, AiSdkSignOptions } from './ai-sdk';
+import { signToolRecord } from './ai-sdk';
+import type { AiSdkSignOptions } from './ai-sdk';
 
 /** Options for `signMastraTools`: those of `signAiSdkTools`. */
 export type MastraSignOptions = AiSdkSignOptions;
 
-const DEFAULT_TARGET = 'mastra:tool';
 const MASTRA_TOOL = Symbol.for('mastra.core.tool.Tool');
-
-function grantedTarget(parent: unknown): string | undefined {
-  const grant = Array.isArray(parent) ? parent[parent.length - 1] : parent;
-  const subject = (grant as { credentialSubject?: { intent?: { target?: unknown } } } | undefined)
-    ?.credentialSubject;
-  const target = subject?.intent?.target;
-  return typeof target === 'string' ? target : undefined;
-}
 
 /**
  * Sign every tool in a Mastra tool record. Returns a new record; the tools
  * you passed are left as they are. A tool with no `execute` (one the client
  * runs) is passed through, since nothing runs here.
  *
- * The target defaults to the granted target under `parent`, else
+ * The target defaults to the granted target under a grant, else
  * `'mastra:tool'`. The resource defaults to the JCS of the call's input,
  * which a Vouch Protocol guard compares by default.
  *
- * @throws TypeError the record or an entry is not a tool object, or no
- *   signer is given.
+ * Each call's credential carries one signature, Ed25519, when the signer is
+ * an `AgentIdentity` or a `Signer`.
+ *
+ * @throws TypeError the record or an entry is not a tool object, no signer
+ *   is given, or `parentCredential` and `parent` are both given.
  *
  * @example
  * ```ts
- * import { Agent, signMastraTools } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
  *
- * const me = await Agent.create(undefined, { persist: false });
+ * const me = await AgentIdentity.create(undefined, { persist: false });
  * const readDay = {
  *   id: 'readDay',
  *   description: 'Read one day of a calendar',
@@ -79,9 +74,7 @@ export function signMastraTools<T extends Record<string, unknown>>(tools: T, opt
   if (!tools || typeof tools !== 'object' || Array.isArray(tools)) {
     throw new TypeError('signMastraTools takes the record of tools you pass to a Mastra Agent');
   }
-  const target: AiSdkIntentField =
-    options?.target ?? ((): string => grantedTarget(options.parent) ?? DEFAULT_TARGET);
-  const signed = signAiSdkTools(tools, { ...options, target });
+  const signed = signToolRecord(tools, options, 'mastra:tool');
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(signed)) {
     const original = tools[name] as object;

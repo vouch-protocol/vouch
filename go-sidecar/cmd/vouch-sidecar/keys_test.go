@@ -185,6 +185,24 @@ func TestKeystorePathCannotLeaveTheFolder(t *testing.T) {
 	}
 }
 
+func TestTheKeystoreIsInVouchDir(t *testing.T) {
+	// `vouch init` with VOUCH_DIR set saves the identity there, and the sidecar
+	// line it prints carries the same setting.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for set, want := range map[string]string{
+		"":              filepath.Join(home, ".vouch", "keys"),
+		"~/second":      filepath.Join(home, "second", "keys"),
+		"/srv/vouch":    "/srv/vouch/keys",
+		" /srv/vouch\n": "/srv/vouch/keys",
+	} {
+		t.Setenv("VOUCH_DIR", set)
+		if got := defaultKeystoreDir(); got != want {
+			t.Fatalf("VOUCH_DIR=%q: %s, want %s", set, got, want)
+		}
+	}
+}
+
 func TestKeystorePathMatchesVouchInit(t *testing.T) {
 	// `vouch init` turns every character outside [A-Za-z0-9._-] into a hyphen.
 	cases := map[string]string{
@@ -227,6 +245,69 @@ func TestUnreadableKeystoreEntriesAreSkipped(t *testing.T) {
 	}
 	if got := listKeystore(dir); len(got) != 1 || got[0] != testDID {
 		t.Fatalf("listKeystore = %v", got)
+	}
+}
+
+func TestAnIdentityThatCannotBeReadIsNamed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens every file")
+	}
+	for how, want := range map[string]string{
+		"cut short":   "the identity file FILE cannot be read. Restore it from a backup",
+		"UTF-16":      "the identity file FILE cannot be read. Restore it from a backup",
+		"shut file":   "the identity file FILE cannot be opened: Permission denied",
+		"shut folder": "the folder DIR cannot be opened: Permission denied",
+		"names only":  "the folder DIR cannot be opened: Permission denied",
+		"shut home":   "cannot use the keystore DIR: Permission denied",
+	} {
+		t.Run(how, func(t *testing.T) {
+			home := t.TempDir()
+			dir := filepath.Join(home, "keys")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			saveIdentity(t, dir, testDID, seedOf(4))
+			file, _ := keystorePath(dir, testDID)
+			var err error
+			switch how {
+			case "cut short":
+				err = os.WriteFile(file, []byte(`{"id"`), 0o600)
+			case "UTF-16":
+				err = os.WriteFile(file, []byte("\xff\xfe{\x00}\x00"), 0o600)
+			case "shut file":
+				err = os.Chmod(file, 0)
+			case "shut folder":
+				err = os.Chmod(dir, 0)
+			case "names only":
+				err = os.Chmod(dir, 0o400)
+			case "shut home":
+				err = os.Chmod(home, 0)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(home, 0o700); os.Chmod(dir, 0o700) })
+			want := strings.NewReplacer("FILE", file, "DIR", dir).Replace(want)
+			if _, err := resolveIdentity(keyOptions{keystoreDir: dir}); err == nil || err.Error() != want {
+				t.Fatalf("got %v, want %s", err, want)
+			}
+			// Also when it is asked for by name.
+			_, err = resolveIdentity(keyOptions{did: testDID, keystoreDir: dir})
+			if err == nil || strings.Contains(err.Error(), "vouch init") {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+	// Other things in the folder are no identity.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "list.json"), []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("list.json", filepath.Join(dir, "link.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveIdentity(keyOptions{keystoreDir: dir}); err == nil || !strings.Contains(err.Error(), "vouch init") {
+		t.Fatalf("got %v", err)
 	}
 }
 
@@ -578,9 +659,14 @@ func TestStartupWithoutAPolicyFileExitsNonZero(t *testing.T) {
 	if !errors.As(err, &exit) || exit.ExitCode() <= 0 || strings.Contains(out, "listening") {
 		t.Fatalf("startup without a policy should exit non-zero; err=%v output=%s", err, out)
 	}
-	line := strings.TrimSpace(out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:])
+	// The refusal is one line, followed by one line of help.
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) < 2 || !strings.HasPrefix(lines[len(lines)-1], "What to do: ") {
+		t.Fatalf("the refusal should end with a What to do line: %q", out)
+	}
+	line := strings.TrimSpace(lines[len(lines)-2])
 	if !strings.HasPrefix(line, "vouch-sidecar: no policy file") || !strings.Contains(line, "VOUCH_POLICY") ||
-		!strings.Contains(line, "`vouch policy init`") {
+		!strings.Contains(line, "vouch policy init") {
 		t.Fatalf("the refusal should be one line naming VOUCH_POLICY and vouch policy init: %q", out)
 	}
 }

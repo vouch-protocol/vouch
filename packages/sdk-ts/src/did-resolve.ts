@@ -28,6 +28,7 @@
 
 import * as crypto from 'crypto';
 
+import { wideNumbersAsZero } from './core';
 import { ed25519PublicKeyFromRaw } from './data-integrity';
 import { decode as decodeMultikey } from './multikey';
 import { proofCall } from './proof-rules';
@@ -158,6 +159,17 @@ export function didWebToUrl(did: string): string {
  * is the DID.
  */
 export async function resolveDidWebDocument(did: string, fetchJson?: JsonFetcher): Promise<Obj> {
+  const doc = await fetchDidWebDocument(did, fetchJson);
+  if (doc.id !== did) throw new DidResolutionError("the DID document's id is not the DID");
+  return doc;
+}
+
+/**
+ * Fetch a did:web DID document as it is, whatever `id` it has. Only for the
+ * verifier, which hands it to the core: the core refuses a credential whose
+ * issuer's document names another DID, so the document must reach it.
+ */
+export async function fetchDidWebDocument(did: string, fetchJson?: JsonFetcher): Promise<Obj> {
   const url = didWebToUrl(did);
   let doc: unknown;
   try {
@@ -167,7 +179,6 @@ export async function resolveDidWebDocument(did: string, fetchJson?: JsonFetcher
   }
   const o = asObj(doc);
   if (!o) throw new DidResolutionError('the DID document is not a JSON object');
-  if (o.id !== did) throw new DidResolutionError("the DID document's id is not the DID");
   return o;
 }
 
@@ -175,7 +186,7 @@ export async function resolveDidWebDocument(did: string, fetchJson?: JsonFetcher
 // Keys in a DID document (the rules run in the Rust core)
 // ---------------------------------------------------------------------------
 
-export type KeyAlgorithm = 'Ed25519' | 'ML-DSA-44';
+export type KeyAlgorithm = 'Ed25519' | 'ML-DSA-44' | 'SLH-DSA-SHA2-128s';
 
 /**
  * The raw public key a proof names, when `doc` lets `did` use it for
@@ -206,7 +217,8 @@ export function assertionKey(doc: Obj, did: string, vmRef: unknown, algorithm: K
   try {
     out = proofCall<{ publicKey: string }>({
       op: 'documentKey',
-      document: doc,
+      // The rules read no number, so one past 64 bits goes over as 0.
+      document: wideNumbersAsZero(doc),
       did,
       verificationMethod: vmRef,
       algorithm,
@@ -254,7 +266,9 @@ export function mldsa44KeyFromDocument(doc: Obj, did: string, vmRef: unknown): U
 export function publishesMlDsa44Key(doc: Obj, did: string): boolean {
   if (typeof did !== 'string') return false;
   try {
-    return proofCall<{ mldsa44: boolean }>({ op: 'documentPublishes', document: doc, did }).mldsa44 === true;
+    // The rules read no number, so one past 64 bits goes over as 0.
+    const document = wideNumbersAsZero(doc);
+    return proofCall<{ mldsa44: boolean }>({ op: 'documentPublishes', document, did }).mldsa44 === true;
   } catch {
     // A document the core cannot read: require the post-quantum proof rather
     // than drop it (closed by default).

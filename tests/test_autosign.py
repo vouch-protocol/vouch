@@ -5,7 +5,8 @@ framework integration adapters that re-export it.
 The point of this layer: a tool call is signed in Python *before* it runs, with
 no dependence on the model choosing to call a signing tool. These tests pin that
 behaviour - every protected call produces a verifiable credential, the wrapped
-function still runs and returns normally, and signing never blocks the call.
+function still runs and returns normally, and a call that cannot be signed is
+refused before it runs.
 """
 
 import pytest
@@ -114,17 +115,21 @@ class TestSignedDecorator:
         assert isinstance(seen["cred"], dict)
         assert seen["cred"] == current_credential()
 
-    def test_signing_failure_does_not_block_call(self, env_identity, monkeypatch):
-        # Force signing to blow up; the wrapped call must still succeed.
+    def test_signing_failure_refuses_the_call(self, env_identity, monkeypatch):
+        # Force signing to blow up; the wrapped call must not run.
         monkeypatch.setattr(
             autosign, "sign_intent", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
         )
+        ran = []
 
         @signed
-        def still_runs():
+        def not_run():
+            ran.append(1)
             return "fine"
 
-        assert still_runs() == "fine"
+        with pytest.raises(autosign.SigningRefusedError, match=r"not_run was not run: .*boom"):
+            not_run()
+        assert ran == []
 
     def test_marks_wrapped(self, env_identity):
         @signed

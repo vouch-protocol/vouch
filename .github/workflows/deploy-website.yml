@@ -5,8 +5,10 @@ name: Deploy Website
 #
 # Trigger on changes inside website/, plus the root funding manifest that the
 # build copies into the site, plus the Python and TypeScript sources the API
-# reference pages are built from. Commits to docs/ from this workflow do NOT
-# re-trigger it because docs/** is not in the paths filter.
+# reference pages are built from. The docs/ commit this workflow pushes does
+# not start it again: docs/** is not in the paths filter, and the commit
+# message carries [skip ci], so no other workflow runs on it either. The push
+# is made with the main deploy key (see .github/scripts/main-push-key.sh).
 
 on:
   push:
@@ -98,7 +100,7 @@ jobs:
       - name: Build static export
         working-directory: website
         env:
-          # Public URL of the deployed Vouch Assistant backend. When unset
+          # Public URL of the deployed Vouch Protocol AI Assistant backend. When unset
           # (or pointed at localhost), AgentPanel.tsx renders a "coming soon"
           # body and never tries to fetch. Set the GitHub repo variable
           # VOUCH_AGENT_URL to https://agent.vouch-protocol.com once the
@@ -123,20 +125,23 @@ jobs:
 
   # Copies the built site into docs/ and commits it. It installs and runs
   # nothing from the build.
+  # The main-push environment holds the deploy key and only main may use it.
+  # This job runs no Python and no third-party action before the push.
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    environment: main-push
     timeout-minutes: 10
+    # The push uses the deploy key, so the token only needs to read.
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           # Need full history so the commit-back step has a clean base
           fetch-depth: 0
-          # Use a token that allows pushing back
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Fetch the static export
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -172,6 +177,8 @@ jobs:
 
       - name: Commit and push to main
         if: steps.detect.outputs.changed == 'true'
+        env:
+          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -182,26 +189,13 @@ jobs:
           Triggered by commit ${GITHUB_SHA}.
 
           [skip ci]"
-          # Push with rebase-and-retry. A concurrent merge to main moves the
-          # branch between checkout and push and would otherwise reject this
-          # push as non-fast-forward, silently leaving the live site stale.
-          # The deploy commit only touches generated docs/ output, so replaying
-          # it onto the latest main is a clean, conflict-free rebase.
-          pushed=
-          for attempt in 1 2 3 4 5; do
-            if git push origin main; then
-              echo "Pushed deploy commit on attempt ${attempt}."
-              pushed=1
-              break
-            fi
-            echo "Push rejected on attempt ${attempt}; rebasing onto latest main and retrying."
-            git pull --rebase origin main
-            sleep $((attempt * 3))
-          done
-          if [ -z "${pushed}" ]; then
-            echo "Failed to push the deploy commit after 5 attempts."
-            exit 1
-          fi
+          # A concurrent merge to main moves the branch between checkout and
+          # push and would otherwise reject this push, silently leaving the
+          # live site stale. push_to_main replays the commit onto the latest
+          # main and retries. The deploy commit only touches generated docs/
+          # output, so the replay is a clean, conflict-free rebase.
+          . .github/scripts/main-push-key.sh
+          push_to_main docs/
 
       - name: Summary
         run: |

@@ -302,7 +302,9 @@ def _when(value: Any) -> Optional[datetime]:
         return None
 
 
-def _verify(credential: Dict[str, Any], documents: LocalDocuments, now: datetime) -> Any:
+def _verify(
+    credential: Dict[str, Any], documents: LocalDocuments, now: datetime, as_grant: bool = False
+) -> Any:
     import vouch
 
     with offline_resolution(documents):
@@ -312,6 +314,7 @@ def _verify(credential: Dict[str, Any], documents: LocalDocuments, now: datetime
             now=now,
             replay_store=False,
             status_fetch=documents.status_fetch,
+            as_grant=as_grant,
         )
 
 
@@ -353,7 +356,8 @@ def grant_problems(
         "parentGrantDigest" in subject or subject.get("delegationChain")
     ):
         problems.append("it names a parent grant, so it is not a root grant")
-    outcome = _verify(grant, documents, now)
+    # A root grant is checked as a grant: it leaves the target to each badge.
+    outcome = _verify(grant, documents, now, as_grant=True)
     if not outcome[0]:
         problems.append(f"it does not verify against the root DID document ({outcome.reason})")
     try:

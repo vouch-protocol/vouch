@@ -22,7 +22,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 
-from _common import REPO, main_for
+from _common import REPO, main_for, mark_new
 
 SIDECAR_MAIN = REPO / "go-sidecar" / "cmd" / "vouch-sidecar" / "main.go"
 SIDECAR_DIR = SIDECAR_MAIN.parent
@@ -76,12 +76,19 @@ def vouch_parser() -> argparse.ArgumentParser:
     raise SystemExit("vouch.cli.main did not reach its parser")
 
 
+class _NoTools:
+    """The stand-in server's tool list: the stub keeps no tools."""
+
+    def list_tools(self) -> List[Any]:
+        return []
+
+
 class _StubServer:
     """Stands in for the MCP SDK's server class, which the signer's parser
     does not need, so the reference reads the same with or without it."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
-        pass
+        self._tool_manager = _NoTools()
 
     def __getattr__(self, name: str) -> Any:
         return lambda *a, **k: lambda fn: fn
@@ -370,4 +377,4 @@ def build() -> Dict[str, Any]:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main_for(build, "cli.json"))
+    raise SystemExit(main_for(lambda: mark_new("cli", build()), "cli.json"))

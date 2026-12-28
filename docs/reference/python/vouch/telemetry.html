@@ -104,7 +104,7 @@
                     <a class="variable" href="#ATTR_INTERVAL">ATTR_INTERVAL</a>
             </li>
             <li>
-                    <a class="variable" href="#ATTR_VALIDATOR">ATTR_VALIDATOR</a>
+                    <a class="variable" href="#ATTR_VITALS">ATTR_VITALS</a>
             </li>
             <li>
                     <a class="variable" href="#EVENT_DECISION">EVENT_DECISION</a>
@@ -113,7 +113,7 @@
                     <a class="variable" href="#EVENT_EQUIVOCATION">EVENT_EQUIVOCATION</a>
             </li>
             <li>
-                    <a class="variable" href="#EVENT_VOUCHER_ISSUED">EVENT_VOUCHER_ISSUED</a>
+                    <a class="variable" href="#EVENT_LIVE_PASS_ISSUED">EVENT_LIVE_PASS_ISSUED</a>
             </li>
     </ul>
 
@@ -135,7 +135,7 @@
                         <div class="docstring"><p>OpenTelemetry spans for Vouch Protocol operations. Off by default.</p>
 
 <p>Call <code><a href="#enable">enable()</a></code> once and every sign, verify, delegate, guard decision,
-heartbeat and session voucher check in this process becomes a span::</p>
+heartbeat and live pass check in this process becomes a span::</p>
 
 <pre><code>import <a href="">vouch.telemetry</a>
 <a href="#enable">vouch.telemetry.enable()</a>  # the global tracer provider
@@ -151,7 +151,9 @@ action name that is not plain printable text of at most 160 characters is
 replaced with <code>&lt;action&gt;</code>, so a caller cannot write lines or megabytes into
 the trace.</p>
 
-<p>A refused issuer's DID is never recorded, because a refused credential's
+<p>A refused call puts no text the caller chose on its span: its action is
+always <code>&lt;action&gt;</code>, and its session and credential ids are left off. A
+refused issuer's DID is never recorded, because a refused credential's
 issuer is only what the credential claims. An operator who wants to see
 refusals from known partners can name them: ``enable(...,
 record_refused_issuers=[...])`` records the claimed issuer as
@@ -518,14 +520,14 @@ in <code>record_refused_issuers</code>; else None.</p>
     
 
                 </section>
-                <section id="ATTR_VALIDATOR">
+                <section id="ATTR_VITALS">
                     <div class="attr variable">
-            <span class="name">ATTR_VALIDATOR</span>        =
-<span class="default_value">&#39;<a href="heartbeat/validator.html">vouch.heartbeat.validator</a>&#39;</span>
+            <span class="name">ATTR_VITALS</span>        =
+<span class="default_value">&#39;<a href="heartbeat/vitals.html">vouch.heartbeat.vitals</a>&#39;</span>
 
         
     </div>
-    <a class="headerlink" href="#ATTR_VALIDATOR"></a>
+    <a class="headerlink" href="#ATTR_VITALS"></a>
     
     
 
@@ -554,14 +556,14 @@ in <code>record_refused_issuers</code>; else None.</p>
     
 
                 </section>
-                <section id="EVENT_VOUCHER_ISSUED">
+                <section id="EVENT_LIVE_PASS_ISSUED">
                     <div class="attr variable">
-            <span class="name">EVENT_VOUCHER_ISSUED</span>        =
-<span class="default_value">&#39;vouch.voucher.issued&#39;</span>
+            <span class="name">EVENT_LIVE_PASS_ISSUED</span>        =
+<span class="default_value">&#39;vouch.live_pass.issued&#39;</span>
 
         
     </div>
-    <a class="headerlink" href="#EVENT_VOUCHER_ISSUED"></a>
+    <a class="headerlink" href="#EVENT_LIVE_PASS_ISSUED"></a>
     
     
 

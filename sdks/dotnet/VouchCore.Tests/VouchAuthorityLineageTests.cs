@@ -41,15 +41,15 @@ public class VouchAuthorityLineageTests
 
         string good = cases[0]!["credential_text"]!.GetValue<string>();
         string digest = Vouch.AuthorityStateDigest(good);
-        string voucher = "{\"credentialSubject\":{\"authorityStateDigest\":\"" + digest
+        string livePass = "{\"credentialSubject\":{\"authorityStateDigest\":\"" + digest
             + "\",\"authorityEpoch\":5,\"authorityStatus\":\"active\","
             + "\"authorityIssuer\":\"did:web:treasury.example.com\"}}";
-        string attach = "{\"trustedAuthorities\":" + trusted + ",\"voucher\":" + voucher
+        string attach = "{\"trustedAuthorities\":" + trusted + ",\"livePass\":" + livePass
             + ",\"caller\":\"did:web:treasury.example.com\",\"nowIso\":\"" + now + "\"}";
         Assert.True(Obj(Vouch.CheckAttachedAuthorityState(good, attach))["ok"]!.GetValue<bool>());
         Assert.Equal("authority_state_missing", Obj(Vouch.CheckAttachedAuthorityState(null, attach))["reason"]!.GetValue<string>());
         Assert.Equal("{\"authority\":null,\"problem\":null}",
-            Vouch.VoucherAuthority("{\"credentialSubject\":{\"authorityEpoch\":42}}"));
+            Vouch.LivePassAuthority("{\"credentialSubject\":{\"authorityEpoch\":42}}"));
     }
 
     [Fact]

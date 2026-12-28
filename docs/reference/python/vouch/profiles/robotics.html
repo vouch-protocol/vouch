@@ -155,6 +155,12 @@
                     <a class="function" href="#check_physical_action">check_physical_action</a>
             </li>
             <li>
+                    <a class="function" href="#check_signed_physical_action">check_signed_physical_action</a>
+            </li>
+            <li>
+                    <a class="variable" href="#SCOPE_NOT_VERIFIED">SCOPE_NOT_VERIFIED</a>
+            </li>
+            <li>
                     <a class="function" href="#attenuates">attenuates</a>
             </li>
             <li>
@@ -407,6 +413,12 @@
                     <a class="function" href="#check_credential_status">check_credential_status</a>
             </li>
             <li>
+                    <a class="function" href="#check_robot_credential_status">check_robot_credential_status</a>
+            </li>
+            <li>
+                    <a class="variable" href="#KEYS_NEEDED">KEYS_NEEDED</a>
+            </li>
+            <li>
                     <a class="function" href="#build_status_list_credential">build_status_list_credential</a>
             </li>
             <li>
@@ -426,6 +438,9 @@
                         </li>
                         <li>
                                 <a class="function" href="#PerceptionLog.record">record</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#PerceptionLog.append">append</a>
                         </li>
                         <li>
                                 <a class="function" href="#PerceptionLog.head">head</a>
@@ -486,6 +501,9 @@
             </li>
             <li>
                     <a class="function" href="#verify_geoscoped_grant">verify_geoscoped_grant</a>
+            </li>
+            <li>
+                    <a class="function" href="#verify_geoscoped_sub_grant">verify_geoscoped_sub_grant</a>
             </li>
             <li>
                     <a class="function" href="#geoscope_permits">geoscope_permits</a>
@@ -690,6 +708,15 @@
             </li>
             <li>
                     <a class="function" href="#custody_chain_ok">custody_chain_ok</a>
+            </li>
+            <li>
+                    <a class="function" href="#build_bundle_custody_transfer">build_bundle_custody_transfer</a>
+            </li>
+            <li>
+                    <a class="function" href="#verify_bundle_custody_transfer">verify_bundle_custody_transfer</a>
+            </li>
+            <li>
+                    <a class="function" href="#bundle_custody_chain_ok">bundle_custody_chain_ok</a>
             </li>
             <li>
                     <a class="class" href="#NavigationSource">NavigationSource</a>
@@ -965,6 +992,12 @@
                     <a class="function" href="#verify_custody_chain">verify_custody_chain</a>
             </li>
             <li>
+                    <a class="function" href="#build_ownership_head">build_ownership_head</a>
+            </li>
+            <li>
+                    <a class="function" href="#verify_ownership_chain">verify_ownership_chain</a>
+            </li>
+            <li>
                     <a class="function" href="#build_key_rotation">build_key_rotation</a>
             </li>
             <li>
@@ -1017,6 +1050,18 @@
             </li>
             <li>
                     <a class="function" href="#migrate_to_pq">migrate_to_pq</a>
+            </li>
+            <li>
+                    <a class="function" href="#sign_robot_post_quantum">sign_robot_post_quantum</a>
+            </li>
+            <li>
+                    <a class="function" href="#verify_robot_post_quantum">verify_robot_post_quantum</a>
+            </li>
+            <li>
+                    <a class="function" href="#is_post_quantum">is_post_quantum</a>
+            </li>
+            <li>
+                    <a class="function" href="#migrate_to_post_quantum">migrate_to_post_quantum</a>
             </li>
             <li>
                     <a class="function" href="#build_embodiment">build_embodiment</a>
@@ -1307,6 +1352,9 @@
                     <a class="variable" href="#ACTION_ISSUE_ROBOT_IDENTITY">ACTION_ISSUE_ROBOT_IDENTITY</a>
             </li>
             <li>
+                    <a class="variable" href="#PINNED_KEYS_TWICE">PINNED_KEYS_TWICE</a>
+            </li>
+            <li>
                     <a class="class" href="#RobotIdentityChainResult">RobotIdentityChainResult</a>
                             <ul class="memberlist">
                         <li>
@@ -1338,6 +1386,9 @@
             </li>
             <li>
                     <a class="function" href="#build_robot_identity">build_robot_identity</a>
+            </li>
+            <li>
+                    <a class="function" href="#build_robot_identity_credential">build_robot_identity_credential</a>
             </li>
             <li>
                     <a class="function" href="#verify_robot_identity_chain">verify_robot_identity_chain</a>
@@ -1523,7 +1574,11 @@ limit nothing), and, when given, the subject must be <code>subject_did</code>.</
     </div>
     <a class="headerlink" href="#scope_problems"></a>
     
-            <div class="docstring"><p>Reasons the scope itself cannot be read. Empty when every set dimension is well-formed.</p>
+            <div class="docstring"><p>Reasons the scope itself cannot be read.</p>
+
+<p>Empty when the scope is a plain object that sets at least one limit, has
+no member outside <code>SCOPE_KEYS</code>, and every set dimension is
+well-formed.</p>
 </div>
 
 
@@ -1686,9 +1741,12 @@ cancelling a dead-man revocation whose deadline is at or before that epoch.</p>
 <li>The issuer is the same as the original's, or <code>authority_did</code> (the
 authority that pre-delegated the re-issuance).</li>
 <li>The subject is the same party and the types match.</li>
-<li>Every field of the reissued subject exists in the original and is no
-broader: a physicalScope must attenuate the original's, a list must be
-a subset, anything else must be equal.</li>
+<li>The reissued subject has exactly the original's fields (a dropped
+field could be a dropped limit), each no broader: a physicalScope must
+attenuate the original's, a list must be a subset, anything else must
+be the same JSON value. Two numbers are the same when their values
+are (<code>100</code> and <code>100.0</code> are one value, as every language reads
+them); <code>1</code> and <code>true</code> differ.</li>
 <li><code>credentialStatus</code> is kept unchanged (present with the same value,
 or absent in both), so the re-issued credential stays revocable.</li>
 <li>When the original has a validFrom, the reissued one has one too, no
@@ -1697,6 +1755,9 @@ earlier (a backdated credential would cover a past it never covered).</li>
 later.</li>
 <li>No other top-level field is added or changed.</li>
 </ul>
+
+<p>Decided by the core, the same rule every language uses. Input with no
+JSON form is never a narrowing.</p>
 </div>
 
 
@@ -2074,13 +2135,16 @@ its hash must match the recorded configHash.</p>
     <a class="headerlink" href="#PhysicalAction"></a>
     
             <div class="docstring"><p>A proposed physical action to check against a scope.</p>
+
+<p><code><a href="#PhysicalAction.near_humans">near_humans</a></code> left as None means the action does not say, and it is
+checked as if a person were near. Pass False to say no person is near.</p>
 </div>
 
 
                             <div id="PhysicalAction.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">PhysicalAction</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">PhysicalAction</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -2115,8 +2179,8 @@ its hash must match the recorded configHash.</p>
                             </div>
                             <div id="PhysicalAction.near_humans" class="classattr">
                                 <div class="attr variable">
-            <span class="name">near_humans</span><span class="annotation">: bool</span>        =
-<span class="default_value">False</span>
+            <span class="name">near_humans</span><span class="annotation">: Optional[bool]</span>        =
+<span class="default_value">None</span>
 
         
     </div>
@@ -2161,6 +2225,9 @@ its hash must match the recorded configHash.</p>
     <a class="headerlink" href="#build_physical_scope_credential"></a>
     
             <div class="docstring"><p>Build a signed PhysicalCapabilityScope credential.</p>
+
+<p>Raises RoboticsError, with the reasons, when the limits given do not make
+a scope the check can read (for example, no limit at all).</p>
 </div>
 
 
@@ -2177,11 +2244,75 @@ its hash must match the recorded configHash.</p>
     
             <div class="docstring"><p>Check a proposed physical action against a physical scope object.</p>
 
-<p>A scope dimension that is set but malformed, and an action value that is
-not a finite number (NaN, infinity, a string) or not a strict "HH:MM",
-are violations. An empty zone or shift-window list allows nothing.</p>
+<p>A scope that <code><a href="#scope_problems">scope_problems()</a></code> refuses (not a plain object, a member
+the check does not know, no limit at all, or a dimension that is set but
+malformed) allows nothing. So does an action value that is not a finite
+number (NaN, infinity, a string) or not a strict "HH:MM". The action must
+give every value the scope limits (<code>force_n</code> for <code>maxForceN</code>,
+<code>speed_mps</code> for either speed cap, <code>zone</code> for <code>allowedZones</code> and
+<code>time_hm</code> for <code>shiftWindows</code>); a value left out is refused as
+<code>field_missing</code>. An action whose <code>near_humans</code> is None is checked as
+if a person were near. An empty zone or shift-window list allows nothing.</p>
 </div>
 
+
+                </section>
+                <section id="check_signed_physical_action">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_signed_physical_action</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n"><a href="#PhysicalAction">PhysicalAction</a></span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="robotics/capability.html#CheckResult">vouch.profiles.robotics.capability.CheckResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_signed_physical_action"></a>
+    
+            <div class="docstring"><p>Check a proposed physical action against a signed scope credential.</p>
+
+<p>Use this at a border, where the scope comes from someone else. It checks
+the signature first. Only a scope whose credential verifies is used.</p>
+
+<p>It answers what these two give together: <code><a href="#verify_physical_scope_credential">verify_physical_scope_credential()</a></code>
+on the credential, then <code><a href="#check_physical_action">check_physical_action()</a></code> on the scope inside
+it. The credential is read once, so nothing can change it between the two.</p>
+
+<p><code><a href="#check_physical_action">check_physical_action()</a></code> is different: it takes a plain scope and
+checks no signature. Every Vouch Protocol SDK has this function under
+the same name (<code>checkSignedPhysicalAction</code>, <code>CheckSignedPhysicalAction</code>).</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>credential:</strong>  The signed PhysicalCapabilityScope credential.</li>
+<li><strong>action:</strong>  The action the robot wants to take.</li>
+<li><strong>public_key:</strong>  The key of the credential's issuer: a <code>{did: key}</code> map,
+a resolver, or the bare key of a did:key issuer.</li>
+<li><strong>subject_did:</strong>  When given, the credential must be about this robot.</li>
+<li><strong>now:</strong>  The verifier's clock (default: now).</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>A CheckResult. An action value that cannot be read gives the same
+  reasons as <code><a href="#check_physical_action">check_physical_action()</a></code>. A credential that does not
+  verify gives ok False and the one reason "scope credential does not
+  verify".</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="SCOPE_NOT_VERIFIED">
+                    <div class="attr variable">
+            <span class="name">SCOPE_NOT_VERIFIED</span>        =
+<span class="default_value">&#39;scope credential does not verify&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SCOPE_NOT_VERIFIED"></a>
+    
+    
 
                 </section>
                 <section id="attenuates">
@@ -3061,8 +3192,11 @@ many samples fell outside the declared envelope.</p>
 <li><strong>scope:</strong>  Optional physicalScope object (the credentialSubject.physicalScope
 from a PhysicalCapabilityScope credential). When supplied, each recorded
 sample is checked against it and breaches are counted. When omitted, the
-digest still reports observed maxima but cannot judge conformance, so it
-reports withinEnvelope true with a zero breach count.</li>
+digest still reports observed maxima but cannot judge conformance: it
+reports a zero breach count and scopeChecked false. A scope the check
+cannot read in full also gives scopeChecked false (and every sample
+counts as a breach). Only a digest with scopeChecked true and at
+least one sample counts as monitoring evidence in a conformance check.</li>
 </ul>
 </div>
 
@@ -3095,7 +3229,7 @@ reports withinEnvelope true with a zero breach count.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time_hm</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
@@ -3108,9 +3242,19 @@ reports withinEnvelope true with a zero breach count.</li>
 <ul>
 <li><strong>force_n:</strong>  Force exerted in this sample, newtons.</li>
 <li><strong>speed_mps:</strong>  Speed in this sample, m/s.</li>
-<li><strong>near_humans:</strong>  Whether a human was within the safety distance.</li>
+<li><strong>near_humans:</strong>  Whether a human was within the safety distance. None
+means the sample does not say, and it is checked as if a human
+were near. Pass False to say no human was near.</li>
 <li><strong>zone:</strong>  Zone id the robot was operating in.</li>
 <li><strong>time_hm:</strong>  Local "HH:MM" the sample occurred, for shift-window checks.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>RoboticsError:</strong>  a force or speed that is not a finite non-negative
+number, a <code>near_humans</code> that is not True, False or None, or a
+zone or time that is not a string.</li>
 </ul>
 </div>
 
@@ -3142,6 +3286,9 @@ reports withinEnvelope true with a zero breach count.</li>
     <a class="headerlink" href="#MotionCollector.digest"></a>
     
             <div class="docstring"><p>Return the motionDigest object for embedding in a heartbeat credential.</p>
+
+<p>It equals the core's digest of the recorded samples: the core judged
+each sample as it was recorded.</p>
 </div>
 
 
@@ -3180,7 +3327,7 @@ reports withinEnvelope true with a zero breach count.</li>
                             <div id="MotionSample.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">MotionSample</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">timestamp_ns</span><span class="p">:</span> <span class="nb">int</span></span>)</span>
+        <span class="name">MotionSample</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">force_n</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">speed_mps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">near_humans</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">timestamp_ns</span><span class="p">:</span> <span class="nb">int</span></span>)</span>
 
         
     </div>
@@ -3213,7 +3360,7 @@ reports withinEnvelope true with a zero breach count.</li>
                             </div>
                             <div id="MotionSample.near_humans" class="classattr">
                                 <div class="attr variable">
-            <span class="name">near_humans</span><span class="annotation">: bool</span>
+            <span class="name">near_humans</span><span class="annotation">: Optional[bool]</span>
 
         
     </div>
@@ -3333,6 +3480,9 @@ declare a cadence of years and stay live.</li>
 <li>Activity: the motion digest covers at least one sample.</li>
 <li>Conformance: the digest is well-formed, reports withinEnvelope true,
 and that flag agrees with a breach count of zero.</li>
+<li>Checked: the digest reports scopeChecked true, so its samples were
+checked against a scope the check could read in full. A digest built
+with no scope, or one that leaves scopeChecked out, is not live.</li>
 </ol>
 </div>
 
@@ -3596,6 +3746,10 @@ list), matching the Verifiable Credentials data model.</p>
 purpose, or when every entry for that purpose that references this list
 has its bit clear.</p>
 
+<p>This reads the bit. It checks the list's own signature only when
+<code>key_resolver</code> is given. <code><a href="#check_robot_credential_status">check_robot_credential_status()</a></code> always
+checks it.</p>
+
 <h6 id="raises">Raises:</h6>
 
 <ul>
@@ -3605,10 +3759,75 @@ revoked" would be a guess); the list's issuer is not the
 credential's issuer; or, when <code>key_resolver</code> is given, the list's
 signature does not verify. Without <code>key_resolver</code> the caller MUST
 verify the list's proof first (or use
+<code><a href="#check_robot_credential_status">check_robot_credential_status()</a></code>, or
 <code><a href="../status/list.html#check_credential_status">vouch.status.list.check_credential_status()</a></code>).</li>
 </ul>
 </div>
 
+
+                </section>
+                <section id="check_robot_credential_status">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_robot_credential_status</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">status_list_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">status_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'revocation'</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_robot_credential_status"></a>
+    
+            <div class="docstring"><p>Return True if the robot credential's status bit for <code>status_purpose</code> is
+set in the status list, after checking the list's own signature.</p>
+
+<p>This is <code><a href="#check_credential_status">check_credential_status()</a></code> with the signature check always
+on. Use it when the list came from somewhere you do not control. Every
+Vouch Protocol SDK has this function under the same name
+(<code>checkRobotCredentialStatus</code>, <code>CheckRobotCredentialStatus</code>).</p>
+
+<p>The check works on its own copy of both credentials, so another thread
+cannot change the list between the signature check and the bit.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>credential:</strong>  The robot credential that carries a status entry.</li>
+<li><strong>status_list_credential:</strong>  The signed BitstringStatusListCredential.</li>
+<li><strong>key_resolver:</strong>  Finds the key of the list's issuer:
+<code>key_resolver(issuer_did, verification_method)</code> returns the key,
+or None when it has none. Required.</li>
+<li><strong>status_purpose:</strong>  Which bit to read (revocation by default).</li>
+<li><strong>now:</strong>  The verifier's clock for the list's proof dates (default: now).</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>False when the credential has no status entry for that purpose, or
+  when every matching bit is clear. True when one is set.</p>
+</blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>key_resolver</code> is None.</li>
+<li><strong>StatusListError:</strong>  no entry references this list; the list is not from
+the credential's issuer; or the list's signature does not verify.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="KEYS_NEEDED">
+                    <div class="attr variable">
+            <span class="name">KEYS_NEEDED</span>        =
+<input id="KEYS_NEEDED-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="KEYS_NEEDED-view-value"></label><span class="default_value">&#34;check_robot_credential_status always checks the status list&#39;s signature: give key_resolver, the keys of the list&#39;s issuer&#34;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#KEYS_NEEDED"></a>
+    
+    
 
                 </section>
                 <section id="build_status_list_credential">
@@ -3765,6 +3984,24 @@ only their hashes are.</p>
     
             <div class="docstring"><p>Append one frame-provenance record and return it. Provide either the raw
 <code>frame</code> (it is hashed) or a precomputed <code>frame_hash</code>.</p>
+</div>
+
+
+                            </div>
+                            <div id="PerceptionLog.append" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">append</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">sensor_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">modality</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">frame</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">frame_hash</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timestamp</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#PerceptionLog.append"></a>
+    
+            <div class="docstring"><p>Append one frame-provenance record and return it.</p>
+
+<p>The same as <code><a href="#PerceptionLog.record">record()</a></code>, by the name the black-box and safety
+logs use. It calls <code><a href="#PerceptionLog.record">record()</a></code>, so both give the same entry.</p>
 </div>
 
 
@@ -4129,10 +4366,46 @@ sub-granting.</p>
             <div class="docstring"><p>Verify an EphemerisScopedGrantCredential offline: the issuer's proof, bound
 to the issuer (<code>public_key</code> is a <code>{did: key}</code> map, a resolver, or the bare
 key of a did:key issuer), its validity window at <code>now</code> (a grant with no
-<code>validUntil</code> is refused), and
-(when <code>parent_region</code> is supplied) that this grant's region attenuates the
-parent. Does NOT evaluate holder position; call <code><a href="#geoscope_permits">geoscope_permits</a></code> at each
+<code>validUntil</code> is refused), a credentialSubject with no member besides
+id, grantId, region, physicalScope and parentGrantId, and (when
+<code>parent_region</code> is supplied) that this grant's region lies inside it.
+Does NOT evaluate holder position; call <code><a href="#geoscope_permits">geoscope_permits</a></code> at each
 action. Returns (ok, credentialSubject). No network call.</p>
+</div>
+
+
+                </section>
+                <section id="verify_geoscoped_sub_grant">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_geoscoped_sub_grant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">root_keys</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">holder_keys</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_geoscoped_sub_grant"></a>
+    
+            <div class="docstring"><p>Verify a geoscoped sub-grant against its parent grant credential
+(<code>parent</code>, the signed parent grant).</p>
+
+<p>Two key sources, for two different jobs:</p>
+
+<ul>
+<li><code>root_keys</code> holds the parties you trust to issue a root grant. The
+parent must verify under it and must be a root grant itself (no
+parentGrantId of its own). Only the parent's issuer is looked up in it.</li>
+<li><code>holder_keys</code> (optional) holds the key of the party the parent grants
+to (its credentialSubject id). A did:key holder needs no entry: its key
+is inside its DID. A holder key is never used to check a root grant.</li>
+</ul>
+
+<p>The sub-grant must be signed by the parent's issuer or by the parent's
+holder. It must name the parent's grantId as its parentGrantId (with a
+grantId of its own), end no later than the parent, sit inside the
+parent's region, and, when the parent carries a physicalScope, carry one
+that is no broader (see
+<code><a href="#attenuates">vouch.profiles.robotics.capability.attenuates()</a></code>).
+Returns (ok, credentialSubject). No network call.</p>
 </div>
 
 
@@ -4148,7 +4421,9 @@ action. Returns (ok, credentialSubject). No network call.</p>
     <a class="headerlink" href="#geoscope_permits"></a>
     
             <div class="docstring"><p>Decide whether a verified geoscoped grant permits action at <code>position</code>: the
-holder's navigation state must satisfy the grant's region.</p>
+holder's navigation state must satisfy the grant's region, and any
+physicalScope the grant carries must be one the scope check can read in
+full.</p>
 </div>
 
 
@@ -4735,6 +5010,11 @@ position (see <code><a href="#count_consistent">count_consistent()</a></code> fo
 
 <p>The two-body model is the tight, physically-grounded bound for spacecraft; the
 ball models remain for surface/aerial nodes and as a dependency-free fallback.</p>
+
+<p>An envelope the check cannot read in full raises RoboticsError: a member
+its form does not define, another model, a ball or surface envelope with
+no limit or with both limits, or a limit that is not a finite
+non-negative number.</p>
 </div>
 
 
@@ -5390,6 +5670,65 @@ verifier's clock for any validity window (default: the wall clock).</p>
         
     </div>
     <a class="headerlink" href="#custody_chain_ok"></a>
+    
+            <div class="docstring"><p>True if the signed <code>BundleCustodyTransfer</code> credentials, in chain order,
+form an unbroken custody chain for <code>bundle_id</code> from <code>originator</code>.</p>
+
+<p>Every link must be signed by the custodian it names; the first
+previousCustodian is the originator, each later previousCustodian is the
+prior custodian, and epochs strictly increase. A link whose body names a
+custodian other than its signer breaks the chain.
+Each credential is verified here: <code>public_keys</code> is a <code>{did: key}</code> map
+or a resolver for the signers, <code>trusted_issuers</code> a set of member DIDs
+(with no keys, its did:key members verify under the keys inside their
+DIDs). With neither, nothing counts. <code>now</code> is the verifier's clock.</p>
+</div>
+
+
+                </section>
+                <section id="build_bundle_custody_transfer">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_bundle_custody_transfer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">relay_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">bundle_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">previous_custodian</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">epoch</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_bundle_custody_transfer"></a>
+    
+            <div class="docstring"><p>A relay signs acceptance of custody, linking to the previous custodian, forming a chain.</p>
+</div>
+
+
+                </section>
+                <section id="verify_bundle_custody_transfer">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_bundle_custody_transfer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">transfer</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">custodian_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">custodian_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_bundle_custody_transfer"></a>
+    
+            <div class="docstring"><p>Verify one transfer, bound to its issuer, whose <code>custodian</code> is that issuer.</p>
+
+<p>With <code>custodian_public_key</code> None, a did:key custodian verifies under
+its own key only when <code>custodian_did</code> names it. <code>now</code> is the
+verifier's clock for any validity window (default: the wall clock).</p>
+</div>
+
+
+                </section>
+                <section id="bundle_custody_chain_ok">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">bundle_custody_chain_ok</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">transfers</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">bundle_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">originator</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_issuers</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#bundle_custody_chain_ok"></a>
     
             <div class="docstring"><p>True if the signed <code>BundleCustodyTransfer</code> credentials, in chain order,
 form an unbroken custody chain for <code>bundle_id</code> from <code>originator</code>.</p>
@@ -6514,6 +6853,83 @@ The result then names no current owner.</p>
 
 
                 </section>
+                <section id="build_ownership_head">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_ownership_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">owner</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">head_transfer_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">attested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_ownership_head"></a>
+    
+            <div class="docstring"><p>Build a <code>RobotCustodyHead</code>: the robot signs who owns it now and which
+transfer it follows.</p>
+
+<p>The robot signs this when it accepts a transfer, and again whenever a
+verifier asks (pass the verifier's <code>challenge</code> so the answer can't be
+replayed). A former owner no longer holds the robot, so it can't get a
+fresh head that names itself after a sale.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>robot_signer:</strong>  The robot's own signer.</li>
+<li><strong>robot_did:</strong>  The robot's DID.</li>
+<li><strong>owner:</strong>  The <code>toOwner</code> of the newest transfer the robot accepted, or
+the origin owner before any transfer.</li>
+<li><strong>head_transfer_id:</strong>  The <code>id</code> of that newest transfer (None before any).</li>
+<li><strong>challenge:</strong>  A verifier's challenge to echo.</li>
+<li><strong>attested_at:</strong>  When the statement is made (defaults to now).</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>The signed credential.</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="verify_ownership_chain">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_ownership_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">transfers</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">origin_owner</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">custody_head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_age_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">history_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_ownership_chain"></a>
+    
+            <div class="docstring"><p>Verify a chain of custody and who owns the robot now.</p>
+
+<p>The links: every transfer must be for <code>robot_did</code>, verify under the
+owner who signed it (keys from <code>public_keys</code>, a map keyed by DID), name
+the previous transfer's <code>id</code> as its <code>prevTransferId</code>, and be dated no
+earlier than the previous one. Each toOwner must be the next transfer's
+fromOwner, and the first fromOwner must be <code>origin_owner</code> (required:
+anyone can sign a first transfer of any robot from themselves).</p>
+
+<p>The end: a chain cut short still links, so the robot's own
+<code>custody_head</code> (see <code><a href="#build_custody_head">build_custody_head()</a></code>) must confirm it. The head
+must verify under the robot's key (from <code>public_keys</code>, or a did:key
+robot's own), name the last transfer and its toOwner, be no older than
+<code>max_age_seconds</code> (one day by default) and, when <code>challenge</code> is given,
+carry it.</p>
+
+<p><code>history_only=True</code> checks the links alone, for an audit of past sales.
+The result then names no current owner.</p>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>(ok, current_owner). With <code>history_only</code>, (ok, None).</p>
+</blockquote>
+</div>
+
+
+                </section>
                 <section id="build_key_rotation">
                     <div class="attr function">
             
@@ -6652,7 +7068,7 @@ authority can retire the robot.</p>
                     <div class="attr variable">
             <span class="name">PROFILES</span>        =
 <input id="PROFILES-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
-            <label class="view-value-button pdoc-button" for="PROFILES-view-value"></label><span class="default_value">{&#39;iso-10218&#39;: {&#39;regime&#39;: &#39;ISO 10218-1/-2 industrial robots&#39;, &#39;version&#39;: &#39;2011 (superseded by the 2025 editions; mapping not yet migrated)&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;iso10218-identification&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.2&#39;, &#39;title&#39;: &#39;Robot identification bound to its hardware&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;hardwareRoot.kind&#39;, &#39;hardwareRoot.attestation&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-software-integrity&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.3&#39;, &#39;title&#39;: &#39;Control software and configuration integrity&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-limits&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.6&#39;, &#39;title&#39;: &#39;Limiting of speed, force, and workspace&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxForceN&#39;, &#39;physicalScope.maxSpeedMps&#39;, &#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-records&#39;, &#39;clause&#39;: &#39;ISO 10218-2:2011, 5.2&#39;, &#39;title&#39;: &#39;Records of safety-relevant events&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}]}, &#39;iso-ts-15066&#39;: {&#39;regime&#39;: &#39;ISO/TS 15066 collaborative robots&#39;, &#39;version&#39;: &#39;2016&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;iso15066-power-force-limiting&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.5.4&#39;, &#39;title&#39;: &#39;Power and force limiting near humans&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedNearHumansMps&#39;, &#39;physicalScope.maxForceN&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Secondary sources disagree on whether power and force limiting is 5.5.4 or 5.5.2; confirm against the published table of contents before relying on the number.&#39;}, {&#39;id&#39;: &#39;iso15066-collaborative-workspace&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.5.2&#39;, &#39;title&#39;: &#39;Defined collaborative workspace&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Shares the unresolved 5.5.2/5.5.4 numbering conflict with iso15066-power-force-limiting.&#39;}, {&#39;id&#39;: &#39;iso15066-monitoring&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.2&#39;, &#39;title&#39;: &#39;Continuous monitoring of the collaborative operation&#39;, &#39;credential&#39;: &#39;RobotHeartbeatCredential&#39;, &#39;fields&#39;: [&#39;motionDigest&#39;], &#39;expect&#39;: {&#39;motionDigest.withinEnvelope&#39;: True}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read.&#39;}]}, &#39;eu-machinery-2023-1230&#39;: {&#39;regime&#39;: &#39;EU Machinery Regulation 2023/1230&#39;, &#39;version&#39;: &#39;2023&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;eu-mr-identification&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.7.4&#39;, &#39;title&#39;: &#39;Machinery identification and traceability&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;make&#39;, &#39;model&#39;, &#39;serial&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-mr-software-integrity&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.1.9&#39;, &#39;title&#39;: &#39;Protection against corruption of safety software&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;, &#39;vla.safetyPolicy&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself. The Annex III subclause for protection against corruption has not been confirmed and may need to be re-pointed.&#39;}, {&#39;id&#39;: &#39;eu-mr-safe-limits&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.2.1&#39;, &#39;title&#39;: &#39;Safety and reliability of control systems and limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxForceN&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-mr-records&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.2.1&#39;, &#39;title&#39;: &#39;Recording of safety-relevant data&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}]}, &#39;eu-ai-act-high-risk&#39;: {&#39;regime&#39;: &#39;EU AI Act high-risk systems&#39;, &#39;version&#39;: &#39;2024&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;eu-aia-record-keeping&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 12&#39;, &#39;title&#39;: &#39;Automatic recording of events (logging)&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-aia-transparency&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 13&#39;, &#39;title&#39;: &#39;Model and configuration transparency&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.modelName&#39;, &#39;vla.configHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-aia-human-oversight&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 14&#39;, &#39;title&#39;: &#39;Human oversight through enforced operating limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedNearHumansMps&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself. Art. 14 also requires a means for the overseer to intervene or stop the system, which an operating-limit scope alone does not evidence.&#39;}, {&#39;id&#39;: &#39;eu-aia-accuracy-robustness&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 15&#39;, &#39;title&#39;: &#39;Accuracy and robustness traceable to a known build&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}]}, &#39;ul-3300&#39;: {&#39;regime&#39;: &#39;UL 3300 service, communication, and mobile robots&#39;, &#39;version&#39;: &#39;2022 (see ANSI/CAN/UL 3300:2024)&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;ul3300-identity&#39;, &#39;clause&#39;: &#39;UL 3300, identification&#39;, &#39;title&#39;: &#39;Robot identity bound to its hardware&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;hardwareRoot.kind&#39;, &#39;hardwareRoot.attestation&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-operating-limits&#39;, &#39;clause&#39;: &#39;UL 3300, operating limits&#39;, &#39;title&#39;: &#39;Enforced speed and zone limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedMps&#39;, &#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-perception-integrity&#39;, &#39;clause&#39;: &#39;UL 3300, sensing integrity&#39;, &#39;title&#39;: &#39;Integrity of perception used for safe operation&#39;, &#39;credential&#39;: &#39;PerceptionProvenanceCredential&#39;, &#39;fields&#39;: [&#39;frameHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-records&#39;, &#39;clause&#39;: &#39;UL 3300, incident records&#39;, &#39;title&#39;: &#39;Records of safety-relevant incidents&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}]}}</span>
+            <label class="view-value-button pdoc-button" for="PROFILES-view-value"></label><span class="default_value">{&#39;iso-10218&#39;: {&#39;regime&#39;: &#39;ISO 10218-1/-2 industrial robots&#39;, &#39;version&#39;: &#39;2011 (superseded by the 2025 editions; mapping not yet migrated)&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;iso10218-identification&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.2&#39;, &#39;title&#39;: &#39;Robot identification bound to its hardware&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;hardwareRoot.kind&#39;, &#39;hardwareRoot.attestation&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-software-integrity&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.3&#39;, &#39;title&#39;: &#39;Control software and configuration integrity&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-limits&#39;, &#39;clause&#39;: &#39;ISO 10218-1:2011, 5.6&#39;, &#39;title&#39;: &#39;Limiting of speed, force, and workspace&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxForceN&#39;, &#39;physicalScope.maxSpeedMps&#39;, &#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}, {&#39;id&#39;: &#39;iso10218-records&#39;, &#39;clause&#39;: &#39;ISO 10218-2:2011, 5.2&#39;, &#39;title&#39;: &#39;Records of safety-relevant events&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force 1 April 2025); this mapping still cites the 2011 clause numbering and has not been migrated.&#39;}]}, &#39;iso-ts-15066&#39;: {&#39;regime&#39;: &#39;ISO/TS 15066 collaborative robots&#39;, &#39;version&#39;: &#39;2016&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;iso15066-power-force-limiting&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.5.4&#39;, &#39;title&#39;: &#39;Power and force limiting near humans&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedNearHumansMps&#39;, &#39;physicalScope.maxForceN&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Secondary sources disagree on whether power and force limiting is 5.5.4 or 5.5.2; confirm against the published table of contents before relying on the number.&#39;}, {&#39;id&#39;: &#39;iso15066-collaborative-workspace&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.5.2&#39;, &#39;title&#39;: &#39;Defined collaborative workspace&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Shares the unresolved 5.5.2/5.5.4 numbering conflict with iso15066-power-force-limiting.&#39;}, {&#39;id&#39;: &#39;iso15066-monitoring&#39;, &#39;clause&#39;: &#39;ISO/TS 15066:2016, 5.2&#39;, &#39;title&#39;: &#39;Continuous monitoring of the collaborative operation&#39;, &#39;credential&#39;: &#39;RobotHeartbeatCredential&#39;, &#39;fields&#39;: [&#39;motionDigest&#39;], &#39;expect&#39;: {&#39;motionDigest.withinEnvelope&#39;: True, &#39;motionDigest.scopeChecked&#39;: True}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Clause number taken from secondary sources; the standard is paywalled and the text has not been read.&#39;}]}, &#39;eu-machinery-2023-1230&#39;: {&#39;regime&#39;: &#39;EU Machinery Regulation 2023/1230&#39;, &#39;version&#39;: &#39;2023&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;eu-mr-identification&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.7.4&#39;, &#39;title&#39;: &#39;Machinery identification and traceability&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;make&#39;, &#39;model&#39;, &#39;serial&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-mr-software-integrity&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.1.9&#39;, &#39;title&#39;: &#39;Protection against corruption of safety software&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;, &#39;vla.safetyPolicy&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself. The Annex III subclause for protection against corruption has not been confirmed and may need to be re-pointed.&#39;}, {&#39;id&#39;: &#39;eu-mr-safe-limits&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.2.1&#39;, &#39;title&#39;: &#39;Safety and reliability of control systems and limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxForceN&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-mr-records&#39;, &#39;clause&#39;: &#39;Reg (EU) 2023/1230, Annex III 1.2.1&#39;, &#39;title&#39;: &#39;Recording of safety-relevant data&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}]}, &#39;eu-ai-act-high-risk&#39;: {&#39;regime&#39;: &#39;EU AI Act high-risk systems&#39;, &#39;version&#39;: &#39;2024&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;eu-aia-record-keeping&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 12&#39;, &#39;title&#39;: &#39;Automatic recording of events (logging)&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-aia-transparency&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 13&#39;, &#39;title&#39;: &#39;Model and configuration transparency&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.modelName&#39;, &#39;vla.configHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}, {&#39;id&#39;: &#39;eu-aia-human-oversight&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 14&#39;, &#39;title&#39;: &#39;Human oversight through enforced operating limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedNearHumansMps&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself. Art. 14 also requires a means for the overseer to intervene or stop the system, which an operating-limit scope alone does not evidence.&#39;}, {&#39;id&#39;: &#39;eu-aia-accuracy-robustness&#39;, &#39;clause&#39;: &#39;Reg (EU) 2024/1689, Art. 15&#39;, &#39;title&#39;: &#39;Accuracy and robustness traceable to a known build&#39;, &#39;credential&#39;: &#39;ModelProvenanceAttestation&#39;, &#39;fields&#39;: [&#39;vla.weightsHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;unverified-secondary&#39;, &#39;citationNote&#39;: &#39;Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself.&#39;}]}, &#39;ul-3300&#39;: {&#39;regime&#39;: &#39;UL 3300 service, communication, and mobile robots&#39;, &#39;version&#39;: &#39;2022 (see ANSI/CAN/UL 3300:2024)&#39;, &#39;requirements&#39;: [{&#39;id&#39;: &#39;ul3300-identity&#39;, &#39;clause&#39;: &#39;UL 3300, identification&#39;, &#39;title&#39;: &#39;Robot identity bound to its hardware&#39;, &#39;credential&#39;: &#39;RobotIdentityCredential&#39;, &#39;fields&#39;: [&#39;hardwareRoot.kind&#39;, &#39;hardwareRoot.attestation&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-operating-limits&#39;, &#39;clause&#39;: &#39;UL 3300, operating limits&#39;, &#39;title&#39;: &#39;Enforced speed and zone limits&#39;, &#39;credential&#39;: &#39;PhysicalCapabilityScope&#39;, &#39;fields&#39;: [&#39;physicalScope.maxSpeedMps&#39;, &#39;physicalScope.allowedZones&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-perception-integrity&#39;, &#39;clause&#39;: &#39;UL 3300, sensing integrity&#39;, &#39;title&#39;: &#39;Integrity of perception used for safe operation&#39;, &#39;credential&#39;: &#39;PerceptionProvenanceCredential&#39;, &#39;fields&#39;: [&#39;frameHash&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}, {&#39;id&#39;: &#39;ul3300-records&#39;, &#39;clause&#39;: &#39;UL 3300, incident records&#39;, &#39;title&#39;: &#39;Records of safety-relevant incidents&#39;, &#39;credential&#39;: &#39;RobotSafetyRecordCredential&#39;, &#39;fields&#39;: [&#39;totalEvents&#39;, &#39;logHead&#39;], &#39;expect&#39;: {}, &#39;citation&#39;: &#39;descriptive&#39;, &#39;citationNote&#39;: &#39;UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up.&#39;}]}}</span>
 
         
     </div>
@@ -6894,6 +7310,74 @@ while migrating to PQ. Malformed input returns False.</p>
         
     </div>
     <a class="headerlink" href="#migrate_to_pq"></a>
+    
+            <div class="docstring"><p>Re-sign a fielded robot's classical <code>credential</code> under the post-quantum
+proof set, preserving its body. The signer holds the robot's current key.</p>
+</div>
+
+
+                </section>
+                <section id="sign_robot_post_quantum">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sign_robot_post_quantum</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#sign_robot_post_quantum"></a>
+    
+            <div class="docstring"><p>Attach a post-quantum proof set (a classical Ed25519 proof plus an
+ML-DSA-44 proof) to a pre-built robot <code>credential</code>. Any existing proof is
+replaced.</p>
+</div>
+
+
+                </section>
+                <section id="verify_robot_post_quantum">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_robot_post_quantum</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_robot_post_quantum"></a>
+    
+            <div class="docstring"><p>Verify a post-quantum robot credential: a proof set whose Ed25519 and
+ML-DSA-44 signatures both validate. One proof object is refused, the
+earlier composite proof included. <code>mldsa44_public_key</code> is raw bytes or a
+Multikey string.</p>
+</div>
+
+
+                </section>
+                <section id="is_post_quantum">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">is_post_quantum</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#is_post_quantum"></a>
+    
+            <div class="docstring"><p>Return True if <code>credential</code> carries a post-quantum proof: a proof set
+(an array) holding an ML-DSA-44 proof. One proof object is never
+post-quantum: the earlier composite proof is refused by every verifier.</p>
+</div>
+
+
+                </section>
+                <section id="migrate_to_post_quantum">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">migrate_to_post_quantum</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#migrate_to_post_quantum"></a>
     
             <div class="docstring"><p>Re-sign a fielded robot's classical <code>credential</code> under the post-quantum
 proof set, preserving its body. The signer holds the robot's current key.</p>
@@ -7497,7 +7981,8 @@ never changed. Handoffs without a condition are skipped for the comparison.</p>
     
             <div class="docstring"><p>Build a signed access grant: the infrastructure operator grants <code>robot_did</code>
 permission to perform <code>operations</code> on <code>resource</code> (optionally within <code>zone</code>) for
-<code>valid_seconds</code>. Signed by the operator.</p>
+<code>valid_seconds</code>. Signed by the operator. A grant with a zone authorizes only
+a request that names that same zone (see <code><a href="#build_access_request">build_access_request()</a></code>).</p>
 </div>
 
 
@@ -7535,7 +8020,7 @@ that the operator is in <code>trusted_operators</code>.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_access_request</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">operation</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">requested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_access_request</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">operation</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">requested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">zone</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -7543,7 +8028,9 @@ that the operator is in <code>trusted_operators</code>.</p>
     
             <div class="docstring"><p>Build a signed access request: the robot requests to perform <code>operation</code> on
 <code>resource</code>. Signed by the robot, timestamped, and carrying a one-time
-<code>nonce</code> (a fresh random value by default) so the resource can refuse a replay.</p>
+<code>nonce</code> (a fresh random value by default) so the resource can refuse a replay.
+<code>zone</code> is the zone the robot is in: a grant limited to a zone authorizes
+only a request that names that same zone.</p>
 </div>
 
 
@@ -7567,8 +8054,9 @@ party), be no older than <code>max_request_age_seconds</code> and not from the f
 (both with <code>clock_skew_seconds</code>), and carry a nonce that is not in
 <code>seen_nonces</code> (the resource's replay cache; the nonce is added when the
 access is allowed). The grant and request must name the same robot and
-resource, and the requested operation must be permitted by the grant.
-With no operator key, the grant verifies only when its did:key operator
+resource, and the requested operation must be permitted by the grant. A
+grant limited to a zone needs a request that names that same zone; a
+request that names no zone is refused. With no operator key, the grant verifies only when its did:key operator
 is in <code>trusted_operators</code>. With no robot key, the request verifies only
 when its issuer is the robot the verified grant names.</p>
 
@@ -7592,8 +8080,11 @@ when its issuer is the robot the verified grant names.</p>
     <a class="headerlink" href="#attenuates_grant"></a>
     
             <div class="docstring"><p>Return True if <code>child</code> is a valid attenuation of <code>parent</code>: the same resource, a
-subset of the operations, and the same zone (or the parent had no zone). A
-sub-grant may only narrow, never widen, the access it inherits.</p>
+subset of the operations, and the same zone (or the parent had no zone).
+Both must be grant credentials whose credentialSubject names a resource
+and a list of string operations (the child's not empty). A zone that is
+present but not a non-empty string is never an attenuation. A sub-grant
+may only narrow, never widen, the access it inherits.</p>
 </div>
 
 
@@ -8318,8 +8809,9 @@ condition key prefixed max* is an upper bound, min* a lower bound.</p>
 dimension with no observation is out of domain (<code>not_observed</code>), never
 skipped. A domain or observation value that is malformed (not a finite
 number, not a list of strings, not a strict HH:MM, a condition key that is
-neither max* nor min*) is out of domain too. An empty time-window list
-allows no time. An absent domain dimension is unconstrained.</p>
+neither max* nor min*) is out of domain too. An empty observed zone list
+counts as not observed. An empty time-window list allows no time. An absent domain dimension is unconstrained, but a domain
+must limit at least one thing: an empty domain is out of domain.</p>
 
 <p>A domain dimension this checker does not know (for example a misspelt
 <code>maxSpeedMPS</code> or a <code>maxPayloadKg</code> it cannot measure) is out of domain
@@ -8530,7 +9022,10 @@ own key only when <code>coordinator_did</code> names it.</p>
             <div class="docstring"><p>Build a signed HumanHandoverCredential: the robot released <code>object_id</code> to
 <code>recipient</code> with the given <code>force_n</code> and <code>speed_mps</code> at the moment of handover.
 When <code>scope</code> is given, whether the handover stayed inside the near-human safety
-envelope is computed and carried. Signed by the robot.</p>
+envelope is computed and carried. The scope counts as an envelope only when
+it is well-formed and sets both a force cap (maxForceN) and a speed cap
+(maxSpeedNearHumansMps or maxSpeedMps): a scope that leaves force or speed
+open never puts a handover inside the envelope. Signed by the robot.</p>
 </div>
 
 
@@ -8597,6 +9092,18 @@ that the issuer is the recipient the handover names, the validity window at
         
     </div>
     <a class="headerlink" href="#ACTION_ISSUE_ROBOT_IDENTITY"></a>
+    
+    
+
+                </section>
+                <section id="PINNED_KEYS_TWICE">
+                    <div class="attr variable">
+            <span class="name">PINNED_KEYS_TWICE</span>        =
+<span class="default_value">&#39;give this once, as pinned_keys or trusted_roots, not both&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PINNED_KEYS_TWICE"></a>
     
     
 
@@ -8748,11 +9255,36 @@ hardware; without it, the chain verifies but is never marked hardware-rooted.</p
 
 
                 </section>
+                <section id="build_robot_identity_credential">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_robot_identity_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">issuer_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">hardware_key_multibase</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">attributes</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">hardware_root_key_multibase</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_robot_identity_credential"></a>
+    
+            <div class="docstring"><p>Issue an authority robot identity: a recognized manufacturer binds <code>robot_did</code>,
+its hardware-rooted key (<code>hardware_key_multibase</code>, the robot's Ed25519 key as a
+multikey), and identity <code>attributes</code> (make, model, serial, owner). The manufacturer
+must be a recognized issuer for the <code>issueRobotIdentity</code> action. The credential is
+an AgentIdentityCredential so the shared identity-chain verification applies, with the
+hardware key and a robot marker carried in the bound identity attributes.</p>
+
+<p><code>hardware_root_key_multibase</code> is the public key of the robot's secure element
+(TPM or SE attestation key) as the manufacturer recorded it at production. Bind
+it so a verifier can tell the robot's hardware attestation comes from genuine
+hardware; without it, the chain verifies but is never marked hardware-rooted.</p>
+</div>
+
+
+                </section>
                 <section id="verify_robot_identity_chain">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_robot_identity_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_identity</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">recognized_issuer_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">robot_hardware_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">robot_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">root_credential</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">is_revoked</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#RobotIdentityChainResult">RobotIdentityChainResult</a></span>:</span></span>
+        <span class="name">verify_robot_identity_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_identity</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">recognized_issuer_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">robot_hardware_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">robot_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">root_credential</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">is_revoked</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pinned_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#RobotIdentityChainResult">RobotIdentityChainResult</a></span>:</span></span>
 
         
     </div>
@@ -8776,8 +9308,20 @@ attestation's hardware key must be exactly that key (else
 <code>hardware_root_mismatch</code>), and only then is <code>hardware_rooted</code> True.</li>
 </ol>
 
+<p><code>pinned_keys</code> gives keys you already hold: a map from a DID to its key, so
+nothing is fetched for that DID. Use it for an issuer whose DID is not a
+did:key. <code>trusted_roots</code> is its earlier name and keeps working. Give the
+map under one of the two names, never both. It is a different thing from
+<code>trusted_root</code>, the one root you trust, so those two go together.</p>
+
 <p>Returns a <code><a href="#RobotIdentityChainResult">RobotIdentityChainResult</a></code> with a reason code on any failure,
 matching the anchor-once, reason-code style of the underlying root_of_trust.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>pinned_keys</code> and <code>trusted_roots</code> are both given.</li>
+</ul>
 </div>
 
 

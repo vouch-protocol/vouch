@@ -8,9 +8,10 @@
  */
 
 import * as crypto from 'crypto';
+import * as dns from 'dns';
 import * as fs from 'fs';
 import { fileURLToPath } from 'url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { encodeEd25519Public } from './multikey';
 import {
@@ -196,6 +197,10 @@ describe('Root of Trust: the action credential is accepted once', () => {
   });
 
   it('a refused binding does not use the action up', async () => {
+    // agent.example publishes nothing; its document is looked for (a pinned
+    // key does not stop that) and is not found, at once.
+    vi.spyOn(dns.promises, 'lookup').mockRejectedValue(Object.assign(new Error('offline'), { code: 'ENOTFOUND' }));
+    onTestFinished(() => vi.restoreAllMocks());
     const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
     const did = 'did:web:agent.example';
     const web = new Signer({ privateKey: JSON.stringify(privateKey.export({ format: 'jwk' })), did });

@@ -15,7 +15,11 @@ export const MAX_INT_DIGITS = 4300;
 export type Problem = [string, string];
 
 export class JsonSyntaxError extends Error {
-  constructor(message: string) {
+  /** @param line the line the parser stopped at, counted from 1. */
+  constructor(
+    message: string,
+    readonly line?: number,
+  ) {
     super(message);
     this.name = 'JsonSyntaxError';
   }
@@ -93,7 +97,7 @@ export function parseStrictJson(text: string): { document: unknown; problems: Pr
   let lastDecimal = false;
 
   const fail = (what = 'unexpected text'): never => {
-    throw new JsonSyntaxError(`${what} at offset ${i}`);
+    throw new JsonSyntaxError(`${what} at offset ${i}`, text.slice(0, i).split('\n').length);
   };
   const ws = (): void => {
     while (i < text.length && ' \t\n\r'.includes(text[i])) i++;

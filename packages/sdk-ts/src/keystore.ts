@@ -27,9 +27,11 @@
 
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 
+import { aboutIdentity, linkOwnerProblem, privateFileProblem } from './file-mode';
+import { inFolder, realPath } from './paths';
+import { shellQuote, vouchDir } from './readfile';
 import { slhdsa128PublicKey } from './data-integrity-hybrid';
 import { mldsa44KeysMatch } from './mldsa44-check';
 import { b58decode, decode as decodeMultikey, encodeMLDSA44Public, multicodecVarint } from './multikey';
@@ -141,6 +143,22 @@ export class WrongPasswordError extends IdentityError {}
 
 /** The identity file was altered or is broken. Nothing is replaced on its own. */
 export class IdentityDamagedError extends IdentityError {}
+
+/**
+ * The identity file holds a private key that other users can read or change,
+ * or it belongs to another user. It is not used.
+ *
+ * @example
+ * ```ts
+ * import { IdentityExposedError } from '@vouch-protocol-official/sdk';
+ *
+ * // openKeystore().load(did) throws this for a key file others can reach;
+ * // the fix is to make the file private (chmod 600).
+ * const refused = new IdentityExposedError('the key file can be read by other users');
+ * console.log(refused instanceof IdentityExposedError); // true
+ * ```
+ */
+export class IdentityExposedError extends IdentityError {}
 
 /** An identity file is already saved under this name. */
 export class IdentityExistsError extends IdentityError {}
@@ -385,8 +403,12 @@ export function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): voi
  */
 export function readIdentityFile(
   file: string,
-  opts: { followLinks?: boolean } = {}
+  opts: { followLinks?: boolean; ownerOnly?: boolean } = {}
 ): { data: Record<string, unknown>; raw: Buffer } {
+  if (opts.ownerOnly && opts.followLinks) {
+    const link = linkOwnerProblem(file);
+    if (link) throw new IdentityExposedError(link);
+  }
   const flags =
     fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
   // A path named explicitly (--key) may be a link, as Kubernetes Secret
@@ -430,6 +452,11 @@ export function readIdentityFile(
     if (!info.isFile()) throw damaged('it is not a regular file');
     if (resolved && (info.dev !== resolved.dev || info.ino !== resolved.ino)) {
       throw damaged('it was replaced while it was being read');
+    }
+    if (opts.ownerOnly) {
+      // The file holds a private key: only its owner may read or change it.
+      const problem = privateFileProblem(info);
+      if (problem) throw new IdentityExposedError(opts.followLinks ? problem : aboutIdentity(problem, file));
     }
     if (info.size > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
     const buffer = Buffer.alloc(MAX_IDENTITY_FILE_BYTES + 1);
@@ -742,7 +769,8 @@ export interface SavedIdentityEntry {
 }
 
 /**
- * The identity files under ~/.vouch/keys, in the layout `vouch init` writes.
+ * The identity files under ~/.vouch/keys (or `keys` in `$VOUCH_DIR`), in the
+ * layout `vouch init` writes.
  *
  * With a `password`, the private keys are sealed with scrypt +
  * ChaCha20-Poly1305. With no password they are written in plaintext and a
@@ -752,9 +780,12 @@ export class EncryptedFileKeyStore implements KeyStore {
   readonly name = 'encrypted-file';
   private readonly keyDir: string;
   private readonly password?: string;
+  /** Where this store looked before release 5.4, if that is another folder. */
+  private readonly formerDir?: string;
 
   constructor(opts?: { keyDir?: string; password?: string }) {
-    this.keyDir = opts?.keyDir ?? path.join(os.homedir(), '.vouch', 'keys');
+    this.keyDir = opts?.keyDir ?? inFolder(vouchDir(), 'keys');
+    if (opts?.keyDir === undefined) this.formerDir = inFolder(vouchDir({}), 'keys');
     this.password = opts?.password;
   }
 
@@ -772,7 +803,22 @@ export class EncryptedFileKeyStore implements KeyStore {
     const safe = did.replace(/[^A-Za-z0-9._-]/gu, '-').replace(/^\.+|\.+$/g, '');
     if (!safe) throw new Error(`DID does not yield a safe filename: ${JSON.stringify(did)}`);
     const file = inFolder(this.keyDir, `${safe}.json`);
-    if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) {
+    if (isLink(file)) {
+      const opens = (() => {
+        try {
+          fs.accessSync(file, fs.constants.R_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      throw new IdentityError(
+        opens
+          ? `the identity file ${file} is a link, and links are not followed there. Put the file itself in its place`
+          : `the identity file ${file} is a link that leads to no file that can be opened. Put the file itself in its place, or remove the link`
+      );
+    }
+    if (path.dirname(realPath(file)) !== realPath(this.keyDir)) {
       throw new Error(`unsafe key path for DID ${JSON.stringify(did)}`);
     }
     return file;
@@ -788,7 +834,7 @@ export class EncryptedFileKeyStore implements KeyStore {
     if (!safe) return null;
     const file = inFolder(this.keyDir, `${safe}.json`);
     if (file === this.filename(did)) return null;
-    if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) return null;
+    if (path.dirname(realPath(file)) !== realPath(this.keyDir)) return null;
     return file;
   }
 
@@ -818,7 +864,8 @@ export class EncryptedFileKeyStore implements KeyStore {
    * Saving an identity that is already saved (the same DID and the same
    * keys) changes nothing and resolves to where it is. A different identity
    * is never written over a saved file: the save fails with
-   * IdentityExistsError instead.
+   * IdentityExistsError instead. It also fails while the DID's identity is
+   * still where an earlier release put it.
    */
   async save(identity: StoredIdentity): Promise<string> {
     if (!identity.did) throw new Error('Cannot store an identity without a DID');
@@ -832,6 +879,8 @@ export class EncryptedFileKeyStore implements KeyStore {
     }
     for (const row of rows) checkStoredKey(row);
 
+    const elsewhere = pathExists(this.locate(identity.did)) ? null : this.missing(identity.did);
+    if (elsewhere instanceof IdentityError) throw elsewhere;
     fs.mkdirSync(this.keyDir, { recursive: true, mode: 0o700 });
     const file = this.filename(identity.did);
     const held = this.locate(identity.did);
@@ -970,6 +1019,7 @@ export class EncryptedFileKeyStore implements KeyStore {
    *   was given for a file that is not locked (it may have been replaced).
    * @throws IdentityDamagedError the file or a saved key is damaged. A damaged
    *   key is never replaced with a new one.
+   * @throws IdentityError the file names another DID than `did`.
    */
   async load(did: string): Promise<StoredIdentity> {
     const { data } = this.readFile(did);
@@ -1061,17 +1111,40 @@ export class EncryptedFileKeyStore implements KeyStore {
     };
   }
 
+  /** The file saved for `did`. It has to name this exact DID. */
   private readFile(did: string): { data: Record<string, unknown>; raw: Buffer } {
     const file = this.locate(did);
-    if (!pathExists(file)) throw new IdentityNotFoundError(`Identity ${did} not found`);
+    if (!pathExists(file)) throw this.missing(did);
+    let found: { data: Record<string, unknown>; raw: Buffer };
     try {
-      return readIdentityFile(file);
+      found = readIdentityFile(file, { ownerOnly: true });
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
-        throw new IdentityNotFoundError(`Identity ${did} not found`);
-      }
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw this.missing(did);
       throw e;
     }
+    const member = isLegacyLayout(found.data) ? 'did' : 'id';
+    if (has(found.data, member) && found.data[member] !== did) {
+      throw new IdentityError(`the keystore file for ${did} names a different identity`);
+    }
+    return found;
+  }
+
+  /**
+   * No identity is saved for this DID. One that is still where an earlier
+   * release put it is another error, so nobody makes a new key in its place.
+   */
+  private missing(did: string): Error {
+    if (this.formerDir !== undefined) {
+      const former = new EncryptedFileKeyStore({ keyDir: this.formerDir }).locate(did);
+      if (pathExists(former)) {
+        return new IdentityError(
+          `${did} is saved in ${this.formerDir}, and VOUCH_DIR now makes this SDK look in ` +
+            `${this.keyDir}. Move it: mkdir -p ${shellQuote(this.keyDir)} && ` +
+            `mv ${shellQuote(former)} ${shellQuote(this.keyDir)}`
+        );
+      }
+    }
+    return new IdentityNotFoundError(`Identity ${did} not found in ${this.keyDir}`);
   }
 
   /**
@@ -1092,9 +1165,6 @@ export class EncryptedFileKeyStore implements KeyStore {
       throw new IdentityError(`the identity file for ${did} is already in the layout vouch init uses`);
     }
     const identity = this.readLegacy(did, data);
-    if (identity.did !== did) {
-      throw new IdentityError(`the keystore file for ${did} names a different identity`);
-    }
     const text = pyJsonDumps(this.fileContents(identity, [], []), { indent: 2 });
     const temporary = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     const fd = fs.openSync(temporary, 'wx', 0o600);
@@ -1213,6 +1283,11 @@ export class EncryptedFileKeyStore implements KeyStore {
    *   system error that stopped the file from being read.
    */
   async delete(did: string): Promise<void> {
+    const safe = did.replace(/[^A-Za-z0-9._-]/gu, '-').replace(/^\.+|\.+$/g, '');
+    if (safe && isLink(inFolder(this.keyDir, `${safe}.json`))) {
+      fs.rmSync(inFolder(this.keyDir, `${safe}.json`)); // only the link goes
+      return;
+    }
     const file = this.locate(did);
     let info: fs.Stats;
     try {
@@ -1240,6 +1315,15 @@ export class EncryptedFileKeyStore implements KeyStore {
       }
     }
     fs.rmSync(file);
+  }
+}
+
+/** True when `file` is itself a link, wherever it leads. */
+function isLink(file: string): boolean {
+  try {
+    return fs.lstatSync(file).isSymbolicLink();
+  } catch {
+    return false;
   }
 }
 
@@ -1273,108 +1357,6 @@ function isLegacyLayout(data: Record<string, unknown>): boolean {
 function withoutTrailingSlashes(file: string): string {
   const trimmed = file.replace(/\/+$/, '');
   return trimmed === '' && file.startsWith('/') ? '/' : trimmed;
-}
-
-/**
- * `name` inside the folder `dir`, joined as Python's `os.path.join` joins
- * them. Nothing is tidied: "link/../keys" stays as written, so the operating
- * system follows the link before it applies "..", as it does for Python.
- */
-function inFolder(dir: string, name: string): string {
-  if (path.sep !== '/') return path.join(dir, name);
-  if (dir === '' || dir.endsWith('/')) return dir + name;
-  return `${dir}/${name}`;
-}
-
-/** Python's `posixpath.join` for two parts. */
-function joinPosix(a: string, b: string): string {
-  if (b.startsWith('/')) return b;
-  if (a === '' || a.endsWith('/')) return a + b;
-  return `${a}/${b}`;
-}
-
-/** Python's `posixpath.split`. */
-function splitPosix(p: string): [string, string] {
-  const at = p.lastIndexOf('/') + 1;
-  let head = p.slice(0, at);
-  const tail = p.slice(at);
-  if (head && head !== '/'.repeat(head.length)) head = head.replace(/\/+$/, '');
-  return [head, tail];
-}
-
-/**
- * Python's `posixpath._joinrealpath` (not strict): the parts of `rest` are
- * added to `start` one at a time, each link is followed where it is met, and
- * ".." then takes away the last part of what was found. A part that cannot be
- * looked at is kept as written. A loop of links stops the walk, and the rest
- * is kept as written; the second value is then false.
- */
-function joinRealpath(start: string, rest: string, seen: Map<string, string | null>): [string, boolean] {
-  let found = start;
-  let remaining = rest;
-  if (remaining.startsWith('/')) {
-    remaining = remaining.slice(1);
-    found = '/';
-  }
-  while (remaining) {
-    const slash = remaining.indexOf('/');
-    const name = slash >= 0 ? remaining.slice(0, slash) : remaining;
-    remaining = slash >= 0 ? remaining.slice(slash + 1) : '';
-    if (!name || name === '.') continue;
-    if (name === '..') {
-      if (found) {
-        const [head, tail] = splitPosix(found);
-        found = tail === '..' ? joinPosix(joinPosix(head, '..'), '..') : head;
-      } else {
-        found = '..';
-      }
-      continue;
-    }
-    const next = joinPosix(found, name);
-    let isLink = false;
-    try {
-      isLink = fs.lstatSync(next).isSymbolicLink();
-    } catch {
-      isLink = false;
-    }
-    if (!isLink) {
-      found = next;
-      continue;
-    }
-    if (seen.has(next)) {
-      const known = seen.get(next);
-      if (known !== null && known !== undefined) {
-        found = known;
-        continue;
-      }
-      return [joinPosix(next, remaining), false];
-    }
-    seen.set(next, null);
-    const [linked, ok] = joinRealpath(found, fs.readlinkSync(next), seen);
-    if (!ok) return [joinPosix(linked, remaining), false];
-    found = linked;
-    seen.set(next, found);
-  }
-  return [found, true];
-}
-
-/**
- * The real path of `p`, the way Python's `os.path.realpath` finds it: each
- * link is followed before the ".." after it applies, and parts that do not
- * exist yet are kept as written.
- */
-function realpathLoose(p: string): string {
-  if (path.sep !== '/') {
-    try {
-      return fs.realpathSync.native(p);
-    } catch {
-      const parent = path.dirname(path.resolve(p));
-      if (parent === path.resolve(p)) return parent;
-      return path.join(realpathLoose(parent), path.basename(p));
-    }
-  }
-  // Python's abspath: made absolute, then tidied.
-  return path.resolve(joinRealpath('', p, new Map())[0]);
 }
 
 /**

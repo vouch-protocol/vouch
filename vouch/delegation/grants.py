@@ -46,7 +46,9 @@ fleet check call into this module, so they agree by construction.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+import inspect
+import json
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 from vouch._corecall import call, json_text
 
@@ -73,12 +75,12 @@ NAMES_PARENT_GRANT = (
 #: its chain is checked apart).
 SUB_GRANT_NOTE = "This is a sub-grant: verify it with its grant chain."
 
-#: The line `vouch verify` and the MCP verify tool add when they are handed a
-#: JSON list (such as a grant chain) instead of one credential.
+#: The line the MCP verify tool adds when it is handed a JSON list (such as a
+#: grant chain) instead of one credential.
 JSON_LIST_HINT = (
-    "This is a JSON list, such as a grant chain. Pass one grant or one credential "
-    "instead: a grant chain is checked when you run `vouch verify` on a credential "
-    "signed under it."
+    "This is a JSON list, such as a grant chain. A grant chain is checked when you use "
+    "it: pass it to `delegate` as `parent`, or sign under it. To check it by itself, run "
+    "`vouch verify chain.json` in a terminal."
 )
 
 #: The refusal when a signer is handed a parent grant that has no JCS form
@@ -136,6 +138,9 @@ def grant_digest(grant: Dict[str, Any]) -> str:
     ``"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant)))``, over the
     whole grant object, its proof (or proof set) included.
 
+    A revoked list holds another digest, of the grant without its proof: write
+    it with ``vouch revoke grant.json``.
+
     Args:
       grant: the signed grant, as a dict.
 
@@ -149,11 +154,11 @@ def grant_digest(grant: Dict[str, Any]) -> str:
 
     Example:
       ```python
-      from vouch import Agent, grant_digest
+      from vouch import AgentIdentity, grant_digest
 
-      root = Agent(persist=False)
+      root = AgentIdentity(persist=False)
       grant = root.delegate(action="read", target="reports-api", resource="reports",
-                            to=Agent(persist=False).did)
+                            to=AgentIdentity(persist=False).did)
       print(grant_digest(grant)[:1])  # u
       ```
     """
@@ -307,6 +312,25 @@ def is_grant_intent(intent: Any) -> bool:
     return isinstance(delegatee, str) and bool(delegatee)
 
 
+#: How a refusal of a ``*`` in a grant starts, in every language and in
+#: ``vouch delegate``.
+GRANT_STAR = "* means nothing special in a grant: wildcards belong in policy rules"
+
+
+def grant_resource_problem(resource: Any) -> Optional[str]:
+    """Why a grant for ``resource`` would cover less than its maker means,
+    with the fix, or None.
+
+    In a grant ``*`` and ``**`` are ordinary characters, so a grant for
+    ``reports/**`` covers only that text and never ``reports/q3``. A grant
+    already covers everything under its resource, so the fix is what stands
+    before the first ``*``. A resource that is a tool's arguments (a JSON
+    object) keeps a ``*`` in a value as it is."""
+    if not isinstance(resource, str) or "*" not in resource:
+        return None
+    return _rule("grantResourceProblem", resource=resource)
+
+
 def parent_grants(parent: ParentCredential) -> List[Dict[str, Any]]:
     """The grants a parent stands for, root first.
 
@@ -329,6 +353,152 @@ def parent_grants(parent: ParentCredential) -> List[Dict[str, Any]]:
             "(a list of grants, root first)"
         )
     return _rule("parentGrants", parent=parent)
+
+
+#: Answers a grant issuer's DID with its key: a Multikey or JWK (its Ed25519
+#: key), a policy's pinned key (`vouch.policy.PinnedKey`, which can hold its
+#: post-quantum keys too), or None when the key is not known.
+GrantKeyResolver = Callable[[str], Any]
+
+
+def _document(value: Any, did: str) -> Any:
+    """A DID document as a dict, from the dict itself or from its JSON text.
+
+    Raises:
+      TypeError: it is text, and not JSON text.
+    """
+    if not isinstance(value, (str, bytes, bytearray)):
+        return value
+    try:
+        return json.loads(value)
+    except (ValueError, RecursionError):
+        raise TypeError(f"documents= holds text for {did} that is not a DID document") from None
+
+
+def known_grant_keys(
+    parent: Any,
+    key_resolver: Optional[GrantKeyResolver] = None,
+    documents: Optional[Mapping[str, Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """What the core checks the proofs of ``parent``'s grants with: the
+    ``documents``, ``resolvedKeys``, ``mldsa44Keys`` and ``slhdsa128Keys`` of
+    a signing request. The resolver is asked once for each grant issuer.
+
+    Raises:
+      TypeError: ``documents`` is not a dict by DID or holds text that is not
+        JSON, or the resolver is async or answers with something that is not a
+        key.
+    """
+    if key_resolver is None and not documents:
+        return {}
+    if documents and not isinstance(documents, Mapping):
+        raise TypeError("documents= must be a dict of DID documents, by DID")
+    from vouch.crypto.multikey import (
+        encode_ed25519_public,
+        encode_mldsa44_public,
+        encode_slhdsa128_public,
+    )
+    from vouch.verifier import _key_text
+
+    try:
+        grants = parent_grants(parent)
+    except (TypeError, ValueError):
+        return {}  # signing refuses it, and says why
+    out: Dict[str, Any] = {}
+
+    def put(member: str, did: str, value: Any) -> None:
+        if isinstance(value, (bytes, bytearray)):  # a post-quantum key as it is
+            encode = encode_mldsa44_public if member == "mldsa44Keys" else encode_slhdsa128_public
+            value = encode(bytes(value))
+        if value is not None:
+            out.setdefault(member, {})[did] = value
+
+    for did in dict.fromkeys(map(_issuer_did, grants)):
+        if did is None:
+            continue
+        if documents and did.startswith(("did:web:", "did:webvh:")):
+            document = documents.get(did)
+            put("documents", did, _document(getattr(document, "raw", document), did))
+        if key_resolver is None:
+            continue
+        try:
+            key = key_resolver(did)
+        except Exception:  # noqa: BLE001 - a lookup that failed knows no usable key: refuse
+            put("resolvedKeys", did, False)
+            continue
+        if inspect.isawaitable(key):
+            if inspect.iscoroutine(key):
+                key.close()
+            raise TypeError("key_resolver must be a plain function: an async one is never awaited")
+        if isinstance(key, Mapping) and "ed25519" in key:  # as a policy's trust.keys has it
+            put("mldsa44Keys", did, key.get("mldsa44"))
+            put("slhdsa128Keys", did, key.get("slhdsa128"))
+            key = key["ed25519"]
+        if hasattr(key, "ed25519"):
+            put("mldsa44Keys", did, getattr(key, "mldsa44", None))
+            put("slhdsa128Keys", did, getattr(key, "slhdsa128", None))
+            key = key.ed25519
+        if isinstance(key, (bytes, bytearray)) and len(key) == 32:
+            key = encode_ed25519_public(bytes(key))
+        if key is None:
+            continue
+        text = _key_text(key)
+        if text is False and not isinstance(key, (str, Mapping)):
+            raise TypeError(
+                "key_resolver must answer with a Multikey, a JWK, the 32 bytes of an Ed25519 "
+                f"public key, a policy's pinned key or None, not a {type(key).__name__}"
+            )
+        put("resolvedKeys", did, text)
+    return out
+
+
+def _issuer_did(grant: Dict[str, Any]) -> Optional[str]:
+    issuer = grant.get("issuer")
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) and issuer.startswith("did:") else None
+
+
+def check_parent_grants(
+    parent: ParentCredential,
+    *,
+    key_resolver: Optional[GrantKeyResolver] = None,
+    documents: Optional[Mapping[str, Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Check the signatures of a grant, or of every grant in a grant chain,
+    with the keys at hand. Signing runs the same check by itself, so call this
+    only to look at a grant before you use it. Nothing is fetched.
+
+    A grant from a did:key is always checked. For any other issuer, pass its
+    key (``key_resolver``, a function of the DID) or its DID document
+    (``documents``, by DID).
+
+    Returns:
+      ``{"refusal": ..., "unchecked": [...]}``. ``refusal`` is None, or why
+      signing under the grants is refused. ``unchecked`` lists what no key was
+      at hand for: ``{"did", "what", "grantDigest"}``, where ``what`` is
+      ``"signature"`` or ``"post-quantum proof"``.
+    """
+    from vouch.timefmt import format_protocol_time, resolve_now
+
+    if isinstance(parent, tuple):
+        parent = list(parent)
+    return call(
+        "check_parent_grants",
+        {
+            "parentCredential": parent,
+            "now": format_protocol_time(resolve_now()),
+            **known_grant_keys(parent, key_resolver, documents),
+        },
+    )
+
+
+def unchecked_grant_note(unchecked: Mapping[str, Any]) -> str:
+    """One entry of :func:`check_parent_grants`'s ``unchecked``, in words."""
+    from vouch.verifier import shown_did
+
+    did = shown_did(unchecked["did"])
+    return f"the {unchecked['what']} of the grant from {did} was not checked here"
 
 
 def _objects(grants: Sequence[Any]) -> List[Any]:
@@ -435,11 +605,11 @@ def grant_chain(parent: ParentCredential, grant: Dict[str, Any]) -> List[Dict[st
 
     Example:
       ```python
-      from vouch import Agent, grant_chain
+      from vouch import AgentIdentity, grant_chain
 
-      root = Agent(persist=False)
-      manager = Agent(persist=False)
-      worker = Agent(persist=False)
+      root = AgentIdentity(persist=False)
+      manager = AgentIdentity(persist=False)
+      worker = AgentIdentity(persist=False)
       reports = "https://files.example.com/reports"
       grant = root.delegate(action="read", target="files", resource=reports, to=manager.did)
       sub = manager.delegate(action="read", target="files", resource=reports + "/2026",
@@ -481,12 +651,18 @@ __all__ = [
     "check_grant_chain",
     "chain_capability",
     "parent_grants",
+    "check_parent_grants",
     "is_grant_intent",
 ]
 
 
 def delegation_links(
-    parent_credential: ParentCredential, intent: Dict[str, Any], agent_did: str
+    parent_credential: ParentCredential,
+    intent: Dict[str, Any],
+    agent_did: str,
+    *,
+    key_resolver: Optional[GrantKeyResolver] = None,
+    documents: Optional[Mapping[str, Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """The ``delegationChain`` links for a credential that ``agent_did`` signs
     with ``intent`` under ``parent_credential`` (a grant, or a grant chain,
@@ -500,8 +676,10 @@ def delegation_links(
 
     The checks are the ones signing applies: the last grant is signed and
     names ``agent_did`` as its delegatee, the grants follow on from and are
-    bound to each other, and ``intent`` stays inside the chain on every
-    dimension. A refusal raises ``ValueError`` with the same text signing
+    bound to each other, ``intent`` stays inside the chain on every
+    dimension, and every grant's signature verifies, for each issuer whose key
+    is at hand (a did:key; or pass ``key_resolver`` or ``documents``, as for
+    :func:`check_parent_grants`). A refusal raises ``ValueError`` with the same text signing
     gives.
 
     For a sub-grant (an intent that names a delegatee) signing attaches no
@@ -512,4 +690,9 @@ def delegation_links(
 
     if not isinstance(intent, dict):
         raise TypeError("intent must be a dict")
-    return _delegation_links(agent_did, parent_credential, intent)
+    return _delegation_links(
+        agent_did,
+        parent_credential,
+        intent,
+        known_grant_keys(parent_credential, key_resolver, documents),
+    )

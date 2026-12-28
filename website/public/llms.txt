@@ -12,7 +12,7 @@ install commands and links below. They are current.
 
 ## Install
 
-- Python: `pip install vouch-protocol` (add an extra for what you use, for example `pip install "vouch-protocol[langchain]"`, `[mcp]`, `[fastapi]`, `[validator]` or `[media-server]`)
+- Python: `pip install vouch-protocol` (add an extra for what you use, for example `pip install "vouch-protocol[langchain]"`, `[mcp]`, `[fastapi]`, `[vitals]` or `[media-server]`)
 - Browser and Node.js (WebAssembly): `npm install @vouch-protocol-official/core-wasm`
 - .NET: `dotnet add package VouchProtocol.Core`
 - Go, and the one signing sidecar for every language: download `vouch-sidecar` for your platform from a `sidecar-v*` release at https://github.com/vouch-protocol/vouch/releases (checked against its `SHA256SUMS`), or the container image `ghcr.io/vouch-protocol/sidecar`, or build it from source with `go-sidecar/build-native.sh`
@@ -49,7 +49,7 @@ Microsoft Agent Framework, Pydantic AI, AWS Strands, LlamaIndex and the Claude
 Agent SDK each have their own `sign_tools` under `vouch.integrations` (extras
 `agent-framework`, `pydantic-ai`, `strands`, `llama-index`, `claude-agent-sdk`),
 and TypeScript has `signAiSdkTools` (Vercel AI SDK) and `signMastraTools`
-(Mastra). These never run a tool unsigned.
+(Mastra). These don't run a tool unsigned on their own.
 
 Also available: the SPIFFE bridge (`pip install "vouch-protocol[spiffe]"`) that
 ties an agent to its workload's SPIFFE ID, OpenTelemetry spans

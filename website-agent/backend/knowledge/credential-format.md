@@ -56,8 +56,8 @@ A Vouch Protocol credential is a Verifiable Credential 2.0 JSON document with a 
 |---|---|---|
 | `@context` | VC 2.0 | First URI MUST be the VC 2.0 context. The Vouch Protocol context follows. |
 | `id` | Vouch | UUID URN, new for each credential. |
-| `type` | VC 2.0 + Vouch | `VerifiableCredential` first, then `VouchCredential` or `SessionVoucher`. |
-| `issuer` | Vouch | The agent's DID (or a list of validator DIDs for SessionVoucher). |
+| `type` | VC 2.0 + Vouch | `VerifiableCredential` first, then `VouchCredential` or `LivePass`. |
+| `issuer` | Vouch | The agent's DID (or a list of vitals service DIDs for LivePass). |
 | `validFrom` / `validUntil` | VC 2.0 | ISO 8601 UTC. Default validity 300 seconds. |
 | `credentialSubject.id` | VC 2.0 | The agent's DID (same as `issuer` when the agent states its own intent). |
 | `credentialSubject.vouchVersion` | Vouch | Protocol version, "1.0" today. A verifier refuses a credential without it, or with a version it doesn't support. |
@@ -76,7 +76,7 @@ A guard (the check on the receiving side) accepts a credential whose lifetime is
 
 A guard ties the credential to the exact call it protects. The action, the target and the resource are always compared exactly. Each credential it accepts is remembered and works once.
 
-Over HTTP, the credential travels in the `Vouch-Credential` header, and a session voucher in `Vouch-Session-Voucher`.
+Over HTTP, the credential travels in the `Vouch-Credential` header, and a live pass in `Vouch-Live-Pass`.
 
 ## The `intent` field
 
@@ -95,6 +95,8 @@ Required. It ties the credential to one action on one resource:
 - `resource`: a non-empty string naming what is acted on: a URL, or a relative name such as `reports/q3.txt`
 
 The signer refuses an intent that's missing any of the three ("intent.target is REQUIRED ...").
+
+The verifier refuses a credential that leaves out anything the specification marks as required: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` (a grant may leave the target out) and `proof.created`. Every signer Vouch Protocol ships writes them all.
 
 The verifier refuses a credential whose `resource` is missing or empty ("intent.resource is missing or is not a non-empty string"). With `expected_resource=` it also checks that the resource is the one you expect.
 
@@ -150,18 +152,20 @@ This is the `eddsa-jcs-2022` algorithm, step by step:
 
 Verifiers also accept the earlier signing input (one SHA-256 over the credential with the unsigned proof attached). So credentials issued before this change keep verifying.
 
+Write a whole number past 64 bits, such as an amount in wei, as text: `"100000000000000000001"`. A signed document holds whole numbers from -9223372036854775808 to 18446744073709551615. Signing and verifying refuse any other whole number, in every language, because JSON keeps only a rounded copy of it. A tool call whose arguments hold one is refused the same way.
+
 Under the post-quantum profile, the same document is signed a second time with ML-DSA-44, under its own proof configuration. That proof joins the `eddsa-jcs-2022` proof in the `proof` array. Its `proofValue` is `u` plus the base64url-nopad signature.
 
-## SessionVoucher type
+## LivePass type
 
-A SessionVoucher is a credential a validator (or a quorum of validators) gives an agent for an ongoing session. You can tell it by `type: ["VerifiableCredential", "SessionVoucher"]`.
+A LivePass is a credential a vitals service (or a quorum of vitals services) gives an agent for an ongoing session. You can tell it by `type: ["VerifiableCredential", "LivePass"]`.
 
 It carries the settings for how trust fades over time:
 
 ```json
 {
-    "type": ["VerifiableCredential", "SessionVoucher"],
-    "issuer": ["did:web:validator.example.com"],
+    "type": ["VerifiableCredential", "LivePass"],
+    "issuer": ["did:web:vitals.example.com"],
     "credentialSubject": {
         "id": "did:web:agent.example.com",
         "decayLambda": 0.01,
@@ -264,4 +268,4 @@ A: Organizations that own a domain get `did:web` for free. `did:key` is for shor
 A: The first is the standard VC 2.0 context. The second is Vouch Protocol's extension, which defines the shape of the `intent` field.
 
 **Q: Why is `validUntil` so short (5 minutes)?**
-A: A short validity window limits the damage if a credential leaks. For long-running agents, use the Heartbeat Protocol with renewing SessionVouchers.
+A: A short validity window limits the damage if a credential leaks. For long-running agents, use the Heartbeat Protocol with renewing LivePasses.

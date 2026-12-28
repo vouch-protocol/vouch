@@ -18,6 +18,11 @@ grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's answer and the run goes on. Pass
 ``on_refused="raise"`` to raise :class:`SigningRefusedError` instead.
 
+A function you signed yourself with ``@signed``, passed with no settings of
+its own, is left as it is: it signs, or refuses, each call itself, and the
+framework reports its refusal as a tool error ("Error: Function failed.",
+with the reason only under ``include_detailed_errors``).
+
 Example::
 
     from agent_framework import Agent, tool
@@ -187,7 +192,7 @@ def signing_middleware(
 
     async def vouch_signing(context: Any, call_next: Callable[[], Any]) -> None:
         try:
-            signing.sign(context.function.name, _plain_arguments(context.arguments))
+            await signing.asign(context.function.name, _plain_arguments(context.arguments))
         except SigningRefusedError as e:
             # The function does not run: its result is the refusal.
             context.result = signing.refused(e)

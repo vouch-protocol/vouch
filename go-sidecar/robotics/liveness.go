@@ -20,6 +20,7 @@ package robotics
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -42,71 +43,131 @@ func (e *MotionError) Error() string { return e.Msg }
 // MotionCollector accumulates per-interval motion telemetry. When given the
 // robot's physical scope, each recorded sample is checked against it and
 // breaches are counted. When the scope is nil, the digest still reports observed
-// maxima but reports withinEnvelope true with a zero breach count.
+// maxima with a zero breach count and scopeChecked false. A scope the check
+// cannot read in full also gives scopeChecked false (and every sample counts
+// as a breach). Only a digest with scopeChecked true and at least one sample
+// counts as monitoring evidence in a conformance check.
 //
 // The zero value is not usable; build one with NewMotionCollector.
 type MotionCollector struct {
-	scope   map[string]any
-	mu      sync.Mutex
-	samples []any
+	scope        map[string]any
+	mu           sync.Mutex
+	samples      int
+	maxForce     float64
+	maxSpeed     float64
+	maxSpeedNear float64
+	zoneBreaches int
+	breaches     int
+	notChecked   bool
 }
 
 // NewMotionCollector builds a MotionCollector. A nil scope disables conformance
-// counting; the digest then reports withinEnvelope true with no breaches.
+// counting; the digest then reports no breaches and scopeChecked false.
 func NewMotionCollector(scope map[string]any) *MotionCollector {
 	return &MotionCollector{scope: scope}
 }
 
 // MotionRecord is one observed motion sample. Pointer numerics distinguish "not
 // specified" from a meaningful zero, matching capability.PhysicalAction.
+//
+// NearHumans and NoHumansNear work as in PhysicalAction: with neither set the
+// sample does not say, and it is checked as if a person were near.
 type MotionRecord struct {
-	ForceN     *float64
-	SpeedMps   *float64
-	NearHumans bool
-	Zone       string // "" = not specified
-	TimeHm     string // "HH:MM" local; "" = not specified
+	ForceN       *float64
+	SpeedMps     *float64
+	NearHumans   bool
+	Zone         string // "" = not specified
+	TimeHm       string // "HH:MM" local; "" = not specified
+	NoHumansNear bool
 }
 
-// Record records a single observed motion sample. The core checks it now and
-// counts it into the digest.
+// coreDigest is the core's digest of samples against the collector's scope.
+// A scope that cannot be sent (one with no JSON form, such as a NaN cap) can
+// never be read in full: every sample then counts as a breach and the digest
+// says it was not checked.
+func (c *MotionCollector) coreDigest(samples []any) (map[string]any, error) {
+	d, err := rcallObject("motion_digest", map[string]any{"params": map[string]any{
+		"scope": jsonOrEmpty(c.scope), "samples": samples,
+	}})
+	if err != nil && c.scope != nil {
+		return rcallObject("motion_digest", map[string]any{"params": map[string]any{
+			"scope": "unreadable", "samples": samples,
+		}})
+	}
+	return d, err
+}
+
+// digestNumber reads a number from a core digest.
+func digestNumber(d map[string]any, key string) float64 {
+	n, _ := FiniteNumber(d[key])
+	return n
+}
+
+// digestCount reads a count from a core digest.
+func digestCount(d map[string]any, key string) int {
+	n, _ := d[key].(int)
+	return n
+}
+
+// Record records a single observed motion sample. The core judges it now
+// (its maxima, whether it is a breach, and whether the scope could be read)
+// and the collector adds it to the digest.
 func (c *MotionCollector) Record(r MotionRecord) error {
-	sample, bad := actionJSON(PhysicalAction(r))
+	sample, bad := actionJSON(PhysicalAction{ForceN: r.ForceN, SpeedMps: r.SpeedMps, NearHumans: r.NearHumans, Zone: r.Zone, TimeHm: r.TimeHm, NoHumansNear: r.NoHumansNear})
 	if len(bad) > 0 {
 		if strings.Contains(bad[0], "force_n") {
 			return &MotionError{"force_n must be a finite non-negative number"}
 		}
 		return &MotionError{"speed_mps must be a finite non-negative number"}
 	}
-	if _, err := rcall("motion_digest", map[string]any{"params": map[string]any{"samples": []any{sample}}}); err != nil {
+	one, err := c.coreDigest([]any{sample})
+	if err != nil {
 		return &MotionError{err.Error()}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.samples = append(c.samples, sample)
+	c.samples++
+	c.maxForce = math.Max(c.maxForce, digestNumber(one, "maxForceN"))
+	c.maxSpeed = math.Max(c.maxSpeed, digestNumber(one, "maxSpeedMps"))
+	c.maxSpeedNear = math.Max(c.maxSpeedNear, digestNumber(one, "maxSpeedNearHumansMps"))
+	c.zoneBreaches += digestCount(one, "zoneBreaches")
+	c.breaches += digestCount(one, "breachCount")
+	if one["scopeChecked"] != true {
+		c.notChecked = true
+	}
 	return nil
 }
 
 // Digest returns the motionDigest object for embedding in a heartbeat
-// credential: sample count, observed maxima, zone breaches, breach count and
-// withinEnvelope, computed by the core over the recorded samples.
+// credential: sample count, observed maxima, zone breaches, breach count,
+// withinEnvelope and scopeChecked. It equals the core's digest of the
+// recorded samples: the core judged each sample as it was recorded. It is nil
+// only when the core cannot be reached.
 func (c *MotionCollector) Digest() map[string]any {
-	c.mu.Lock()
-	samples := append([]any{}, c.samples...)
-	c.mu.Unlock()
-	d, err := rcallObject("motion_digest", map[string]any{"params": map[string]any{
-		"scope": jsonOrEmpty(c.scope), "samples": samples,
-	}})
-	if err != nil {
+	base, err := c.coreDigest([]any{})
+	if err != nil || base == nil {
 		return nil
 	}
-	return d
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return map[string]any{
+		"samples":               c.samples,
+		"maxForceN":             c.maxForce,
+		"maxSpeedMps":           c.maxSpeed,
+		"maxSpeedNearHumansMps": c.maxSpeedNear,
+		"zoneBreaches":          c.zoneBreaches,
+		"breachCount":           c.breaches,
+		"withinEnvelope":        c.breaches == 0,
+		"scopeChecked":          base["scopeChecked"] == true && !c.notChecked,
+	}
 }
 
 // Reset clears all state. Call after submitting a heartbeat to start fresh.
 func (c *MotionCollector) Reset() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.samples = nil
+	c.samples, c.maxForce, c.maxSpeed, c.maxSpeedNear = 0, 0, 0, 0
+	c.zoneBreaches, c.breaches, c.notChecked = 0, 0, false
 }
 
 // ValidateMotionDigest checks the structure of a motionDigest object. It does
@@ -189,7 +250,9 @@ type IsLiveOptions struct {
 //  1. Freshness: the heartbeat was issued within GraceIntervals cadence periods
 //     of Now. A robot that stopped sending heartbeats loses trust.
 //  2. Conformance: the heartbeat's motion digest is well-formed, has at least
-//     one sample, and reports withinEnvelope true.
+//     one sample, and reports both withinEnvelope true and scopeChecked true.
+//     A digest built with no scope, or one that leaves scopeChecked out, is
+//     not live.
 //
 // Malformed input returns false.
 func IsLive(cred map[string]any, opts IsLiveOptions) (bool, error) {

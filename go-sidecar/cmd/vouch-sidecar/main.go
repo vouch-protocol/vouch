@@ -29,7 +29,8 @@
 //	vouch-sidecar --key keyring:did:key:z6Mk...
 //
 // The policy file is required: --policy, else VOUCH_POLICY, else
-// ./vouch-policy.json (`vouch policy init` writes one). Its rules say what
+// ./vouch-policy.json (`vouch policy init --signer --action ACTION` writes
+// one). Its rules say what
 // this sidecar signs; it refuses to start without rules for its own DID,
 // unless signing.allowAnyAction is set. Its signing section sets the validity
 // window (defaultValidity, maxValidity), the post-quantum proof set (hybrid)
@@ -37,7 +38,7 @@
 // (allowedOrigins) and the Host names it answers to (allowedHosts).
 //
 // The sidecar signs as the identity `vouch init` saved in the keystore
-// (~/.vouch/keys): the one for --did (or VOUCH_DID), or the only one there.
+// (~/.vouch/keys, or keys in $VOUCH_DIR): the one for --did (or VOUCH_DID), or the only one there.
 // VOUCH_KEY (or --key, which wins) names another key: a Multikey key file,
 // keyring:<did> for the key file saved for <did> in the operating system's
 // keyring (`vouch keys convert <file> --to-keyring` saves one), kms:aws:<key>
@@ -71,12 +72,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -85,7 +87,7 @@ import (
 // Credentials with Data Integrity proofs: one eddsa-jcs-2022 proof, or a
 // post-quantum proof set (eddsa-jcs-2022 with mldsa44-jcs-2024 and, when the
 // identity holds that key, slhdsa128-jcs-2024).
-const Version = "0.7.0"
+const Version = "0.8.0"
 
 const (
 	didEnv          = "VOUCH_DID"
@@ -110,7 +112,7 @@ func main() {
 	sensitive := flag.Bool("s", false, "Sensitive mode. Not available in this release: the sidecar does not start with it")
 	flag.BoolVar(sensitive, "sensitive", false, "Sensitive mode. Not available in this release: the sidecar does not start with it")
 	policyPath := flag.String("policy", "", "The policy `file` (or VOUCH_POLICY, else ./vouch-policy.json; "+
-		"'vouch policy init' writes one). Required. Its rules say what this sidecar signs; its signing section sets "+
+		"'vouch policy init --signer --action ACTION' writes one). Required. Its rules say what this sidecar signs; its signing section sets "+
 		"the validity window, the post-quantum proof and consent; its network section the browser origins and host names")
 	flag.Parse()
 
@@ -160,13 +162,14 @@ func main() {
 		if err != nil {
 			fatal(fmt.Errorf("network.allowedOrigins needs %s or a home folder for the token file", tokenEnv))
 		}
-		if token, tokenFile, err = tokenFromFile(filepath.Join(home, ".vouch")); err != nil {
+		if token, tokenFile, err = tokenFromFile(paths.Join(home, ".vouch")); err != nil {
 			fatal(err)
 		}
 	}
 	if err := checkExposure(*host, token); err != nil {
 		fatal(err)
 	}
+	grant, grantSet := os.LookupEnv(grantEnv)
 	defaultSeconds, maxSeconds := settings.defaultSeconds, settings.maxSeconds
 
 	var id identity
@@ -218,6 +221,9 @@ func main() {
 	if err := settings.policy.CheckSigner(id.did); err != nil {
 		fatal(err)
 	}
+	if err := settings.policy.RevokedList().Check(); err != nil {
+		fatal(err)
+	}
 
 	level := slog.LevelInfo
 	if *verbose {
@@ -234,7 +240,9 @@ func main() {
 		}
 	}
 
+	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	handler := newHandler(s, serverConfig{
+		listen:              addr,
 		did:                 id.did,
 		sensitive:           *sensitive,
 		hybrid:              settings.hybrid,
@@ -250,9 +258,10 @@ func main() {
 		allowedOrigins:      settings.origins.set(),
 		consent:             &consentPolicy{mode: settings.consent, ask: osAsker{}},
 		policy:              settings.policy,
+		grant:               grant,
+		grantSet:            grantSet,
 	})
 
-	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	srv := newHTTPServer(addr, handler)
 
 	publicKey, _ := s.PublicKeyMultikey()
@@ -263,8 +272,18 @@ func main() {
 		"default_validity", policy.HumanDuration(int64(defaultSeconds)),
 		"max_validity", policy.HumanDuration(int64(maxSeconds)),
 	)
+	logger.Info("reading the policy " + settings.policy.Source + " (" + policyFoundBy(*policyPath, os.Getenv) + ")")
 	if tokenFile != "" {
 		logger.Info("browser callers use the token saved in " + tokenFile)
+	}
+	if grantSet {
+		// It is read again for each request; this tells the operator now what
+		// every request would be told.
+		if err := grantAtStart(grant, id.did, time.Now()); err != nil {
+			logger.Warn("every request is refused until this is fixed: "+err.Error(), "grant", shownSetting(grant))
+		} else {
+			logger.Info("signing under the grant "+grantEnv+" names", "grant", shownSetting(grant))
+		}
 	}
 	if id.source == keyEphemeral {
 		logger.Warn("dev mode: using a random key for this run only")
@@ -363,7 +382,14 @@ var errSensitiveUnavailable = errors.New("sensitive mode is not available in thi
 
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "vouch-sidecar:", err)
+	fmt.Fprintln(os.Stderr, startupHelpLine(err.Error()))
 	os.Exit(1)
+}
+
+// startupHelpLine is the line printed after a startup error: what to do next,
+// fixed text from the help table. The exit code stays 1.
+func startupHelpLine(message string) string {
+	return "What to do: " + help.ForMessage("vouch-sidecar: "+message, nil)
 }
 
 func envOr(name, fallback string) string {

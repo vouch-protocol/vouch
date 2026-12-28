@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class VouchTest {
 
     private static final String CRED =
-            "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+            "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
             + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
             + "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\","
             + "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\","
@@ -253,12 +253,13 @@ class VouchTest {
     }
 
     private static final String CHAINED =
-            "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+            "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
             + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
             + "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\","
             + "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\","
             + "\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/y\"},"
-            + "\"delegationChain\":[{\"issuer\":\"did:web:root\",\"subject\":\"did:web:a\"}]}}";
+            + "\"delegationChain\":[{\"issuer\":\"did:web:root\",\"subject\":\"did:web:a\","
+            + "\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/y\"},\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\"}]}}";
 
     @Test
     void verifyWithRootsNamesTheChainsStartingPoint() {
@@ -328,6 +329,43 @@ class VouchTest {
         assertEquals(32, java.util.Base64.getDecoder().decode(field(fresh, "publicKey")).length);
         assertEquals(64, java.util.Base64.getDecoder().decode(field(fresh, "secretKey")).length);
         assertTrue(field(fresh, "publicKeyMultibase").startsWith("u"));
+    }
+
+    /**
+     * Who a proof speaks for (test-vectors/proof-set/issuer.json). Every
+     * signature in the file is a real one. A proof set verifies only when
+     * every proof in it names a key of the credential's issuer; the one-proof
+     * check answers for the signature and the key it is given.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aProofSetSpeaksForTheIssuerItNames() throws Exception {
+        Map<String, Object> slh = Json.parseObject(Files.readString(Path.of("../../test-vectors/slhdsa128-jcs-2024/vector.json")));
+        String hybrid = Files.readString(Path.of("../../test-vectors/hybrid-eddsa-mldsa44/vector.json"));
+        Map<String, Object> vec = Json.parseObject(Files.readString(Path.of("../../test-vectors/proof-set/issuer.json")));
+        String ed = field(extractObject(hybrid, hybrid.indexOf("\"ed25519\"")), "public_key_b64");
+        String ml = field(extractObject(hybrid, hybrid.indexOf("\"mldsa44\"")), "public_key_b64");
+        String slhKey = (String) ((Map<String, Object>) slh.get("keys")).get("publicKey_b64");
+
+        List<Object> cases = (List<Object>) vec.get("cases");
+        assertTrue(cases.size() >= 40);
+        for (Object item : cases) {
+            Map<String, Object> c = (Map<String, Object>) item;
+            String name = (String) c.get("name");
+            String credential = Json.write(c.get("credential"));
+            List<Object> keys = (List<Object>) c.get("keys");
+            boolean got = Vouch.verifyProofSet(credential, ed,
+                    keys.contains("mldsa44-jcs-2024") ? ml : null,
+                    keys.contains("slhdsa128-jcs-2024") ? slhKey : null);
+            assertEquals(c.get("valid"), got, name);
+            assertEquals(c.get("dual"), Vouch.verifyDual(credential, ed, ml), name + " (dual)");
+        }
+        List<Object> single = (List<Object>) vec.get("singleCases");
+        assertTrue(single.size() >= 6);
+        for (Object item : single) {
+            Map<String, Object> c = (Map<String, Object>) item;
+            assertEquals(c.get("valid"), Vouch.verifyProof(Json.write(c.get("credential")), ed), (String) c.get("name"));
+        }
     }
 
     @Test
@@ -489,18 +527,21 @@ class VouchTest {
         String log = Files.readString(Path.of("../../test-vectors/did-webvh/example.jsonl"));
         String leaf = Vouch.generateEd25519();
         String leafDid = field(leaf, "did_key");
-        String grant = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+        String grant = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
                 + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"" + EXAMPLE_DID + "\","
                 + "\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
                 + "\"credentialSubject\":{\"id\":\"" + EXAMPLE_DID + "\",\"vouchVersion\":\"1.0\",\"intent\":{"
                 + "\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/a\",\"delegatee\":\"" + leafDid + "\"}}}",
                 SEED_100, EXAMPLE_DID + "#key-1", "2026-04-26T09:00:00Z");
-        String cred = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+        String cred = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
                 + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"" + leafDid + "\","
                 + "\"validFrom\":\"2026-04-26T10:00:00Z\",\"validUntil\":\"2026-04-26T10:05:00Z\","
                 + "\"credentialSubject\":{\"id\":\"" + leafDid + "\",\"vouchVersion\":\"1.0\",\"intent\":{"
                 + "\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/a/b\"},"
                 + "\"delegationChain\":[{\"issuer\":\"" + EXAMPLE_DID + "\",\"subject\":\"" + leafDid + "\","
+                + "\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/a\"},"
+                + "\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
+                + "\"parentProofValue\":\"" + field(grant, "proofValue").substring(0, 64) + "\","
                 + "\"parentCredential\":" + grant + "}]}}",
                 field(leaf, "seed_b64"), leafDid + "#" + leafDid.substring("did:key:".length()), "2026-04-26T10:00:00Z");
         String base = "{\"credential\":" + cred + ",\"publicKey\":\"" + field(leaf, "public_b64")

@@ -40,11 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-    Ed25519PublicKey,
-)
-from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch.crypto import jcs
 from vouch import timefmt
@@ -105,6 +101,19 @@ def route_fingerprint(did: str) -> str:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _end_after(seconds: int) -> datetime:
+    """Now plus ``seconds``, rounded up to a whole second.
+
+    Protocol times keep whole seconds. Rounding down would let a record end
+    sooner than asked: one for 1 second, made at 12:00:00.98, would end 20 ms
+    later.
+    """
+    end = _now() + timedelta(seconds=seconds)
+    if end.microsecond:
+        end = end.replace(microsecond=0) + timedelta(seconds=1)
+    return end
 
 
 def route_record_size_problem(record: "RouteRecord") -> Optional[str]:
@@ -242,8 +251,12 @@ class RouteRecord:
         """
         True when the signature is valid, the DID owns the signing key, and the
         record has not expired. Only ``did:key`` is supported here, since the key
-        is in the identifier and needs no network lookup.
+        is in the identifier and needs no network lookup. The signature is
+        checked in the Rust core with the strict Ed25519 rules, so every SDK
+        gives the same answer.
         """
+        from vouch.crypto._proofcore import b64, proof_rules
+
         if self.signature is None or not self.signature.startswith("z"):
             return False
         if not is_did_key(self.did):
@@ -263,11 +276,14 @@ class RouteRecord:
             return False
         try:
             sig = _b58decode(self.signature[1:])
-            Ed25519PublicKey.from_public_bytes(raw_pub).verify(
-                sig, jcs.canonicalize(self._unsigned())
+            answer = proof_rules(
+                "ed25519Verify",
+                publicKey=b64(raw_pub),
+                message=b64(jcs.canonicalize(self._unsigned())),
+                signature=b64(sig),
             )
-            return True
-        except (InvalidSignature, ValueError):
+            return answer["valid"] is True
+        except ValueError:
             return False
 
 
@@ -290,7 +306,7 @@ def build_route_record(
         did=did,
         endpoint=endpoint,
         facet=facet,
-        expires=_format_iso8601(_now() + timedelta(seconds=ttl_seconds)),
+        expires=_format_iso8601(_end_after(ttl_seconds)),
         nonce=os.urandom(12).hex(),
         seq=_next_seq(),
     )

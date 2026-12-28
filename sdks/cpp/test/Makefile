@@ -9,11 +9,104 @@ test_agent: test_agent.cpp ../include/vouch.hpp
 test_robotics: test_robotics.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_robotics.cpp -o test_robotics $(LDFLAGS)
 
-run: test_agent test_robotics
+test_help: test_help.cpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_help.cpp -o test_help $(LDFLAGS)
+
+# The guard, with every warning an error, and then with the checks for memory
+# faults and for races.
+GUARD_DEPS = test_guard.cpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
+GUARD = $(CXX) $(CXXFLAGS) -Werror test_guard.cpp
+# The check for races wants fixed addresses, which newer Linux kernels do not
+# give by themselves.
+FIXED ?= $(if $(shell command -v setarch),setarch -R)
+
+test_guard: $(GUARD_DEPS)
+	$(GUARD) -o $@ $(LDFLAGS) -ldl -pthread
+
+test_guard_memory: $(GUARD_DEPS)
+	$(GUARD) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ $(LDFLAGS) -ldl -pthread
+
+test_guard_threads: $(GUARD_DEPS)
+	$(GUARD) -O1 -g -fsanitize=thread -o $@ $(LDFLAGS) -ldl -pthread
+
+guard: test_guard test_guard_memory test_guard_threads test_media
+	LD_LIBRARY_PATH=../lib ./test_guard
+	LD_LIBRARY_PATH=../lib ./test_guard_memory
+	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads test_media
+
+test_trust: test_trust.cpp ../include/vouch_trust.hpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_trust.cpp -o test_trust $(LDFLAGS)
+
+test_names: test_names.cpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_names.cpp -o test_names $(LDFLAGS)
+
+test_agent_verify: test_agent_verify.cpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) -pthread test_agent_verify.cpp -o test_agent_verify $(LDFLAGS)
+
+# Guard::revoke and the script functions, against the real core.
+test_revoke: test_revoke.cpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_revoke.cpp -o test_revoke $(LDFLAGS)
+
+# The guard's audit trail, against the real core.
+test_guard_audit: test_guard_audit.cpp ../include/vouch_guard.hpp ../include/vouch_audit.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_guard_audit.cpp -o test_guard_audit $(LDFLAGS)
+
+test_robotics_names: test_robotics_names.cpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_robotics_names.cpp -o test_robotics_names $(LDFLAGS)
+
+test_audit: test_audit.cpp ../include/vouch_audit.hpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) -Werror test_audit.cpp -o test_audit $(LDFLAGS)
+
+# Replica identities, live authority co-signs and making a did:webvh log,
+# with every warning an error, and then with the checks for memory faults.
+REPLICA_DEPS = test_replica_cosign_webvh.cpp ../include/vouch.hpp ../include/vouch_live_cosign.hpp \
+	../include/vouch_did_webvh.hpp ../include/vouch_trust.hpp ../include/vouch_core.h
+
+test_replica_cosign_webvh: $(REPLICA_DEPS)
+	$(CXX) $(CXXFLAGS) -Werror test_replica_cosign_webvh.cpp -o $@ $(LDFLAGS)
+
+test_replica_cosign_webvh_memory: $(REPLICA_DEPS)
+	$(CXX) $(CXXFLAGS) -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+	  test_replica_cosign_webvh.cpp -o $@ $(LDFLAGS)
+
+replica_cosign_webvh_memory: test_replica_cosign_webvh_memory
+	LD_LIBRARY_PATH=../lib ./test_replica_cosign_webvh_memory
+
+test_fetch: test_fetch.cpp ../include/vouch_fetch.hpp ../include/vouch_sidecar.hpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_fetch.cpp -o test_fetch $(LDFLAGS)
+
+test_media: test_media.cpp ../include/vouch_media.hpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_media.cpp -o test_media $(LDFLAGS)
+
+test_calls: test_calls.cpp ../include/vouch_call.hpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_calls.cpp -o test_calls $(LDFLAGS)
+
+test_grant_star: test_grant_star.cpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_grant_star.cpp -o test_grant_star $(LDFLAGS)
+
+run: test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit
+	LD_LIBRARY_PATH=../lib ./test_grant_star
+	LD_LIBRARY_PATH=../lib ./test_calls
+	LD_LIBRARY_PATH=../lib ./test_fetch
+	LD_LIBRARY_PATH=../lib ./test_audit
+	LD_LIBRARY_PATH=../lib ./test_trust
 	LD_LIBRARY_PATH=../lib ./test_agent
+	LD_LIBRARY_PATH=../lib ./test_identity
+	LD_LIBRARY_PATH=../lib ./test_help
+	LD_LIBRARY_PATH=../lib ./test_names
+	LD_LIBRARY_PATH=../lib ./test_agent_verify
 	LD_LIBRARY_PATH=../lib ./test_robotics
+	LD_LIBRARY_PATH=../lib ./test_guard
+	LD_LIBRARY_PATH=../lib ./test_robotics_names
+	LD_LIBRARY_PATH=../lib ./test_media
+	LD_LIBRARY_PATH=../lib ./test_revoke
+	LD_LIBRARY_PATH=../lib ./test_replica_cosign_webvh
+	LD_LIBRARY_PATH=../lib ./test_guard_audit
 
 clean:
-	rm -f test_agent test_robotics
+	rm -f test_grant_star test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit
 
-.PHONY: run clean
+.PHONY: run guard clean replica_cosign_webvh_memory
+
+test_identity: test_identity.cpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_identity.cpp -o test_identity $(LDFLAGS)

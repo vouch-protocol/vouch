@@ -71,7 +71,13 @@
                                 <a class="variable" href="#Policy.robotics">robotics</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Policy.audit">audit</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#Policy.source">source</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.file">file</a>
                         </li>
                         <li>
                                 <a class="function" href="#Policy.chain_required">chain_required</a>
@@ -81,6 +87,12 @@
                         </li>
                         <li>
                                 <a class="function" href="#Policy.to_dict">to_dict</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Policy.signer_rules">signer_rules</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Policy.rules_naming">rules_naming</a>
                         </li>
                         <li>
                                 <a class="function" href="#Policy.signer_may_sign">signer_may_sign</a>
@@ -166,6 +178,9 @@
                         <li>
                                 <a class="variable" href="#CredentialPolicy.max_bytes">max_bytes</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#CredentialPolicy.max_grant_lifetime">max_grant_lifetime</a>
+                        </li>
                 </ul>
 
             </li>
@@ -183,6 +198,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#ChecksPolicy.require_resource">require_resource</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ChecksPolicy.revoked_list">revoked_list</a>
                         </li>
                 </ul>
 
@@ -308,7 +326,7 @@
                                 <a class="function" href="#HeartbeatPolicy.__init__">HeartbeatPolicy</a>
                         </li>
                         <li>
-                                <a class="variable" href="#HeartbeatPolicy.trusted_validators">trusted_validators</a>
+                                <a class="variable" href="#HeartbeatPolicy.trusted_vitals">trusted_vitals</a>
                         </li>
                         <li>
                                 <a class="variable" href="#HeartbeatPolicy.quorum">quorum</a>
@@ -317,7 +335,7 @@
                                 <a class="variable" href="#HeartbeatPolicy.client">client</a>
                         </li>
                         <li>
-                                <a class="variable" href="#HeartbeatPolicy.validator">validator</a>
+                                <a class="variable" href="#HeartbeatPolicy.vitals_service">vitals_service</a>
                         </li>
                 </ul>
 
@@ -329,7 +347,7 @@
                                 <a class="function" href="#HeartbeatClientPolicy.__init__">HeartbeatClientPolicy</a>
                         </li>
                         <li>
-                                <a class="variable" href="#HeartbeatClientPolicy.validator">validator</a>
+                                <a class="variable" href="#HeartbeatClientPolicy.vitals">vitals</a>
                         </li>
                         <li>
                                 <a class="variable" href="#HeartbeatClientPolicy.interval">interval</a>
@@ -338,49 +356,49 @@
 
             </li>
             <li>
-                    <a class="class" href="#ValidatorPolicy">ValidatorPolicy</a>
+                    <a class="class" href="#VitalsPolicy">VitalsPolicy</a>
                             <ul class="memberlist">
                         <li>
-                                <a class="function" href="#ValidatorPolicy.__init__">ValidatorPolicy</a>
+                                <a class="function" href="#VitalsPolicy.__init__">VitalsPolicy</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.agents">agents</a>
+                                <a class="variable" href="#VitalsPolicy.agents">agents</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.accept_any_did_key">accept_any_did_key</a>
+                                <a class="variable" href="#VitalsPolicy.accept_any_did_key">accept_any_did_key</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.interval">interval</a>
+                                <a class="variable" href="#VitalsPolicy.interval">interval</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.max_missed">max_missed</a>
+                                <a class="variable" href="#VitalsPolicy.max_missed">max_missed</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.voucher_validity">voucher_validity</a>
+                                <a class="variable" href="#VitalsPolicy.live_pass_validity">live_pass_validity</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.require_audience">require_audience</a>
+                                <a class="variable" href="#VitalsPolicy.require_audience">require_audience</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.quorum_members">quorum_members</a>
+                                <a class="variable" href="#VitalsPolicy.quorum_members">quorum_members</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.initial_trust">initial_trust</a>
+                                <a class="variable" href="#VitalsPolicy.initial_trust">initial_trust</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.decay_lambda">decay_lambda</a>
+                                <a class="variable" href="#VitalsPolicy.decay_lambda">decay_lambda</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.max_ttl">max_ttl</a>
+                                <a class="variable" href="#VitalsPolicy.max_ttl">max_ttl</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.scope">scope</a>
+                                <a class="variable" href="#VitalsPolicy.scope">scope</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.max_request_age">max_request_age</a>
+                                <a class="variable" href="#VitalsPolicy.max_request_age">max_request_age</a>
                         </li>
                         <li>
-                                <a class="variable" href="#ValidatorPolicy.require_action_leaf_hashes">require_action_leaf_hashes</a>
+                                <a class="variable" href="#VitalsPolicy.require_action_leaf_hashes">require_action_leaf_hashes</a>
                         </li>
                 </ul>
 
@@ -428,13 +446,52 @@
 
             </li>
             <li>
+                    <a class="class" href="#AuditPolicy">AuditPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AuditPolicy.__init__">AuditPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AuditPolicy.on">on</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AuditPolicy.file">file</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AuditPolicy.required">required</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AuditPolicy.written">written</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
                     <a class="function" href="#load_policy">load_policy</a>
+            </li>
+            <li>
+                    <a class="class" href="#Rules">Rules</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#Rules.__init__">Rules</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Rules.allow">allow</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Rules.to_dict">to_dict</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Rules.policy">policy</a>
+                        </li>
+                </ul>
+
             </li>
             <li>
                     <a class="function" href="#check_signer">check_signer</a>
             </li>
             <li>
-                    <a class="function" href="#check_validator">check_validator</a>
+                    <a class="function" href="#check_vitals">check_vitals</a>
             </li>
             <li>
                     <a class="function" href="#resolve_policy">resolve_policy</a>
@@ -453,6 +510,18 @@
             </li>
             <li>
                     <a class="variable" href="#DEFAULT_POLICY_FILES">DEFAULT_POLICY_FILES</a>
+            </li>
+            <li>
+                    <a class="function" href="#grant_too_long">grant_too_long</a>
+            </li>
+            <li>
+                    <a class="function" href="#revoke">revoke</a>
+            </li>
+            <li>
+                    <a class="function" href="#unrevoke">unrevoke</a>
+            </li>
+            <li>
+                    <a class="function" href="#revoked">revoked</a>
             </li>
     </ul>
 
@@ -536,7 +605,7 @@ typo never widens what is allowed. A Policy is immutable.</p>
                             <div id="Policy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">version</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trust</span><span class="p">:</span> <span class="n"><a href="#TrustPolicy">TrustPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n"><a href="#CredentialPolicy">CredentialPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">checks</span><span class="p">:</span> <span class="n"><a href="#ChecksPolicy">ChecksPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n"><a href="policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">freshness</span><span class="p">:</span> <span class="n"><a href="#FreshnessPolicy">FreshnessPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">network</span><span class="p">:</span> <span class="n"><a href="#NetworkPolicy">NetworkPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">heartbeat</span><span class="p">:</span> <span class="n"><a href="#HeartbeatPolicy">HeartbeatPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">signing</span><span class="p">:</span> <span class="n"><a href="#SigningPolicy">SigningPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">robotics</span><span class="p">:</span> <span class="n"><a href="#RoboticsPolicy">RoboticsPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'&lt;memory&gt;'</span></span>)</span>
+        <span class="name">Policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">version</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trust</span><span class="p">:</span> <span class="n"><a href="#TrustPolicy">TrustPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n"><a href="#CredentialPolicy">CredentialPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">checks</span><span class="p">:</span> <span class="n"><a href="#ChecksPolicy">ChecksPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n"><a href="policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">freshness</span><span class="p">:</span> <span class="n"><a href="#FreshnessPolicy">FreshnessPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">network</span><span class="p">:</span> <span class="n"><a href="#NetworkPolicy">NetworkPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">heartbeat</span><span class="p">:</span> <span class="n"><a href="#HeartbeatPolicy">HeartbeatPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">signing</span><span class="p">:</span> <span class="n"><a href="#SigningPolicy">SigningPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">robotics</span><span class="p">:</span> <span class="n"><a href="#RoboticsPolicy">RoboticsPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">audit</span><span class="p">:</span> <span class="n"><a href="#AuditPolicy">AuditPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'&lt;memory&gt;'</span>,</span><span class="param">	<span class="n">file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -668,6 +737,17 @@ typo never widens what is allowed. A Policy is immutable.</p>
     
 
                             </div>
+                            <div id="Policy.audit" class="classattr">
+                                <div class="attr variable">
+            <span class="name">audit</span><span class="annotation">: <a href="#AuditPolicy">AuditPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.audit"></a>
+    
+    
+
+                            </div>
                             <div id="Policy.source" class="classattr">
                                 <div class="attr variable">
             <span class="name">source</span><span class="annotation">: str</span>        =
@@ -676,6 +756,18 @@ typo never widens what is allowed. A Policy is immutable.</p>
         
     </div>
     <a class="headerlink" href="#Policy.source"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.file" class="classattr">
+                                <div class="attr variable">
+            <span class="name">file</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.file"></a>
     
     
 
@@ -750,6 +842,43 @@ echoed: a Redis URL shows as <code>"&lt;url&gt;"</code>.</p>
 
 
                             </div>
+                            <div id="Policy.signer_rules" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">signer_rules</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.signer_rules"></a>
+    
+            <div class="docstring"><p>The rules a signer with this DID is held to.</p>
+
+<p>A rule that names the DID always counts. A <code>"*"</code> rule is for the
+callers <code><a href="#Policy.trust">trust</a></code> accepts, so it counts for a signer that is one of
+them: its DID is an issuer, a pinned key or a root (or
+<code>trust.allowAnyIssuer</code> is set), or it signs under a grant that
+starts at a root (<code>root</code>: that root, once the grant's signatures
+are checked).</p>
+</div>
+
+
+                            </div>
+                            <div id="Policy.rules_naming" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">rules_naming</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n"><a href="policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.rules_naming"></a>
+    
+            <div class="docstring"><p>The rules that name <code>did</code>, without the <code>"*"</code> ones.</p>
+</div>
+
+
+                            </div>
                             <div id="Policy.signer_may_sign" class="classattr">
                                 <div class="attr function">
             
@@ -760,8 +889,9 @@ echoed: a Redis URL shows as <code>"&lt;url&gt;"</code>.</p>
     </div>
     <a class="headerlink" href="#Policy.signer_may_sign"></a>
     
-            <div class="docstring"><p>True when the rules name <code>did</code> (or have a <code>"*"</code> block), or
-<code>signing.allowAnyAction</code> is set.</p>
+            <div class="docstring"><p>True when a signer with this DID may sign something: the rules name
+it, a <code>"*"</code> rule counts for it or would under a grant (see
+<code><a href="#Policy.signer_rules">signer_rules()</a></code>), or <code>signing.allowAnyAction</code> is set.</p>
 </div>
 
 
@@ -792,12 +922,22 @@ of the older guards keeps working.</p>
     <span class="n"><a href="#Policy.from_dict">Policy.from_dict</a></span><span class="p">({</span><span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"credential"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"maxLifetime"</span><span class="p">:</span> <span class="mi">3600</span><span class="p">}})</span>
 <span class="k">except</span> <span class="n">PolicyError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>  <span class="c1"># &lt;memory&gt;: /credential/maxLifetime: must be a duration like "90s", "5m", "1h" or "30d"</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="o">.</span><span class="n">help</span><span class="p">)</span>  <span class="c1"># The policy file has a setting that is missing, ...</span>
 </code></pre>
   </div>
 </blockquote>
 </div>
 
 
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="exceptions.html#VouchError">vouch.exceptions.VouchError</a></dt>
+                                <dd id="PolicyError.help" class="variable"><a href="exceptions.html#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
                 </section>
                 <section id="TrustPolicy">
                     <div class="attr class">
@@ -816,8 +956,11 @@ of the older guards keeps working.</p>
 
 <ul>
 <li><strong>issuers:</strong>  DIDs whose credentials are accepted.</li>
-<li><strong>keys:</strong>  pinned keys by DID. A DID here is trusted and its DID document is
-never fetched.</li>
+<li><strong>keys:</strong>  pinned keys by DID. A DID here is trusted, and its Ed25519
+signature is checked with the pinned key. Its DID document is still
+read when lookups are on, so a post-quantum key listed there is asked
+for too. A Go guard reads it only when it is given a DID document
+fetcher.</li>
 <li><strong>roots:</strong>  the trusted starting points of delegation chains. A root may also
 sign a call itself.</li>
 <li><strong>accept_delegates:</strong>  accept an issuer that is not listed when its
@@ -1013,7 +1156,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="CredentialPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span></span>)</span>
+        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span>,</span><span class="param">	<span class="n">max_grant_lifetime</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1094,6 +1237,18 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
     
 
                             </div>
+                            <div id="CredentialPolicy.max_grant_lifetime" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_grant_lifetime</span><span class="annotation">: Optional[float]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.max_grant_lifetime"></a>
+    
+    
+
+                            </div>
                 </section>
                 <section id="ChecksPolicy">
                     <div class="attr class">
@@ -1113,7 +1268,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="ChecksPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">ChecksPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'auto'</span>,</span><span class="param">	<span class="n">require_resource</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+        <span class="name">ChecksPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'auto'</span>,</span><span class="param">	<span class="n">require_resource</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">revoked_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1154,6 +1309,18 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
         
     </div>
     <a class="headerlink" href="#ChecksPolicy.require_resource"></a>
+    
+    
+
+                            </div>
+                            <div id="ChecksPolicy.revoked_list" class="classattr">
+                                <div class="attr variable">
+            <span class="name">revoked_list</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ChecksPolicy.revoked_list"></a>
     
     
 
@@ -1600,7 +1767,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="HeartbeatPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_validators</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">quorum</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">client</span><span class="p">:</span> <span class="n"><a href="#HeartbeatClientPolicy">HeartbeatClientPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">validator</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#ValidatorPolicy">ValidatorPolicy</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">HeartbeatPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_vitals</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">quorum</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">client</span><span class="p">:</span> <span class="n"><a href="#HeartbeatClientPolicy">HeartbeatClientPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">vitals_service</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#VitalsPolicy">VitalsPolicy</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1609,14 +1776,14 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
     
 
                             </div>
-                            <div id="HeartbeatPolicy.trusted_validators" class="classattr">
+                            <div id="HeartbeatPolicy.trusted_vitals" class="classattr">
                                 <div class="attr variable">
-            <span class="name">trusted_validators</span><span class="annotation">: Tuple[str, ...]</span>        =
+            <span class="name">trusted_vitals</span><span class="annotation">: Tuple[str, ...]</span>        =
 <span class="default_value">()</span>
 
         
     </div>
-    <a class="headerlink" href="#HeartbeatPolicy.trusted_validators"></a>
+    <a class="headerlink" href="#HeartbeatPolicy.trusted_vitals"></a>
     
     
 
@@ -1644,14 +1811,14 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
     
 
                             </div>
-                            <div id="HeartbeatPolicy.validator" class="classattr">
+                            <div id="HeartbeatPolicy.vitals_service" class="classattr">
                                 <div class="attr variable">
-            <span class="name">validator</span><span class="annotation">: Optional[<a href="#ValidatorPolicy">ValidatorPolicy</a>]</span>        =
+            <span class="name">vitals_service</span><span class="annotation">: Optional[<a href="#VitalsPolicy">VitalsPolicy</a>]</span>        =
 <span class="default_value">None</span>
 
         
     </div>
-    <a class="headerlink" href="#HeartbeatPolicy.validator"></a>
+    <a class="headerlink" href="#HeartbeatPolicy.vitals_service"></a>
     
     
 
@@ -1675,7 +1842,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="HeartbeatClientPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatClientPolicy</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">validator</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="n">interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span></span>)</span>
+        <span class="name">HeartbeatClientPolicy</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">vitals</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="n">interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span></span>)</span>
 
         
     </div>
@@ -1684,14 +1851,14 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
     
 
                             </div>
-                            <div id="HeartbeatClientPolicy.validator" class="classattr">
+                            <div id="HeartbeatClientPolicy.vitals" class="classattr">
                                 <div class="attr variable">
-            <span class="name">validator</span><span class="annotation">: Optional[str]</span>        =
+            <span class="name">vitals</span><span class="annotation">: Optional[str]</span>        =
 <span class="default_value">None</span>
 
         
     </div>
-    <a class="headerlink" href="#HeartbeatClientPolicy.validator"></a>
+    <a class="headerlink" href="#HeartbeatClientPolicy.vitals"></a>
     
     
 
@@ -1709,185 +1876,185 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
 
                             </div>
                 </section>
-                <section id="ValidatorPolicy">
+                <section id="VitalsPolicy">
                     <div class="attr class">
                     <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
 
     <span class="def">class</span>
-    <span class="name">ValidatorPolicy</span>:
+    <span class="name">VitalsPolicy</span>:
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy"></a>
+    <a class="headerlink" href="#VitalsPolicy"></a>
     
-            <div class="docstring"><p>What <code>vouch validator</code> accepts and issues. Durations in seconds.</p>
+            <div class="docstring"><p>What <code>vouch vitals</code> accepts and issues. Durations in seconds.</p>
 </div>
 
 
-                            <div id="ValidatorPolicy.__init__" class="classattr">
+                            <div id="VitalsPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">ValidatorPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">agents</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">accept_any_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span>,</span><span class="param">	<span class="n">max_missed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">voucher_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span>,</span><span class="param">	<span class="n">require_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">quorum_members</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">initial_trust</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">decay_lambda</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.01</span>,</span><span class="param">	<span class="n">max_ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'agent_actions'</span><span class="p">,)</span>,</span><span class="param">	<span class="n">max_request_age</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span>,</span><span class="param">	<span class="n">require_action_leaf_hashes</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+        <span class="name">VitalsPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">agents</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">accept_any_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span>,</span><span class="param">	<span class="n">max_missed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">live_pass_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span>,</span><span class="param">	<span class="n">require_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">quorum_members</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">initial_trust</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">decay_lambda</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.01</span>,</span><span class="param">	<span class="n">max_ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'agent_actions'</span><span class="p">,)</span>,</span><span class="param">	<span class="n">max_request_age</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span>,</span><span class="param">	<span class="n">require_action_leaf_hashes</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.__init__"></a>
+    <a class="headerlink" href="#VitalsPolicy.__init__"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.agents" class="classattr">
+                            <div id="VitalsPolicy.agents" class="classattr">
                                 <div class="attr variable">
             <span class="name">agents</span><span class="annotation">: Tuple[str, ...]</span>        =
 <span class="default_value">()</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.agents"></a>
+    <a class="headerlink" href="#VitalsPolicy.agents"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.accept_any_did_key" class="classattr">
+                            <div id="VitalsPolicy.accept_any_did_key" class="classattr">
                                 <div class="attr variable">
             <span class="name">accept_any_did_key</span><span class="annotation">: bool</span>        =
 <span class="default_value">False</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.accept_any_did_key"></a>
+    <a class="headerlink" href="#VitalsPolicy.accept_any_did_key"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.interval" class="classattr">
+                            <div id="VitalsPolicy.interval" class="classattr">
                                 <div class="attr variable">
             <span class="name">interval</span><span class="annotation">: float</span>        =
 <span class="default_value">60.0</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.interval"></a>
+    <a class="headerlink" href="#VitalsPolicy.interval"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.max_missed" class="classattr">
+                            <div id="VitalsPolicy.max_missed" class="classattr">
                                 <div class="attr variable">
             <span class="name">max_missed</span><span class="annotation">: int</span>        =
 <span class="default_value">2</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.max_missed"></a>
+    <a class="headerlink" href="#VitalsPolicy.max_missed"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.voucher_validity" class="classattr">
+                            <div id="VitalsPolicy.live_pass_validity" class="classattr">
                                 <div class="attr variable">
-            <span class="name">voucher_validity</span><span class="annotation">: float</span>        =
+            <span class="name">live_pass_validity</span><span class="annotation">: float</span>        =
 <span class="default_value">120.0</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.voucher_validity"></a>
+    <a class="headerlink" href="#VitalsPolicy.live_pass_validity"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.require_audience" class="classattr">
+                            <div id="VitalsPolicy.require_audience" class="classattr">
                                 <div class="attr variable">
             <span class="name">require_audience</span><span class="annotation">: bool</span>        =
 <span class="default_value">True</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.require_audience"></a>
+    <a class="headerlink" href="#VitalsPolicy.require_audience"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.quorum_members" class="classattr">
+                            <div id="VitalsPolicy.quorum_members" class="classattr">
                                 <div class="attr variable">
             <span class="name">quorum_members</span><span class="annotation">: Tuple[str, ...]</span>        =
 <span class="default_value">()</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.quorum_members"></a>
+    <a class="headerlink" href="#VitalsPolicy.quorum_members"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.initial_trust" class="classattr">
+                            <div id="VitalsPolicy.initial_trust" class="classattr">
                                 <div class="attr variable">
             <span class="name">initial_trust</span><span class="annotation">: float</span>        =
 <span class="default_value">1.0</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.initial_trust"></a>
+    <a class="headerlink" href="#VitalsPolicy.initial_trust"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.decay_lambda" class="classattr">
+                            <div id="VitalsPolicy.decay_lambda" class="classattr">
                                 <div class="attr variable">
             <span class="name">decay_lambda</span><span class="annotation">: float</span>        =
 <span class="default_value">0.01</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.decay_lambda"></a>
+    <a class="headerlink" href="#VitalsPolicy.decay_lambda"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.max_ttl" class="classattr">
+                            <div id="VitalsPolicy.max_ttl" class="classattr">
                                 <div class="attr variable">
             <span class="name">max_ttl</span><span class="annotation">: float</span>        =
 <span class="default_value">3600.0</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.max_ttl"></a>
+    <a class="headerlink" href="#VitalsPolicy.max_ttl"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.scope" class="classattr">
+                            <div id="VitalsPolicy.scope" class="classattr">
                                 <div class="attr variable">
             <span class="name">scope</span><span class="annotation">: Tuple[str, ...]</span>        =
 <span class="default_value">(&#39;agent_actions&#39;,)</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.scope"></a>
+    <a class="headerlink" href="#VitalsPolicy.scope"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.max_request_age" class="classattr">
+                            <div id="VitalsPolicy.max_request_age" class="classattr">
                                 <div class="attr variable">
             <span class="name">max_request_age</span><span class="annotation">: float</span>        =
 <span class="default_value">120.0</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.max_request_age"></a>
+    <a class="headerlink" href="#VitalsPolicy.max_request_age"></a>
     
     
 
                             </div>
-                            <div id="ValidatorPolicy.require_action_leaf_hashes" class="classattr">
+                            <div id="VitalsPolicy.require_action_leaf_hashes" class="classattr">
                                 <div class="attr variable">
             <span class="name">require_action_leaf_hashes</span><span class="annotation">: bool</span>        =
 <span class="default_value">True</span>
 
         
     </div>
-    <a class="headerlink" href="#ValidatorPolicy.require_action_leaf_hashes"></a>
+    <a class="headerlink" href="#VitalsPolicy.require_action_leaf_hashes"></a>
     
     
 
@@ -2047,6 +2214,88 @@ in bytes and the most items in one list. Raise them for long logs, up to
 
                             </div>
                 </section>
+                <section id="AuditPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">AuditPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#AuditPolicy"></a>
+    
+            <div class="docstring"><p>Where a guard records each decision (<code>audit</code>, new in 4.5.0).</p>
+
+<p>Recording is on by default, in <code>vouch-audit.jsonl</code> next to the policy
+file. <code>"audit": false</code> turns it off, <code>{"file": ...}</code> names the file,
+and <code>{"required": true}</code> refuses a call whose entry could not be
+written. A required trail waits until each entry is saved to disk; any
+other hands it to the system, which saves it soon after.</p>
+</div>
+
+
+                            <div id="AuditPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">AuditPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">on</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">required</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">written</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuditPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="AuditPolicy.on" class="classattr">
+                                <div class="attr variable">
+            <span class="name">on</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuditPolicy.on"></a>
+    
+    
+
+                            </div>
+                            <div id="AuditPolicy.file" class="classattr">
+                                <div class="attr variable">
+            <span class="name">file</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuditPolicy.file"></a>
+    
+    
+
+                            </div>
+                            <div id="AuditPolicy.required" class="classattr">
+                                <div class="attr variable">
+            <span class="name">required</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuditPolicy.required"></a>
+    
+    
+
+                            </div>
+                            <div id="AuditPolicy.written" class="classattr">
+                                <div class="attr variable">
+            <span class="name">written</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuditPolicy.written"></a>
+    
+    
+
+                            </div>
+                </section>
                 <section id="load_policy">
                     <div class="attr function">
             
@@ -2103,6 +2352,172 @@ one <code><a href="#PolicyError">PolicyError</a></code>, one line each.</p>
 
 
                 </section>
+                <section id="Rules">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">Rules</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#Rules"></a>
+    
+            <div class="docstring"><p>Allow rules written in Python, checked exactly as <code>vouch-policy.json</code> is.</p>
+
+<p>Each <code><a href="#Rules.allow">allow()</a></code> adds one rule and gives back a new <code><a href="#Rules">Rules</a></code>; the one
+it was called on does not change. Use it wherever a policy is taken:
+<code>FastMCP(policy=rules)</code>, <code>Guard(rules)</code>, <code>guard_server(...)</code>, the
+MCP signer, <code><a href="../vouch.html#verify">vouch.verify</a>(..., policy=rules)</code> (which then checks the
+credential's action, target and resource against the rules too).</p>
+
+<p>Nothing is allowed by default. <code><a href="#Rules">Rules()</a></code> allows nothing. A rule needs a
+resource (it never means "everything"), and a target, its own or the one
+given here. <code>did</code> says whose calls a rule is for: <code>"*"</code> (the default)
+is every caller the trust section accepts, and an empty trust section
+accepts nobody.</p>
+
+<p>Every rule is checked as it is added, by the loader the policy file goes
+through, so a mistake fails at the line that made it, with the file's
+message: <code>&lt;rules&gt;: /rules/0/allow/1/resource: must be a non-empty string</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>target:</strong>  the target a rule is for when it names none (a policy's
+<code>target</code>). An MCP server's is its name.</li>
+<li><strong>roots:</strong>  <code>trust.roots</code>: whose grants a caller may act under.</li>
+<li><strong>issuers:</strong>  <code>trust.issuers</code>: who may call on their own.</li>
+<li>**<strong>sections:</strong>  any other part of a policy file (<code>credential</code>,
+<code>checks</code>, <code>trust</code>...), as the file writes it.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  what is given is not part of a usable policy.</li>
+<li><strong>ValueError:</strong>  <code>rules</code> is given here (add rules with <code><a href="#Rules.allow">allow()</a></code>), or
+<code>roots</code> or <code>issuers</code> is given here and in <code>trust</code> too.</li>
+</ul>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn"><a href="keys.html">vouch.keys</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">generate_identity</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn"><a href="">vouch.policy</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">Rules</span>
+
+<span class="n">boss</span> <span class="o">=</span> <span class="n">generate_identity</span><span class="p">()</span><span class="o">.</span><span class="n">did</span>
+<span class="n">rules</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="n">Rules</span><span class="p">(</span><span class="n">target</span><span class="o">=</span><span class="s2">"crm"</span><span class="p">,</span> <span class="n">roots</span><span class="o">=</span><span class="p">[</span><span class="n">boss</span><span class="p">])</span>
+    <span class="o">.</span><span class="n">allow</span><span class="p">(</span><span class="s2">"read_customer"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"customers/**"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">allow</span><span class="p">(</span><span class="s2">"send_email"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"mail/**"</span><span class="p">,</span> <span class="n">tier</span><span class="o">=</span><span class="s2">"sensitive"</span><span class="p">)</span>
+<span class="p">)</span>
+<span class="n">decision</span> <span class="o">=</span> <span class="n">rules</span><span class="o">.</span><span class="n">policy</span><span class="p">()</span><span class="o">.</span><span class="n">rules</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="n">boss</span><span class="p">,</span> <span class="s2">"read_customer"</span><span class="p">,</span> <span class="s2">"crm"</span><span class="p">,</span> <span class="s2">"customers/7"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">decision</span><span class="o">.</span><span class="n">allow</span><span class="p">,</span> <span class="n">decision</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># True allowed</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Rules</span><span class="p">()</span><span class="o">.</span><span class="n">policy</span><span class="p">()</span><span class="o">.</span><span class="n">rules</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="n">boss</span><span class="p">,</span> <span class="s2">"read_customer"</span><span class="p">,</span> <span class="s2">"crm"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">)</span><span class="o">.</span><span class="n">allow</span><span class="p">)</span>  <span class="c1"># False</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div id="Rules.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">Rules</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">roots</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuers</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Rules.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="Rules.allow" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">allow</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'*'</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="nb">id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">**</span><span class="n">more</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="#Rules">Rules</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Rules.allow"></a>
+    
+            <div class="docstring"><p>A new <code><a href="#Rules">Rules</a></code> that also allows <code>action</code> on <code>resource</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>action:</strong>  the tool or action name, or <code>"*"</code> for any.</li>
+<li><strong>resource:</strong>  what it may act on: a pattern such as <code>"reports/**"</code>
+(any depth) or <code>"reports/*"</code> (one level). Required.</li>
+<li><strong>target:</strong>  the target, when it is not the one <code><a href="#Rules">Rules</a></code> was given.</li>
+<li><strong>did:</strong>  whose calls the rule is for. Default <code>"*"</code>: every caller the
+trust section accepts.</li>
+<li><strong>tier:</strong>  <code>"routine"</code>, <code>"sensitive"</code> or <code>"critical"</code>.</li>
+<li><strong>id:</strong>  a name for the rule, shown in each decision it makes.</li>
+<li>**<strong>more:</strong>  anything else is written into the rule as it is given, and
+refused as the file refuses an unknown key.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  the rule is not one the policy file would load, with
+the file's message.</li>
+</ul>
+
+<p>Example::</p>
+
+<pre><code>from <a href="">vouch.policy</a> import Rules
+
+rules = Rules(target="crm", issuers=["did:key:z6MkExample"])
+rules = rules.allow("read_customer", resource="customers/**")
+</code></pre>
+</div>
+
+
+                            </div>
+                            <div id="Rules.to_dict" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">to_dict</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Rules.to_dict"></a>
+    
+            <div class="docstring"><p>The policy document these rules are, as <code>vouch-policy.json</code>
+holds it. Save it with <code>json.dump</code> when the rules outgrow the code.</p>
+</div>
+
+
+                            </div>
+                            <div id="Rules.policy" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">policy</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#Policy">Policy</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Rules.policy"></a>
+    
+            <div class="docstring"><p>The <code>~<a href="#Policy">vouch.policy.Policy</a></code>, read by the loader the file goes
+through. <code>env</code> is the environment the loader reads
+(<code>VOUCH_REPLAY_STORE</code>); default <code>os.environ</code>, as for a file.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  the environment makes it unusable (a bad replay store).</li>
+</ul>
+</div>
+
+
+                            </div>
+                </section>
                 <section id="check_signer">
                     <div class="attr function">
             
@@ -2125,22 +2540,22 @@ one <code><a href="#PolicyError">PolicyError</a></code>, one line each.</p>
 
 
                 </section>
-                <section id="check_validator">
+                <section id="check_vitals">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check_validator</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n"><a href="#Policy">Policy</a></span></span><span class="return-annotation">) -> <span class="n"><a href="#ValidatorPolicy">ValidatorPolicy</a></span>:</span></span>
+        <span class="name">check_vitals</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n"><a href="#Policy">Policy</a></span></span><span class="return-annotation">) -> <span class="n"><a href="#VitalsPolicy">VitalsPolicy</a></span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#check_validator"></a>
+    <a class="headerlink" href="#check_vitals"></a>
     
-            <div class="docstring"><p>The start-up check of <code>vouch validator</code>.</p>
+            <div class="docstring"><p>The start-up check of <code>vouch vitals</code>.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>PolicyError:</strong>  the policy has no <code>heartbeat.validator</code> section.</li>
+<li><strong>PolicyError:</strong>  the policy has no <code>heartbeat.vitalsService</code> section.</li>
 </ul>
 </div>
 
@@ -2158,7 +2573,7 @@ one <code><a href="#PolicyError">PolicyError</a></code>, one line each.</p>
     
             <div class="docstring"><p>A <code><a href="#Policy">Policy</a></code> from what a component was given: a Policy as it is,
 a path (or None) through <code><a href="#load_policy">load_policy()</a></code>, a dict through
-<code><a href="#Policy.from_dict">Policy.from_dict()</a></code>.</p>
+<code><a href="#Policy.from_dict">Policy.from_dict()</a></code>, and <code><a href="#Rules">Rules</a></code> through the same loader.</p>
 </div>
 
 
@@ -2230,6 +2645,102 @@ a path (or None) through <code><a href="#load_policy">load_policy()</a></code>, 
     <a class="headerlink" href="#DEFAULT_POLICY_FILES"></a>
     
     
+
+                </section>
+                <section id="grant_too_long">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">grant_too_long</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">windows</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">limit</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#grant_too_long"></a>
+    
+            <div class="docstring"><p>Which grant breaks <code>credential.maxGrantLifetime</code>.</p>
+
+<p><code>windows</code> holds one <code>(validFrom, validUntil)</code> pair per grant, root
+first. A grant breaks the limit when it lasts longer than <code>limit</code>
+seconds, or when its start or end is missing or unreadable, because then
+nobody can say how long it lasts. A grant that lasts exactly <code>limit</code> is
+fine. The test vectors in <code>test-vectors/grant-lifetime</code> hold every
+language to the same answers.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>windows:</strong>  the grants' validity windows, root first.</li>
+<li><strong>limit:</strong>  the policy's <code>max_grant_lifetime</code> in seconds, or None.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>The index of the first grant that breaks the limit, or None when every
+  grant keeps it (always None when there is no limit).</p>
+</blockquote>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn"><a href="">vouch.policy</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">grant_too_long</span>
+
+<span class="n">windows</span> <span class="o">=</span> <span class="p">[(</span><span class="s2">"2026-01-01T00:00:00Z"</span><span class="p">,</span> <span class="s2">"2026-03-01T00:00:00Z"</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">grant_too_long</span><span class="p">(</span><span class="n">windows</span><span class="p">,</span> <span class="mi">30</span> <span class="o">*</span> <span class="mi">86400</span><span class="p">))</span>  <span class="c1"># 0</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="revoke">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">revoke</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">what</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#revoke"></a>
+    
+            <div class="docstring"><p>Stop an agent, or one grant, at the server of <code>policy</code>, from its next
+call on (new in 4.5.0). See <code><a href="policy/revoking.html#revoke">vouch.policy.revoking.revoke()</a></code>.</p>
+</div>
+
+
+                </section>
+                <section id="unrevoke">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">unrevoke</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">what</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#unrevoke"></a>
+    
+            <div class="docstring"><p>Let an agent or a grant in again at the server of <code>policy</code> (new in
+4.5.0). See <code><a href="policy/revoking.html#unrevoke">vouch.policy.revoking.unrevoke()</a></code>.</p>
+</div>
+
+
+                </section>
+                <section id="revoked">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">revoked</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#revoked"></a>
+    
+            <div class="docstring"><p>What the server of <code>policy</code> has revoked (new in 4.5.0). See
+<code><a href="policy/revoking.html#revoked">vouch.policy.revoking.revoked()</a></code>.</p>
+</div>
+
 
                 </section>
     </main>

@@ -1,0 +1,73 @@
+// Made from sdks/features.json by scripts/reference/check_features.py --write.
+// It compiles only when every name exists.
+
+import XCTest
+
+import VouchCore
+
+final class FeatureNamesTests: XCTestCase {
+    func testEveryNameInTheFeatureListExists() {
+        _ = Accountability.commitOutcome(_:)
+        _ = AgentIdentity.self
+        _ = AgentIdentity.call(_:_:arguments:target:parentCredential:)
+        _ = AgentIdentity.checkStructureOnly(_:expectedResource:clockSkewSeconds:)
+        _ = AgentIdentity.delegate(to:action:target:resource:options:)
+        _ = AgentIdentity.fromBackend(did:publicKey:sign:)
+        _ = AgentIdentity.issueReplica(action:target:resource:options:)
+        _ = AgentIdentity.load(did:)
+        _ = AgentIdentity.save(passphrase:keyDir:)
+        _ = AgentIdentity.sign(action:target:resource:options:)
+        _ = AgentIdentity.sign(action:target:resource:validSeconds:)
+        _ = AgentIdentity.verify(_:)
+        _ = AgentIdentity.verify(_:options:)
+        _ = Attenuation.validateChain(_:options:)
+        _ = Audit.self
+        _ = AuditTrail.self
+        _ = AuthorityEpochs.self
+        _ = DidKey.didKeyFromEd25519Public(_:)
+        _ = DidWebvh.createLog(seed:domain:path:now:)
+        _ = Guard.self
+        _ = Guard.check(_:_:)
+        _ = Guard.checkAgentCard(_:singleUse:)
+        _ = Guard.checkOpenAIToolCall(_:credential:resource:amount:)
+        _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)
+        _ = Guard.self
+        _ = GuardReason.self
+        _ = HasuraWebhook.self
+        _ = LiveCosign.build(authority:epoch:status:nonce:created:sign:)
+        _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
+        _ = MemoryReplayStore.self
+        _ = Multikey.encodeEd25519Public(_:)
+        _ = Policy.checkRules(did:action:target:resource:chain:)
+        _ = Policy.load(_:)
+        _ = ProtocolTime.parseProtocolTime(_:)
+        _ = Reasoning.commitIntent(_:)
+        _ = Reasoning.signReasonedAction(_:)
+        _ = Reasoning.verifyCapability(_:keyOf:revoked:)
+        _ = RevocationRegistry.self
+        _ = Revoking.self
+        _ = RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)
+        _ = Rules.allow(_:resource:target:did:tier:id:except:)
+        _ = SidecarClient.self
+        _ = SpiffeBindings.self
+        _ = StatusList.self
+        _ = TransportManager.self
+        _ = Vouch.authorityStateRules(_:)
+        _ = Vouch.canonicalize(_:)
+        _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
+        _ = Vouch.help(forReason:detail:)
+        _ = Vouch.recoverySplitIdentity(_:threshold:shares:)
+        _ = Vouch.sign(_:seed:verificationMethod:created:)
+        _ = Vouch.slhdsa128Sign(secretKey:message:)
+        _ = Vouch.thresholdSignShare(message:keyShareJson:noncesB64:commitmentsJson:)
+        _ = Vouch.verifyDidWebvhLog(_:)
+        _ = VouchCredentials.Credential.self
+        _ = VouchFetch.safeFetchJson(_:network:)
+        _ = VouchFleet.DeviceRegistry.self
+        _ = VouchMedia.signImageNative(_:seed:members:)
+        _ = VouchRobotics.mintIdentity(robotSeed:paramsJson:)
+        _ = VouchTools.signTools(_:_:options:)
+        _ = signDual(credentialJson:ed25519Seed:mldsaSecret:mldsaPublic:ed25519Vm:mldsaVm:created:)
+        _ = verifyEquivocationProof(proofJson:publicKey:)
+    }
+}

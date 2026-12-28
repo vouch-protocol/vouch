@@ -212,7 +212,7 @@ export default function OnboardClient() {
               Commit <code className="font-mono text-[0.95em]">did.json</code> to your domain at{' '}
               <code className="font-mono text-[0.95em]">/.well-known/did.json</code>, drop the
               tool-call wrapper into your agent runtime, mount the verifier middleware at
-              your API boundary, and bring up the heartbeat validator. Then connect your MCP
+              your API boundary, and bring up the heartbeat vitals. Then connect your MCP
               client and your framework, hand out narrow grants, and run the agent under its
               grant. <code className="font-mono text-[0.95em]">vouch onboard</code> writes the
               wizard&apos;s files on your own machine.

@@ -1,6 +1,6 @@
 # Vouch MCP Server - Quick Start
 
-Cryptographically sign your AI agent's actions. Works with Claude Desktop, Cursor, and any MCP client.
+Cryptographically sign your AI agent's actions. Works with Codex, Claude Code, Claude Desktop, Cursor, and any MCP client.
 
 > **What it issues.** The server issues Verifiable Credentials with a Data
 > Integrity proof. A credential travels in the `Vouch-Credential` request header
@@ -9,6 +9,8 @@ Cryptographically sign your AI agent's actions. Works with Claude Desktop, Curso
 > normative spec.
 
 ---
+
+> To let your AI assistant use a *protected* MCP server (such as one for your files or GitHub), you don't need this page. One command does it: `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp`. It signs each call on the way, and prints the line that adds the server to Codex or to Claude Code.
 
 ## Setup (3 Minutes)
 
@@ -33,7 +35,13 @@ If your MCP client cannot read `~/.vouch/keys` (it runs on another machine or in
 
 ### Step 3: Write a policy file
 
-The server signs only what its policy's rules allow, and it will not start without a policy. `vouch policy init` writes a starter, and `vouch policy check` prints every problem in one. A policy lists who the server trusts and, for each DID, the actions it may take. Save this as `vouch-policy.json`, with your own DID from `vouch whoami` in place of the placeholder:
+The server signs only what its policy's rules allow, and it will not start without a policy. This writes one, and lets the server sign those two actions and nothing else:
+
+```bash
+vouch policy init --signer --action read,send_email
+```
+
+It prints the line that adds the server to Codex, the line for Claude Code, and the line that starts the server by hand. `vouch policy check` prints every problem in a policy. The file lists, for each DID, the actions it may take. `trust` says whose credentials the server's `verify` tool accepts. A fuller one:
 
 ```json
 {
@@ -48,11 +56,29 @@ The server signs only what its policy's rules allow, and it will not start witho
 }
 ```
 
+Two more settings are worth knowing. An `except` list on a rule keeps part of what it allows closed, such as `{"action": "read", "resource": "reports/**", "except": ["reports/private/**"]}`. And `"credential": {"maxGrantLifetime": "30d"}` caps how long a grant may last. A refusal says why in its `reason`, and often what to do next in `help`.
+
 JSON needs nothing extra. A policy written as YAML (`vouch-policy.yaml`) also works once PyYAML is installed (`pip install "vouch-protocol[yaml]"`).
 
-### Step 4: Configure Claude Desktop
+### Step 4: Add it to your AI assistant
 
-Edit your config file:
+**Codex.** Copy the line that Step 3 printed. It looks like this:
+
+```bash
+codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
+```
+
+`vouch` is the name you give the server. Everything after `--` is the command Codex runs to start it.
+
+**Claude Code.** The same, with its own line. `--scope user` means it is there in every folder you open:
+
+```bash
+claude mcp add --scope user vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
+```
+
+**If somebody gave this agent a grant**, put `VOUCH_GRANT=grant.json` in front of the command in Step 3. The lines it prints then include the grant, and the server signs nothing that grant does not cover. The AI assistant cannot name a wider one.
+
+**Claude Desktop.** It has no such command, so edit its config file:
 
 | OS | Path |
 |----|------|
@@ -73,9 +99,9 @@ Edit your config file:
 
 Use the full path to your `vouch-policy.json`. To sign as an identity other than the one `vouch init` saved, add an `env` block with `VOUCH_DID` and `VOUCH_KEY` (a key file, or `keyring:<did>`).
 
-### Step 5: Restart Claude Desktop
+### Step 5: Restart your AI assistant
 
-You'll see 🛠️ tools with:
+You'll see its tools. These are the ones most people use:
 - **sign** - Sign one action your rules allow
 - **verify** - Verify a credential another agent presented
 - **get_identity** - Show your DID
@@ -83,14 +109,16 @@ You'll see 🛠️ tools with:
 - **decode_did** - Decode a DID key / Multikey and report its algorithm
 - **delegate** - Issue a narrowed sub-delegation grant to a worker agent (pass `parent` and `to` to hand on a grant you hold; it returns the grant chain to give the worker)
 - **check_action** - Decide whether a DID may take one action on one resource under the policy's rules
-- **check_trust** - Recompute a session voucher's decayed trust vs a threshold
+- **check_trust** - Recompute a live pass's decayed trust vs a threshold
 - **disclose_ai_origin** - Sign a disclosure that content is AI-generated
 - **reputation** - Compute an agent's reputation from its outcome history
 - **attribute** - Attribute authorship from a signed attribution manifest
 - **evaluate_freshness** - Bounded-staleness revocation gate for offline/DTN use
 - **verify_disconnected_edge** - Authenticate a disconnected-edge (DTN) credential
-- **check_revocation** - Check a trusted issuer's credential against the status list the issuer signed (anything it cannot check is UNAVAILABLE, never ACTIVE)
+- **check_revocation** - Check whether a credential, a grant or a whole grant chain was taken back, by the status lists their issuers signed (anything it cannot check is UNAVAILABLE, never ACTIVE)
 - **check_intent_freshness** - Verify a reasoned action's signature, then whether its escrow-witnessed seal is fresh enough for its tier
+
+There are more, for sessions, for revoking and for robots. [The full list](../packages/vouch-mcp-signer/README.md#tools) says what each one takes.
 
 ---
 

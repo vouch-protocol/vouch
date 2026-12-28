@@ -4,7 +4,7 @@ import XCTest
 
 final class VouchCoreTests: XCTestCase {
     private let sampleCredential = """
-        {"@context":["https://www.w3.org/ns/credentials/v2"],\
+        {"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1"],\
         "type":["VerifiableCredential","VouchCredential"],\
         "issuer":"did:web:agent.example.com",\
         "validFrom":"2026-04-26T10:00:00Z","validUntil":"2026-04-26T10:05:00Z",\
@@ -150,6 +150,37 @@ final class VouchCoreTests: XCTestCase {
         XCTAssertFalse(try Vouch.slhdsa128Verify(publicKey: publicKey, message: message, signature: freshSignature))
     }
 
+    /// Who a proof speaks for (test-vectors/proof-set/issuer.json). Every
+    /// signature in the file is a real one. A proof set verifies only when
+    /// every proof in it names a key of the credential's issuer; the one-proof
+    /// check answers for the signature and the key it is given.
+    func testAProofSetSpeaksForTheIssuerItNames() throws {
+        let vec = try resource("proof-set-issuer")
+        let ed = try VouchCore.decodeMultikey(multikey: vec["publicKey"] as! String).rawKey
+        let ml = try VouchCore.decodeMultikey(multikey: vec["mldsa44PublicKey"] as! String).rawKey
+        let slhKey = try VouchCore.decodeMultikey(multikey: vec["slhdsa128PublicKey"] as! String).rawKey
+        let cases = vec["cases"] as! [[String: Any]]
+        XCTAssertGreaterThanOrEqual(cases.count, 40)
+        for c in cases {
+            let name = c["name"] as! String
+            let credential = try jsonText(c["credential"]!)
+            let keys = c["keys"] as! [String]
+            let got = try Vouch.verifyProofSet(
+                credential, ed25519PublicKey: ed,
+                mldsaPublicKey: keys.contains("mldsa44-jcs-2024") ? ml : nil,
+                slhdsaPublicKey: keys.contains("slhdsa128-jcs-2024") ? slhKey : nil)
+            XCTAssertEqual(got, c["valid"] as? Bool, name)
+            XCTAssertEqual(
+                try Vouch.verifyDual(credential, ed25519PublicKey: ed, mldsaPublicKey: ml), c["dual"] as? Bool, name)
+        }
+        let single = vec["singleCases"] as! [[String: Any]]
+        XCTAssertGreaterThanOrEqual(single.count, 6)
+        for c in single {
+            let got = try VouchCore.verifyProof(credentialJson: try jsonText(c["credential"]!), publicKey: ed)
+            XCTAssertEqual(got, c["valid"] as? Bool, c["name"] as! String)
+        }
+    }
+
     func testProofSetOfAllThreeSuites() throws {
         let vec = try resource("all-suites")
         let slh = try resource("slhdsa128")
@@ -230,13 +261,15 @@ final class VouchCoreTests: XCTestCase {
     func testTrustedRootsAndChainReason() throws {
         let kp = try Vouch.generateEd25519()
         let chained = """
-            {"@context":["https://www.w3.org/ns/credentials/v2"],\
+            {"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1"],\
             "type":["VerifiableCredential","VouchCredential"],\
             "issuer":"did:web:agent.example.com",\
             "validFrom":"2026-04-26T10:00:00Z","validUntil":"2026-04-26T10:05:00Z",\
             "credentialSubject":{"id":"did:web:agent.example.com","vouchVersion":"1.0",\
             "intent":{"action":"read","target":"t","resource":"https://api/x"},\
-            "delegationChain":[{"issuer":"did:web:root","subject":"did:web:agent.example.com"}]}}
+            "delegationChain":[{"issuer":"did:web:root","subject":"did:web:agent.example.com",\
+            "intent":{"action":"read","target":"t","resource":"https://api/x"},\
+            "validFrom":"2026-04-26T09:00:00Z","validUntil":"2026-04-26T12:00:00Z"}]}}
             """
         let signed = try Vouch.sign(
             chained, seed: kp.seed, verificationMethod: "did:web:agent.example.com#key-1",

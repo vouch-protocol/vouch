@@ -188,6 +188,9 @@ Integrity proof over its signable view attached.</p>
     <a class="headerlink" href="#verify_tool"></a>
     
             <div class="docstring"><p>Verify a signed tool's publisher signature over its signable view.</p>
+
+<p><code>public_key</code> is an <code>Ed25519PublicKey</code>, a JWK (text or object), a
+Multikey or a <code>did:key</code>. Any other key answers False.</p>
 </div>
 
 
@@ -275,6 +278,10 @@ approved digest of each tool it has cleared. On every check it:</p>
 </ol>
 
 <p><code><a href="#ToolGate.approve">approve</a></code> records the current digest of a verified tool as the baseline.</p>
+
+<p>A publisher's key can be a JWK (text or object), a Multikey, a <code>did:key</code> or
+an <code>Ed25519PublicKey</code>. A key that is none of these refuses the tool with the
+reason <code>unusable_publisher_key:&lt;did&gt;</code>.</p>
 </div>
 
 

@@ -121,7 +121,7 @@ for (const c of authority.freshness.cases) {
   let threw = false;
   try {
     v = JSON.parse(core.evaluateAuthorityFreshness(
-      c.tier, c.voucher_epoch, c.last_seen_epoch, c.current_status, c.live_cosign_ok));
+      c.tier, c.live_pass_epoch, c.last_seen_epoch, c.current_status, c.live_cosign_ok));
   } catch (e) {
     threw = true;
   }
@@ -157,7 +157,7 @@ for (const bad of [NaN, Infinity, -Infinity, -1, 2 ** 53, 5.5]) {
 }
 ok('authority freshness refuses NaN, Infinity and out-of-range epochs', nanRefused === 12);
 
-// Authority state by reference: issuer binding, content digest, voucher fields.
+// Authority state by reference: issuer binding, content digest, livePass fields.
 const binding = authority.issuer_binding_cases;
 let bindingFailures = 0;
 for (const c of binding.cases) {
@@ -179,25 +179,25 @@ ok(`authority state digest matches all ${authority.digest_cases.cases.length} sh
   authority.digest_cases.cases.length === 4 && digestFailures === 0);
 const goodState = binding.cases[0].credential_text;
 const stateDigest = core.authorityStateDigest(goodState);
-const authVoucher = (fields) => JSON.stringify({ credentialSubject: { id: 'did:web:agent.example', ...fields } });
+const authLivePass = (fields) => JSON.stringify({ credentialSubject: { id: 'did:web:agent.example', ...fields } });
 const recorded = { authorityStateDigest: stateDigest, authorityEpoch: 5, authorityStatus: 'active',
   authorityIssuer: 'did:web:treasury.example.com' };
-ok('voucher authority: a lone epoch counts as none',
-  core.voucherAuthority(authVoucher({ authorityEpoch: 42 })) === 'null'
-  && core.voucherAuthorityProblem(JSON.stringify({ authorityEpoch: 42 })) === undefined);
-ok('voucher authority: a partial set is malformed',
-  core.voucherAuthorityProblem(JSON.stringify({ authorityStateDigest: stateDigest, authorityEpoch: 5 }))
+ok('live pass authority: a lone epoch counts as none',
+  core.livePassAuthority(authLivePass({ authorityEpoch: 42 })) === 'null'
+  && core.livePassAuthorityProblem(JSON.stringify({ authorityEpoch: 42 })) === undefined);
+ok('live pass authority: a partial set is malformed',
+  core.livePassAuthorityProblem(JSON.stringify({ authorityStateDigest: stateDigest, authorityEpoch: 5 }))
     === 'the authority fields must be all present or all absent');
-const attached = (state, voucher, caller = 'did:web:treasury.example.com') => JSON.parse(core.checkAttachedAuthorityState(
-  state, JSON.stringify(binding.trusted_authorities), voucher, caller, binding.now, 30));
-ok('attached authority state verifies and matches the voucher',
-  attached(goodState, authVoucher(recorded)).ok === true
-  && attached(goodState, authVoucher(recorded)).passport.authorityEpoch === 5);
+const attached = (state, livePass, caller = 'did:web:treasury.example.com') => JSON.parse(core.checkAttachedAuthorityState(
+  state, JSON.stringify(binding.trusted_authorities), livePass, caller, binding.now, 30));
+ok('attached authority state verifies and matches the live pass',
+  attached(goodState, authLivePass(recorded)).ok === true
+  && attached(goodState, authLivePass(recorded)).passport.authorityEpoch === 5);
 ok('attached authority state reasons are the shared ones',
-  attached(null, authVoucher(recorded)).reason === 'authority_state_missing'
-  && attached(binding.cases[3].credential_text, authVoucher(recorded)).reason === 'authority_issuer_untrusted'
-  && attached(binding.cases[2].credential_text, authVoucher(recorded)).reason === 'authority_state_missing'
-  && attached(goodState, authVoucher({ authorityEpoch: 5 })).reason === 'authority_state_digest_mismatch');
+  attached(null, authLivePass(recorded)).reason === 'authority_state_missing'
+  && attached(binding.cases[3].credential_text, authLivePass(recorded)).reason === 'authority_issuer_untrusted'
+  && attached(binding.cases[2].credential_text, authLivePass(recorded)).reason === 'authority_state_missing'
+  && attached(goodState, authLivePass({ authorityEpoch: 5 })).reason === 'authority_state_digest_mismatch');
 
 // Heartbeat equivocation proofs: every shared case, verdict and reason.
 const equivocation = rd('../../test-vectors/heartbeat-equivocation/vector.json');
@@ -227,8 +227,18 @@ const escrowPubB64 = Buffer.from(intent.escrow_public_key_hex, 'hex').toString('
 for (const c of intent.cases) {
   const cj = JSON.stringify(c.credential);
   ok(`intent-recheck signature verifies: ${c.name}`, core.verifyProof(cj, intentPubB64) === true);
-  const reason = core.reasoningRecheckIntentFreshness(cj, c.tier, c.last_pulse, c.now, intent.clock_skew_seconds, escrowPubB64) ?? null;
+  // The vector's max ages are the reference ones, which a deployment opts into.
+  const requirement = JSON.parse(core.reasoningRules(JSON.stringify({ fn: 'referenceRequirement', tier: c.tier })));
+  const reason = JSON.parse(core.reasoningRules(JSON.stringify({
+    fn: 'recheckIntentFreshness', credential: c.credential, tier: c.tier, lastPulse: c.last_pulse,
+    now: c.now, clockSkewSeconds: intent.clock_skew_seconds, escrowPublicKey: escrowPubB64, requirement,
+  }))).reason ?? null;
   ok(`intent-recheck verdict matches: ${c.name}`, reason === c.expected_reason);
+  if (c.expected_reason?.startsWith('intent_seal_expired')) {
+    // With no max age set, the age alone refuses nothing.
+    const plain = core.reasoningRecheckIntentFreshness(cj, c.tier, c.last_pulse, c.now, intent.clock_skew_seconds, escrowPubB64) ?? null;
+    ok(`intent-recheck max age is opt-in: ${c.name}`, plain === null);
+  }
   const check = core.reasoningCheckReasonedActionAt(cj, intentPubB64, escrowPubB64, false, c.now, intent.clock_skew_seconds) ?? null;
   ok(`intent-recheck action check matches: ${c.name}`, check === (c.expected_check_reason ?? null));
 }
@@ -242,6 +252,31 @@ ok('intent-recheck reseal signature verifies', core.verifyProof(resealed, intent
 ok('intent-recheck reseal is a valid action', (core.reasoningCheckReasonedAction(resealed, intentPubB64, null, false) ?? null) === null);
 ok('intent-recheck high tier needs a witnessed seal',
   core.reasoningRecheckIntentFreshness(resealed, 3, '2026-08-02T10:05:00Z', '2026-08-02T10:05:00Z', 30, null) === 'intent_seal_missing:tier=3');
+
+// A justification is signed only for the action it names.
+const justified = rd('../../test-vectors/justification/vector.json');
+for (const c of justified.sign) {
+  const sign = [
+    () => core.reasoningRules(JSON.stringify({
+      fn: 'signReasonedAction', seed: justified.seed_b64, issuerDid: justified.did,
+      verificationMethod: justified.verification_method, intent: c.intent, justification: c.justification,
+      validFrom: justified.signed_at, credentialId: 'urn:uuid:1',
+    })),
+    () => core.reasoningSignReasonedAction(justified.seed_b64, justified.did, justified.verification_method,
+      JSON.stringify(c.intent), JSON.stringify(c.justification), justified.signed_at, 'urn:uuid:1', true),
+  ];
+  for (const one of sign) {
+    let digest = null;
+    let error = '';
+    try {
+      digest = JSON.parse(one()).credentialSubject.justification.commitment.digest;
+    } catch (e) {
+      error = String(e?.message ?? e);
+    }
+    ok(`justification signing matches: ${c.name}`,
+      digest === c.expected_digest && error.includes(c.expected_reason ?? ''));
+  }
+}
 
 // Trusted roots: a credential without a chain needs none; the strict status check.
 const vrr = JSON.parse(core.verifyWithRoots(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '[]'));
@@ -361,15 +396,17 @@ ok('verifyDidWebvhLog: limits cannot be raised past their caps',
 // the trusted roots.
 const leafDid = core.didKeyFromEd25519(pub);
 const webvhGrant = JSON.parse(core.sign(JSON.stringify({
-  '@context': ['https://www.w3.org/ns/credentials/v2'], type: ['VerifiableCredential', 'VouchCredential'],
+  '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'], type: ['VerifiableCredential', 'VouchCredential'],
   issuer: webvhCreate.did, validFrom: '2026-04-26T09:00:00Z', validUntil: '2026-04-26T12:00:00Z',
   credentialSubject: { id: webvhCreate.did, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a', delegatee: leafDid } },
 }), seed100, `${webvhCreate.did}#key-1`, '2026-04-26T09:00:00Z'));
 const chainedLeaf = core.sign(JSON.stringify({
-  '@context': ['https://www.w3.org/ns/credentials/v2'], type: ['VerifiableCredential', 'VouchCredential'],
+  '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'], type: ['VerifiableCredential', 'VouchCredential'],
   issuer: leafDid, validFrom: '2026-04-26T10:00:00Z', validUntil: '2026-04-26T10:05:00Z',
   credentialSubject: { id: leafDid, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a/b' },
-    delegationChain: [{ issuer: webvhCreate.did, subject: leafDid, parentCredential: webvhGrant }] },
+    delegationChain: [{ issuer: webvhCreate.did, subject: leafDid, intent: webvhGrant.credentialSubject.intent,
+      validFrom: webvhGrant.validFrom, validUntil: webvhGrant.validUntil,
+      parentProofValue: webvhGrant.proof.proofValue.slice(0, 64), parentCredential: webvhGrant }] },
 }), seed, `${leafDid}#${leafDid.slice('did:key:'.length)}`, '2026-04-26T10:00:00Z');
 const general = (extra) => JSON.parse(core.verifyCredentialRequest(JSON.stringify({
   credential: JSON.parse(chainedLeaf), publicKey: pub, now: '2026-04-26T10:01:00Z', clockSkewSeconds: 30, ...extra,
@@ -384,6 +421,28 @@ ok('verifyCredentialRequest: a grant key never makes a trusted root',
   root100 !== undefined && general({ trustedRoots: [], grantKeys: { [webvhCreate.did]: root100 } }).chainReason === 'untrusted_principal'
   && general({ trustedRoots: [webvhCreate.did], grantKeys: { [webvhCreate.did]: root100 } }).valid === true);
 ok('verifyCredentialRequest throws on a malformed request', refuses(() => core.verifyCredentialRequest('{}')));
+
+// JSON that names a member twice is refused, never read one way or the other.
+const twice = '{"credential": {"issuer": "did:web:a", "issuer": "did:web:b"}, "now": "2026-04-26T10:00:00Z"}';
+ok('verifyDecision refuses a member named twice', refuses(() => core.verifyDecision(twice)));
+ok('verifyCredentialRequest refuses a member named twice', refuses(() => core.verifyCredentialRequest(twice)));
+ok('verifyWithDidWebvhLog refuses a member named twice', refuses(() => core.verifyWithDidWebvhLog(twice)));
+ok('verifyDidWebvhLog refuses a member named twice', refuses(() => core.verifyDidWebvhLog(twice)));
+ok('validateDelegationChain refuses a member named twice',
+  JSON.parse(core.validateDelegationChain('{"chain": [{"issuer": "did:web:r", "subject": "did:web:a", "intent": {"action": "delete", "action": "read"}}], "nowIso": "2026-04-26T10:00:00Z"}')).code === 'malformed_delegation');
+// A chain that hands authority back to a principal already in it.
+const hop = (i, s) => ({ issuer: i, subject: s, intent: { action: 'read' } });
+ok('validateDelegationChain refuses a chain that comes back to a principal',
+  JSON.parse(core.validateDelegationChain(JSON.stringify({ chain: [hop('did:web:r', 'did:web:a'), hop('did:web:a', 'did:web:b'), hop('did:web:b', 'did:web:a')], nowIso: '2026-04-26T10:00:00Z' }))).code === 'delegation_cycle');
+// A link without its required fields is malformed.
+const bareLink = JSON.parse(chainedLeaf);
+delete bareLink.credentialSubject.delegationChain[0].validUntil;
+ok('verifyCredentialRequest refuses a link without validUntil',
+  JSON.parse(core.verifyCredentialRequest(JSON.stringify({ credential: bareLink, publicKey: pub, now: '2026-04-26T10:01:00Z', trustedRoots: [webvhCreate.did], grantLogs: { [webvhCreate.did]: webvhCreate.log } }))).chainReason === 'malformed_delegation');
+// A status list check takes the verifier's required suites.
+ok('statusListRules validate refuses a list without a required suite',
+  JSON.parse(core.statusListRules(JSON.stringify({ op: 'validate', list: {}, issuer: 'did:web:a', now: '2026-04-26T10:00:00Z', requireSuites: ['slhdsa128-jcs-2024'] }))).ok === false
+  && refuses(() => core.statusListRules(JSON.stringify({ op: 'validate', list: {}, issuer: 'did:web:a', now: '2026-04-26T10:00:00Z', requireSuites: ['rsa'] }))));
 
 // Robotics: the verifiers need a clock. Without a `now`, the wrapper uses the
 // JavaScript clock, so the vector's long-expired lease is refused; an empty
@@ -508,7 +567,7 @@ const sameJ = (a, b, tol) => {
 for (const c of edge.cases) {
   // JSON.parse reads 9.0 as 9, so JavaScript cannot carry an integral float to
   // the core; the Rust tests check that case (the core refuses it).
-  if (c.params && c.params.jsonNumberGrammar) continue;
+  if (c.jsonNumberGrammar) continue;
   const fn = core['robotics' + camel('_' + c.fn)];
   let got;
   try {
@@ -533,13 +592,32 @@ for (const c of decisionVec.cases) {
     ? Boolean(got.error) && !got.error.includes('missing_mldsa44_key')
     : e.error
     ? (got.error || '').includes(e.error)
-    : got.valid === e.valid && got.reason === e.reason &&
+    : got.valid === e.valid && got.reason === e.reason && got.cause === e.cause &&
       JSON.stringify(got.passport) === JSON.stringify(e.passport) &&
       JSON.stringify(got.replay) === JSON.stringify(e.replay);
   if (!same) decisionBad.push(c.name);
 }
 ok(`verifyDecision matches the reference on ${decisionVec.cases.length} cases` +
   (decisionBad.length ? ` (differs: ${decisionBad.join('; ')})` : ''), decisionBad.length === 0);
+// Whole numbers in a signed document: refused outside the 64-bit range, with
+// one message. The document goes in as text, so JavaScript changes no number.
+const numbers = rd('../../test-vectors/exact-numbers/vector.json');
+const numbersBad = numbers.cases.filter((c) => {
+  let got;
+  try {
+    got = JSON.parse(core.proofRules(`{"op":"verify","publicKey":"${numbers.publicKeyB64}","document":${c.document}}`)).valid;
+  } catch (e) { got = String(e.message || e); }
+  return c.accepted ? got !== true : got !== `json error: ${c.message}`;
+}).map((c) => c.name);
+ok(`a signed document holds only exact whole numbers in ${numbers.cases.length} cases` +
+  (numbersBad.length ? ` (differs: ${numbersBad.join('; ')})` : ''), numbersBad.length === 0);
+const compatVec = rd('../../test-vectors/compat-4.3.0/vector.json');
+const compatBad = compatVec.cases.filter((c) => {
+  const got = JSON.parse(core.verifyDecision(JSON.stringify(c.request)));
+  return got.valid !== c.expect.valid || got.reason !== c.expect.reason || got.cause !== c.expect.cause;
+}).map((c) => c.name);
+ok(`what 4.3.0 issued is accepted or refused as documented in ${compatVec.cases.length} cases` +
+  (compatBad.length ? ` (differs: ${compatBad.join('; ')})` : ''), compatVec.cases.length === 48 && compatBad.length === 0);
 const webCase = decisionVec.cases.find((c) => c.name === 'chain from a did:web root, no document');
 const plan = JSON.parse(core.verifyInputsNeeded(JSON.stringify({ ...webCase.request, phase: 'documents' })));
 ok('verifyInputsNeeded names the did:web root to fetch', JSON.stringify(plan.dids) === '["did:web:grantor.example"]');
@@ -570,6 +648,11 @@ for (const c of issueVec.cases) {
 ok(`issueCredential matches the reference on ${issueVec.cases.length} cases` +
   (issueBad.length ? ` (differs: ${issueBad.join('; ')})` : ''), issueBad.length === 0);
 
+const checkBad = issueVec.parentChecks.filter((c) =>
+  JSON.stringify(JSON.parse(core.checkParentGrants(JSON.stringify(c.request)))) !== JSON.stringify(c.expect)).map((c) => c.name);
+ok(`checkParentGrants matches the reference on ${issueVec.parentChecks.length} parents` +
+  (checkBad.length ? ` (differs: ${checkBad.join('; ')})` : ''), checkBad.length === 0);
+
 // Trusted roots come from the request only: there is no default-roots export.
 ok('no defaultTrustedRoots export', core.defaultTrustedRoots === undefined);
 
@@ -577,6 +660,7 @@ ok('no defaultTrustedRoots export', core.defaultTrustedRoots === undefined);
 // and the requireSuites setting, against the vectors the core wrote.
 const slhVec = rd('../../test-vectors/slhdsa128-jcs-2024/vector.json');
 const allVec = rd('../../test-vectors/proof-set/all-suites.json');
+const issuerVec = rd('../../test-vectors/proof-set/issuer.json');
 const requireVec = rd('../../test-vectors/require-suites/vector.json');
 ok(`slhdsa128Verify matches ${slhVec.signatureCases.length} signature cases`, slhVec.signatureCases.every((c) =>
   JSON.parse(core.slhdsa128Verify(JSON.stringify({ publicKey: c.publicKey_b64, message: c.message_b64, signature: c.signature_b64 }))).valid === c.valid));
@@ -637,6 +721,24 @@ ok(`verifyDecision matches the post-quantum suite vectors on ${pqDecisionCount} 
     withKeys(undefined).proofValid === false && withKeys(null).proofValid === false);
   ok(`verifyProofSet set cases (${allVec.setCases.length})`, allVec.setCases.length >= 20 && setBad.length === 0);
   if (setBad.length) console.log('    ' + setBad.join('; '));
+  // Who a proof speaks for: every signature in the file is a real one, and a
+  // set verifies only when every proof in it names a key of the issuer. The
+  // one-proof check answers for the signature and the key it is given.
+  const issuerBad = [];
+  const issuerKeys = [keyOf(issuerVec.publicKey), keyOf(issuerVec.mldsa44PublicKey), keyOf(issuerVec.slhdsa128PublicKey)];
+  for (const c of issuerVec.cases) {
+    const text = JSON.stringify(c.credential);
+    const got = core.verifyProofSet(text, issuerKeys[0],
+      c.keys.includes('mldsa44-jcs-2024') ? issuerKeys[1] : undefined,
+      c.keys.includes('slhdsa128-jcs-2024') ? issuerKeys[2] : undefined);
+    if (got !== c.valid || core.verifyDual(text, issuerKeys[0], issuerKeys[1]) !== c.dual) issuerBad.push(c.name);
+  }
+  for (const c of issuerVec.singleCases) {
+    if (core.verifyProof(JSON.stringify(c.credential), issuerKeys[0]) !== c.valid) issuerBad.push(c.name);
+  }
+  ok(`a proof set speaks for the issuer it names (${issuerVec.cases.length + issuerVec.singleCases.length} cases)`,
+    issuerVec.cases.length >= 40 && issuerVec.singleCases.length >= 6 && issuerBad.length === 0);
+  if (issuerBad.length) console.log('    ' + issuerBad.join('; '));
 }
 
 // Fleet chains, trusted root keys and recovery: the exports the C ABI and
@@ -750,6 +852,130 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
     req.keys.push({ did, vm: answer.ask.vm, publicKey: pk });
   }
   ok('rootOfTrustRules walks the root-of-trust vector with host keys', answer.result && answer.result.ok === true);
+}
+
+// The policy and the guard: a bad request is an error or a refusal, never a yes.
+{
+  const saysYes = (v) => v !== null && typeof v === 'object' && Object.entries(v).some(
+    ([name, member]) => ((name === 'allow' || name === 'allowed') && member !== false) || saysYes(member));
+  const policy = JSON.stringify({
+    version: 1, target: 'files', trust: { allowAnyIssuer: true },
+    rules: [{ did: '*', allow: [{ action: '*', resource: '**' }] }],
+  });
+  const step = (change) => JSON.stringify({
+    fn: 'step', policy, credential: 'not a credential',
+    call: { action: 'read', target: 'files', resource: 'a/b', consume: true },
+    now: '2026-12-24T10:00:00Z', revokedList: null, can: [], answers: {}, ...change,
+  });
+  const check = (text) => JSON.stringify({
+    fn: 'check', policy: text, did: 'did:web:a.example', action: 'read', target: 'files', resource: 'a/b', chain: [],
+  });
+  const unread = ['', 'null', 'true', '{}', '{"fn":"no such rule"}', '{"fn":"step","fn":"reasons"}', '{"allowed":true}'];
+  const wrong = [];
+  const ask = (name, rule, request, mustThrow) => {
+    let answer;
+    try { answer = rule(request); } catch { return; }
+    if (mustThrow || saysYes(JSON.parse(answer))) wrong.push(`${name} ${request}`);
+  };
+  for (const request of unread) {
+    ask('policyRules', core.policyRules, request, true);
+    ask('guardRules', core.guardRules, request, true);
+  }
+  for (const text of [null, '', '{', '{"version":1}']) ask('policyRules', core.policyRules, check(text), false);
+  for (const change of [{}, { credential: null }, { policy: null }, { call: {} }, { now: null }, { allowed: true }]) {
+    ask('guardRules', core.guardRules, step(change), false);
+  }
+  ok(`policyRules and guardRules never say yes by mistake ${wrong.join('; ')}`.trim(), wrong.length === 0);
+}
+
+// Refusal help: fixed text from the shared table, shared cases for every language.
+{
+  const cases = rd('../../test-vectors/refusal-help/cases.json');
+  let bad = 0;
+  let badCodes = 0;
+  for (const r of cases.reasons) {
+    // A reason that is not text has no help; JavaScript callers check the type first.
+    const got = typeof r.reason === 'string'
+      ? core.helpFor(r.reason, typeof r.detail === 'string' ? r.detail : undefined)
+      : undefined;
+    if ((got === undefined ? null : got) !== r.help) bad++;
+    const code = typeof r.reason === 'string'
+      ? core.codeFor(r.reason, typeof r.detail === 'string' ? r.detail : undefined)
+      : undefined;
+    if ((code === undefined ? null : code) !== r.code) badCodes++;
+  }
+  for (const m of cases.messages) {
+    const text = typeof m.message === 'string' ? m.message : '';
+    if (core.helpForMessage(text, Number.isInteger(m.exit) ? m.exit : undefined) !== m.help) bad++;
+  }
+  ok('helpFor and helpForMessage match the shared refusal-help cases', bad === 0 && cases.reasons.length > 0);
+  ok('unknown reason has no help', core.helpFor('no such reason anywhere') === undefined);
+  ok('codeFor matches the shared refusal-help cases', badCodes === 0);
+  ok('unknown reason has no code', core.codeFor('no such reason anywhere') === undefined);
+
+  // A refused chain names its code, and a verified one has none.
+  const chains = rd('../../test-vectors/refusal-help/fleet-codes.json').cases;
+  let badChains = 0;
+  for (const c of chains) {
+    const roots = {};
+    for (const [did, multikey] of Object.entries(c.trustedRoots)) {
+      roots[did] = JSON.parse(core.proofRules(JSON.stringify({ op: 'multikeyDecode', multikey }))).publicKey;
+    }
+    const got = JSON.parse(core.verifyDelegatedChain(
+      JSON.stringify(c.credentials.map((x) => JSON.stringify(x))),
+      JSON.stringify(roots),
+      JSON.stringify({ nowIso: '2026-11-10T12:00:00Z', revoked: c.revoked ?? [] })
+    ));
+    // The WASM build runs the Rust core, so a case with coreReason and
+    // coreCode expects the core's answer.
+    const [reason, code] = 'coreReason' in c ? [c.coreReason, c.coreCode] : [c.reason, c.code];
+    if (got.ok !== false || got.reason !== reason || (got.code ?? null) !== code) badChains++;
+  }
+  ok('verifyDelegatedChain matches the shared fleet codes', badChains === 0 && chains.length > 0);
+}
+
+// Replica identities: each running copy of an agent gets a DID of its own,
+// under a grant from the parent that it may act under and never hand on.
+{
+  const parent = { did: core.didKeyFromEd25519(pub), seed };
+  const copies = [0, 1, 2].map(() => JSON.parse(core.generateEd25519()));
+  const now = '2026-12-27T10:00:00Z';
+  const grantFor = (copy, extra = {}) => JSON.parse(core.issueReplicaGrant(JSON.stringify({
+    issuer: parent.did, ed25519Seed: parent.seed, replica: copy.did_key,
+    action: 'read', target: 'crm', resource: 'customers', now, ...extra })));
+  const grants = copies.map((c) => grantFor(c));
+  const intent = grants[0].credentialSubject?.intent ?? grants[0].credentialSubject;
+  ok('a replica grant names the copy and its parent',
+    JSON.stringify(grants[0]).includes(`"replicaOf":"${parent.did}"`) &&
+    JSON.stringify(grants[0]).includes(`"delegatee":"${copies[0].did_key}"`) && intent !== undefined);
+  const signAs = (copy, grant, what) => JSON.parse(core.issueCredential(JSON.stringify({
+    issuer: copy.did_key, ed25519Seed: copy.seed_b64, intent: what, now, parentCredential: grant })));
+  const read42 = { action: 'read', target: 'crm', resource: 'customers/42' };
+  const decide = (cred, revokedList) => JSON.parse(core.verifyDecision(JSON.stringify({
+    credential: cred, now, clockSkewSeconds: 30, checkStatus: false, trustedRoots: [parent.did],
+    ...(revokedList && { revokedList }) })));
+  ok('every copy acts under its own grant',
+    copies.every((c, i) => decide(signAs(c, grants[i], read42)).valid === true));
+  const refusal = (f) => { try { f(); return null; } catch (e) { return String(e.message ?? e); } };
+  ok('a copy cannot do more than its parent gave',
+    /non-expansion/.test(refusal(() => signAs(copies[0], grants[0], { ...read42, action: 'delete' })) ?? ''));
+  const helper = JSON.parse(core.generateEd25519());
+  ok('a copy cannot hand its permission on',
+    /replica_chain_too_long/.test(refusal(() => signAs(copies[0], grants[0],
+      { action: 'read', target: 'crm', resource: 'customers', delegatee: helper.did_key })) ?? ''));
+  const list = JSON.stringify({ version: 1, revoked: [{ did: copies[1].did_key, at: now }] });
+  ok('one copy is cut off alone',
+    decide(signAs(copies[1], grants[1], read42), list).valid === false &&
+    decide(signAs(copies[0], grants[0], read42), list).valid === true &&
+    decide(signAs(copies[2], grants[2], read42), list).valid === true);
+  ok('a replica grant lasts one day unless told',
+    Date.parse(grants[0].validUntil ?? grants[0].expirationDate) - Date.parse(now) === 86400 * 1000);
+  ok('a copy needs a DID of its own',
+    /own/.test(refusal(() => core.issueReplicaGrant(JSON.stringify({ issuer: parent.did,
+      ed25519Seed: parent.seed, replica: parent.did, action: 'read', target: 'crm', resource: 'customers', now }))) ?? ''));
+  ok('a replica grant takes no other member',
+    refusal(() => grantFor(copies[0], { parentCredential: grants[1] })) !== null &&
+    refusal(() => grantFor(copies[0], { intent: { action: 'everything' } })) !== null);
 }
 
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);

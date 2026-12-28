@@ -29,6 +29,8 @@ const maxJSONDepth = 64
 const (
 	tooDeepFileText   = "it is nested too deeply (more than 64 levels)"
 	numberTooLongText = "it holds a number that is too long"
+	notJSONFileText   = "it is not valid JSON"
+	notUTF8FileText   = "it is not UTF-8 text"
 )
 
 // identityFileRules are the JSON rules for identity and key files: no NaN or
@@ -63,9 +65,9 @@ func isDamage(err error) bool {
 // Python sidecar says it.
 func identityError(did string, err error) error {
 	if isDamage(err) {
-		return fmt.Errorf("the identity for %s is damaged: %w", did, err)
+		return fmt.Errorf("the identity for %s is damaged: %w", shownDID(did), err)
 	}
-	return fmt.Errorf("cannot read the identity for %s: %w", did, plainError(err))
+	return fmt.Errorf("cannot read the identity for %s: %w", shownDID(did), plainError(err))
 }
 
 // keyFileError says what is wrong with the --key file, as the Python sidecar
@@ -94,8 +96,10 @@ func plainError(err error) error {
 }
 
 // readIdentityFile reads a regular file (never through a link) of at most
-// 1 MiB that holds UTF-8 JSON text, an object, by identityFileRules.
-func readIdentityFile(path string) ([]byte, map[string]json.RawMessage, error) {
+// 1 MiB that holds UTF-8 JSON text, an object, by identityFileRules. When
+// private is set, the open file must also pass checkOpenedPrivateFile
+// before anything is read from it.
+func readIdentityFile(path string, private bool) ([]byte, map[string]json.RawMessage, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, nil, err
@@ -128,6 +132,11 @@ func readIdentityFile(path string) ([]byte, map[string]json.RawMessage, error) {
 	if !os.SameFile(info, opened) {
 		return nil, nil, damaged("it was replaced while it was being read")
 	}
+	if private {
+		if err := checkOpenedPrivateFile(opened); err != nil {
+			return nil, nil, err
+		}
+	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxIdentityFileBytes+1))
 	if err != nil {
 		return nil, nil, err
@@ -147,7 +156,7 @@ func parseIdentityJSON(raw []byte) (map[string]json.RawMessage, error) {
 	case pyjson.TooDeep:
 		return nil, damaged(tooDeepFileText)
 	case pyjson.NotUTF8:
-		return nil, damaged("it is not UTF-8 text")
+		return nil, damaged(notUTF8FileText)
 	case pyjson.NumberTooLong:
 		return nil, damaged(numberTooLongText)
 	case pyjson.Repeat:
@@ -157,11 +166,11 @@ func parseIdentityJSON(raw []byte) (map[string]json.RawMessage, error) {
 	case pyjson.NotUnicode:
 		return nil, damaged("it holds text that is not valid Unicode")
 	default:
-		return nil, damaged("it is not valid JSON")
+		return nil, damaged(notJSONFileText)
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
-		return nil, damaged("it is not valid JSON")
+		return nil, damaged(notJSONFileText)
 	}
 	return top, nil
 }

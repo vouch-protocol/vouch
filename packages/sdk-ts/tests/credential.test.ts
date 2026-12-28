@@ -498,3 +498,18 @@ describe('buildVouchCredential', () => {
     expect(cred.credentialSubject.intent).toEqual(intent());
   });
 });
+
+describe('values with no JSON form', () => {
+  test('undefined in a list is refused, never read as null', async () => {
+    const { signer, publicKeyJwk } = await newSigner();
+    const signed = await signer.sign({ intent: { ...intent(), items: [1, null] } as Intent });
+    expect((await Verifier.verify(signed, publicKeyJwk)).isValid).toBe(true);
+    const changed = JSON.parse(JSON.stringify(signed));
+    changed.credentialSubject.intent.items = [1, undefined];
+    const result = await Verifier.verify(changed, publicKeyJwk).catch((error: unknown) => error);
+    expect(result instanceof Error || (result as { isValid: boolean }).isValid === false).toBe(true);
+    await expect(signer.sign({ intent: { ...intent(), items: [1, undefined] } as unknown as Intent })).rejects.toThrow(
+      TypeError
+    );
+  });
+});

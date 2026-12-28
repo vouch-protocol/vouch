@@ -30,7 +30,8 @@ func recordingResolver(leaf *Signer, asked *[]string) KeyResolver {
 		if did == leaf.DID() {
 			return leaf.PublicKeyEd25519(), nil
 		}
-		return nil, errors.New("unknown DID")
+		// Not known here (a did:key then uses its own key).
+		return nil, nil
 	}
 }
 
@@ -41,7 +42,7 @@ func TestVerifyWithDoesNotAskForAnIssuerWhoseRootGrantFails(t *testing.T) {
 	roots := []string{root.DID()}
 
 	var asked []string
-	ok, _, err := VerifyWith(cred, WithTrustedRoots(roots...), WithKeyResolver(recordingResolver(leaf, &asked)), WithoutReplayStore())
+	ok, _, err := VerifyWith(cred, namedRoots(roots), WithKeyResolver(recordingResolver(leaf, &asked)), WithoutReplayStore())
 	if ok || err != nil {
 		t.Fatalf("verify = %v, %v; want false, nil", ok, err)
 	}
@@ -56,7 +57,7 @@ func TestVerifyWithDoesNotAskForAnIssuerWhoseRootGrantFails(t *testing.T) {
 
 	// With no key source for the issuer at all, the chain still decides:
 	// refused as invalid, never ErrNoVerificationKey.
-	if ok, _, err := VerifyWith(cred, WithTrustedRoots(roots...), WithoutReplayStore()); ok || err != nil {
+	if ok, _, err := VerifyWith(cred, namedRoots(roots), WithoutReplayStore()); ok || err != nil {
 		t.Fatalf("no issuer key: verify = %v, %v; want false, nil", ok, err)
 	}
 }
@@ -108,7 +109,7 @@ func TestVerifyWithBrokenChainAndBrokenIssuerProofIsDecidedByTheChain(t *testing
 		asked = append(asked, did)
 		return nil, errors.New("unknown DID")
 	}
-	ok, _, err := VerifyWith(cred, WithNow(now), WithTrustedRoots(roots...), WithKeyResolver(resolver), WithoutReplayStore())
+	ok, _, err := VerifyWith(cred, WithNow(now), namedRoots(roots), WithKeyResolver(resolver), WithoutReplayStore())
 	if ok || err != nil {
 		t.Fatalf("verify = %v, %v; want false, nil", ok, err)
 	}
@@ -133,7 +134,11 @@ func TestVerifyWithLooksUpNothingBelowAGrantThatFails(t *testing.T) {
 		grant0 := mustSign(t, root, SignOptions{Intent: grantTo(middle.DID(), nil), ValidSeconds: 3600})
 		grant0 = jsonRoundTrip(t, grant0)
 		grant0["id"] = "urn:uuid:00000000-0000-4000-8000-0000000000ff"
-		grant1 := mustSign(t, middle, SignOptions{Intent: grantTo(leaf.DID(), nil), ParentCredential: grant0, ValidSeconds: 3600})
+		digest, err := GrantDigest(grant0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant1 := withSubject(t, middle, grantTo(leaf.DID(), nil), map[string]any{"parentGrantDigest": digest})
 		cred := forge(t, leaf, chainLinksFor(t, []map[string]any{grant0, grant1}))
 
 		var asked, fetched []string

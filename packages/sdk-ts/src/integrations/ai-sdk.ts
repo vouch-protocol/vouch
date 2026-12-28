@@ -5,14 +5,15 @@
  * `generateText` / `streamText` (a record of `tool({...})` objects) and
  * returns the same record with each `execute` signed: before a tool runs, the
  * call is signed as a Vouch Credential naming the tool (action), a target and
- * the call's resource. Under a grant (`parent`), a call outside the grant is
- * not run.
+ * the call's resource. With an `AgentIdentity` or a `Signer` as the signer,
+ * that credential carries one signature, Ed25519. Under a grant
+ * (`parentCredential`), a call outside the grant is not run.
  *
  * ```ts
  * import { generateText, tool } from 'ai';
- * import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create();
+ * const agent = await AgentIdentity.create();
  * const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
  * await generateText({ model, tools, prompt: 'Weather in Paris?' });
  * ```
@@ -21,7 +22,11 @@
  * SDK stays an optional peer dependency.
  */
 
+import { REFUSAL_CODES, codeFor, helpFor, isTableText, type RefusalCode } from '../help';
 import { callResource } from '../guard/engine';
+import { oneOf } from '../names';
+import { Under, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
+import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
 
 /** Anything that signs an intent: an `Agent` or a `Signer`. */
@@ -40,12 +45,19 @@ export interface AiSdkSignOptions {
   signer: IntentSigner;
   /**
    * The grant (or grant chain, root first) every call is signed under. A call
-   * outside it is not run.
+   * outside it is not run. Default: the grant the environment variable
+   * `VOUCH_GRANT` names, when there is one. This option has the same name in
+   * every Vouch Protocol SDK.
+   */
+  parentCredential?: unknown;
+  /**
+   * The earlier name of `parentCredential`. It keeps working and means the
+   * same. Give one of the two names, never both.
    */
   parent?: unknown;
   /** The intent's action. Default: the tool's name in the record. */
   action?: string | ((toolName: string) => string);
-  /** Default: the granted target under `parent`, else `'ai-sdk:tool'`. */
+  /** Default: the granted target under `parentCredential`, else `'ai-sdk:tool'`. */
   target?: AiSdkIntentField;
   /**
    * Default: the JCS of the call's input, which a Vouch Protocol guard
@@ -74,32 +86,37 @@ export interface AiSdkSignOptions {
 /** A call that could not be signed, and so did not run. */
 export class AiSdkSigningRefused extends Error {
   readonly toolName: string;
-  constructor(toolName: string, message: string) {
+  /** What to do next, in one or two plain sentences, when the table has help for the refusal. The message is unchanged. */
+  declare readonly help?: string;
+  /** One fixed word for the refusal, when the grant does not allow the call (see `REFUSAL_CODES`). */
+  declare readonly code?: RefusalCode;
+  /**
+   * `code` is the code of the reason inside the message, and `null` means the refusal has no code. Left out, or not a
+   * word from `REFUSAL_CODES`: the code the message itself has in the table.
+   */
+  constructor(toolName: string, message: string, code?: RefusalCode | null) {
     super(message);
     this.name = 'AiSdkSigningRefused';
     this.toolName = toolName;
+    const help = helpFor(message);
+    if (help !== undefined) this.help = help;
+    const listed = typeof code === 'string' && (REFUSAL_CODES as readonly string[]).includes(code);
+    const found = code === null ? undefined : listed ? code : codeFor(message);
+    if (found !== undefined) this.code = found;
   }
 }
 
 /** The text a refused call answers the model with. */
 export function aiSdkRefusalText(error: Error): string {
-  return `Refused by Vouch Protocol, so the tool did not run: ${error.message}`;
+  const said = `Refused by Vouch Protocol, so the tool did not run: ${error.message}`;
+  // An error's own help is repeated only when it is the table's fixed text.
+  const known = (error as { help?: unknown }).help;
+  const help = isTableText(known) ? (known as string) : helpFor(error.message);
+  // The help sentence goes last, so the model reads what to do next.
+  return help === undefined ? said : `${said} ${help}`;
 }
 
-const DEFAULT_TARGET = 'ai-sdk:tool';
-const TEMPLATE_FIELD = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 const SIGNED = Symbol.for('vouch-protocol.ai-sdk.signed');
-
-/** Fill `{name}` fields from the input; a field the input lacks is an error. */
-export function fillTemplate(template: string, input: Record<string, unknown>): string {
-  return template.replace(TEMPLATE_FIELD, (_, name: string) => {
-    if (!Object.prototype.hasOwnProperty.call(input, name)) {
-      throw new Error(`the template '${template}' names {${name}}, which this call does not pass`);
-    }
-    const value = input[name];
-    return typeof value === 'string' ? value : JSON.stringify(value);
-  });
-}
 
 function field(spec: AiSdkIntentField | undefined, input: Record<string, unknown>): string | undefined {
   if (spec === undefined) return undefined;
@@ -113,28 +130,21 @@ function field(spec: AiSdkIntentField | undefined, input: Record<string, unknown
   return fillTemplate(spec, input);
 }
 
-function lastGrant(parent: unknown): Record<string, unknown> | undefined {
-  const grant = Array.isArray(parent) ? parent[parent.length - 1] : parent;
-  return grant && typeof grant === 'object' ? (grant as Record<string, unknown>) : undefined;
-}
-
-function grantedIntent(parent: unknown): Record<string, unknown> {
-  const subject = lastGrant(parent)?.credentialSubject as Record<string, unknown> | undefined;
-  const intent = subject?.intent;
-  return intent && typeof intent === 'object' ? (intent as Record<string, unknown>) : {};
-}
-
 function checkAmount(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     throw new Error(`amount must be a finite number of zero or more, not ${JSON.stringify(value) ?? String(value)}`);
   }
+  if (value > Number.MAX_SAFE_INTEGER) throw new Error(`amount must be at most ${Number.MAX_SAFE_INTEGER}, not ${value}`);
   return value;
 }
 
-function callAmount(options: AiSdkSignOptions, input: Record<string, unknown>): number | undefined {
-  const spec = options.amount;
+function callAmount(
+  spec: AiSdkSignOptions['amount'],
+  input: Record<string, unknown>,
+  parent: unknown,
+): number | undefined {
   if (spec === undefined) {
-    const policy = grantedIntent(options.parent).policy as Record<string, unknown> | undefined;
+    const policy = grantedIntent(parent).policy as Record<string, unknown> | undefined;
     if (policy && typeof policy === 'object' && policy.maxSpend !== undefined) {
       throw new Error(
         'the grant caps spend (maxSpend), so each call must state its amount: pass amount (the input field that holds it, or a function of the input)',
@@ -149,8 +159,101 @@ function callAmount(options: AiSdkSignOptions, input: Record<string, unknown>): 
   return checkAmount(input[spec]);
 }
 
+/**
+ * A frozen copy of a tool's input, each value read once. The AI SDK and Mastra
+ * hand a tool plain values parsed from the model's JSON, which copy as they
+ * are.
+ *
+ * @throws Error the input holds a value that is not plain JSON: a function, a
+ *   class instance, a URL, a Date, a Map or Set, a typed array, a number that
+ *   is not finite, or a value inside itself. Freezing would not keep such a
+ *   value from changing, and the call could not be signed as the tool gets it.
+ */
+function inputCopy(input: unknown): unknown {
+  const inside = new Set<object>();
+  const copy = (value: unknown, at: string): unknown => {
+    if (value === null || value === undefined || typeof value === 'string' || typeof value === 'boolean') {
+      return value;
+    }
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) throw notPlain(at, `the number ${value}`);
+      return value;
+    }
+    if (typeof value !== 'object') throw notPlain(at, `a ${typeof value}`);
+    const proto = Object.getPrototypeOf(value);
+    const list = Array.isArray(value);
+    if (list ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) {
+      throw notPlain(at, kindOf(proto), proto === Date.prototype ? DATE_FIX : undefined);
+    }
+    if (inside.has(value)) throw notPlain(at, 'a value it is inside');
+    inside.add(value);
+    let out: unknown;
+    if (list) {
+      const items = value as unknown[];
+      const length = items.length;
+      const copied: unknown[] = [];
+      for (let i = 0; i < length; i += 1) copied.push(copy(items[i], `${at}[${i}]`));
+      out = copied;
+    } else {
+      const fields: Record<string, unknown> = Object.create(proto);
+      for (const key of Object.keys(value)) {
+        const inner = copy((value as Record<string, unknown>)[key], fieldPath(at, key));
+        Object.defineProperty(fields, key, { value: inner, enumerable: true, writable: true, configurable: true });
+      }
+      out = fields;
+    }
+    inside.delete(value);
+    return out;
+  };
+  let copied: unknown;
+  try {
+    copied = copy(input, 'input');
+  } catch (error) {
+    if (error instanceof NotPlainInput) throw error;
+    throw new Error(`the tool input cannot be copied (${(error as Error).message})`);
+  }
+  return deepFreeze(copied);
+}
+
+/** A tool input that is not plain JSON values. */
+class NotPlainInput extends Error {}
+
+/** What to do about a Date in a tool input. */
+const DATE_FIX =
+  'keep that field a string in the schema (such as z.string().datetime()) and make the Date inside the tool';
+
+function notPlain(at: string, what: string, fix?: string): NotPlainInput {
+  const where = at.length > 100 ? `${at.slice(0, 97)}...` : at;
+  return new NotPlainInput(
+    `${where} is ${what}, and a tool input must be plain JSON values` +
+      (fix ? `: ${fix}` : ' (a schema transform that makes a class or a URL cannot be signed as is)'),
+  );
+}
+
+/** What a value with prototype `proto` is, for a message: "a Map object", say. */
+function kindOf(proto: unknown): string {
+  const made = proto ? Object.getOwnPropertyDescriptor(proto, 'constructor')?.value : undefined;
+  const name = typeof made === 'function' && typeof made.name === 'string' ? made.name : '';
+  return /^[A-Za-z_$][\w$]{0,40}$/.test(name) ? `a ${name} object` : 'an object of its own kind';
+}
+
+/** `at` and then the field `key`: `input.id`, or `input["two words"]`. */
+function fieldPath(at: string, key: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(key) ? `${at}.${key}` : `${at}[${JSON.stringify(key)}]`;
+}
+
 function plainInput(input: unknown): Record<string, unknown> {
   return input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+}
+
+/**
+ * The grant the options name, as `parentCredential` (the shared name) or
+ * `parent` (the earlier one).
+ *
+ * @throws TypeError both were given.
+ */
+function parentOf(options: AiSdkSignOptions): unknown {
+  return oneOf('parentCredential', options.parentCredential, 'parent', options.parent);
 }
 
 /**
@@ -158,10 +261,34 @@ function plainInput(input: unknown): Record<string, unknown> {
  * you passed are left as they are. A tool with no `execute` (one the client
  * runs, or a provider tool) is passed through, since nothing runs here.
  *
- * @throws TypeError the record or an entry is not a tool object, or no signer
- *   is given.
+ * Each call is signed from one frozen copy of its input, and the tool gets
+ * that same copy. The input must be plain JSON values: one that holds a class
+ * instance, a URL, a Date, a Map or Set, a typed array or a function is
+ * refused, and the tool does not run.
+ *
+ * Each call's credential carries one signature, Ed25519, when the signer is
+ * an `AgentIdentity` or a `Signer`.
+ *
+ * @throws TypeError the record or an entry is not a tool object, no signer
+ *   is given, or `parentCredential` and `parent` are both given.
  */
 export function signAiSdkTools<T extends Record<string, unknown>>(tools: T, options: AiSdkSignOptions): T {
+  return signToolRecord(tools, options, 'ai-sdk:tool');
+}
+
+/** What a call is signed for when neither the options nor the grant say. */
+export interface CallDefaults {
+  target?: (input: Record<string, unknown>) => string | undefined;
+  resource?: (input: Record<string, unknown>, action: string) => string;
+}
+
+/** {@link signAiSdkTools}, with the target a call has when nothing else names one. */
+export function signToolRecord<T extends Record<string, unknown>>(
+  tools: T,
+  options: AiSdkSignOptions,
+  defaultTarget: string,
+  defaults: CallDefaults = {},
+): T {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools)) {
     throw new TypeError('signAiSdkTools takes the record of tools you pass to generateText or streamText');
   }
@@ -171,6 +298,7 @@ export function signAiSdkTools<T extends Record<string, unknown>>(tools: T, opti
   if (options.onRefused !== undefined && options.onRefused !== 'answer' && options.onRefused !== 'throw') {
     throw new TypeError("onRefused is 'answer' or 'throw'");
   }
+  parentOf(options); // both names of the grant given is refused here, before any tool is signed
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(tools)) {
     if (!entry || typeof entry !== 'object') {
@@ -184,16 +312,35 @@ export function signAiSdkTools<T extends Record<string, unknown>>(tools: T, opti
     if ((original as unknown as Record<symbol, unknown>)[SIGNED]) {
       throw new TypeError(`${name} is signed already; pass the tool before it was signed`);
     }
-    const execute = async (input: unknown, callOptions?: Record<string, unknown>): Promise<unknown> => {
+    const execute = async (given: unknown, callOptions?: Record<string, unknown>): Promise<unknown> => {
       let credential: VouchCredential;
+      let under: Under | undefined;
+      let input: unknown;
+      // Only the grant check's and the signer's own words give a code. Words
+      // from the caller's own target, resource or amount functions never do.
+      let fromCheck = false;
       try {
-        credential = await signCall(name, input, options);
+        // One frozen copy of the input, read once: the call is signed from
+        // it and the tool gets it, so nothing that changes the input later
+        // (a getter, or code that runs while the signer works) reaches one
+        // and not the other.
+        input = inputCopy(given);
+        fromCheck = true;
+        under = await grantFor(options.signer, parentOf(options));
+        fromCheck = false;
+        const request = callRequest(name, input, options, under.parent, defaultTarget, defaults);
+        fromCheck = true;
+        // Only a credential for this very call lets the tool run: never
+        // nothing, nor one the signer made for another call or gave before.
+        // The tool and onSigned get the one frozen copy the check read.
+        credential = deepFreeze(await signChecked(options.signer, request, under.parent));
       } catch (error) {
+        const why = (error as Error).message;
+        const hint = under?.parent && options.resource === undefined ? resourceHint(under.parent, input) : '';
         const refused = new AiSdkSigningRefused(
           name,
-          `${name} was not run: it cannot be signed${options.parent !== undefined ? ' under the grant' : ''} (${
-            (error as Error).message
-          })`,
+          `${name} was not run: ${under ? `it cannot be signed${under.words} (${why})${hint}` : why}`,
+          fromCheck ? codeFor(why) : null,
         );
         if (options.onRefused === 'throw') throw refused;
         return aiSdkRefusalText(refused);
@@ -210,18 +357,46 @@ export function signAiSdkTools<T extends Record<string, unknown>>(tools: T, opti
   return out as T;
 }
 
-async function signCall(name: string, rawInput: unknown, options: AiSdkSignOptions): Promise<VouchCredential> {
+/**
+ * For a refusal under a grant of a tool that does not say what it acts on:
+ * what to write, from the granted resource and the call's own input.
+ */
+function resourceHint(parent: unknown, rawInput: unknown): string {
+  const granted = grantedIntent(parent).resource;
+  const input = Object.entries(plainInput(rawInput));
+  const plain = ['string', 'number'].flatMap((kind) => input.filter(([, value]) => typeof value === kind));
+  let example = "'invoices/{invoiceId}'";
+  if (typeof granted === 'string' && !/[{\p{C}]/u.test(granted) && plain.length) {
+    const base = granted.replace(/\/+$/, '');
+    const whole = plain.find(([, value]) => String(value).startsWith(`${base}/`));
+    example = whole ? `'{${whole[0]}}'` : `'${base}/{${plain[0][0]}}'`;
+  }
+  return `. Pass resource (for example ${example}) to say which resource this call acts on`;
+}
+
+/** What a call is signed for: built from its input and the caller's own target, resource and amount functions. */
+function callRequest(
+  name: string,
+  rawInput: unknown,
+  options: AiSdkSignOptions,
+  parent: unknown,
+  defaultTarget: string,
+  defaults: CallDefaults,
+): SignOptions {
   const input = plainInput(rawInput);
   const action = typeof options.action === 'function' ? options.action(name) : options.action ?? name;
-  const granted = grantedIntent(options.parent);
+  const granted = grantedIntent(parent);
   const target =
-    field(options.target, input) ?? (typeof granted.target === 'string' ? granted.target : undefined) ?? DEFAULT_TARGET;
-  const resource = field(options.resource, input) ?? callResource(input);
+    field(options.target, input) ??
+    (typeof granted.target === 'string' ? granted.target : undefined) ??
+    defaults.target?.(input) ??
+    defaultTarget;
+  const resource = field(options.resource, input) ?? defaults.resource?.(input, action) ?? callResource(input);
   const intent: Record<string, unknown> = { action, target, resource };
-  const amount = callAmount(options, input);
+  const amount = callAmount(options.amount, input, parent);
   if (amount !== undefined) intent.amount = amount;
   const request: SignOptions = { intent: intent as SignOptions['intent'] };
-  if (options.parent !== undefined) request.parentCredential = options.parent as SignOptions['parentCredential'];
+  if (parent !== undefined) request.parentCredential = parent as SignOptions['parentCredential'];
   if (options.validSeconds !== undefined) request.validSeconds = options.validSeconds;
-  return options.signer.sign(request);
+  return request;
 }

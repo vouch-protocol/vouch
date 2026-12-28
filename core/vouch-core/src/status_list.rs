@@ -403,7 +403,23 @@ pub struct StatusCheck {
     pub detail: &'static str,
 }
 
+const DETAIL_NO_KEY: &str = "no key to check the status list signature with";
+const DETAIL_KEY_NOT_KNOWN: &str = "status list carries a proof whose key is not known";
+const DETAIL_PROOF_MISSING: &str =
+    "status list proof does not carry the post-quantum proof the verifier requires";
+
 impl StatusCheck {
+    /// The cause a host logs when the list was refused over which proofs it
+    /// carries ([`crate::hybrid::CAUSE_KEY_NOT_KNOWN`],
+    /// [`crate::hybrid::CAUSE_PROOF_MISSING`]).
+    pub fn proof_cause(&self) -> Option<&'static str> {
+        match self.detail {
+            DETAIL_NO_KEY | DETAIL_KEY_NOT_KNOWN => Some(crate::hybrid::CAUSE_KEY_NOT_KNOWN),
+            DETAIL_PROOF_MISSING => Some(crate::hybrid::CAUSE_PROOF_MISSING),
+            _ => None,
+        }
+    }
+
     fn unavailable(detail: &'static str) -> Self {
         StatusCheck {
             ok: false,
@@ -424,23 +440,27 @@ fn issuer_id(v: Option<&Value>) -> Option<&str> {
     }
 }
 
-/// Check the list's proof: one `eddsa-jcs-2022` proof, or a proof set of one
-/// Ed25519 and one ML-DSA-44 proof. Every proof needs proofPurpose
+/// Check the list's proof: one `eddsa-jcs-2022` proof, or a proof set
+/// ([`crate::hybrid::set_members`]: one Ed25519 proof and at most one proof
+/// of each post-quantum suite). Every proof needs proofPurpose
 /// "assertionMethod" and a verificationMethod of the issuer's DID.
 ///
 /// `required` is what the verifier requires of the credential the list
-/// speaks for (its `requirePostQuantum` and `requireSuites` settings). When
-/// it asks for anything post-quantum, a list with the Ed25519 proof alone is
-/// refused and the ML-DSA-44 member must verify with `mldsa44_key`, so a
-/// forged Ed25519 signature cannot serve a clean list. A list's post-quantum
-/// proof is always ML-DSA-44, so an SLH-DSA requirement is met by it. When
-/// nothing post-quantum is required, the ML-DSA-44 member is checked when
-/// its key is known, and the Ed25519 member always.
+/// speaks for (its `requirePostQuantum` and `requireSuites` settings, and the
+/// post-quantum keys known for the issuer). When it asks for anything
+/// post-quantum, a list with the Ed25519 proof alone is refused, every suite
+/// it names must be in the set, and every member must verify with its key,
+/// so a forged Ed25519 signature cannot serve a clean list. Required or not,
+/// every proof present must verify with its key, as a credential's proof set
+/// does: a post-quantum proof whose key is not known (its method is not
+/// listed under the issuer's assertionMethod) fails the list.
+#[allow(clippy::too_many_arguments)]
 fn list_proof_ok(
     list: &Value,
     issuer: &str,
     ed25519_key: &[u8],
     mldsa44_key: Option<&[u8]>,
+    slhdsa128_key: Option<&[u8]>,
     now: i128,
     skew: i128,
     required: crate::hybrid::Required,
@@ -450,7 +470,7 @@ fn list_proof_ok(
         Some(Value::Array(a)) => a.iter().collect(),
         _ => Vec::new(),
     };
-    if proofs.is_empty() || proofs.len() > 2 {
+    if proofs.is_empty() || proofs.len() > 3 {
         return Err("status list has no usable proof");
     }
     for p in &proofs {
@@ -479,42 +499,35 @@ fn list_proof_ok(
             WindowState::Inverted => return Err("status list proof expires before it is created"),
         }
     }
-    if proofs.len() == 1 {
+    let Some(Value::Array(items)) = list.get("proof") else {
         if required.any() {
-            return Err(
-                "status list proof does not carry the post-quantum proof the verifier requires",
-            );
+            return Err(DETAIL_PROOF_MISSING);
+        }
+        if crate::hybrid::Suite::of_proof(proofs[0]) != Some(crate::hybrid::Suite::Eddsa) {
+            return Err("status list has no usable proof");
         }
         return match crate::data_integrity::verify_proof(list, ed25519_key) {
             Ok(true) => Ok(()),
             _ => Err("status list signature does not verify"),
         };
-    }
-    let mut suites: Vec<&str> = proofs
-        .iter()
-        .map(|p| p.get("cryptosuite").and_then(|v| v.as_str()).unwrap_or(""))
-        .collect();
-    suites.sort_unstable();
-    if suites
-        != [
-            crate::hybrid::EDDSA_CRYPTOSUITE_ID,
-            crate::hybrid::MLDSA44_CRYPTOSUITE_ID,
-        ]
-    {
-        return Err("status list proof set is not one Ed25519 and one ML-DSA-44 proof");
-    }
-    let Some(ml) = mldsa44_key else {
-        if required.any() {
-            return Err("no key to check the status list signature with");
-        }
-        // Post-quantum not required and its key not known: the Ed25519
-        // member must verify, as for a grant's proof set.
-        return match crate::hybrid::verify_set_known_keys(list, ed25519_key, None, None) {
-            Ok(true) => Ok(()),
-            _ => Err("status list signature does not verify"),
-        };
     };
-    match crate::hybrid::verify_dual(list, ed25519_key, ml) {
+    let Some(members) = crate::hybrid::set_members(items) else {
+        return Err("status list proof set is not one Ed25519 proof and its post-quantum proofs");
+    };
+    if !required.met_by(&members.suites()) {
+        return Err(DETAIL_PROOF_MISSING);
+    }
+    // The rule a credential's proof set follows: every proof present names
+    // a key of the issuer's (listed under assertionMethod, so the host has
+    // its key) and verifies with it. A post-quantum proof whose key is not
+    // known fails the list, required or not.
+    if members.mldsa44.is_some() && mldsa44_key.is_none()
+        || members.slhdsa128.is_some() && slhdsa128_key.is_none()
+    {
+        return Err(DETAIL_KEY_NOT_KNOWN);
+    }
+    let verdict = crate::hybrid::verify_set(list, ed25519_key, mldsa44_key, slhdsa128_key);
+    match verdict {
         Ok(true) => Ok(()),
         _ => Err("status list signature does not verify"),
     }
@@ -522,11 +535,13 @@ fn list_proof_ok(
 
 /// Check one fetched list: an object, issued by the credential's issuer,
 /// inside its validity window, with a proof by the issuer.
+#[allow(clippy::too_many_arguments)]
 fn list_ok(
     list: &Value,
     issuer: &str,
     ed25519_key: &[u8],
     mldsa44_key: Option<&[u8]>,
+    slhdsa128_key: Option<&[u8]>,
     now: i128,
     skew: i128,
     required: crate::hybrid::Required,
@@ -552,7 +567,16 @@ fn list_ok(
         WindowState::NotYetValid => return Err("status list is not yet valid"),
         WindowState::Inverted => return Err("status list window is inverted"),
     }
-    list_proof_ok(list, issuer, ed25519_key, mldsa44_key, now, skew, required)
+    list_proof_ok(
+        list,
+        issuer,
+        ed25519_key,
+        mldsa44_key,
+        slhdsa128_key,
+        now,
+        skew,
+        required,
+    )
 }
 
 /// Check every status entry a credential carries, failing closed. A verifier
@@ -596,6 +620,7 @@ pub fn check_credential_status(
         status_lists,
         issuer_ed25519_key,
         issuer_mldsa44_key,
+        None,
         now_iso,
         clock_skew_seconds,
         crate::hybrid::Required::default(),
@@ -606,11 +631,13 @@ pub fn check_credential_status(
 /// proofs: `required` is what it requires of the credential (or grant) the
 /// lists speak for, and every list's proof must meet it (see the list proof
 /// rules above). A list that does not is [`STATUS_UNAVAILABLE`].
+#[allow(clippy::too_many_arguments)]
 pub fn check_credential_status_required(
     credential: &Value,
     status_lists: &Map<String, Value>,
     issuer_ed25519_key: Option<&[u8]>,
     issuer_mldsa44_key: Option<&[u8]>,
+    issuer_slhdsa128_key: Option<&[u8]>,
     now_iso: &str,
     clock_skew_seconds: i64,
     required: crate::hybrid::Required,
@@ -657,11 +684,7 @@ pub fn check_credential_status_required(
         }
         (Some(k), _) => k.to_vec(),
         (None, Some(d)) => d,
-        (None, None) => {
-            return Ok(StatusCheck::unavailable(
-                "no key to check the status list signature with",
-            ))
-        }
+        (None, None) => return Ok(StatusCheck::unavailable(DETAIL_NO_KEY)),
     };
 
     let mut checked: Vec<&str> = Vec::new();
@@ -682,9 +705,16 @@ pub fn check_credential_status_required(
             return Ok(StatusCheck::unavailable("status list could not be fetched"));
         };
         if !checked.contains(&url) {
-            if let Err(detail) =
-                list_ok(list, issuer, &key, issuer_mldsa44_key, now, skew, required)
-            {
+            if let Err(detail) = list_ok(
+                list,
+                issuer,
+                &key,
+                issuer_mldsa44_key,
+                issuer_slhdsa128_key,
+                now,
+                skew,
+                required,
+            ) {
                 return Ok(StatusCheck::unavailable(detail));
             }
             checked.push(url);
@@ -775,6 +805,31 @@ fn list_shape_ok(list: &Value, purpose: Option<&str>) -> core::result::Result<St
     Ok(declared.to_string())
 }
 
+/// The post-quantum proofs a list must carry, as a request says: those its
+/// `requirePostQuantum` and `requireSuites` ask for, and those of the keys it
+/// hands over (the issuer publishes them, or they are pinned for it).
+fn required_of(request: &Value, mldsa44: bool, slhdsa128: bool) -> Result<crate::hybrid::Required> {
+    let mut required = crate::hybrid::Required {
+        post_quantum: match request.get("requirePostQuantum") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => {
+                return Err(CoreError::Json(
+                    "requirePostQuantum must be true or false".into(),
+                ))
+            }
+        },
+        mldsa44,
+        slhdsa128,
+    };
+    if let Some(v) = request.get("requireSuites").filter(|v| !v.is_null()) {
+        for suite in crate::hybrid::required_suites_from_json(v)? {
+            required = required.with(suite);
+        }
+    }
+    Ok(required)
+}
+
 fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
     use base64::engine::general_purpose::STANDARD;
     match request.get(name) {
@@ -792,19 +847,23 @@ fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
 ///
 /// * `keysNeeded` `{list}` -> `{issuer, proofs: [{cryptosuite,
 ///   verificationMethod}]}`: the keys to look up before `validate`.
-/// * `validate` `{list, issuer, ed25519Key?, mldsa44Key?, purpose?, now,
-///   clockSkewSeconds?, requirePostQuantum?}` -> `{ok, reason, purpose}`: one list is usable for
-///   `issuer` at `now` (issued by it, inside its window, proof by it, keys in
-///   standard base64) and has the shape whose bits can be read. A host's cache
-///   keeps only lists that pass.
+/// * `validate` `{list, issuer, ed25519Key?, mldsa44Key?, slhdsa128Key?, purpose?, now,
+///   clockSkewSeconds?, requirePostQuantum?, requireSuites?}` -> `{ok, reason, purpose}`: one
+///   list is usable for `issuer` at `now` (issued by it, inside its window, proof by it, keys in
+///   standard base64) and has the shape whose bits can be read. A post-quantum key given
+///   (`mldsa44Key`, `slhdsa128Key`: hand over every key the issuer publishes) makes that
+///   suite's proof required, and it must verify; `requireSuites` (cryptosuite identifiers,
+///   as the verifier's setting) and `requirePostQuantum` add to that. A host's cache keeps
+///   only lists that pass.
 /// * `bit` `{credentialStatus, list}` -> `{set}`: the strict profile and the
 ///   bit (an error says why the entry and list do not fit).
 /// * `decode` `{encodedList}` -> `{bits}`: the raw bitstring, standard base64.
 /// * `encode` `{bits}` -> `{encodedList}`: the issuer side (at least 131,072
 ///   bits), the same text in every SDK.
-/// * `signature` `{list, ed25519Key?, mldsa44Key?, now, clockSkewSeconds?}`
-///   -> `{ok, reason}`: the list is signed by the issuer it names (type, DID
-///   issuer, no null bound, every proof); its validity window is not judged.
+/// * `signature` `{list, ed25519Key?, mldsa44Key?, slhdsa128Key?, now, clockSkewSeconds?,
+///   requirePostQuantum?, requireSuites?}` -> `{ok, reason}`: the list is signed by the
+///   issuer it names (type, DID issuer, no null bound, every proof, and the proofs required
+///   as in `validate`); its validity window is not judged.
 pub fn rules_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     use serde_json::json;
@@ -817,7 +876,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "keysNeeded" => {
             let proofs: Vec<&Value> = match list.get("proof") {
                 Some(p @ Value::Object(_)) => vec![p],
-                Some(Value::Array(a)) => a.iter().take(2).collect(),
+                Some(Value::Array(a)) => a.iter().take(3).collect(),
                 _ => Vec::new(),
             };
             let wanted: Vec<Value> = proofs
@@ -848,21 +907,9 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             };
             let ed = b64_key(request, "ed25519Key")?;
             let ml = b64_key(request, "mldsa44Key")?;
+            let slh = b64_key(request, "slhdsa128Key")?;
             let purpose = request.get("purpose").and_then(Value::as_str);
-            // A host whose verifier requires post-quantum proofs says so,
-            // and a list without a verified ML-DSA-44 proof is refused.
-            let required = match request.get("requirePostQuantum") {
-                None => crate::hybrid::Required::default(),
-                Some(Value::Bool(b)) => crate::hybrid::Required {
-                    post_quantum: *b,
-                    ..Default::default()
-                },
-                Some(_) => {
-                    return Err(CoreError::Json(
-                        "requirePostQuantum must be true or false".into(),
-                    ))
-                }
-            };
+            let required = required_of(request, ml.is_some(), slh.is_some())?;
             if crate::attenuation::json_nesting_exceeds(list, 128) {
                 return Ok(
                     json!({"ok": false, "reason": "status list is nested too deeply", "purpose": null}),
@@ -873,6 +920,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 issuer,
                 ed.as_deref().unwrap_or(&[]),
                 ml.as_deref(),
+                slh.as_deref(),
                 now,
                 skew,
                 required,
@@ -905,6 +953,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             };
             let ed = b64_key(request, "ed25519Key")?;
             let ml = b64_key(request, "mldsa44Key")?;
+            let slh = b64_key(request, "slhdsa128Key")?;
             let refuse = |why: &str| Ok(json!({"ok": false, "reason": why}));
             if !list.is_object() || crate::attenuation::json_nesting_exceeds(list, 128) {
                 return refuse("status list is not a JSON object");
@@ -925,14 +974,16 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             {
                 return refuse("status list validity window is malformed");
             }
+            let required = required_of(request, ml.is_some(), slh.is_some())?;
             let checked = list_proof_ok(
                 list,
                 issuer,
                 ed.as_deref().unwrap_or(&[]),
                 ml.as_deref(),
+                slh.as_deref(),
                 now,
                 skew,
-                crate::hybrid::Required::default(),
+                required,
             );
             Ok(match checked {
                 Ok(()) => json!({"ok": true, "reason": null}),
@@ -1043,6 +1094,78 @@ mod rules_tests {
         }))
         .unwrap();
         assert_eq!(expired["ok"], json!(false));
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(feature = "std"),
+        ignore = "needs gunzip and a random source (std)"
+    )]
+    fn a_post_quantum_key_given_makes_its_proof_required_and_checked() {
+        use crate::hybrid::{sign_set, PqSigner};
+        use crate::slh::SlhDsa128KeyPair;
+        let kp = Ed25519KeyPair::from_seed(&[13u8; 32]);
+        let did = kp.did_key();
+        let unsigned = {
+            let mut l = signed_list(&kp, None);
+            l.as_object_mut().unwrap().remove("proof");
+            l
+        };
+        let slh = SlhDsa128KeyPair::generate().unwrap();
+        let slh_vm = format!("{did}#slh");
+        let set = sign_set(
+            &unsigned,
+            &kp.seed(),
+            &format!("{did}#{}", &did[8..]),
+            None,
+            Some(PqSigner {
+                key: &slh,
+                verification_method: &slh_vm,
+            }),
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap();
+        let ask = |list: &Value, extra: Value| {
+            let mut req = json!({
+                "op": "validate", "list": list, "issuer": did,
+                "ed25519Key": STANDARD.encode(kp.public_key()), "now": NOW,
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                req[k] = v.clone();
+            }
+            rules_json(&req).unwrap()
+        };
+        let slh_key = json!({"slhdsa128Key": STANDARD.encode(slh.public_key())});
+        assert_eq!(ask(&set, slh_key.clone())["ok"], json!(true));
+        // With no SLH-DSA key known (none given or published), the member
+        // cannot be checked, so the list is refused, as a credential is.
+        assert_eq!(ask(&set, json!({}))["ok"], json!(false));
+        // A changed SLH-DSA proofValue is refused once the key is known.
+        let mut forged = set.clone();
+        let pv = forged["proof"][1]["proofValue"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let flipped = if pv.ends_with('A') { "B" } else { "A" };
+        forged["proof"][1]["proofValue"] = json!(format!("{}{flipped}", &pv[..pv.len() - 1]));
+        assert_eq!(ask(&forged, slh_key.clone())["ok"], json!(false));
+        // With the key known, a list without the SLH-DSA proof is refused.
+        let ed_only = signed_list(&kp, None);
+        assert_eq!(ask(&ed_only, slh_key.clone())["ok"], json!(false));
+        assert_eq!(ask(&ed_only, json!({}))["ok"], json!(true));
+        // requireSuites names the suite the list must carry.
+        let wants = json!({"requireSuites": ["slhdsa128-jcs-2024"]});
+        assert_eq!(ask(&ed_only, wants.clone())["ok"], json!(false));
+        let mut both = wants.as_object().unwrap().clone();
+        both.insert("slhdsa128Key".into(), slh_key["slhdsa128Key"].clone());
+        assert_eq!(ask(&set, Value::Object(both))["ok"], json!(true));
+        // requireSuites naming SLH-DSA with no key to check it is refused.
+        assert_eq!(ask(&set, wants)["ok"], json!(false));
+        assert!(rules_json(&json!({
+            "op": "validate", "list": set, "issuer": did, "now": NOW,
+            "ed25519Key": STANDARD.encode(kp.public_key()), "requireSuites": ["rsa"],
+        }))
+        .is_err());
     }
 
     #[test]

@@ -60,12 +60,12 @@ check("end time edited to 2099", stretched, expect=False)
 
 ## Step 3: Pass on part of your permission
 
-Alice grants an assistant a slice of what she may do. The assistant passes on a smaller slice, and every try to go further is refused.
+Alice grants an AI assistant a slice of what she may do. The AI assistant passes on a smaller slice, and every try to go further is refused.
 
 Demo: https://vouch-protocol.org/demos/delegation/ . Example file: `examples/demos/delegation.sh`.
 
 ```bash
-# Alice lets her assistant read reports. The assistant can pass on part of
+# Alice lets her AI assistant read reports. The AI assistant can pass on part of
 # that, never more. Each party keeps its own key in its own folder.
 VOUCH_DIR=alice vouch init --yes > /dev/null
 VOUCH_DIR=assistant vouch init --yes > /dev/null
@@ -74,21 +74,21 @@ ALICE=$(VOUCH_DIR=alice vouch whoami)
 ASSISTANT=$(VOUCH_DIR=assistant vouch whoami)
 SUB=$(VOUCH_DIR=sub-agent vouch whoami)
 
-# 1. Alice grants her assistant "read" on reports, for one hour.
+# 1. Alice grants her AI assistant "read" on reports, for one hour.
 VOUCH_DIR=alice vouch delegate --to "$ASSISTANT" --action read --resource reports --valid-for 1h --out grant.json > /dev/null
 
-# 2. The assistant reads reports/q3 under that grant. The verifier trusts only Alice.
+# 2. The AI assistant reads reports/q3 under that grant. The verifier trusts only Alice.
 VOUCH_DIR=assistant vouch sign '{"action": "read", "target": "reports-api", "resource": "reports/q3"}' --json --parent grant.json > read.json
 vouch verify read.json --trust "$ALICE" > /dev/null
-echo "assistant reads reports/q3: accepted"
+echo "AI assistant reads reports/q3: accepted"
 
 # 3. Asking for more than the grant gives is refused before anything is signed.
 if VOUCH_DIR=assistant vouch sign '{"action": "delete", "target": "reports-api", "resource": "reports/q3"}' --json --parent grant.json > delete.json 2> /dev/null; then echo "should have failed"; exit 1; fi
-echo "assistant deletes reports/q3: refused (the action is broader than the grant)"
+echo "AI assistant deletes reports/q3: refused (the action is broader than the grant)"
 if VOUCH_DIR=assistant vouch sign '{"action": "read", "target": "reports-api", "resource": "payroll/q3"}' --json --parent grant.json > payroll.json 2> /dev/null; then echo "should have failed"; exit 1; fi
-echo "assistant reads payroll/q3: refused (the resource is outside the grant)"
+echo "AI assistant reads payroll/q3: refused (the resource is outside the grant)"
 
-# 4. The assistant passes a smaller piece on: read reports/q3 only, for 30 minutes.
+# 4. The AI assistant passes a smaller piece on: read reports/q3 only, for 30 minutes.
 VOUCH_DIR=assistant vouch delegate --to "$SUB" --action read --resource reports/q3 --valid-for 30m --parent grant.json --out chain.json > /dev/null
 VOUCH_DIR=sub-agent vouch sign '{"action": "read", "target": "reports-api", "resource": "reports/q3"}' --json --parent chain.json > sub-read.json
 vouch verify sub-read.json --trust "$ALICE" > /dev/null
@@ -104,7 +104,64 @@ if vouch verify edited.json --trust "$ALICE" > /dev/null; then echo "should have
 echo "grant edited to cover everything: refused (signature does not match)"
 ```
 
-## Step 4: Show who stands behind an agent
+## Step 4: Stop an agent with one command
+
+An agent goes wrong. One command stops it at your server from the next call on, and every agent it passed its permission on to.
+
+Demo: https://vouch-protocol.org/demos/stop-an-agent/ . Example file: `examples/demos/stop-an-agent.sh`.
+
+```bash
+# A company lets an agent read reports. The agent passes a part of it on to a
+# helper. Then the agent goes wrong, and the server stops it with one command.
+# Each party keeps its own key in its own folder.
+VOUCH_DIR=$PWD/company vouch init --yes > /dev/null
+VOUCH_DIR=$PWD/agent vouch init --yes > /dev/null
+VOUCH_DIR=$PWD/helper vouch init --yes > /dev/null
+COMPANY=$(VOUCH_DIR=$PWD/company vouch whoami)
+AGENT=$(VOUCH_DIR=$PWD/agent vouch whoami)
+HELPER=$(VOUCH_DIR=$PWD/helper vouch whoami)
+
+# 1. The company gives the agent "read" on reports. The agent passes on reports/q3.
+VOUCH_DIR=$PWD/company vouch delegate --to "$AGENT" --action read --resource reports --out grant.json > /dev/null 2>&1
+VOUCH_DIR=$PWD/agent vouch delegate --to "$HELPER" --action read --resource reports/q3 --parent grant.json --out part.json > /dev/null 2>&1
+
+# 2. The server takes calls from anyone the company gave a grant to.
+mkdir server
+(cd server && vouch policy init --root "$COMPANY" > /dev/null)
+
+# Both sign a call by themselves, under the grant in the file VOUCH_GRANT names.
+READ='{"action": "read", "target": "reports-api", "resource": "reports/q3"}'
+VOUCH_DIR=$PWD/agent VOUCH_GRANT=grant.json vouch sign "$READ" --json > server/agent.json
+VOUCH_DIR=$PWD/helper VOUCH_GRANT=part.json vouch sign "$READ" --json > server/helper.json
+
+cd server
+vouch verify agent.json > /dev/null && echo "the agent: let in"
+vouch verify helper.json > /dev/null && echo "the helper: let in"
+
+# 3. Stop the agent. The helper's part came from it, so the helper is stopped too.
+vouch revoke "$AGENT" > /dev/null
+if vouch verify agent.json > /dev/null; then echo "should have failed"; exit 1; fi
+echo "the agent, after vouch revoke: refused"
+if vouch verify helper.json > /dev/null; then echo "should have failed"; exit 1; fi
+echo "the helper, after vouch revoke: refused"
+
+# 4. Take it back, and both are let in again.
+vouch revoke "$AGENT" --undo > /dev/null
+vouch verify agent.json > /dev/null && echo "the agent, after --undo: let in"
+
+# 5. Stop one grant instead of the agent. What was made from it stops with it.
+vouch revoke ../part.json > /dev/null
+if vouch verify helper.json > /dev/null; then echo "should have failed"; exit 1; fi
+echo "the helper, after its grant was revoked: refused"
+vouch verify agent.json > /dev/null && echo "the agent: still let in"
+
+# 6. A damaged list lets nobody in.
+echo "half a li" > vouch-revoked.json
+if vouch verify agent.json > /dev/null 2>&1; then echo "should have failed"; exit 1; fi
+echo "the agent, with a damaged list: refused"
+```
+
+## Step 5: Show who stands behind an agent
 
 An organisation vouches for an agent through a chain a verifier can check by pinning one name.
 
@@ -148,7 +205,7 @@ if vouch root verify-chain --identity stranger-identity.json --recognition recog
 echo "identity from an issuer the root never recognized: refused (identity_not_from_recognized_issuer)"
 ```
 
-## Step 5: Keep an identity safe across devices
+## Step 6: Keep an identity safe across devices
 
 Revoke a lost device, rebuild an identity from shares, and sign without the full key ever existing in one place.
 
@@ -159,6 +216,7 @@ Demo: https://vouch-protocol.org/demos/identity/ . Example file: `examples/demos
 a lost root comes back from shares, and custodians sign together without
 anyone holding the whole key."""
 
+# (new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
 import vouch
 from vouch import Signer
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
@@ -187,7 +245,7 @@ def check(label, device, resource, expect):
         assert not expect, e
         return print(f"{label}: refused (the device's signer will not sign outside its grant)")
     result = verify_delegated_chain(
-        [grant, action], trusted_roots={root.did: root.public_key_jwk}, revoked=registry.is_revoked
+        [grant, action], trusted_root={root.did: root.public_key_jwk}, revoked=registry.is_revoked
     )
     assert result.ok == expect, result.reason
     print(f"{label}: {'accepted' if result.ok else 'refused (' + str(result.reason) + ')'}")
@@ -232,15 +290,15 @@ except ValueError:
     print("custodian A alone: refused (below the threshold of 2)")
 ```
 
-## Step 6: Stop an agent the moment its authority changes
+## Step 7: Stop an agent the moment its authority changes
 
-Suspend an agent and its old vouchers stop working at once.
+Suspend an agent and its old live passes stop working at once.
 
 Demo: https://vouch-protocol.org/demos/authority-freshness/ . Example file: `examples/demos/authority-freshness.py`.
 
 ```python
-"""A treasury agent's voucher stays valid on time alone, but a fraud signal
-suspends its mandate. The verifier refuses the same voucher once it has seen
+"""A treasury agent's live pass stays valid on time alone, but a fraud signal
+suspends its mandate. The verifier refuses the same live pass once it has seen
 the newer authority state."""
 
 from vouch import Signer, generate_identity
@@ -255,12 +313,12 @@ from vouch.status.authority import (
     verify_live_authority_cosign,
 )
 
-# The treasury is the authority. The agent's voucher was minted under epoch 5,
+# The treasury is the authority. The agent's live pass was minted under epoch 5,
 # and it stays time-valid the whole way through.
 kp = generate_identity(domain="treasury.example.com")
 treasury = Signer(private_key=kp.private_key_jwk, did=kp.did)
 quorum = generate_key(min_signers=2, max_signers=3)  # three custodians, any two can sign
-VOUCHER_EPOCH = 5
+LIVE_PASS_EPOCH = 5
 
 
 def publish(epoch, status):
@@ -289,7 +347,7 @@ def check(label, tier, passport, expect):
     """Sensitive: compare epochs locally. Critical: also require a live co-sign."""
     v = evaluate_authority_freshness(
         tier=tier,
-        voucher_epoch=VOUCHER_EPOCH,
+        live_pass_epoch=LIVE_PASS_EPOCH,
         last_seen_epoch=passport.authority_epoch,
         current_status=passport.status if tier == "critical" else None,
         live_cosign_ok=live_cosign(passport) if tier == "critical" else None,
@@ -309,7 +367,78 @@ check("sensitive transfer, after the fraud signal", "sensitive", suspended, expe
 check("critical transfer, after the fraud signal", "critical", suspended, expect=False)
 ```
 
-## Step 7: Make every action say why
+## Step 8: Run one agent as many copies
+
+Give each copy an identity of its own, watch a copy refused when it reaches too far, and cut one off while the others keep working.
+
+Demo: https://vouch-protocol.org/demos/replicas/ . Example file: `examples/demos/replicas.py`.
+
+```python
+"""One agent runs as three copies. Each copy gets an identity of its own, under
+a grant from the agent. A copy can't do more than the agent, can't pass its
+grant on, and can be stopped alone while the others keep working."""
+
+import json
+
+import vouch
+from vouch import Agent
+from vouch.delegation.replica import issue_replica_identity
+
+agent = Agent(persist=False)  # the agent you run three copies of
+copies = [
+    issue_replica_identity(agent, action="read", target="crm", resource="customers")
+    for _ in range(3)
+]
+assert len({copy.did for copy, _ in copies}) == 3  # three different identities
+
+
+def read(n, revoked=None):
+    """Copy n signs a call, and a verifier that trusts the agent checks it."""
+    copy, grant = copies[n - 1]
+    call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
+    return vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+
+
+for n in (1, 2, 3):
+    assert read(n).valid
+    print(f"copy {n} reads customers/42: allowed")
+
+# A copy can't do more than the agent gave it.
+copy, grant = copies[0]
+try:
+    copy.sign(action="delete", target="crm", resource="customers/42", parent_credential=grant)
+    raise AssertionError("a wider call was signed")
+except ValueError as no:
+    assert "non-expansion" in str(no)
+    print("copy 1 deletes: not signed")
+
+# A copy can't hand its grant on.
+helper = Agent(persist=False)
+try:
+    copy.sign(
+        intent={
+            "action": "read",
+            "target": "crm",
+            "resource": "customers",
+            "delegatee": helper.did,
+        },
+        parent_credential=grant,
+    )
+    raise AssertionError("a copy passed its grant on")
+except ValueError as no:
+    assert "replica_chain_too_long" in str(no)
+    print("copy 1 passes it on: not signed (replica_chain_too_long)")
+
+# Stop copy 3 alone, with the list `vouch revoke` keeps next to a server's policy.
+stop_copy_3 = json.dumps(
+    {"version": 1, "revoked": [{"did": copies[2][0].did, "at": "2026-12-27T10:00:00Z"}]}
+)
+assert read(1, stop_copy_3).valid and read(2, stop_copy_3).valid
+assert not read(3, stop_copy_3).valid
+print("after copy 3 is stopped: copies 1 and 2 allowed, copy 3 refused")
+```
+
+## Step 9: Make every action say why
 
 The agent states its reason before it acts, and can't change it afterwards.
 
@@ -383,7 +512,7 @@ assert not good
 print(f"rewritten after acting: refused ({why})")
 ```
 
-## Step 8: Make irreversible actions wait for a veto
+## Step 10: Make irreversible actions wait for a veto
 
 A risky action waits for a short window, and you can stop it.
 
@@ -391,8 +520,8 @@ Demo: https://vouch-protocol.org/demos/deliberation/ . Example file: `examples/d
 
 ```python
 """Before an agent wires $5,000, it announces what it wants to do and waits
-out a 15-minute window. A controller can veto it in that time, and the agent
-cannot cut the wait short."""
+out a 15-minute window. A controller can veto it in that time. The verifier
+counts the wait on its own clock, from the moment it saw the announcement."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -421,13 +550,21 @@ intent = commit_intent(
     veto_authorities=[controller.get_did()],
     opens_at=start,
 )
+seen_at = start  # the verifier writes down when it first saw the announcement
 
 
 def try_execute(label, minutes, vetoes, expect_ok):
     """The agent tries to execute after some minutes. The verifier decides."""
-    attempt = execute(agent, intent_credential=intent, closed_at=start + timedelta(minutes=minutes))
+    now = start + timedelta(minutes=minutes)  # a real verifier leaves this out: its clock is used
+    attempt = execute(agent, intent_credential=intent, closed_at=now)
     why = check_execution(
-        attempt, intent, agent_kp.public_key_jwk, vetoes=vetoes, veto_public_keys=veto_keys
+        attempt,
+        intent,
+        agent_kp.public_key_jwk,
+        vetoes=vetoes,
+        veto_public_keys=veto_keys,
+        seen_at=seen_at,
+        now=now,
     )
     assert (why is None) == expect_ok, why
     print(f"{label}: {'accepted' if why is None else 'refused (' + why + ')'}")
@@ -444,7 +581,7 @@ veto = veto_intent(controller, intent_credential=intent, reason="over unattended
 try_execute("execute after the controller's veto", 20, [veto], expect_ok=False)
 ```
 
-## Step 9: Keep a rule binding two hops down
+## Step 11: Keep a rule binding two hops down
 
 A limit set at the top still holds for an agent two steps down the chain.
 
@@ -514,7 +651,7 @@ refund("$120 refund at 22:00", full, 120, 22, True, expect_ok=False)
 refund("agent hides the CEO's rule", [manager_grant], 120, 11, False, expect_ok=False)
 ```
 
-## Step 10: Recheck intent at the moment of action
+## Step 12: Recheck intent at the moment of action
 
 An agent can't seal its intent early and use that seal much later.
 
@@ -528,7 +665,7 @@ the intent sealed again after the last heartbeat pulse."""
 from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity
-from vouch.heartbeat.intent import TIER_HIGH, verify_intent_freshness
+from vouch.heartbeat.intent import TIER_HIGH, reference_requirement, verify_intent_freshness
 from vouch.profiles.reasoning import (
     LocalEscrow,
     build_justification,
@@ -554,7 +691,12 @@ last_pulse = (now - timedelta(seconds=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
 def check(label, action, expect_ok):
     """The verifier: the seal must come after the last pulse and be under 300 seconds old."""
     why = verify_intent_freshness(
-        action, TIER_HIGH, last_pulse, escrow_public_key=escrow_kp.public_key_jwk, now=now
+        action,
+        TIER_HIGH,
+        last_pulse,
+        reference_requirement(TIER_HIGH),
+        escrow_public_key=escrow_kp.public_key_jwk,
+        now=now,
     )
     assert (why is None) == expect_ok, why
     print(f"{label}: {'verified' if why is None else 'refused (' + why + ')'}")
@@ -583,7 +725,7 @@ resealed = reseal_intent(agent, intent=intent, anchors=reasons, escrow=escrow, n
 check("resealed now", resealed, expect_ok=True)
 ```
 
-## Step 11: A log nobody can rewrite
+## Step 13: A log nobody can rewrite
 
 Every action goes on a log that can't be hidden or edited later.
 
@@ -648,7 +790,7 @@ assert why is not None
 print(f"log rewrote an old entry: caught ({why})")
 ```
 
-## Step 12: Prove where an output came from
+## Step 14: Prove where an output came from
 
 Show that an output came from this model, on this input.
 
@@ -705,7 +847,7 @@ assert why is not None
 print(f"swapped the model: mismatch ({why})")
 ```
 
-## Step 13: Mark AI-made content
+## Step 15: Mark AI-made content
 
 Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.
 
@@ -761,7 +903,7 @@ forged["credentialSubject"]["intent"]["resource"] = digest(edited)
 check("disclosure edited to cover the new text", edited, forged, False)
 ```
 
-## Step 14: Robots that check before they act
+## Step 16: Robots that check before they act
 
 A door that checks a robot's grant offline, a worn robot that slows itself down, consent from bystanders, and more.
 
@@ -804,7 +946,11 @@ old_grant = build_access_grant(
 def ask(label, robot, operation, grant, expect, request=None):
     """The robot signs a request for one operation. The door decides offline."""
     request = request or build_access_request(
-        Signer.from_keypair(robot), robot_did=robot.did, resource="door-3", operation=operation
+        Signer.from_keypair(robot),
+        robot_did=robot.did,
+        resource="door-3",
+        operation=operation,
+        zone="cell-3",
     )
     result = authorize_access(grant, request, keys, keys, seen_nonces=seen)
     assert result.ok == expect, result.reasons
@@ -821,7 +967,7 @@ ask("Robot B presents Robot A's grant", robot_b, "open", grant, False)
 ask("Robot A's open request sent a second time", robot_a, "open", grant, False, request=opened)
 ```
 
-## Step 15: A robot’s safety black box
+## Step 17: A robot’s safety black box
 
 Record a robot's safety events, seal them, and watch a tampered record get refused.
 

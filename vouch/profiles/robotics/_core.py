@@ -68,7 +68,13 @@ def seed_of(signer: Any) -> str:
 def call(name: str, request: Dict[str, Any], limits: Any = None) -> Any:
     """Run a robotics facade; the core's refusal raises CoreError (a ValueError).
     ``limits`` (a Policy or its ``robotics`` section) sets the input limit of
-    the log and history facades."""
+    the log and history facades.
+
+    A facade that signs (its request holds a signer's seed) refuses a float
+    that RFC 8785 writes as a whole number outside the 64-bit range, such as
+    ``1e20``, as ``build_proof`` does and as TypeScript and Go do."""
+    if any(key == "seed" or key.endswith("Seed") for key in request):
+        _corecall.check_whole_numbers(request, floats=True)
     return _corecall.robotics(name, request, limits)
 
 

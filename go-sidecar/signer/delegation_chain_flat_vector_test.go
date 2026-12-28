@@ -200,14 +200,14 @@ func TestFlatVectorCases(t *testing.T) {
 			roots := c.TrustedRoots
 			if namesParent && want == "" && !chainIsPresent(subject) && !containsDID(roots, issuerOf(c.Credential)) {
 				ok, _, reason, _ := VerifyWithReason(c.Credential, WithPublicKey(key), WithNow(c.Now),
-					WithTrustedRoots(roots...), WithoutReplayStore())
+					namedRoots(roots), WithoutReplayStore())
 				if ok || reason != "delegation_chain_required" {
 					t.Fatalf("sub-grant with roots: %v %q", ok, reason)
 				}
 				roots = nil
 			}
 			ok, passport, err := VerifyWith(c.Credential, WithPublicKey(key), WithNow(c.Now),
-				WithTrustedRoots(roots...), WithoutReplayStore())
+				namedRoots(roots), WithoutReplayStore())
 			if err != nil {
 				t.Fatalf("verify: %v", err)
 			}
@@ -287,7 +287,7 @@ func TestFlatVectorGenerated(t *testing.T) {
 					t.Fatal(err)
 				}
 				ok, _, err := VerifyWith(leaf, WithPublicKey(key), WithNow(c.Now),
-					WithTrustedRoots(c.TrustedRoots...), WithoutReplayStore())
+					namedRoots(c.TrustedRoots), WithoutReplayStore())
 				if err != nil || !ok {
 					t.Fatalf("full verify = %v, %v", ok, err)
 				}

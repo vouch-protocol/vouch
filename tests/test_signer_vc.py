@@ -208,7 +208,7 @@ def test_delegation_from_proof_set_parent_binds_to_classical_member():
 
     parent = _new_signer("did:web:alice.example.com")
     child = _new_signer("did:web:assistant.example.com")
-    parent_cred = parent.sign(
+    proof_set_parent = parent.sign_hybrid(
         intent={
             "action": "plan_trip",
             "target": "destination:Paris",
@@ -216,14 +216,7 @@ def test_delegation_from_proof_set_parent_binds_to_classical_member():
             "delegatee": child.did,
         }
     )
-    # Simulate a post-quantum proof-set parent: proof becomes an array whose
-    # classical member carries the deterministic proof value.
-    classical = dict(parent_cred["proof"])
-    proof_set_parent = dict(parent_cred)
-    proof_set_parent["proof"] = [
-        classical,
-        {"type": "DataIntegrityProof", "cryptosuite": "mldsa44-jcs-2024", "proofValue": "uABC"},
-    ]
+    classical = next(p for p in proof_set_parent["proof"] if p["cryptosuite"] == "eddsa-jcs-2022")
 
     binding = _parent_proof_binding_value(proof_set_parent)
     assert binding == classical["proofValue"]

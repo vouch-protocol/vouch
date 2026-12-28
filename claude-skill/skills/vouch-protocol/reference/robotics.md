@@ -203,6 +203,23 @@ How it works:
 - The scope is a JSON object inside the credential subject.
 - A controller calls the check function with a proposed action. It gets back
   whether the action is allowed, plus a reason for each limit it breaks.
+- A scope sets at least one of five limits (`maxForceN`, `maxSpeedMps`,
+  `maxSpeedNearHumansMps`, `allowedZones`, `shiftWindows`) and uses only those
+  names. A misspelt name, an empty scope, or a whole credential in the scope's
+  place allows nothing.
+- An action gives every value the scope limits. A scope with `maxForceN` needs
+  the action's force, a speed cap needs its speed, `allowedZones` needs its
+  zone, and `shiftWindows` needs its time. A value left out is refused with
+  `field_missing: <name>`. An action that does not say whether a person is near
+  is checked against the near-humans cap. To say no person is near, say so:
+  `near_humans=False` in Python, `near_humans: Some(false)` in Rust,
+  `nearHumans: false` in TypeScript and JSON, `NoHumansNear: true` in Go.
+  In Rust, `near_humans` is an `Option<bool>`, and `None` counts as near.
+- A robotics call refuses a request member it does not read, with its name.
+  So a misspelt pin such as `subjectDID` (for `subjectDid`) or `robotDID` (for
+  `robotDid`) stops the call instead of being skipped. In TypeScript, a limit
+  set to `undefined` inside any object is sent as `null`, so it is refused the
+  same way as Python's `None`.
 - Delegation follows an attenuation rule (attenuation means "can only narrow").
   A child scope is valid only if:
   - every numeric cap is less than or equal to the parent's,
@@ -218,6 +235,7 @@ Worked example (Go):
 
 ```go
 scope := cred["credentialSubject"].(map[string]any)["physicalScope"].(map[string]any)
+// The scope sets maxSpeedMps 2.0 and maxSpeedNearHumansMps 0.5.
 res := robotics.CheckPhysicalAction(scope, robotics.PhysicalAction{
     SpeedMps: ptr(1.5), NearHumans: true,   // rejected: near-humans cap is 0.5 m/s
 })
@@ -225,7 +243,11 @@ res := robotics.CheckPhysicalAction(scope, robotics.PhysicalAction{
 ```
 
 Security boundary: the runtime check rejects an action that goes over any
-granted limit. A limit that isn't set is left open, by design. The attenuation
+granted limit, or that leaves out a value the scope limits. A limit the scope
+does not name is left open, by design. The same rules hold for leases,
+geoscoped grants, operating domains and handover envelopes. An operating
+domain limits at least one thing, and a handover envelope sets both a force
+cap and a speed cap. The attenuation
 check stops a child from gaining power. A child is rejected if it raises a cap,
 drops a cap the parent set, adds a zone outside the parent's set, or widens a
 window.
@@ -439,16 +461,31 @@ How it works:
    the robot's scope.
 2. The robot signs the digest into a heartbeat credential.
 3. A verifier calls `is_live`. It combines freshness (the heartbeat is recent
-   enough) with conformance (the digest stayed inside the envelope).
+   enough) with conformance (the digest was checked against the robot's scope
+   and stayed inside it).
 
-A heartbeat that's fresh but out of envelope doesn't count as live.
+A heartbeat that's fresh but out of envelope doesn't count as live. Neither
+does one whose digest was not checked against a scope: `scopeChecked` must be
+true. So build the `MotionCollector` with the robot's scope.
+
+With no setting of your own, a robot may miss 2 heartbeats before it stops
+counting as live (`grace_intervals` in Python, `graceIntervals` elsewhere).
+New in the next release: the `scopeChecked` rule and the grace of 2 (before, 3).
+
+The digest also says whether it was checked against a scope it could read in
+full (`scopeChecked`). A sample that leaves out a value the scope limits counts
+as a breach, and a sample that does not say whether a person is near is
+checked against the near-humans cap. The ISO/TS 15066 monitoring clause needs
+a digest with at least one sample that was checked against a scope and stayed
+inside it.
 
 The API: `MotionCollector` (records per-sample force/speed/near_humans/zone and
 produces the digest), `build_robot_heartbeat`, `verify_robot_heartbeat`, `is_live`
-(freshness plus conformance), and `validate_motion_digest`.
+(freshness plus a checked, in-envelope digest), and `validate_motion_digest`.
 
 Security boundary: `is_live` fails if the heartbeat is stale, or if the motion
-digest fell outside the permitted envelope. So a robot that went over its force,
+digest fell outside the permitted envelope, or if the digest was not checked
+against a scope (`scopeChecked` false or left out). So a robot that went over its force,
 speed, near-human speed or zone limits isn't treated as live, even with a
 freshly signed heartbeat. Verification fails on a wrong type or an invalid
 proof.
@@ -1138,12 +1175,13 @@ How it works:
    a validity window.
 2. `build_access_request` produces a robot-signed
    `InfrastructureAccessRequest`, naming one operation on one resource at a
-   stated time.
+   stated time, and the zone the robot is in (`zone`).
 3. `authorize_access` makes the offline decision at the resource. All of these
    must hold:
    - the grant is valid and operator-signed,
    - the request is valid and robot-signed,
-   - the requested operation is one the grant permits, and
+   - the requested operation is one the grant permits,
+   - when the grant names a zone, the request names the same zone, and
    - the moment falls inside the window.
 
    So a resource allows only what its operator allowed.
@@ -1165,7 +1203,8 @@ from vouch.profiles.robotics import build_access_grant, build_access_request, au
 
 grant = build_access_grant(operator, robot_did=robot_did, resource="dock-door-7",
                            operations=["open", "close"], zone="bay-3", valid_seconds=3600)
-request = build_access_request(robot, robot_did=robot_did, resource="dock-door-7", operation="open")
+request = build_access_request(robot, robot_did=robot_did, resource="dock-door-7",
+                               operation="open", zone="bay-3")
 seen_nonces = set()                             # the resource's replay cache: each request works once
 result = authorize_access(grant, request, {operator.did: operator.get_public_key_multikey()},
                           {robot.did: robot.get_public_key_multikey()}, seen_nonces=seen_nonces)
@@ -1175,7 +1214,8 @@ assert result.ok
 Security boundary:
 
 - `authorize_access` fails closed on a wrong type, an invalid operator or robot
-  proof, an operation the grant doesn't permit, or a moment outside the window.
+  proof, an operation the grant doesn't permit, a zone the grant doesn't
+  allow, or a moment outside the window.
   So a resource allows only an operation an operator signed for, and only while
   the grant is live.
 - `attenuates_grant` fails when a sub-grant adds an operation, widens the zone,
@@ -1671,8 +1711,9 @@ change.
 To install it:
 
 1. Install `vouch-protocol` from PyPI into the Python that ROS uses.
-2. Copy the package into a colcon workspace.
-3. Run `colcon build --packages-select vouch_ros2`.
+2. Clone the repository and copy `integrations/ros2` into a colcon workspace.
+3. Run `rosdep install --from-paths src --ignore-src -y` for the ROS dependencies.
+4. Run `colcon build --packages-select vouch_ros2`.
 
 The package is installed from the repository. It isn't on the ROS index.
 
@@ -1908,3 +1949,7 @@ using VouchProtocol.Core;
 bool ok = VouchRobotics.VerifyRobotCredential(credentialJson, ed25519PublicB64);
 string report = VouchRobotics.CheckConformance(credentialsJson, "eu-ai-act-high-risk");
 ```
+
+## One robot per permission
+
+A robot permission must name one robot by its DID. The MCP signer's `robot_check_action` says no to one that does not.

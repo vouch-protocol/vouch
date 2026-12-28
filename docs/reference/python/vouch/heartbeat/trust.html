@@ -41,7 +41,7 @@
                     <a class="variable" href="#TRUST_THRESHOLD_LOW_STAKES">TRUST_THRESHOLD_LOW_STAKES</a>
             </li>
             <li>
-                    <a class="variable" href="#SESSION_VOUCHER_TYPE">SESSION_VOUCHER_TYPE</a>
+                    <a class="variable" href="#LIVE_PASS_TYPE">LIVE_PASS_TYPE</a>
             </li>
             <li>
                     <a class="class" href="#TrustEntropyError">TrustEntropyError</a>
@@ -114,10 +114,10 @@
                     <h1 class="modulename">
 <a href="./../../vouch.html">vouch</a><wbr>.<a href="./../heartbeat.html">heartbeat</a><wbr>.trust    </h1>
 
-                        <div class="docstring"><p>Trust Entropy decay computation for SessionVoucher consumption.</p>
+                        <div class="docstring"><p>Trust Entropy decay computation for LivePass consumption.</p>
 
 <p>Implements the verifier-side computation of time-decaying trust per
-Specification §11.5. A SessionVoucher carries <code>initialTrust</code> and
+Specification §11.5. A LivePass carries <code>initialTrust</code> and
 <code>decayLambda</code> parameters; verifiers compute the current trust at the
 moment of verification and compare against operation-specific
 thresholds.</p>
@@ -126,7 +126,7 @@ thresholds.</p>
 
 <p>trust(t) = initialTrust * exp(-decayLambda * (t - issuedAt))</p>
 
-<p>where t is the verification time, issuedAt is the SessionVoucher's
+<p>where t is the verification time, issuedAt is the LivePass's
 <code>validFrom</code>, and elapsed time is measured in seconds.</p>
 
 <p>Typical threshold profile for a regulated-sector deployment:</p>
@@ -137,7 +137,7 @@ thresholds.</p>
 <li>Low-stakes operations (e.g., status queries): trust &gt;= 0.5</li>
 </ul>
 
-<p>A SessionVoucher whose computed trust falls below the operation
+<p>A LivePass whose computed trust falls below the operation
 threshold MUST be rejected, even if the credential's <code>validUntil</code> has
 not yet passed. This is the "untrusted until renewed" half of the
 Heartbeat Protocol contract.</p>
@@ -183,14 +183,14 @@ Heartbeat Protocol contract.</p>
     
 
                 </section>
-                <section id="SESSION_VOUCHER_TYPE">
+                <section id="LIVE_PASS_TYPE">
                     <div class="attr variable">
-            <span class="name">SESSION_VOUCHER_TYPE</span>        =
-<span class="default_value">&#39;SessionVoucher&#39;</span>
+            <span class="name">LIVE_PASS_TYPE</span>        =
+<span class="default_value">&#39;LivePass&#39;</span>
 
         
     </div>
-    <a class="headerlink" href="#SESSION_VOUCHER_TYPE"></a>
+    <a class="headerlink" href="#LIVE_PASS_TYPE"></a>
     
     
 
@@ -221,7 +221,7 @@ Heartbeat Protocol contract.</p>
     </div>
     <a class="headerlink" href="#TrustEvaluation"></a>
     
-            <div class="docstring"><p>Result of evaluating a SessionVoucher's current trust value.</p>
+            <div class="docstring"><p>Result of evaluating a LivePass's current trust value.</p>
 
 <h6 id="attributes">Attributes:</h6>
 
@@ -229,9 +229,9 @@ Heartbeat Protocol contract.</p>
 <li><strong>trust:</strong>  Computed trust value in [0, initialTrust].</li>
 <li><strong>threshold:</strong>  Threshold the caller compared against.</li>
 <li><strong>passed:</strong>  True if trust &gt;= threshold.</li>
-<li><strong>elapsed_seconds:</strong>  Seconds since the voucher's validFrom.</li>
-<li><strong>initial_trust:</strong>  The voucher's initialTrust parameter.</li>
-<li><strong>decay_lambda:</strong>  The voucher's decayLambda parameter.</li>
+<li><strong>elapsed_seconds:</strong>  Seconds since the live pass's validFrom.</li>
+<li><strong>initial_trust:</strong>  The live pass's initialTrust parameter.</li>
+<li><strong>decay_lambda:</strong>  The live pass's decayLambda parameter.</li>
 <li><strong>evaluated_at:</strong>  UTC datetime of the evaluation.</li>
 </ul>
 </div>
@@ -344,20 +344,20 @@ Heartbeat Protocol contract.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">compute_trust_at</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">float</span>:</span></span>
+        <span class="name">compute_trust_at</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">float</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#compute_trust_at"></a>
     
-            <div class="docstring"><p>Compute the current trust value of <code>session_voucher</code> at <code>at_time</code>:
+            <div class="docstring"><p>Compute the current trust value of <code>live_pass</code> at <code>at_time</code>:
 <code>initialTrust * exp(-decayLambda * elapsed)</code>, elapsed being the seconds
 since validFrom (none before it), computed in the Rust core.</p>
 
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
-<li><strong>session_voucher:</strong>  A signed or unsigned SessionVoucher VC dict.
+<li><strong>live_pass:</strong>  A signed or unsigned LivePass VC dict.
 MUST have credentialSubject.initialTrust, credentialSubject.decayLambda,
 and the top-level validFrom field.</li>
 <li><strong>at_time:</strong>  Evaluation moment. Defaults to current UTC.</li>
@@ -372,7 +372,7 @@ and the top-level validFrom field.</li>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>TrustEntropyError:</strong>  if the voucher is malformed or required fields are missing.</li>
+<li><strong>TrustEntropyError:</strong>  if the live pass is malformed or required fields are missing.</li>
 </ul>
 </div>
 
@@ -382,7 +382,7 @@ and the top-level validFrom field.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">evaluate_trust</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">threshold</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#TrustEvaluation">TrustEvaluation</a></span>:</span></span>
+        <span class="name">evaluate_trust</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">threshold</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#TrustEvaluation">TrustEvaluation</a></span>:</span></span>
 
         
     </div>
@@ -398,16 +398,16 @@ negative threshold is refused.</p>
 
 <blockquote>
   <div class="pdoc-code codehilite">
-<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span><span class="p">,</span> <span class="n">evaluate_trust</span><span class="p">,</span> <span class="n">HeartbeatSession</span><span class="p">,</span> <span class="n">HeartbeatValidator</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn"><a href="../credential.html">vouch.credential</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">sign_session_voucher</span>
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span><span class="p">,</span> <span class="n">evaluate_trust</span><span class="p">,</span> <span class="n">HeartbeatSession</span><span class="p">,</span> <span class="n">HeartbeatVitals</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn"><a href="../credential.html">vouch.credential</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">sign_live_pass</span>
 
-<span class="n">agent</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="n">validator_identity</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">vitals_identity</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">session</span> <span class="o">=</span> <span class="n">HeartbeatSession</span><span class="p">(</span><span class="n">subject_did</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">signer</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
-<span class="n">validator</span> <span class="o">=</span> <span class="n">HeartbeatValidator</span><span class="p">(</span><span class="n">validator_did</span><span class="o">=</span><span class="n">validator_identity</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">validator</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">build_request</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>
-<span class="n">voucher</span> <span class="o">=</span> <span class="n">sign_session_voucher</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">session_voucher</span><span class="p">,</span> <span class="n">validator_identity</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">evaluate_trust</span><span class="p">(</span><span class="n">voucher</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span><span class="o">.</span><span class="n">passed</span><span class="p">)</span>  <span class="c1"># True</span>
+<span class="n">vitals</span> <span class="o">=</span> <span class="n">HeartbeatVitals</span><span class="p">(</span><span class="n">vitals_did</span><span class="o">=</span><span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">vitals</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">build_request</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>
+<span class="n">live_pass</span> <span class="o">=</span> <span class="n">sign_live_pass</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">vitals_identity</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">evaluate_trust</span><span class="p">(</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span><span class="o">.</span><span class="n">passed</span><span class="p">)</span>  <span class="c1"># True</span>
 </code></pre>
   </div>
 </blockquote>
@@ -419,13 +419,13 @@ negative threshold is refused.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check_trust_threshold</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">threshold</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">check_trust_threshold</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">threshold</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#check_trust_threshold"></a>
     
-            <div class="docstring"><p>Return True if the SessionVoucher's current trust &gt;= threshold.</p>
+            <div class="docstring"><p>Return True if the LivePass's current trust &gt;= threshold.</p>
 
 <p>Shorthand for <code>evaluate_trust(...).passed</code>.</p>
 </div>
@@ -442,7 +442,7 @@ negative threshold is refused.</p>
     </div>
     <a class="headerlink" href="#half_life_seconds"></a>
     
-            <div class="docstring"><p>Return the half-life (in seconds) of a SessionVoucher with the given decayLambda.</p>
+            <div class="docstring"><p>Return the half-life (in seconds) of a LivePass with the given decayLambda.</p>
 
 <p>Useful for operators sizing heartbeat intervals: the heartbeat interval
 SHOULD be &lt; half-life so renewal happens before trust degrades below
@@ -457,13 +457,13 @@ the medium-stakes threshold.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">time_until_threshold</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">threshold</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">from_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">timedelta</span><span class="p">]</span>:</span></span>
+        <span class="name">time_until_threshold</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">threshold</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">from_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">timedelta</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#time_until_threshold"></a>
     
-            <div class="docstring"><p>Return the timedelta until the SessionVoucher's trust decays to <code>threshold</code>.</p>
+            <div class="docstring"><p>Return the timedelta until the LivePass's trust decays to <code>threshold</code>.</p>
 
 <p>Solves: threshold = initialTrust * exp(-decayLambda * t)
 -> t = ln(initialTrust / threshold) / decayLambda</p>

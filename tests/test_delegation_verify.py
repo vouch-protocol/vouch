@@ -21,6 +21,7 @@ import pytest
 
 from vouch import Signer, generate_identity, grant_chain
 from vouch.crypto import multikey
+from vouch.delegation.grants import chain_links
 from vouch.verifier import Verifier, verify_delegation_chain
 
 CAL = "https://calendar.example.com/team"
@@ -124,16 +125,23 @@ def test_forged_parent_is_rejected(parties):
     """A made-up parent with a fake proof: the verifier must refuse it."""
     mallory = parties["mallory"]
     fake_parent = {
+        "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+        ],
+        "type": ["VerifiableCredential", "VouchCredential"],
         "issuer": parties["root"].did,
         "validFrom": "2020-01-01T00:00:00Z",
         "validUntil": "2099-01-01T00:00:00Z",
         "credentialSubject": {
+            "id": parties["root"].did,
+            "vouchVersion": "1.0",
             "intent": {
                 "action": "wire_funds",
                 "target": "bank",
                 "resource": "x",
                 "delegatee": mallory.did,
-            }
+            },
         },
         "proof": {
             "type": "DataIntegrityProof",
@@ -143,10 +151,11 @@ def test_forged_parent_is_rejected(parties):
             "proofValue": "z" + "1" * 86,
         },
     }
-    cred = mallory.sign(
-        intent={"action": "wire_funds", "target": "bank", "resource": "x/everything"},
-        parent_credential=fake_parent,
-    )
+    intent = {"action": "wire_funds", "target": "bank", "resource": "x/everything"}
+    with pytest.raises(ValueError, match="the parent grant's signature does not verify"):
+        mallory.sign(intent=intent, parent_credential=fake_parent)
+    # Mallory skips the signer's check and puts the link together alone.
+    cred = mallory.sign(intent=intent, delegation_chain=chain_links([fake_parent], intent))
     assert (
         verify_delegation_chain(cred, trusted_roots=[parties["root"].did])
         == "delegation_signature_invalid"
@@ -216,6 +225,22 @@ def test_swapped_parent_proof_binding_is_rejected(parties, chain):
     )
 
 
+# Section 9.2 makes parentProofValue REQUIRED on every link.
+def test_a_link_without_parent_proof_value_is_rejected(parties, chain):
+    b = parties["b"]
+    links = copy.deepcopy(chain["leaf"]["credentialSubject"]["delegationChain"])
+    for link in links:
+        del link["parentProofValue"]
+    forged = b.sign(
+        intent={"action": "read", "target": "calendar", "resource": CAL},
+        delegation_chain=links,
+    )
+    assert verify_delegation_chain(forged, trusted_roots=[parties["root"].did]) is not None
+    assert (
+        Verifier.verify(forged, public_key=_key(b), trusted_roots=[parties["root"].did])[0] is False
+    )
+
+
 def test_legacy_link_without_parent_credential_is_rejected(parties, chain):
     b = parties["b"]
     links = copy.deepcopy(chain["leaf"]["credentialSubject"]["delegationChain"])
@@ -272,7 +297,9 @@ def test_grant_without_delegatee_is_rejected(parties):
     bearer = root.sign(intent={"action": "read", "target": "calendar", "resource": CAL})
     forged = a.sign(
         intent={"action": "read", "target": "calendar", "resource": CAL},
-        delegation_chain=[_link(bearer, a.did, {"action": "read"})],
+        delegation_chain=[
+            _link(bearer, a.did, {"action": "read", "target": "calendar", "resource": CAL})
+        ],
     )
     assert (
         verify_delegation_chain(forged, trusted_roots=[parties["root"].did])

@@ -46,3 +46,8 @@ def test_case(case):
     ml = base64.b64decode(req["mldsa44PublicKey"])
     for cred in (got["credential"], expect["credential"]):
         assert data_integrity_hybrid.verify_dual(cred, ed25519_public_key=ed, mldsa44_public_key=ml)
+
+
+def test_parent_checks_are_current():
+    assert len(VECTOR["parentChecks"]) > 30
+    assert _generate.parent_checks(VECTOR["cases"]) == VECTOR["parentChecks"]

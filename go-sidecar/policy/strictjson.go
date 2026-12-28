@@ -21,7 +21,10 @@ type problem struct{ pointer, message string }
 
 var errTooDeep = errors.New("nested too deeply")
 
-type syntaxError struct{ msg string }
+type syntaxError struct {
+	msg  string
+	line int // the line the parser stopped at, counted from 1
+}
 
 func (e *syntaxError) Error() string { return e.msg }
 
@@ -48,10 +51,17 @@ type jsonReader struct {
 	text     string
 	i        int
 	problems []problem
+	// whole holds, by pointer, the text of each whole number too big for a
+	// float64 to hold exactly, so a message can show it as written.
+	whole map[string]string
 }
 
 func (r *jsonReader) fail(what string) {
-	panic(&syntaxError{fmt.Sprintf("%s at offset %d", what, r.i)})
+	at := r.i
+	if at > len(r.text) {
+		at = len(r.text)
+	}
+	panic(&syntaxError{fmt.Sprintf("%s at offset %d", what, r.i), strings.Count(r.text[:at], "\n") + 1})
 }
 
 func (r *jsonReader) ws() {
@@ -264,6 +274,12 @@ func (r *jsonReader) value(pointer string, depth int) interface{} {
 		if m[2] != "" || m[3] != "" {
 			return decimal(f)
 		}
+		if math.Abs(f) >= 1<<53 {
+			if r.whole == nil {
+				r.whole = map[string]string{}
+			}
+			r.whole[pointer] = m[0]
+		}
 		return f
 	}
 	r.fail("unexpected text")
@@ -279,8 +295,9 @@ type decimal float64
 // type check after the pointer was reported.
 type nanValue struct{}
 
-// parseStrictJSON reads text as strict JSON.
-func parseStrictJSON(text string) (doc interface{}, problems []problem, err error) {
+// parseStrictJSON reads text as strict JSON. whole holds the text of each
+// whole number too big for a float64 to hold exactly, by pointer.
+func parseStrictJSON(text string) (doc interface{}, problems []problem, whole map[string]string, err error) {
 	r := &jsonReader{text: text}
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -303,5 +320,5 @@ func parseStrictJSON(text string) (doc interface{}, problems []problem, err erro
 	if r.i != len(r.text) {
 		r.fail("text after the document")
 	}
-	return doc, r.problems, nil
+	return doc, r.problems, r.whole, nil
 }

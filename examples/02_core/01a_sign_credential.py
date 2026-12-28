@@ -17,7 +17,7 @@ def main() -> None:
     # 1. Create a fresh agent identity. It is a did:key, so there is no DID
     # document to host. In production you would load a key that was provisioned
     # ahead of time, see 02_key_generation.py.
-    agent = vouch.Agent(persist=False)
+    agent = vouch.AgentIdentity(persist=False)
 
     # 2. Construct the intent. action, target, and resource are required
     # (Specification section 5.4.1). The resource binding prevents

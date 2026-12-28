@@ -98,6 +98,21 @@
 
             </li>
             <li>
+                    <a class="class" href="#AuthorityEpochs">AuthorityEpochs</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AuthorityEpochs.__init__">AuthorityEpochs</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AuthorityEpochs.publish">publish</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AuthorityEpochs.epoch">epoch</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
                     <a class="class" href="#FreshnessRule">FreshnessRule</a>
                             <ul class="memberlist">
                         <li>
@@ -224,9 +239,9 @@
 <p>Time-decay trust (<code><a href="../heartbeat/trust.html">vouch.heartbeat.trust</a></code>, Specification §11.5) answers the
 question "how long ago was this trust established". That is necessary but not
 sufficient for a high-consequence agent. A treasury or trading agent can hold a
-SessionVoucher whose decayed trust is still comfortably above threshold at the
+LivePass whose decayed trust is still comfortably above threshold at the
 instant its mandate is suspended for fraud. Pure elapsed-time freshness keeps
-accepting that voucher until it decays or its ~5 minute revocation cache
+accepting that live pass until it decays or its ~5 minute revocation cache
 refreshes. Authority Freshness closes that window.</p>
 
 <p>The freshness of an action is treated as a function of three inputs, not one:</p>
@@ -246,14 +261,14 @@ in <code><a href="list.html">vouch.status.list</a></code> (<code>routine</code>,
 has one consequence vocabulary, not two.</li>
 </ul>
 
-<p>This module ships three pieces:</p>
+<p>This module ships four pieces:</p>
 
 <ol>
 <li>The <code>AuthorityState</code> credential: <code><a href="#build_authority_state">build_authority_state</a></code> /
 <code><a href="#verify_authority_state">verify_authority_state</a></code>. It carries <code>authorityEpoch</code> and <code>status</code>, signed by
 the authority's DID.</li>
 <li>The collapse rule: <code><a href="#evaluate_authority_freshness">evaluate_authority_freshness</a></code>. For a consequence tier
-that requires state-freshness, a voucher minted under an epoch older than the
+that requires state-freshness, a live pass minted under an epoch older than the
 highest epoch the verifier has seen for that authority is REJECTED, even when
 its time-decay trust still passes. The window has collapsed to now.</li>
 <li>The zero-tolerance tier: for <code>critical</code> actions the verifier does not trust
@@ -261,6 +276,10 @@ any cached epoch at all. It requires a live M-of-N co-sign
 (<code><a href="#verify_live_authority_cosign">verify_live_authority_cosign</a></code>) produced at action time via
 <code><a href="../identity/threshold.html">vouch.identity.threshold</a></code>, so the authority's current state is read at the moment of
 the action.</li>
+<li>A reference epoch source: <code><a href="#AuthorityEpochs">AuthorityEpochs</a></code>. It keeps the highest epoch
+verified for each DID from the AuthorityStates its trusted authorities
+publish, and serves a guard both as its authority source and as the epochs
+its grant-epoch check compares (<code><a href="../../vouch.html#Guard">vouch.guard.Guard</a>(authority_source=...)</code>).</li>
 </ol>
 
 <p>What is enforced locally vs. what needs a live check:</p>
@@ -521,6 +540,99 @@ is a local comparison.</li>
 
                             </div>
                 </section>
+                <section id="AuthorityEpochs">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">AuthorityEpochs</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs"></a>
+    
+            <div class="docstring"><p>A reference epoch source, kept in memory: the highest epoch verified
+for each DID, from the AuthorityStates its trusted authorities publish.</p>
+
+<p>Give it to a guard as its authority source
+(<code>Guard(policy, authority_source=epochs)</code>). The guard's tiers then
+compare a live pass's epoch with the highest one here, and its
+grant-epoch check compares each grant's <code>intent.delegateeEpoch</code> with
+<code><a href="#AuthorityEpochs.epoch">epoch()</a></code> (strict equality). To end a delegate's grants, the
+authority signs the delegate's next state (<code><a href="#sign_authority_state">sign_authority_state()</a></code>)
+and publishes it to every guard before it issues any grant under the new
+epoch.</p>
+
+<p>What an authority on the guard's revoked list published does not count
+there. That holds inside a source of your own too: a subclass, or a
+function that asks these epochs and adds to the answer.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>trusted_authorities:</strong>  <code>{authority DID: key}</code>, the authorities whose
+states count (see <code><a href="#trusted_authority_keys">trusted_authority_keys()</a></code>).</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>trusted_authorities</code> is empty or holds an unusable key.</li>
+</ul>
+</div>
+
+
+                            <div id="AuthorityEpochs.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">AuthorityEpochs</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="AuthorityEpochs.publish" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">publish</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">state</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs.publish"></a>
+    
+            <div class="docstring"><p>Verify <code>state</code> under a trusted authority and keep it. Returns its
+subject's highest epoch, which never goes down: an older state, sent
+again, changes nothing. (None only while a guard asks, when no
+authority that counts there said one.)</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the state does not verify under a trusted authority.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="AuthorityEpochs.epoch" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">epoch</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs.epoch"></a>
+    
+            <div class="docstring"><p>The highest epoch verified for <code>did</code>, or None when none was.</p>
+</div>
+
+
+                            </div>
+                </section>
                 <section id="FreshnessRule">
                     <div class="attr class">
                     <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
@@ -537,7 +649,7 @@ is a local comparison.</li>
 <h6 id="attributes">Attributes:</h6>
 
 <ul>
-<li><strong>enforce_epoch:</strong>  Reject a voucher minted under an epoch older than the
+<li><strong>enforce_epoch:</strong>  Reject a live pass minted under an epoch older than the
 highest epoch the verifier has verified for the authority.</li>
 <li><strong>require_live_cosign:</strong>  Do not trust any cached epoch; require a live M-of-N
 co-sign read at action time.</li>
@@ -615,7 +727,7 @@ revocation, and time-decay trust.</li>
 <li><strong>tier:</strong>  The consequence tier evaluated against (unknown tiers coerce to
 <code>critical</code>).</li>
 <li><strong>reason:</strong>  A structured, stable reason code, suitable for an audit log
-(e.g., "authority_epoch_stale:seen=7,voucher=5").</li>
+(e.g., "authority_epoch_stale:seen=7,live_pass=5").</li>
 </ul>
 </div>
 
@@ -871,7 +983,7 @@ map or list (a configuration error: it would trust no one).</li>
     <a class="headerlink" href="#authority_state_digest"></a>
     
             <div class="docstring"><p>The content digest of an AuthorityState: what a heartbeat signs as
-<code>authorityStateDigest</code> and a SessionVoucher records.</p>
+<code>authorityStateDigest</code> and a LivePass records.</p>
 
 <p><code>"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential)))</code> over the
 credential without its <code>proof</code>, the same encoding as
@@ -1022,7 +1134,7 @@ never a substitute for <code><a href="#verify_authority_state">verify_authority_
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">evaluate_authority_freshness</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">voucher_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>,</span><span class="param">	<span class="n">last_seen_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>,</span><span class="param">	<span class="n">current_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_cosign_ok</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n"><a href="#FreshnessRule">FreshnessRule</a></span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#AuthorityFreshnessVerdict">AuthorityFreshnessVerdict</a></span>:</span></span>
+        <span class="name">evaluate_authority_freshness</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">live_pass_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>,</span><span class="param">	<span class="n">last_seen_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>,</span><span class="param">	<span class="n">current_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_cosign_ok</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n"><a href="#FreshnessRule">FreshnessRule</a></span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#AuthorityFreshnessVerdict">AuthorityFreshnessVerdict</a></span>:</span></span>
 
         
     </div>
@@ -1035,8 +1147,8 @@ never a substitute for <code><a href="#verify_authority_state">verify_authority_
 <ul>
 <li><strong>tier:</strong>  One of <code>routine</code>, <code>sensitive</code>, <code>critical</code>. An unknown tier coerces
 to <code>critical</code> (fail-closed).</li>
-<li><strong>voucher_epoch:</strong>  The <code>authorityEpoch</code> the caller's SessionVoucher (or
-heartbeat) was minted under, or None if the voucher carries no epoch.</li>
+<li><strong>live_pass_epoch:</strong>  The <code>authorityEpoch</code> the caller's LivePass (or
+heartbeat) was minted under, or None if the live pass carries no epoch.</li>
 <li><strong>last_seen_epoch:</strong>  The highest epoch the verifier has verified for this
 authority, from a verified AuthorityState (<code><a href="#verify_authority_state">verify_authority_state</a></code>).
 None if the verifier has never seen an epoch for this authority.</li>
@@ -1053,9 +1165,9 @@ AUTHORITY_FRESHNESS_POLICY.</li>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  <code>voucher_epoch</code> or <code>last_seen_epoch</code> is given but is not a
+<li><strong>ValueError:</strong>  <code>live_pass_epoch</code> or <code>last_seen_epoch</code> is given but is not a
 whole number from 0 to 2^53 - 1 (the same range every binding takes).
-The guard (<a href="../guard.html">vouch.guard</a>) never passes an out-of-range voucher
+The guard (<a href="../guard.html">vouch.guard</a>) never passes an out-of-range live pass
 epoch on: it refuses the call with <code>authority_epoch_unknown</code> instead.
 An out-of-range <code>last_seen_epoch</code> is the verifier's own record, so it
 raises there too.</li>
@@ -1066,7 +1178,7 @@ raises there too.</li>
 <pre><code>tier == routine                               -&gt; ALLOW (time-decay only)
 current_status known and not active           -&gt; DENY  authority_status_not_active
 require_live_cosign and not live_cosign_ok    -&gt; DENY  live_cosign_required
-enforce_epoch, voucher_epoch &lt; last_seen      -&gt; DENY  authority_epoch_stale
+enforce_epoch, live_pass_epoch &lt; last_seen      -&gt; DENY  authority_epoch_stale
 enforce_epoch, epoch unavailable              -&gt; DENY  authority_epoch_unknown
 otherwise                                     -&gt; ALLOW
 </code></pre>

@@ -1,0 +1,266 @@
+// What Agent::load and Agent::verify answer, from the cases every SDK runs
+// (test-vectors/agent-verify/vector.json). Build and run:
+//   g++ -std=c++17 -I../include test_agent_verify.cpp -o test_agent_verify -L../lib -lvouch_core_uniffi
+//   LD_LIBRARY_PATH=../lib ./test_agent_verify
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "vouch.hpp"
+
+static int failures = 0;
+static int checks = 0;
+
+static void check(bool cond, const std::string& name) {
+  checks++;
+  if (!cond) {
+    std::printf("  FAIL %s\n", name.c_str());
+    failures++;
+  }
+}
+
+// A small JSON reader for the vector file.
+struct Json {
+  enum Kind { Null, Bool, Number, Text, Array, Object } kind = Null;
+  bool flag = false;
+  std::string text;
+  std::vector<Json> items;
+  std::vector<std::pair<std::string, Json>> members;
+
+  const Json* find(const std::string& name) const {
+    for (const auto& m : members)
+      if (m.first == name) return &m.second;
+    return nullptr;
+  }
+  const Json& at(const std::string& name) const {
+    const Json* found = find(name);
+    if (found == nullptr) {
+      std::printf("the vector has no %s\n", name.c_str());
+      std::exit(1);
+    }
+    return *found;
+  }
+};
+
+struct Reader {
+  const std::string& s;
+  size_t i = 0;
+
+  void space() {
+    while (i < s.size() && std::string(" \n\r\t").find(s[i]) != std::string::npos) i++;
+  }
+  std::string quoted() {
+    std::string out;
+    for (i++; s[i] != '"'; i++) {
+      if (s[i] != '\\') {
+        out.push_back(s[i]);
+        continue;
+      }
+      char c = s[++i];
+      if (c == 'u') {  // The file only writes control characters this way.
+        out.push_back(static_cast<char>(std::stoi(s.substr(i + 1, 4), nullptr, 16)));
+        i += 4;
+      } else {
+        out.push_back(c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c);
+      }
+    }
+    i++;
+    return out;
+  }
+  Json value() {
+    Json v;
+    space();
+    if (s[i] == '"') {
+      v.kind = Json::Text;
+      v.text = quoted();
+    } else if (s[i] == '{' || s[i] == '[') {
+      const bool object = s[i] == '{';
+      v.kind = object ? Json::Object : Json::Array;
+      i++;
+      for (space(); s[i] != '}' && s[i] != ']'; space()) {
+        if (s[i] == ',') i++;
+        space();
+        if (object) {
+          std::string name = quoted();
+          space();
+          i++;
+          v.members.emplace_back(name, value());
+        } else {
+          v.items.push_back(value());
+        }
+      }
+      i++;
+    } else {
+      size_t start = i;
+      while (i < s.size() && std::string(",]} \n\r\t").find(s[i]) == std::string::npos) i++;
+      v.text = s.substr(start, i - start);
+      v.kind = v.text == "null" ? Json::Null : v.text == "true" || v.text == "false" ? Json::Bool : Json::Number;
+      v.flag = v.text == "true";
+    }
+    return v;
+  }
+};
+
+static std::string issue(const std::string& did, const std::string& seed, const std::string& extra) {
+  return vouch::issue_credential(
+      "{\"issuer\":\"" + did + "\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"r\"},\"now\":\"" +
+      vouch::detail::iso_now() + "\",\"validSeconds\":300,\"ed25519Seed\":\"" + seed + "\"" + extra + "}");
+}
+
+int main() {
+  std::ifstream in("../../../test-vectors/agent-verify/vector.json", std::ios::binary);
+  std::stringstream file;
+  file << in.rdbuf();
+  const std::string raw = file.str();
+  if (raw.empty()) {
+    std::printf("the vector file is missing\n");
+    return 1;
+  }
+  const Json vector = Reader{raw}.value();
+
+  // Which DID, seed and public key make an identity.
+  for (const Json& c : vector.at("load").items) {
+    bool loads = true;
+    try {
+      vouch::Agent agent =
+          vouch::Agent::load(c.at("did").text, c.at("seedB64").text, c.at("publicKeyB64").text);
+      // Its credential verifies under its public key. (The core does not take
+      // every DID as a trusted name, so verify is not asked here.)
+      check(vouch::Agent::verify_with(agent.sign("read", "t", "r"), agent.public_key_b64()),
+            "load: " + c.at("name").text + ": signs with its own key");
+    } catch (const vouch::VouchError& e) {
+      loads = false;
+      check(std::string(e.what()) == "the DID, the seed and the public key do not belong together",
+            "load: " + c.at("name").text + ": the message");
+    }
+    check(loads == c.at("loads").flag, "load: " + c.at("name").text);
+  }
+
+  // What verify says about a credential that names a status list.
+  for (const Json& c : vector.at("status").items) {
+    const std::string name = "status: " + c.at("name").text;
+    vouch::Agent agent = vouch::Agent::create();
+    for (const auto& issuer : vector.at("trusted").members) agent.trust(issuer.first, issuer.second.text);
+    const std::string credential = c.at("credential").text;
+    const std::string how = c.at("check").text;
+    std::map<std::string, std::string> lists;
+    if (how == "lists")
+      for (const auto& list : c.at("statusLists").members) lists[list.first] = list.second.text;
+    const vouch::VerifyOutcome outcome = agent.verify(
+        credential, how == "byCaller" ? vouch::StatusCheck::by_caller() : vouch::StatusCheck::lists(lists));
+    check(outcome.valid == c.at("expect").at("valid").flag, name);
+    check(outcome.reason == (c.at("expect").at("reason").kind == Json::Null ? "" : c.at("expect").at("reason").text),
+          name + ": the reason, not " + outcome.reason);
+    if (how == "none") check(agent.verify(credential) == c.at("expect").at("valid").flag, name + ": one argument");
+  }
+
+  // Which answers of the core are a yes.
+  for (const Json& c : vector.at("answers").items) {
+    const std::string name = "answer: " + c.at("name").text;
+    vouch::detail::ReplayMemory seen;
+    std::mutex mutex;
+    const vouch::VerifyOutcome outcome = vouch::detail::accept_answer(c.at("answer").text, seen, mutex);
+    check(outcome.valid == c.at("valid").flag, name);
+    const Json* reason = c.find("reason");
+    if (!outcome.valid)
+      check(outcome.reason == (reason ? reason->text : "credential did not verify"), name + ": the reason");
+    check(outcome.valid || seen.empty(), name + ": a refusal marks nothing");
+  }
+
+  const std::string keys = vouch::detail::json_call(
+      [](const char*, char** err) { return vouch_generate_ed25519(err); }, "");
+  const std::string did = vouch::detail::json_string(keys, "did_key");
+  const std::string seed = vouch::detail::json_string(keys, "seed_b64");
+  const std::string pub = vouch::detail::json_string(keys, "public_b64");
+
+  // A short-lived credential that was refused over its status is not used up,
+  // and one that was accepted is, whichever way verify is called next.
+  {
+    vouch::Agent agent = vouch::Agent::load(did, seed, pub);
+    const std::string named = issue(
+        did, seed,
+        ",\"credentialStatus\":{\"id\":\"https://a.example/1#7\",\"type\":\"BitstringStatusListEntry\","
+        "\"statusPurpose\":\"revocation\",\"statusListIndex\":\"7\","
+        "\"statusListCredential\":\"https://a.example/1\"}");
+    check(!agent.verify(named), "short-lived: refused when nobody looked at its status");
+    check(agent.verify(named, vouch::StatusCheck::by_caller()).valid, "short-lived: then accepted once");
+    const vouch::VerifyOutcome again = agent.verify(named, vouch::StatusCheck::by_caller());
+    check(!again.valid && again.reason == "this credential was already used", "short-lived: used");
+    vouch::Agent copy = agent;
+    check(!copy.verify(named, vouch::StatusCheck::by_caller()).valid, "short-lived: a copy knows it was used");
+  }
+
+  // Many threads, one credential: one of them gets a yes.
+  {
+    vouch::Agent agent = vouch::Agent::load(did, seed, pub);
+    const std::string credential = agent.sign("read", "t", "r");
+    std::vector<int> yes(8, 0);
+    std::vector<std::thread> threads;
+    for (size_t n = 0; n < yes.size(); n++)
+      threads.emplace_back([&, n] { yes[n] = agent.verify(credential) ? 1 : 0; });
+    for (std::thread& t : threads) t.join();
+    int total = 0;
+    for (int y : yes) total += y;
+    check(total == 1, "one yes for eight threads");
+  }
+
+  // The public key in base64url, as the core reads it, still loads.
+  {
+    std::string url = pub;
+    for (char& ch : url) ch = ch == '+' ? '-' : ch == '/' ? '_' : ch;
+    while (!url.empty() && url.back() == '=') url.pop_back();
+    vouch::Agent agent = vouch::Agent::load(did, seed, url);
+    check(agent.public_key_b64() == url, "the public key stays as it was given");
+    check(agent.verify(agent.sign("read", "t", "r")), "a base64url public key verifies");
+  }
+
+  // trust takes a DID and a 32-byte key in base64, and nothing else.
+  {
+    vouch::Agent agent = vouch::Agent::create();
+    for (const std::string& key : {std::string(), std::string("AAAA"), pub + "\",\"use\":\"sig",
+                                   pub.substr(0, 42) + "!", pub + "==",
+                                   pub.substr(0, 42) + "B="}) {
+      bool refused = false;
+      try {
+        agent.trust("did:web:other.example", key);
+      } catch (const vouch::VouchError&) {
+        refused = true;
+      }
+      check(refused, "trust refuses a key that is not base64");
+    }
+    bool refused = false;
+    try {
+      agent.trust("", pub);
+    } catch (const vouch::VouchError&) {
+      refused = true;
+    }
+    check(refused, "trust refuses an empty DID");
+    agent.trust("did:web:other.example", pub);
+    check(agent.verify(agent.sign("read", "t", "r")), "a good trust leaves verify working");
+  }
+
+  // Text that is not a credential is a refusal, never an exception.
+  {
+    vouch::Agent agent = vouch::Agent::create();
+    for (const std::string& text : {std::string(), std::string("null"), std::string("[]"), std::string("{"),
+                                    std::string("\0", 1), std::string("\"},\"checkStatus\":false,\"x\":\"")}) {
+      check(!agent.verify(text), "not a credential");
+      const vouch::VerifyOutcome outcome = agent.verify(text, vouch::StatusCheck::by_caller());
+      check(!outcome.valid && !outcome.reason.empty(), "not a credential, with a reason");
+    }
+  }
+
+  if (failures == 0) {
+    std::printf("ALL %d C++ AGENT VERIFY CHECKS PASSED\n", checks);
+    return 0;
+  }
+  std::printf("%d OF %d CHECKS FAILED\n", failures, checks);
+  return 1;
+}

@@ -3,7 +3,7 @@
 import React, { useMemo } from 'react';
 import CodeBlock from '@/components/CodeBlock';
 import RefShell, { matches, useInitialQuery } from '../_components/RefShell';
-import { Facts, Inline, slug } from '../_components/RefParts';
+import { Facts, Inline, NewBadge, slug } from '../_components/RefParts';
 import type { SdkData } from '../_components/types';
 
 const ELSEWHERE = [
@@ -60,6 +60,7 @@ export default function SdksClient({ data }: { data: SdkData }) {
                             <h3 className="font-mono text-[1.05rem] text-ink">
                                 <span className="text-ink-faint mr-2">{t.kind}</span>
                                 <span className="font-semibold">{t.name}</span>
+                                <NewBadge version={t.newIn} />
                             </h3>
                             {t.summary && (
                                 <p className="text-ink-soft leading-relaxed mt-2 mb-4 max-w-prose-wide whitespace-pre-line [overflow-wrap:anywhere]">
@@ -70,6 +71,7 @@ export default function SdksClient({ data }: { data: SdkData }) {
                                 {t.members.map((m, i) => (
                                     <li key={`${m.signature}-${i}`} className="border-l-2 border-rule pl-4">
                                         <code className="block text-[0.82rem] break-words whitespace-pre-wrap">{m.signature}</code>
+                                        {m.newIn && <NewBadge version={m.newIn} className="mt-1" />}
                                         {m.summary && (
                                             <p className="text-ink-soft text-[0.92rem] leading-relaxed mt-1 whitespace-pre-line [overflow-wrap:anywhere]">
                                                 <Inline text={m.summary} />

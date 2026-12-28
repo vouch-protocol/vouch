@@ -21,7 +21,7 @@ type Message = {
     credentialKind?: 'reply' | 'action';
     /** True when the server could not sign this reply. */
     unsigned?: boolean;
-    /** An action the assistant proposed; runs only when the visitor clicks it. */
+    /** An action the AI assistant proposed; runs only when the visitor clicks it. */
     action?: ActionProposal;
     actionUsed?: boolean;
     /** Files released by a verified generate_starter action. */
@@ -59,7 +59,7 @@ import json
 from vouch import verify
 
 credential = json.loads(open("credential.json").read())
-ok, _ = verify(credential)  # fetches the assistant's did:web document
+ok, _ = verify(credential)  # fetches the AI assistant's did:web document
 print("valid:", ok)`;
 
 type Props = {
@@ -250,7 +250,7 @@ function CredentialView({ credential, compact = false }: { credential: Credentia
                 type="button"
                 onClick={() => setOpen(true)}
                 className="mt-2 font-mono uppercase text-[0.62rem] tracking-[0.16em] text-ink-faint hover:text-burgundy"
-                title="This reply is signed by the assistant's DID, bound to a hash of its text"
+                title="This reply is signed by the AI assistant's DID, bound to a hash of its text"
             >
                 ✓ Signed reply · show credential
             </button>
@@ -465,7 +465,7 @@ export default function AgentChat({ apiBase, initialPrompt }: Props) {
         setError(null);
         setBusy(true);
         // If this send came from clicking a follow-up chip, mark the parent
-        // assistant message as "consumed" so its chip bank hides immediately,
+        // AI assistant message as "consumed" so its chip bank hides immediately,
         // without waiting for the new reply to start streaming.
         setMessages((prev) => {
             const next = [...prev];
@@ -941,7 +941,7 @@ export default function AgentChat({ apiBase, initialPrompt }: Props) {
                             onChange={(e) => setDraft(e.target.value)}
                             placeholder={busy ? 'Thinking…' : 'Ask anything about Vouch'}
                             disabled={busy}
-                            aria-label="Ask the Vouch assistant"
+                            aria-label="Ask the Vouch Protocol AI Assistant"
                         />
                     </div>
                     <button

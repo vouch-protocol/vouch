@@ -66,7 +66,7 @@ What Vouch Protocol supports for did:webvh:
 - The latest state as the DID document, with metadata: `versionId`, `versionTime`, `created`, `updated`, `scid`, `portable`, `deactivated`, `ttl`, `witness`, `watchers`.
 - Resolver options that pick one version: `versionId`, `versionTime` or `versionNumber`. Credential verification always uses the latest entry.
 - A record of the highest version seen per DID. So a log served later with fewer entries, or with a different history, is refused. When a verifier sees a log that ends in a deactivation, it records that version too. So the copy of the log from before the deactivation is refused afterwards. The Python verifiers keep one record for the whole program by default.
-- Creating a DID: the first log entry for an Ed25519 key, in Python (`vouch.did.webvh.create_log`) and on the command line (`vouch init --webvh`). The log lists `#key-1` only. A post-quantum key is added with a later log entry, which other did:webvh tools can write (https://didwebvh.info).
+- Creating a DID: the first log entry for an Ed25519 key, in every language (Python `vouch.did.webvh.create_log`, TypeScript `createDidWebvhLog`, Go `signer.CreateDIDWebVHLog`, Rust `did_webvh::create_log`, C++ `vouch::create_did_webvh_log`, .NET `DidWebvh.CreateLog`, Java and Swift `DidWebvh.createLog`) and on the command line (`vouch init --webvh`). The same key, domain, path and time give the same DID and the same bytes in every language. The log lists `#key-1` only. A post-quantum key is added with a later log entry, which other did:webvh tools can write (https://didwebvh.info).
 
 ## Refusals (the rules)
 
@@ -245,9 +245,8 @@ vouch trust did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com
 
 Where the root goes:
 
-- **Command line:** `vouch trust` writes the root into `trust.roots` of `~/.vouch/policy.json`, which the command-line tools read.
-- **A service:** lists the same DID under `trust.roots` in its `vouch-policy.json`.
-- **A library call:** passes it as `trusted_roots=[...]`.
+- **Command line and services:** `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json`. It prints the file it changed.
+- **A library call:** passes it as `trusted_root=[...]` (new in 4.5.0; on 4.4.1 use `trusted_roots=`).
 
 `vouch.resolve_did(did)` returns the DID document of a did:key (offline), did:web or did:webvh DID.
 

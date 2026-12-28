@@ -326,3 +326,65 @@ def test_trust_with_a_bare_domain_says_a_did_webvh_needs_its_exact_did(home):
     assert trusted.returncode == 0, trusted.stderr
     assert "Trusted: did:web:example.com" in trusted.stdout
     assert "trusted by its exact DID" in trusted.stdout
+
+
+def test_a_log_given_here_is_read_whatever_the_policy_says_about_look_ups(home):
+    made = _vouch(home, "init", "--webvh", "example.com", "--yes")
+    did = _did_of(made.stdout)
+    assert _vouch(home, "did-log", "--out", "did.jsonl").returncode == 0
+    allow = [{"action": "read", "target": "files", "resource": "**"}]
+    rules = {"version": 1, "target": "files", "rules": [{"did": did, "allow": allow}]}
+    for name, network in (
+        ("off.json", {"didResolution": False}),
+        ("else.json", {"fetchHosts": ["another.example"]}),
+    ):
+        document = {**rules, "trust": {"roots": [did]}, "network": network}
+        (home / name).write_text(json.dumps(document))
+    scope = ["--action", "read", "--target", "files", "--resource", "reports"]
+    to = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+    given = _vouch(home, "delegate", "--to", to, *scope, "--out", "grant.json")
+    assert given.returncode == 0, given.stderr
+    grant = json.loads((home / "grant.json").read_text())
+    (home / "chain.json").write_text(json.dumps([grant]))
+    away = home.parent / "away"
+    away.mkdir()
+    for name in ("off.json", "else.json", "grant.json", "chain.json", "did.jsonl"):
+        (away / name).write_bytes((home / name).read_bytes())
+    for policy in ("off.json", "else.json"):
+        for file in ("grant.json", "chain.json"):
+            checked = ("verify", file, "--policy", policy)
+            # With the log file, and on the machine where the identity is.
+            assert _vouch(away, *checked, "--did-log", "did.jsonl").returncode == 0
+            assert _vouch(home, *checked).returncode == 0
+            without = _vouch(away, *checked)
+            assert without.returncode == 1 and "nothing is fetched" in without.stdout
+
+
+def test_init_webvh_beside_another_identity_says_to_name_it(home):
+    """The same note as `vouch init` prints with several identities saved:
+    set VOUCH_DID first. With it set, the printed example runs."""
+    assert _vouch(home, "init", "--yes").returncode == 0
+    made = _vouch(home, "init", "--webvh", "example.com", "--yes")
+    assert made.returncode == 0, made.stderr
+    did = _did_of(made.stdout)
+    assert f"set VOUCH_DID={did} first" in made.stdout
+    assert f"vouch whoami --did {did}" in made.stdout
+    assert "no wiring needed" not in made.stdout
+    lines = made.stdout.splitlines()
+    start = next(i for i, line in enumerate(lines) if "from vouch import sign_tools" in line)
+    code = []
+    for line in lines[start:]:
+        if line and not line.startswith("    "):
+            break
+        code.append(line[4:])
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env.update(HOME=str(home), PYTHONPATH=str(ROOT), VOUCH_DID=did)
+    ran = subprocess.run(
+        [sys.executable, "-c", "\n".join(code)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.strip() == did

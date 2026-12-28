@@ -11,7 +11,8 @@ This module flips it. You wrap the real tool **once**; every invocation is
 signed in Python, deterministically, *before* the tool body runs. The signed
 credential is published on a context variable so the outbound request (or the
 receiving verifier) can pick it up. No prompt, no LLM compliance, no per-call
-effort.
+effort. A call that cannot be signed does not run: it raises
+:class:`SigningRefusedError`, which says why and what to run.
 
 Three tiers of effort, smallest first::
 
@@ -30,24 +31,52 @@ credentials produced here.
 
 from __future__ import annotations
 
+import contextvars
+import copy
 import functools
-import glob
 import inspect
 import math
 import json
 import logging
 import os
-import re
 import sys
+import time
 import warnings
 from contextvars import ContextVar
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    NoReturn,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
+from vouch import _person, _wrapped
+from vouch._names import one_of
+from vouch._operator_grant import (
+    OperatorGrantError,
+    Under,
+    _bound_same,
+    check_credential,
+    checks_so_far,
+    intent_copy,
+    signer_grant,
+)
+from vouch._template import field_names, fill_template, plain_number
 from vouch.keys import (
     IdentityDamagedError,
+    IdentityExposedError,
     IdentityError,
     KeyManager,
+    KeyPair,
     WrongPasswordError,
+    keystore_problem,
     passphrase_from_env,
 )
 from vouch.signer import ParentCredential, Signer
@@ -61,16 +90,49 @@ _current_credential: ContextVar[Optional[Dict[str, Any]]] = ContextVar(
     "vouch_current_credential", default=None
 )
 
-# Cache the auto-resolved signer so we do not re-read keys on every call.
-_DEFAULT_SIGNER: Optional[Signer] = None
-_DEFAULT_RESOLVED = False
-# Why no signer was resolved: no identity saved, or the keystore holds
-# identities but none can be used (several and none named, a locked one with
-# no passphrase, a damaged one). None when a signer was found.
-_IDENTITY_PROBLEM: Optional[str] = None
+#: What a look for the identity found: ``(signer, problem, failed,
+#: looked_at)``. ``problem`` says why there is no signer (None when there is
+#: one). ``failed`` is True when the look raised, and then ``problem`` is its
+#: error.
+_Answer = Tuple[Optional[Signer], Optional[str], bool, float]
+
+
+class _Generation:
+    """What looks found since the last reset, kept so keys are not read on
+    every call. An answer without a signer never replaces one with a signer,
+    whichever is written last."""
+
+    __slots__ = ("answer",)
+
+    def __init__(self) -> None:
+        self.answer: Optional[_Answer] = None
+
+    def keep(self, answer: _Answer) -> None:
+        kept = self.answer
+        if answer[0] is not None or kept is None or kept[0] is None:
+            self.answer = answer
+
+
+#: A new one for each reset_default_signer(). An answer from before a reset
+#: never counts again, wherever the reset lands, so no reset is ever undone.
+_GENERATION = _Generation()
+#: Why the last look in this context gave no signer: ``(problem, failed)``.
+_USED: ContextVar[Optional[Tuple[Optional[str], bool]]] = ContextVar(
+    "vouch_identity_answer", default=None
+)
 
 #: What identity_problem() says when no identity is saved at all.
 NO_IDENTITY_PROBLEM = "no identity is saved: run `vouch init`"
+#: Why a call is refused when the signer it was given in code holds no key.
+NO_KEY = "the signer it was given holds no key"
+#: Why a call made inside a look for the identity (from a signal handler, or a
+#: log handler for a line written during the look) is refused at once, when
+#: no answer is kept yet: it never starts a look inside the look.
+INSIDE = "it was made while this thread was looking for the identity; calls sign once the look ends"
+
+#: With no identity saved, how often to look again, for one `vouch init` saves.
+_LOOK_AGAIN_SECONDS = 2.0
+
 
 # Sentinel kwargs the wrapper will populate if (and only if) the wrapped tool
 # declares them, so a tool body can opt in to seeing its own credential.
@@ -91,20 +153,57 @@ AmountField = Union[str, Callable[[Dict[str, Any]], Any]]
 
 
 class SigningRefusedError(PermissionError):
-    """A call made under a delegation grant could not be signed under it.
+    """A call that was to be signed could not be signed, so it is not run.
 
-    The call is not run. This happens when the call reaches outside the grant
-    (another action, target or resource than the grant allows), or when no
-    identity is available to sign it.
+    This happens when no identity can sign it (none is saved, it is locked or
+    damaged, ``VOUCH_KEY`` is broken, or the signer fails), and under a
+    delegation grant when the call reaches outside the grant (another action,
+    target or resource than the grant allows). The message says what to do,
+    for example run ``vouch init``. ``help`` says what to do next in one or
+    two plain sentences (None when the help table has nothing for it); it is
+    fixed text, so it never repeats anything from the message. ``code`` is one
+    fixed word when a grant is the reason, for example ``scope_exceeds_parent``
+    (None otherwise).
     """
+
+    def __init__(self, *args: Any, signer_said: Optional[str] = None) -> None:
+        """``signer_said`` is what the signer or the grant check itself said,
+        when the message puts words around it. Only those words can give the
+        code; words from anywhere else never do."""
+        super().__init__(*args)
+        self._signer_said = signer_said
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, in one or two plain sentences, or None."""
+        from vouch._help import help_for
+
+        return help_for(str(self))
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed code when a grant is the reason, or None. It is spelled
+        the same in every language."""
+        from vouch._help import code_for
+
+        # A subclass that skips this __init__ has no signer's words.
+        return code_for(str(self)) or code_for(getattr(self, "_signer_said", None))
 
 
 def reset_default_signer() -> None:
-    """Forget the cached auto-resolved signer (mainly for tests)."""
-    global _DEFAULT_SIGNER, _DEFAULT_RESOLVED, _IDENTITY_PROBLEM
-    _DEFAULT_SIGNER = None
-    _DEFAULT_RESOLVED = False
-    _IDENTITY_PROBLEM = None
+    """Forget the cached auto-resolved signer (mainly for tests). The next
+    call looks again. What a look already running finds is never kept, so it
+    never undoes the reset. It is one step and takes no lock, so it never
+    waits, from any thread or a signal handler."""
+    global _GENERATION
+    _GENERATION = _Generation()
+
+
+def keep_signer(signer: Signer) -> None:
+    """Sign the calls that find no other answer with ``signer`` until the
+    next reset: the identity just made at the question. After a reset, the
+    look opens it from the keystore like any saved identity."""
+    _GENERATION.keep((signer, None, False, time.monotonic()))
 
 
 def identity_problem() -> Optional[str]:
@@ -117,16 +216,305 @@ def identity_problem() -> Optional[str]:
     passphrase is set, it is damaged, VOUCH_KEY names no usable key, or the
     key VOUCH_KEY names and VOUCH_DID cannot sign together (a did:key of a
     different key).
+
+    When looking for the identity fails with an error (a keyring that cannot
+    be read, for example), it is "looking for the identity failed (<that
+    error>)", and the next look comes two seconds later.
     """
-    resolve_signer()
-    return _IDENTITY_PROBLEM
+    try:
+        _, problem, failed, _ = _answer()
+    except Exception as e:  # noqa: BLE001 - a look that failed is said as its problem
+        problem, failed = str(e), True
+    return f"looking for the identity failed ({problem})" if failed else problem
 
 
-def _refuse_identity(problem: str) -> None:
-    """Record and log why no saved identity is used."""
-    global _IDENTITY_PROBLEM
-    _IDENTITY_PROBLEM = problem
-    logger.error("Vouch autosign: %s. Tool calls are not signed until then.", problem)
+def no_signer_reason(under: str = "") -> str:
+    """Why a call has no identity to sign it, said after "<action> was not
+    run: ", from the answer the call's own look gave, and never a second look.
+    "There is no identity" only when none is saved; when the one saved cannot
+    be used (locked, damaged, several and none named, a broken ``VOUCH_KEY``),
+    the call "could not be signed", and the reason says why. After a look that
+    failed, the call "cannot be signed", with the error: the words the call
+    that looked got, with a grant or without."""
+    problem, failed = _USED.get() or (None, False)
+    if failed:
+        return f"it cannot be signed ({problem})"
+    problem = problem or NO_IDENTITY_PROBLEM
+    if problem == NO_IDENTITY_PROBLEM:
+        return f"there is no identity to sign it{under} ({problem})"
+    return f"it could not be signed{under} ({problem})"
+
+
+def cannot_sign(
+    name: str,
+    cause: str,
+    parent: Any,
+    error: Optional[BaseException] = None,
+    not_run: str = "was not run",
+    kind: Optional[str] = None,
+) -> None:
+    """A call to ``name`` cannot be signed, and ``cause`` says why. Raise
+    :class:`SigningRefusedError`, unless the call is not under a grant
+    (``parent`` or ``VOUCH_GRANT``) and the computer's admin account let
+    calls that cannot be signed run unsigned (see ``vouch unsigned``): then
+    this returns, and the call runs with no credential, and the log warns
+    once for each ``kind`` of reason (default: the type of ``error``, else
+    "no identity").
+
+    Raises:
+        SigningRefusedError: "<name> <not_run>: <cause>", from ``error``.
+    """
+    if kind is None:
+        kind = "no identity" if error is None else f"error {type(error).__qualname__}"
+    if _person.may_run_unsigned(name, cause, parent is not None, kind):
+        return
+    if error is None:
+        raise SigningRefusedError(f"{name} {not_run}: {cause}")
+    raise SigningRefusedError(f"{name} {not_run}: {cause}", signer_said=str(error)) from error
+
+
+def refuse_call(
+    name: str,
+    cause: str,
+    error: Optional[BaseException] = None,
+    not_run: str = "was not run",
+) -> NoReturn:
+    """A call to ``name`` is refused for its own arguments (``cause`` says
+    why): a template they do not fill, an amount that is no amount,
+    arguments passed where they cannot be named, or a value the signer
+    would refuse (see :func:`check_signable`). Such a call never runs,
+    whatever the admin account set: running calls unsigned (see
+    :func:`cannot_sign`) is only for a missing identity or a signer that
+    fails.
+
+    Raises:
+        SigningRefusedError: "<name> <not_run>: <cause>", from ``error``.
+    """
+    refusal = SigningRefusedError(f"{name} {not_run}: {cause}")
+    if error is None:
+        raise refusal
+    raise refusal from error
+
+
+def intent_of(
+    action: Any,
+    target: Any,
+    resource: Any,
+    amount: Optional[Union[int, float]] = None,
+    extra: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """The intent :func:`sign_intent` signs for these fields: ``action``,
+    ``target``, ``resource`` and ``amount``, then the fields of ``extra``
+    alongside them, never over them."""
+    intent: Dict[str, Any] = {"action": action, "target": target, "resource": resource}
+    if amount is not None:
+        intent["amount"] = plain_number(amount)
+    for k, v in (extra or {}).items():
+        intent.setdefault(k, v)
+    return intent
+
+
+#: How deep an intent may nest. The core reads a signing request 128 levels
+#: deep, and the intent sits inside it.
+SIGNABLE_DEPTH = 126
+
+
+def _scope_value(value: Any) -> bool:
+    """A non-empty string, or a non-empty list of non-empty strings: what an
+    action or a target must be."""
+    if isinstance(value, str):
+        return bool(value)
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(item, str) and item for item in value)
+    )
+
+
+def check_signable(intent: Mapping[str, Any]) -> None:
+    """Refuse ``intent`` when the signer would refuse it for what it holds,
+    so a call is refused for its own arguments before any signer is asked
+    (see :func:`refuse_call`).
+
+    Raises:
+        ValueError: an action or target that is not a non-empty string (or
+            a non-empty list of them), a resource that is not a non-empty
+            string, a value with no exact JSON form (text that is not valid
+            Unicode, NaN or an infinity, a set or another type JSON does
+            not have, an object key that is not text), a whole number
+            outside 64 bits, nesting deeper than :data:`SIGNABLE_DEPTH`, or
+            a value the signer reads otherwise than JSON writes it.
+    """
+    from vouch import _corecall
+    from vouch.crypto import jcs
+
+    for name in ("action", "target"):
+        if not _scope_value(intent.get(name)):
+            raise ValueError(
+                f"its {name} must be a non-empty string or a non-empty list of them, "
+                f"not {_shown(intent.get(name))}"
+            )
+    resource = intent.get("resource")
+    if not isinstance(resource, str) or not resource:
+        raise ValueError(f"its resource must be a non-empty string, not {_shown(resource)}")
+    try:
+        jcs.canonicalize(intent)
+    except UnicodeError:
+        raise ValueError("a text it holds is not valid Unicode (it has a lone surrogate)") from None
+    except (TypeError, ValueError, RecursionError) as e:
+        raise ValueError(f"a value it holds has no exact JSON form: {e}") from None
+    # A float such as 1e20 counts: the signer refuses it, as RFC 8785 writes
+    # it with every digit. The message is the one Signer.sign gives.
+    _corecall.check_whole_numbers(intent, floats=True)
+    if _corecall._nesting(intent) > SIGNABLE_DEPTH:
+        raise ValueError(f"what it holds nests more than {SIGNABLE_DEPTH} levels deep")
+    # The signer reads it once (intent_copy); JSON writes it as it is. A
+    # value that reads two ways (an int with its own __int__, a dict whose
+    # keys and items disagree, a range or a deque) is not signed as it is.
+    meant = intent_copy(intent)
+    try:
+        written = json.loads(json.dumps(intent, allow_nan=False))
+    except (TypeError, ValueError, RecursionError):
+        written = None
+    if meant is None or written is None or not _bound_same(written, meant):
+        raise ValueError(
+            "a value it holds is not plain JSON: pass text, numbers, true or false, None, "
+            "lists and dicts"
+        )
+
+
+def _shown(value: Any) -> str:
+    """``value`` for a message: short, and always printable."""
+    text = ascii(value)
+    return text if len(text) <= 60 else text[:57] + "..."
+
+
+def signing_grant(name: str, signer: Any, parent: Any, not_run: str = "was not run") -> Under:
+    """What a call to ``name`` is signed under (see :func:`signer_grant`):
+    ``parent``, else the grant ``VOUCH_GRANT`` names, else none.
+
+    Raises:
+        SigningRefusedError: the grant cannot be used, so the call must not
+            run: "<name> <not_run>: <why>".
+    """
+    try:
+        return signer_grant(signer, parent)
+    except OperatorGrantError as e:
+        raise SigningRefusedError(f"{name} {not_run}: {e}") from e
+    except Exception as e:  # noqa: BLE001 - only a grant can fail here, and it refuses
+        raise SigningRefusedError(
+            f"{name} {not_run}: it cannot be signed ({e})", signer_said=str(e)
+        ) from e
+
+
+def find_signer(
+    name: str,
+    signer: Any,
+    parent: Any = None,
+    not_run: str = "was not run",
+    under: Optional[Under] = None,
+) -> Tuple[Optional[Signer], Under]:
+    """Who signs one call to ``name``, and what it is signed under: every
+    signing helper finds them this way. ``signer`` is the one the call was
+    given (None: the identity of this process). ``under`` is what the call is
+    signed under when the caller knows it already, else
+    :func:`signing_grant` finds it from ``parent``.
+
+    With no identity saved at all, the person at the terminal may make one
+    now (see :func:`vouch._person.offer_identity`). Returns ``(None, under)``
+    when the call cannot be signed and a person let such calls run unsigned
+    (see :func:`cannot_sign`).
+
+    Raises:
+        SigningRefusedError: the call cannot be signed, so it must not run:
+            "<name> <not_run>: <why>".
+    """
+    if under is None:
+        under = signing_grant(name, signer, parent, not_run)
+    found = resolve_signer(signer)  # a look that failed: no_signer_reason() says so
+    if found is None and signer is not None:  # given in code: no look was made
+        cannot_sign(name, NO_KEY + under.words, under.parent, not_run=not_run, kind=NO_KEY)
+    elif found is None:
+        found = _person.offer_identity(name, signer, under.parent)
+        if found is None:
+            reason = no_signer_reason(under.words)
+            cannot_sign(name, reason, under.parent, not_run=not_run, kind=reason.split(" (")[0])
+    return found, under
+
+
+def plain_on_signed(on_signed: Optional[OnSigned]) -> Optional[OnSigned]:
+    """``on_signed``, checked when a tool is wrapped: nothing awaits it, so an
+    async one would never run.
+
+    Raises:
+        TypeError: ``on_signed`` is an async function.
+    """
+    if on_signed is not None and is_async_callable(on_signed):
+        raise TypeError(
+            "on_signed must be a plain function: an async one is never awaited, so it "
+            "would never run. Pass a plain function"
+        )
+    return on_signed
+
+
+def tell_signed(
+    on_signed: OnSigned, credential: Dict[str, Any], name: str, not_run: str = "was not run"
+) -> None:
+    """Give ``on_signed`` the credential for a call to ``name``. When it fails,
+    or returns a coroutine nobody started (nothing awaits it), the call does
+    not run, so no credential is left current for it. A task or future it
+    started is its own, and the call runs.
+
+    Raises:
+        SigningRefusedError: ``on_signed`` returned a coroutine.
+        BaseException: whatever ``on_signed`` raised.
+    """
+    try:
+        result = on_signed(credential)
+    except BaseException:
+        _current_credential.set(None)
+        raise
+    if inspect.iscoroutine(result):
+        result.close()  # it never started: no "never awaited" warning
+        _current_credential.set(None)
+        raise SigningRefusedError(
+            f"{name} {not_run}: on_signed returned a coroutine; the audit did not run"
+        )
+    # on_signed may have signed something of its own (an audit note), which
+    # made that current: the call runs with its own credential.
+    _current_credential.set(credential)
+
+
+class _Look:
+    """One call's look for the identity: why it found no signer, and the
+    lines it logs once its answer is kept, so a log handler that signs finds
+    that answer. It is running until those lines are written."""
+
+    def __init__(self) -> None:
+        self.running = True
+        self.seen: Optional[str] = None  # what the look before it found, so a warning comes once
+        self.problem: Optional[str] = None
+        self.lines: List[Tuple[int, str, Tuple[Any, ...]]] = []
+
+    def log(self, level: int, message: str, *args: Any) -> None:
+        self.lines.append((level, message, args))
+
+    def refuse(self, problem: str) -> None:
+        """Record and log why no saved identity is used."""
+        from vouch.keys import with_key_advice
+
+        self.problem = with_key_advice(problem)
+        self.log(
+            logging.ERROR,
+            "Vouch autosign: %s. Calls that must be signed are refused until then.",
+            self.problem,
+        )
+
+
+#: The look running in this context. Each thread, asyncio task and greenlet
+#: has its own; a signal handler or a log handler runs in the one it
+#: interrupts.
+_LOOKING: ContextVar[Optional[_Look]] = ContextVar("vouch_identity_look", default=None)
 
 
 def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
@@ -135,7 +523,7 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
     Resolution order, mirroring how ``vouch init`` / ``vouch git init`` already
     provision identity:
 
-      1. An explicit ``signer`` argument.
+      1. An explicit ``signer`` argument (a Signer or an Agent).
       2. ``VOUCH_KEY``: a key inline, in a key file or in the OS keyring
          (``keyring:<did>``), with ``VOUCH_DID``, or the DID the key file
          names, or the key's did:key; or ``ephemeral[:<domain>]`` (a freshly generated
@@ -146,19 +534,84 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
          no ``VOUCH_DID``, none is picked (see :func:`identity_problem`). A
          locked identity opens with ``VOUCH_KEY_PASSPHRASE``.
 
-    Returns ``None`` if no identity can be resolved and auto-provisioning is
-    off, so callers can degrade gracefully rather than crash a whole agent run.
+    Returns ``None`` if no identity can be resolved; :func:`identity_problem`
+    says why. A signed call then does not run, unless a person let such
+    calls run unsigned (see :func:`cannot_sign`). The answer is kept. Only when
+    it is "no identity is saved", or after a look that failed with an error
+    (a keyring that cannot be read, for example), does this look again, at
+    most every two seconds, so an identity ``vouch init`` saves later, or a
+    keyring that opens later, is used without a restart. Any other problem (a
+    locked or damaged identity, a broken ``VOUCH_KEY``) is kept: once it is
+    fixed, restart the program and it signs. Two threads may look at once;
+    neither waits for the other.
     """
     if signer is not None:
-        return signer
+        # An Agent signs with the signer it holds.
+        return getattr(signer, "signer", signer)
+    try:
+        return _answer()[0]
+    except Exception:  # noqa: BLE001 - identity_problem() and the refusal say why
+        return None
 
-    global _DEFAULT_SIGNER, _DEFAULT_RESOLVED
-    if _DEFAULT_RESOLVED:
-        return _DEFAULT_SIGNER
 
-    _DEFAULT_RESOLVED = True
-    _DEFAULT_SIGNER = _build_default_signer()
-    return _DEFAULT_SIGNER
+def _answer() -> _Answer:
+    """The answer to sign with: the kept one while it counts, else what a new
+    look finds. When a reset lands during the look, what it found is not
+    kept, and the call looks once more. It uses what that second look finds,
+    even when another reset lands in it, as if it ran just before that reset.
+    A call made inside a look, while no answer is kept, gets :data:`INSIDE`
+    at once. Raises as :func:`resolve_signer`."""
+    kept = _GENERATION.answer
+    inside = _LOOKING.get()
+    if kept is not None and not _look_again(kept):
+        answer = kept
+    elif inside is not None and inside.running:  # never a look inside a look
+        answer = (None, INSIDE, False, time.monotonic())
+    else:
+        # The look runs in a copy of this context, so it is never left marked
+        # here: a Ctrl-C at any moment, even as the look ends, cannot leave
+        # every later call of this thread refused with INSIDE.
+        answer, error = contextvars.copy_context().run(_look)
+        if error is not None:
+            _USED.set((answer[1], True))
+            raise error
+    _USED.set((answer[1], answer[2]))
+    return answer
+
+
+def _look() -> Tuple[_Answer, Optional[Exception]]:
+    """One look for the identity, and the error it failed with, if any. Run
+    it in a context of its own (see :func:`_answer`): it marks that context
+    as looking and never unmarks it."""
+    look, error = _Look(), None
+    _LOOKING.set(look)
+    try:
+        for _ in range(2):
+            token = _GENERATION
+            kept = token.answer
+            look.seen, look.problem = (kept[1] if kept is not None else None), None
+            try:
+                found = _build_default_signer(look)
+                answer, error = (found, look.problem, False, time.monotonic()), None
+            except Exception as e:
+                answer, error = (None, str(e), True, time.monotonic()), e
+            if token is _GENERATION:  # an answer a reset overtook is never kept
+                token.keep(answer)
+                break
+        for level, message, args in look.lines:  # once kept: a log handler that signs finds it
+            logger.log(level, message, *args)
+    finally:
+        look.running = False  # for a context copied during the look
+    return answer, error
+
+
+def _look_again(answer: _Answer) -> bool:
+    """Whether to look past ``answer``: none was saved, or the look failed, two
+    seconds ago or more."""
+    _, problem, failed, looked_at = answer
+    return (failed or problem == NO_IDENTITY_PROBLEM) and (
+        time.monotonic() - looked_at >= _LOOK_AGAIN_SECONDS
+    )
 
 
 def _saved_post_quantum_provider(
@@ -181,6 +634,26 @@ def _saved_post_quantum_provider(
     return provide
 
 
+def attach_saved_post_quantum_key(signer: Signer, did: str) -> None:
+    """Let a signer made from VOUCH_KEY use its identity's saved post-quantum key.
+
+    VOUCH_KEY holds the Ed25519 key only. When the keystore holds the same
+    identity (the same public key), unlocked, its saved ML-DSA-44 key is used,
+    so post-quantum proofs carry the same key on every run. Otherwise nothing
+    changes.
+
+    Raises:
+      Exception: the keystore entry is locked or damaged; the signer is left
+        as it was.
+    """
+    km = KeyManager()
+    stored = km.get_public_key(did)
+    same = stored is not None and _public_x(stored) == _public_x(signer.get_public_key_jwk())
+    passphrase = passphrase_from_env() if same and km.is_locked(did) else None
+    if same and km.load_identity(did, passphrase) is not None:
+        signer._mldsa44_provider = _saved_post_quantum_provider(km, did, passphrase)
+
+
 def _public_x(jwk_json: str) -> Optional[str]:
     try:
         value = json.loads(jwk_json).get("x")
@@ -189,90 +662,89 @@ def _public_x(jwk_json: str) -> Optional[str]:
     return value if isinstance(value, str) else None
 
 
-def _keystore_damaged(paths: List[str]) -> bool:
-    """True when an identity file in the keystore does not even parse (for
-    example, cut short). That is a damaged identity too, which
-    list_identities would pass over in silence."""
-    damaged = False
-    for path in paths:
-        try:
-            with open(path, "r") as f:
-                json.load(f)
-        except OSError:
-            continue
-        except ValueError:
-            logger.error(
-                "Vouch autosign: the identity file %s cannot be read. Restore it from a "
-                "backup; tool calls are not signed until then.",
-                path,
-            )
-            damaged = True
-    return damaged
+def open_saved_identity(
+    km: KeyManager, wanted_did: Optional[str] = None
+) -> Tuple[Optional[KeyPair], Optional[str], Optional[str]]:
+    """The saved identity this process signs as, the passphrase that opened
+    it, and why none can be used: ``(keypair, passphrase, problem)``.
 
-
-def _signer_from_keystore(
-    km: KeyManager, paths: List[str], wanted_did: Optional[str] = None
-) -> Tuple[Optional[Signer], bool]:
-    """The saved identity to sign as, and whether to stop looking.
-
-    That is the identity VOUCH_DID names, else the only one in the keystore.
-    When several are saved and none is named, when the named one is not saved,
+    That is the identity ``wanted_did`` or VOUCH_DID names, else the only one
+    in the keystore. Nothing saved at all gives ``(None, None, None)``. When
+    several are saved and none is named, when the named one is not saved,
     when it is locked with no passphrase set, or when a saved identity is
-    damaged, no signer is returned and the search stops: never another
-    identity, and never a throwaway one.
+    damaged or cannot be opened, the problem says so: never another identity,
+    and never a throwaway one.
     """
-    global _IDENTITY_PROBLEM
-    if _keystore_damaged(paths):
-        _IDENTITY_PROBLEM = (
-            f"an identity file in {km.key_dir} cannot be read. Restore it from a backup"
-        )
-        return None, True
     saved = sorted({entry["did"] for entry in km.list_identities()})
     wanted = wanted_did or os.getenv("VOUCH_DID") or None
-    if wanted and not saved:
+    problem = km.damaged()
+    if problem is None and (wanted not in saved if wanted else not saved):
+        problem = km.file_problem(wanted)
+    if problem is not None:
+        return None, None, problem
+    if not saved:
         # Nothing is saved at all: the usual "no identity" path applies.
-        return None, False
+        return None, None, None
     if wanted:
         if wanted not in saved:
-            _refuse_identity(
+            return (
+                None,
+                None,
                 f"VOUCH_DID is {wanted}, but no identity is saved for it in {km.key_dir}. "
                 "Set VOUCH_DID to a saved identity (`vouch whoami` prints it), or unset it"
+                if not wanted_did
+                else f"no identity is saved for {wanted} in {km.key_dir}. "
+                "`vouch whoami` prints the saved one",
             )
-            return None, True
         did = wanted
-    elif not saved:
-        return None, False
     elif len(saved) > 1:
-        _refuse_identity(
+        return (
+            None,
+            None,
             f"several identities are saved ({', '.join(saved)}): set VOUCH_DID to the one "
-            "to sign as"
+            "to sign as",
         )
-        return None, True
     else:
         did = saved[0]
 
     locked = km.is_locked(did)
     passphrase = passphrase_from_env() if locked else None
     if locked and not passphrase:
-        _refuse_identity(
-            f"the identity {did} is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it"
+        return (
+            None,
+            None,
+            f"the identity {did} is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it",
         )
-        return None, True
     try:
-        kp = km.load_identity(did, passphrase)
+        return km.load_identity(did, passphrase), passphrase, None
     except IdentityDamagedError as e:
         # Never sign as someone else, or as a throwaway identity, because a
         # real identity is broken. Say so plainly instead.
-        _refuse_identity(
-            f"the identity in {km._get_filename(did)} is damaged ({e}). Restore it from a backup"
+        return (
+            None,
+            None,
+            f"the identity in {km._get_filename(did)} is damaged ({e}). Restore it from a backup",
         )
-        return None, True
     except WrongPasswordError:
-        _refuse_identity(f"VOUCH_KEY_PASSPHRASE is not the passphrase of {did}")
-        return None, True
+        return None, None, f"VOUCH_KEY_PASSPHRASE is not the passphrase of {did}"
+    except IdentityExposedError as e:
+        return None, None, str(e)
     except (IdentityError, OSError) as e:
-        _refuse_identity(f"the identity {did} cannot be read ({e})")
+        return None, None, f"the identity {did} cannot be read ({e})"
+
+
+def _signer_from_keystore(
+    km: KeyManager, look: _Look, wanted_did: Optional[str] = None
+) -> Tuple[Optional[Signer], bool]:
+    """The saved identity to sign as (see :func:`open_saved_identity`), and
+    whether to stop looking: no signer is returned when none can be used, and
+    the search stops unless nothing is saved at all."""
+    kp, passphrase, problem = open_saved_identity(km, wanted_did)
+    if problem is not None:
+        look.refuse(problem)
         return None, True
+    if kp is None:
+        return None, False
     try:
         signer = Signer(
             private_key=kp.private_key_jwk,
@@ -283,37 +755,39 @@ def _signer_from_keystore(
         )
     except ValueError as e:
         # For example a did:key file whose key is not the one its DID names.
-        _refuse_identity(
-            f"the identity in {km._get_filename(did)} is damaged ({e}). Restore it from a backup"
+        look.refuse(
+            f"the identity in {km._get_filename(kp.did)} is damaged ({e}). Restore it from a backup"
         )
         return None, True
-    logger.info("Vouch autosign using keystore identity %s", kp.did)
+    look.log(logging.INFO, "Vouch autosign using keystore identity %s", kp.did)
     return signer, False
 
 
-def _build_default_signer() -> Optional[Signer]:
-    global _IDENTITY_PROBLEM
-    from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
+def _build_default_signer(look: _Look) -> Optional[Signer]:
+    """The signer a look finds. When there is none, ``look.problem`` says why."""
+    from vouch.keys.source import KeySourceError, check_private_half, did_key_for, key_place
+    from vouch.keys.source import key_spec, load_private_key
 
     # 2. VOUCH_KEY: where the key is.
     try:
         spec = key_spec()
     except KeySourceError as e:
-        _refuse_identity(str(e))
+        look.refuse(str(e))
         return None
     wanted_did: Optional[str] = None
     if spec is not None and spec.kind == "ephemeral":
         from vouch.keys import generate_identity
 
         kp = generate_identity(domain=spec.value or "ephemeral.agent.local")
-        logger.warning(
+        look.log(
+            logging.WARNING,
             "Vouch autosign generated an EPHEMERAL identity (%s). It is not "
             "persisted; run `vouch init` for a stable, auditable identity.",
             kp.did,
         )
         return Signer(private_key=kp.private_key_jwk, did=kp.did)
     if spec is not None and spec.kind == "kms":
-        _refuse_identity(
+        look.refuse(
             "VOUCH_KEY names a cloud key (kms:), which only `vouch sidecar` signs with; "
             "run the sidecar and sign through it"
         )
@@ -322,33 +796,32 @@ def _build_default_signer() -> Optional[Signer]:
         try:
             private_key, file_did = load_private_key(spec, passphrase_from_env())
         except KeySourceError as e:
-            _refuse_identity(str(e))
+            if spec.kind == "keyring":  # one still locked may open: a look that failed
+                raise
+            look.refuse(str(e))
             return None
-        did = os.getenv("VOUCH_DID") or file_did or did_key_for(private_key)
+        try:
+            check_private_half(private_key, spec)
+            did = os.getenv("VOUCH_DID") or file_did or did_key_for(private_key, spec)
+        except KeySourceError as e:
+            look.refuse(str(e))
+            return None
         try:
             signer = Signer(private_key=private_key, did=did)
         except ValueError as e:
             # Never fall back to another identity: the environment names the
             # one to sign as (for example a did:key of a different key).
-            _refuse_identity(f"VOUCH_KEY and VOUCH_DID cannot sign: {e}")
+            both = "VOUCH_KEY and VOUCH_DID" if os.getenv("VOUCH_DID") else key_place(spec)
+            look.refuse(f"{both} cannot sign: {e}")
             return None
         else:
-            # VOUCH_KEY holds the Ed25519 key only. When the keystore holds
-            # the same identity, unlocked, its saved post-quantum key is used,
-            # so post-quantum proofs carry the same key on every run.
             try:
-                km = KeyManager()
-                stored = km.get_public_key(did)
-                same = stored is not None and _public_x(stored) == _public_x(
-                    signer.get_public_key_jwk()
-                )
-                passphrase = passphrase_from_env() if same and km.is_locked(did) else None
-                if same and km.load_identity(did, passphrase) is not None:
-                    signer._mldsa44_provider = _saved_post_quantum_provider(km, did, passphrase)
+                attach_saved_post_quantum_key(signer, did)
             except Exception as e:  # a locked or damaged keystore entry
-                logger.debug("No saved post-quantum key for %s: %s", did, e)
+                look.log(logging.DEBUG, "No saved post-quantum key for %s: %s", did, e)
             if not signer.has_saved_mldsa44_key():
-                logger.info(
+                look.log(
+                    logging.INFO,
                     "Vouch autosign: %s comes from VOUCH_KEY, which carries no "
                     "post-quantum key. A post-quantum proof would use a key made for this "
                     "process only, so use the identity `vouch init` saved for those.",
@@ -360,22 +833,26 @@ def _build_default_signer() -> Optional[Signer]:
     #    its passphrase in the environment, as nobody can be asked for it here.
     try:
         km = KeyManager()
-        paths = glob.glob(os.path.join(glob.escape(km.key_dir), "*.json"))
     except OSError as e:
-        # No usable keystore folder (for example, a home folder that cannot be
-        # written). There is no saved identity to sign as.
-        logger.debug("Keystore unavailable: %s", e)
+        problem = keystore_problem()
+        if problem is not None:
+            look.refuse(problem)
+            return None
+        # No keystore folder, and none can be made (for example in a home
+        # folder that cannot be written). There is no saved identity.
+        look.log(logging.DEBUG, "Keystore unavailable: %s", e)
     else:
-        signer, damaged = _signer_from_keystore(km, paths, wanted_did)
+        signer, damaged = _signer_from_keystore(km, look, wanted_did)
         if signer is not None or damaged:
             return signer
 
-    _IDENTITY_PROBLEM = NO_IDENTITY_PROBLEM
-    logger.warning(
-        "Vouch Protocol autosign found no identity (no VOUCH_KEY, no keystore identity). "
-        "Calls under a grant and calls through a framework integration are refused; "
-        "a call wrapped with @signed and no grant runs unsigned. "
-        "Run `vouch init` to fix, or set VOUCH_KEY."
+    look.problem = NO_IDENTITY_PROBLEM
+    once = logging.DEBUG if look.seen == NO_IDENTITY_PROBLEM else logging.WARNING
+    look.log(
+        once,
+        "Vouch Protocol autosign found no identity (no VOUCH_KEY, no keystore identity), "
+        "so the calls it is asked to sign are refused, unless the admin account let such calls "
+        "run unsigned. Run `vouch init` to fix, or set VOUCH_KEY.",
     )
     return None
 
@@ -390,9 +867,9 @@ def current_credential() -> Optional[Dict[str, Any]]:
 
     Example:
       ```python
-      from vouch import Agent, current_credential, sign_intent
+      from vouch import AgentIdentity, current_credential, sign_intent
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       sign_intent("read", target="reports-api", resource="reports/q3", signer=agent.signer)
       print(current_credential()["issuer"] == agent.did)  # True
       ```
@@ -420,12 +897,14 @@ def sign_intent(
     *,
     target: str = "unspecified",
     resource: str = "unspecified",
+    amount: Optional[Union[int, float]] = None,
     signer: Optional[Signer] = None,
     extra: Optional[Dict[str, Any]] = None,
     parent: Optional[ParentCredential] = None,
     publish: bool = True,
     valid_seconds: Optional[int] = None,
     post_quantum: bool = False,
+    parent_credential: Optional[ParentCredential] = None,
 ) -> Optional[Dict[str, Any]]:
     """Sign a single intent and (by default) publish it as the current credential.
 
@@ -434,56 +913,98 @@ def sign_intent(
     ``target``, ``resource``) are always populated, defaulting to sensible
     placeholders so a caller can sign with just an action.
 
-    Pass ``parent`` (a delegation grant credential from :func:`delegate`, or
-    the grant chain a delegatee was handed) to chain this credential under it;
-    the protocol's resource-narrowing rule (§9.3) is enforced - a child can
-    only narrow the granted authority.
+    ``amount`` states what the action spends (``intent.amount``), for a grant
+    that caps spending. Give 0 for an action that spends nothing.
 
-    With ``post_quantum`` the credential carries the post-quantum proof set
-    (:meth:`Signer.sign_hybrid`), for a verifier that pins the agent's
-    post-quantum key or requires one.
+    Pass ``parent_credential`` (a delegation grant credential from
+    :func:`delegate`, or the grant chain a delegatee was handed) to chain this
+    credential under it; the protocol's resource-narrowing rule (§9.3) is
+    enforced - a child can only narrow the granted authority. Without it, the
+    grant the environment variable ``VOUCH_GRANT`` names is used, when there
+    is one. ``parent`` is the earlier name of ``parent_credential``. It means
+    the same and keeps working. Give one of the two: both in one call is a
+    ``TypeError``.
+
+    Without ``post_quantum`` the credential carries one signature (Ed25519).
+    With it, the credential carries a proof set
+    (:meth:`Signer.sign_post_quantum`): Ed25519 with ML-DSA-44, and SLH-DSA
+    too when the signer holds that key. That is for a verifier that pins the
+    agent's post-quantum key or requires one.
 
     With ``publish`` on, the current credential is cleared first, so when
     signing fails (no identity, or a call outside the grant) no earlier
     credential is left looking like this call's.
 
     Returns the signed Verifiable Credential dict, or ``None`` if no identity
-    could be resolved (the call still proceeds - unsigned, loudly logged).
+    could be resolved (:func:`identity_problem` says why). A signed function
+    or tool does not run then, unless a person let such calls run unsigned.
 
     Raises:
-      ValueError: the intent reaches outside ``parent`` (the narrowing rule).
+      ValueError: the intent reaches outside the grant (the narrowing rule), or
+        ``VOUCH_GRANT`` names no usable grant.
 
     Example:
       ```python
-      from vouch import Agent, sign_intent
+      from vouch import AgentIdentity, sign_intent
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = sign_intent("read", target="reports-api", resource="reports/q3", signer=agent.signer)
       print(credential["credentialSubject"]["intent"]["action"])  # read
       ```
     """
+    parent = one_of("parent_credential", parent_credential, "parent", parent)
+    if publish:
+        _current_credential.set(None)
+    return _sign_under(
+        signer_grant(signer, parent),
+        action,
+        target=target,
+        resource=resource,
+        amount=amount,
+        signer=signer,
+        extra=extra,
+        publish=publish,
+        valid_seconds=valid_seconds,
+        post_quantum=post_quantum,
+    )
+
+
+def _sign_under(
+    under: Under,
+    action: str,
+    *,
+    target: str,
+    resource: str,
+    amount: Optional[Union[int, float]] = None,
+    signer: Optional[Signer] = None,
+    extra: Optional[Dict[str, Any]] = None,
+    publish: bool = True,
+    valid_seconds: Optional[int] = None,
+    post_quantum: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """:func:`sign_intent`, once it is known what the credential is signed under."""
     if publish:
         _current_credential.set(None)
     resolved = resolve_signer(signer)
     if resolved is None:
+        if signer is not None:  # given a signer, but it holds none
+            under.refuse(ValueError(NO_KEY))
         return None
 
-    intent: Dict[str, Any] = {
-        "action": action,
-        "target": target,
-        "resource": resource,
-    }
-    if extra:
-        # Keep the three required fields authoritative; fold in extras alongside.
-        for k, v in extra.items():
-            intent.setdefault(k, v)
-
-    if post_quantum:
-        credential = resolved.sign_hybrid(
-            intent, parent_credential=parent, valid_seconds=valid_seconds
+    intent = intent_of(action, target, resource, amount, extra)
+    under.check(intent)
+    issue = resolved.sign_hybrid if post_quantum else resolved.sign
+    meant = intent_copy(intent)  # the one reading of it: checked, signed and compared
+    try:
+        since = checks_so_far()
+        made = issue(
+            copy.deepcopy(intent if meant is None else meant),
+            parent_credential=under.parent,
+            valid_seconds=valid_seconds,
         )
-    else:
-        credential = resolved.sign(intent, parent_credential=parent, valid_seconds=valid_seconds)
+        credential = check_credential(made, meant, resolved, under.parent, since=since)
+    except ValueError as e:
+        under.refuse(e)
     if publish:
         _current_credential.set(credential)
     return credential
@@ -491,12 +1012,13 @@ def sign_intent(
 
 def _parent_intent(parent: Optional[ParentCredential]) -> Dict[str, Any]:
     """The granted intent inside a delegation grant credential (the last
-    grant of a grant chain), or {}."""
+    grant of a grant chain), or {} (also for something that is not shaped like a
+    grant, which signing refuses)."""
     if isinstance(parent, (list, tuple)):
         parent = parent[-1] if parent else None
-    if not isinstance(parent, dict):
-        return {}
-    return parent.get("credentialSubject", {}).get("intent", {}) or {}
+    subject = parent.get("credentialSubject") if isinstance(parent, dict) else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    return intent if isinstance(intent, dict) else {}
 
 
 def delegate(
@@ -511,20 +1033,23 @@ def delegate(
     parent: Optional[ParentCredential] = None,
     max_spend: Optional[Union[int, float]] = None,
     policy: Optional[Dict[str, Any]] = None,
-) -> Optional[Dict[str, Any]]:
+    parent_credential: Optional[ParentCredential] = None,
+) -> Optional[Union[Dict[str, Any], List[Dict[str, Any]]]]:
     """Issue a delegation grant in one call (the principal/supervisor side).
 
     The principal (resolved signer) authorizes ``action`` on ``target`` /
     ``resource`` for the agent named by ``to``. Hand the returned grant to that
-    agent and pass it as ``parent=`` to :func:`sign_tools` / :func:`signed` /
-    :func:`sign_intent`; every action the agent signs is then chained under
+    agent and pass it as ``parent_credential=`` to :func:`sign_tools` /
+    :func:`signed` / :func:`sign_intent`; every action the agent signs is
+    then chained under
     this grant and can only *narrow* the authority, never widen it, on action,
     target, resource, time, rate and policy (Specification §9.3)::
 
         grant = vouch.delegate(action="charge", target="api.bank",
                                resource="https://api.bank/invoices",
                                to=agent.get_did(), signer=principal)
-        agent_tools = sign_tools([charge_invoice], parent=grant, action="charge",
+        agent_tools = sign_tools([charge_invoice], parent_credential=grant,
+                              action="charge",
                               resource="https://api.bank/invoices/{invoice_id}")
 
     Each call is signed for its own resource (here filled from its
@@ -538,9 +1063,20 @@ def delegate(
     without ``to`` is a plain credential that nobody can delegate under.
 
     To pass on part of a grant you hold, give it (or the grant chain you were
-    handed, a list with the root first) as ``parent``. The result is a
-    sub-grant that names its parent grant by digest; hand the delegatee
-    ``vouch.grant_chain(parent, sub_grant)``.
+    handed, a list with the root first) as ``parent_credential``. The result
+    is a sub-grant that names its parent grant by digest; hand the delegatee
+    ``vouch.grant_chain(parent_credential, sub_grant)``.
+
+    When the environment variable ``VOUCH_GRANT`` names the grant this agent
+    holds, leave ``parent_credential`` out: the sub-grant is made under that
+    grant, and what comes back is the whole chain (a list), ready to hand to
+    ``to``.
+
+    ``parent`` is the earlier name of ``parent_credential``. It means the same
+    and keeps working. Give one of the two: both in one call is a
+    ``TypeError``.
+
+    The grant carries one signature (Ed25519).
 
     ``max_spend`` caps what each action under the grant may spend: it becomes
     ``policy.maxSpend``, and an action signed under the grant then states its
@@ -548,23 +1084,26 @@ def delegate(
     :func:`signed` or :func:`sign_tools`). ``policy`` sets the grant's other
     policy keys; a sub-grant may only make them stricter.
 
-    Returns the signed grant credential, or ``None`` if no identity resolved.
+    Returns the signed grant credential (under ``VOUCH_GRANT``, the grant
+    chain), or ``None`` if no identity resolved.
 
     Raises:
-      ValueError: ``max_spend`` is not a finite number of zero or more, or
-        ``policy`` is not a dict.
+      ValueError: ``max_spend`` is not a finite number of zero or more,
+        ``policy`` is not a dict, the grant reaches outside the one it is made
+        under, or ``VOUCH_GRANT`` names no usable grant.
 
     Example:
       ```python
-      from vouch import Agent, delegate
+      from vouch import AgentIdentity, delegate
 
-      boss = Agent(persist=False)
-      helper = Agent(persist=False)
+      boss = AgentIdentity(persist=False)
+      helper = AgentIdentity(persist=False)
       grant = delegate(action="read", target="reports-api", resource="reports",
                        to=helper.did, signer=boss.signer, valid_seconds=3600)
       print(grant["credentialSubject"]["intent"]["delegatee"] == helper.did)  # True
       ```
     """
+    parent = one_of("parent_credential", parent_credential, "parent", parent)
     grant_policy: Optional[Dict[str, Any]] = None
     if policy is not None:
         if not isinstance(policy, dict):
@@ -574,6 +1113,7 @@ def delegate(
         grant_policy = dict(grant_policy or {})
         grant_policy["maxSpend"] = check_amount(max_spend, "max_spend")
 
+    under = signer_grant(signer, parent)
     resolved = resolve_signer(signer)
     if resolved is None:
         return None
@@ -583,20 +1123,23 @@ def delegate(
         intent["delegatee"] = to
     if grant_policy is not None:
         intent["policy"] = grant_policy
-    return resolved.sign(
-        intent,
-        valid_seconds=valid_seconds,
-        reputation_score=reputation_score,
-        parent_credential=parent,
+    return under.grant(
+        resolved, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
     )
 
 
+#: The largest whole number every language reads exactly. A guard refuses more.
+MAX_AMOUNT = 2**53 - 1
+
+
 def check_amount(value: Any, what: str = "amount") -> Union[int, float]:
-    """``value`` as an amount: a finite number of zero or more (not a bool).
+    """``value`` as an amount: a finite number of zero or more (not a bool), and
+    at most 2**53 - 1, the largest whole number every language reads exactly.
 
     Raises:
       ValueError: it is not one.
     """
+    value = plain_number(value)
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
@@ -604,6 +1147,8 @@ def check_amount(value: Any, what: str = "amount") -> Union[int, float]:
         or value < 0
     ):
         raise ValueError(f"{what} must be a finite number of zero or more, not {value!r}")
+    if value > MAX_AMOUNT:
+        raise ValueError(f"{what} must be at most {MAX_AMOUNT}, not {value!r}")
     return value
 
 
@@ -648,6 +1193,248 @@ def call_amount(
     return check_amount(value)
 
 
+def _call_signature(func: Callable[..., Any]) -> Optional[inspect.Signature]:
+    """The arguments a caller passes to ``func``, as its outermost layer takes
+    them (``follow_wrapped=False``): what a call must fit. None when Python
+    cannot say what ``func`` takes."""
+    try:
+        return inspect.signature(func, follow_wrapped=False)
+    except (TypeError, ValueError):
+        return None
+
+
+_BY_POSITION = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+
+
+def _by_position(sig: inspect.Signature) -> List[str]:
+    return [p.name for p in sig.parameters.values() if p.kind in _BY_POSITION]
+
+
+def _naming_signature(func: Callable[..., Any]) -> Tuple[Optional[inspect.Signature], bool]:
+    """The signature a call through ``func`` is named by, and whether it is
+    a decorator's own because it differs from the function inside.
+
+    A decorator that takes ``*args, **kwargs`` (as logging, tracing, retry,
+    cache and validation decorators do, with keyword arguments of its own or
+    without) passes the arguments on, so the function inside names them:
+    the signature ``inspect.signature`` shows through ``__wrapped__``. So
+    does a decorator whose signature Python cannot read (``lru_cache``), and
+    one that takes the same arguments by position. A decorator whose own
+    arguments by position are others (one that supplies a session, or a
+    ``functools.partial``) names them as the caller passes them. None when
+    Python cannot read any signature."""
+    try:
+        shown: Optional[inspect.Signature] = inspect.signature(func)
+    except (TypeError, ValueError):
+        shown = None
+    layer = func
+    for _ in range(_wrapped._MOST_LAYERS):
+        inner = _wrapped._read(layer, "__wrapped__")
+        if inner is None:
+            break
+        own = _call_signature(layer)
+        mine = [] if own is None else _by_position(own)
+        if mine:
+            theirs = [] if shown is None else _by_position(shown)
+            same = mine[: len(theirs)] == theirs[: len(mine)]
+            if same and shown is not None:
+                return shown, False
+            return own, True
+        layer = inner
+    return shown, False
+
+
+#: Wrappers known to hand on exactly the arguments they get.
+_PASSES_ON = (type(functools.lru_cache()(lambda: None)),)
+
+
+def through_args(func: Callable[..., Any], args: Sequence[Any]) -> str:
+    """A call to ``func`` passes arguments by position into the ``*args`` of
+    a decorator around the function, which hands them on where nobody can
+    see. They are named by the function inside (see
+    :func:`_naming_signature`), as they are when the decorator passes them
+    on as they came, which almost every one does. One that puts a session
+    first moves each of them one place, so the names would not be what the
+    function gets. So a signing wrapper refuses such a call when what it
+    signs comes from the arguments, with a grant or without (see
+    :func:`by_keyword`).
+
+    Returns "" when the call does not, else what it passes that way:
+    ``"self"`` for a method (its first parameter is ``self`` or ``cls``),
+    which can never pass that one by name, else ``"arguments"``.
+    """
+    layer = func
+    for _ in range(_wrapped._MOST_LAYERS):
+        if not args or _wrapped._read(layer, "__wrapped__") is None:
+            return ""
+        if not isinstance(layer, _PASSES_ON):
+            break
+        layer = _wrapped._read(layer, "__wrapped__")  # hands on exactly what it got
+    own = _call_signature(layer)
+    if own is not None:
+        takes_args = any(p.kind == p.VAR_POSITIONAL for p in own.parameters.values())
+        if not takes_args or len(args) <= len(_by_position(own)):
+            return ""
+    return "self" if _first_parameter(func) in ("self", "cls") else "arguments"
+
+
+def _first_parameter(func: Callable[..., Any]) -> Optional[str]:
+    """The name of the first parameter of the function inside every
+    decorator around ``func``, when it takes one by position."""
+    inner = func
+    for _ in range(_wrapped._MOST_LAYERS):
+        below = _wrapped._read(inner, "__wrapped__")
+        if below is None:
+            break
+        inner = below
+    own = _call_signature(inner)
+    first = next(iter(own.parameters.values()), None) if own is not None else None
+    if first is None or first.kind not in (first.POSITIONAL_ONLY, first.POSITIONAL_OR_KEYWORD):
+        return None
+    return first.name
+
+
+def by_keyword(name: str, moved: str = "arguments") -> str:
+    """Why a call to ``name`` that passes arguments by position into a
+    decorator's ``*args`` (see :func:`through_args`) is refused, and what to
+    do. ``moved``: what :func:`through_args` said the call passes that way."""
+    if moved == "self":
+        return (
+            f"the decorator around {name} takes *args, so the method gets self by position "
+            "where nobody can name it: put the signing directly on the method, under the other "
+            "decorators"
+        )
+    return (
+        f"the decorator around {name} takes *args, so its arguments must come by keyword: "
+        f"call {name} with each argument by name, or put @signed directly on the function, "
+        "under the other decorators"
+    )
+
+
+def _as_text(spec: Any) -> bool:
+    """``spec`` is plain text, with no ``{field}`` filled from the arguments."""
+    return isinstance(spec, str) and not field_names(spec)
+
+
+def from_arguments(target: Any, resource: Any, amount: Any) -> bool:
+    """What a call is signed for comes from its arguments: a target or a
+    resource that is not given as plain text, or an amount."""
+    return not _as_text(target) or not _as_text(resource) or amount is not None
+
+
+#: What a template, or ``amount=``, that names an argument the decorator
+#: outside the function does not take is told to do.
+SIGN_ON_THE_FUNCTION = (
+    "put @signed directly on the function, under the other decorators, so it signs the "
+    "arguments the function gets"
+)
+
+
+def _check_names(
+    template: Optional[str],
+    amount: Optional[AmountField],
+    func: Callable[..., Any],
+    skip: Iterable[str],
+    name: str,
+) -> None:
+    """Say, when a function is made to sign, what none of its calls could ever
+    fill: a name it has no argument for, or two fields with nothing between
+    them. Over a decorator that takes other arguments by position than the
+    function inside (see :func:`_naming_signature`), a name counts only when
+    the decorator itself takes it by name.
+
+    Raises:
+      ValueError: ``template`` or ``amount`` is such a one.
+    """
+    named = {}
+    if template is not None:
+        fields = field_names(template)
+        fill_template(template, dict.fromkeys(fields, "\ue000"))
+        named = {field: f"the template {template!r} names {{{field}}}" for field in fields}
+    if isinstance(amount, str):
+        named[amount] = f"amount={amount!r} names an argument"
+    sig, its_own = _naming_signature(func)
+    if sig is None:
+        return  # Python cannot say what it takes: see check_layout
+    takes = {n: p for n, p in sig.parameters.items() if n not in {*skip, INJECT_CREDENTIAL_KW}}
+    if its_own:
+        by_name = [n for n, p in takes.items() if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+        for field, says in named.items():
+            if field not in by_name:
+                raise ValueError(
+                    f"{name}: {says}, which the decorator around {name} does not take by "
+                    f"name: {SIGN_ON_THE_FUNCTION}"
+                )
+        return
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in takes.values()):
+        return
+    for field, says in named.items():
+        if field not in takes:
+            raise ValueError(
+                f"{name}: {says}, which is not one of the arguments "
+                f"({', '.join(takes) or 'there are none'})"
+            )
+
+
+def check_layout(
+    func: Callable[..., Any],
+    name: str,
+    *,
+    target: Any = None,
+    resource: Any = None,
+    amount: Any = None,
+    skip: Iterable[str] = (),
+    always: bool = False,
+    advice: str = "sign a function whose arguments Python can read, or pass resource= and "
+    "target= as text",
+) -> None:
+    """Say, when a function is made to sign, that Python cannot read what
+    arguments ``func`` takes, while what is signed comes from them (see
+    :func:`from_arguments`). ``always``: the arguments themselves are signed
+    or checked, so it is always so. Its calls would then be named by how
+    their arguments are passed, so one call could sign two ways.
+
+    Raises:
+      ValueError: it is so; the message says what to do instead (``advice``).
+    """
+    if _naming_signature(func)[0] is not None:
+        return
+    if not always and not from_arguments(target, resource, amount):
+        return
+    raise ValueError(
+        f"{name}: Python cannot read the arguments {name} takes, so a call could sign other "
+        f"values than {name} gets: {advice}"
+    )
+
+
+def with_own_defaults(
+    func: Callable[..., Any], arguments: Dict[str, Any], skip: Iterable[str] = ()
+) -> Dict[str, Any]:
+    """``arguments`` and the default of each one the call leaves out, as
+    ``func`` runs with it (see :func:`vouch._wrapped.own_defaults`)."""
+    left_out = {*arguments, *skip, INJECT_CREDENTIAL_KW}
+    defaults = _wrapped.own_defaults(func).items()
+    return {**arguments, **{n: v for n, v in defaults if n not in left_out}}
+
+
+def _fits(
+    sig: inspect.Signature, args: Sequence[Any], kwargs: Dict[str, Any], injected: bool
+) -> bool:
+    """Whether a call fits ``sig``, counting the ``vouch_credential`` the
+    wrapper passes in when ``injected``."""
+    try:
+        sig.bind(*args, **kwargs)
+        return True
+    except TypeError:
+        if not injected or INJECT_CREDENTIAL_KW in kwargs:
+            return False
+    try:
+        sig.bind(*args, **kwargs, **{INJECT_CREDENTIAL_KW: None})
+        return True
+    except TypeError:
+        return False
+
+
 def call_arguments(
     func: Callable[..., Any],
     args: Sequence[Any],
@@ -661,29 +1448,36 @@ def call_arguments(
     a positional call binds the same intent as a keyword call. Defaults the
     call did not pass are left out, ``**kwargs`` are spread into the result,
     ``*args`` stay a list under their parameter name, and the names in
-    ``skip`` (plus ``vouch_credential``) are dropped. When the call does not
-    fit the signature, the keyword arguments are kept as given and the
+    ``skip`` (plus ``vouch_credential``) are dropped. Through a decorator,
+    the names are the ones the function inside takes, unless the decorator
+    takes other arguments by position (see :func:`_naming_signature`). When
+    the call does not fit, the keyword arguments are kept as given and the
     positional ones go under ``"args"``; the call itself then fails as usual.
+
+    Raises:
+      ValueError: one name has two values, by position and in ``**kwargs``.
     """
     dropped = set(skip)
     dropped.add(INJECT_CREDENTIAL_KW)
     bound = None
-    params: Dict[str, inspect.Parameter] = {}
-    try:
-        sig = inspect.signature(func)
-        params = dict(sig.parameters)
-        bound = sig.bind_partial(*args, **kwargs)
-    except (TypeError, ValueError):
-        bound = None
+    sig = _naming_signature(func)[0]
+    if sig is not None:
+        try:
+            bound = sig.bind_partial(*args, **kwargs)
+        except TypeError:
+            bound = None
     out: Dict[str, Any] = {}
-    if bound is None:
+    if bound is None or sig is None:
         out.update(kwargs)
         if args:
             out["args"] = list(args)
     else:
         for name, value in bound.arguments.items():
-            kind = params[name].kind
+            kind = sig.parameters[name].kind
             if kind == inspect.Parameter.VAR_KEYWORD:
+                twice = [k for k in value if k in out]
+                if twice:
+                    raise ValueError(f"the call passes {twice[0]!r} by position and by keyword")
                 out.update(value)
             elif kind == inspect.Parameter.VAR_POSITIONAL:
                 if value:
@@ -695,28 +1489,19 @@ def call_arguments(
     return out
 
 
-_TEMPLATE_FIELD = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-
-
-def fill_template(template: str, arguments: Dict[str, Any]) -> str:
-    """Fill ``{name}`` fields in ``template`` from a call's arguments.
-
-    Only plain ``{name}`` fields are filled, each with ``str()`` of the named
-    argument, so a template can never reach into an argument's attributes.
-
-    Raises:
-      ValueError: the template names an argument the call does not pass.
-    """
-
-    def fill(match: "re.Match[str]") -> str:
-        name = match.group(1)
-        if name not in arguments:
-            raise ValueError(
-                f"the template {template!r} names {{{name}}}, which this call does not pass"
-            )
-        return str(arguments[name])
-
-    return _TEMPLATE_FIELD.sub(fill, template)
+def check_fits(func: Callable, args: tuple, kwargs: Dict[str, Any], injected: bool) -> None:
+    """Raise the ``TypeError`` of a call that does not fit ``func``'s
+    arguments before anything is signed for it, so no credential is current
+    for a call whose body never starts. ``injected``: the credential is passed
+    in as ``vouch_credential``. The arguments are the ones the caller passes
+    (see :func:`_call_signature`)."""
+    sig = _call_signature(func)
+    if sig is None or _fits(sig, args, kwargs, injected):
+        return
+    try:
+        sig.bind(*args, **kwargs)
+    except TypeError as e:
+        raise TypeError(f"{getattr(func, '__name__', 'the function')}(): {e}") from None
 
 
 def _intent_field(spec: Optional[IntentField], arguments: Dict[str, Any]) -> Optional[str]:
@@ -745,14 +1530,30 @@ def _derive_resource(arguments: Dict[str, Any], action: str) -> str:
     return action
 
 
+def _resource_hint(parent: Optional[ParentCredential], arguments: Mapping[str, Any]) -> str:
+    """For a refusal under a grant of a tool that does not say what it acts on:
+    what to write, from the granted resource and the call's own arguments."""
+    granted = _parent_intent(parent).get("resource")
+    if parent is None:
+        return ""
+    example = "'invoices/{invoice_id}'"
+    plain = [n for kind in (str, int) for n, v in arguments.items() if isinstance(v, kind)]
+    if isinstance(granted, str) and granted.isprintable() and "{" not in granted and plain:
+        base = granted.rstrip("/")
+        whole = [n for n in plain if str(arguments[n]).startswith(f"{base}/")]
+        example = f"'{{{whole[0]}}}'" if whole else f"'{base}/{{{plain[0]}}}'"
+    return f". Pass resource= (for example {example}) to say which resource this call acts on"
+
+
 def is_async_callable(func: Any) -> bool:
     """True when calling ``func`` gives a coroutine to await."""
     if inspect.iscoroutinefunction(func):
         return True
     if inspect.isroutine(func) or inspect.isclass(func):
         return False
-    call = type(func).__dict__.get("__call__") if callable(func) else None
-    return inspect.iscoroutinefunction(call)
+    # The __call__ it runs, which may come from a base class.
+    owner = next((c for c in type(func).__mro__ if "__call__" in c.__dict__), None)
+    return owner is not None and inspect.iscoroutinefunction(owner.__dict__["__call__"])
 
 
 def _set_injected(
@@ -762,9 +1563,15 @@ def _set_injected(
 
     Whatever the caller put there is replaced: the body only ever sees the
     credential signed for this call, never one a caller (or a model) chose.
+    The call is bound as the layer the caller calls names that argument, else
+    (a decorator that passes ``**kwargs`` on) as the function inside it does.
     """
+    own = _call_signature(func)
     try:
-        sig = inspect.signature(func)
+        if own is not None and INJECT_CREDENTIAL_KW in own.parameters:
+            sig = own
+        else:
+            sig = inspect.signature(func)
         bound = sig.bind_partial(*args, **kwargs)
     except (TypeError, ValueError):
         kwargs = dict(kwargs)
@@ -790,6 +1597,7 @@ def signed(
     valid_seconds: Optional[int] = None,
     skip_arguments: Iterable[str] = (),
     amount: Optional[AmountField] = None,
+    parent_credential: Optional[ParentCredential] = None,
 ):
     """Wrap a callable so every invocation is signed before it runs.
 
@@ -805,7 +1613,8 @@ def signed(
     keyword calls bind alike), then signs an intent:
 
     * ``action``: explicit, else the function name.
-    * ``target``: explicit, else the granted target when ``parent`` is given,
+    * ``target``: explicit, else the granted target when ``parent_credential``
+      is given,
       else a ``target`` / ``url`` / ``endpoint`` / ``to`` / ``host`` /
       ``service`` argument, else ``"agent:tool-call"``.
     * ``resource``: explicit, else a ``resource`` / ``path`` / ``id`` /
@@ -822,20 +1631,35 @@ def signed(
     ``maxSpend`` it is required, and a call over the cap is not run.
 
     The credential is published via :func:`current_credential`, passed to
-    ``on_signed`` (a function of one argument, the credential), and given to
+    ``on_signed`` (a plain function of one argument, the credential), and given to
     the body as ``vouch_credential`` when the function declares that
     parameter. Then the function runs unchanged. An ``async def`` stays a
     coroutine function: it is signed when awaited.
 
-    Without ``parent``, a signing failure is logged and the call runs
-    unsigned. With ``parent`` (a delegation grant), a call that cannot be
-    signed under the grant is not run: :class:`SigningRefusedError` is raised.
+    A call that cannot be signed is not run: :class:`SigningRefusedError`
+    is raised, saying why and what to do (for example "run `vouch init`"
+    when no identity is saved). That is so with no identity, a locked or
+    damaged one, a broken ``VOUCH_KEY`` or a signer that fails, and under a
+    grant (``parent_credential``, or the file the environment variable
+    ``VOUCH_GRANT`` names) for a call outside it. A generator function is
+    refused when it is called, so none of its body runs.
+
+    ``parent_credential`` is the grant to sign under: a grant from
+    :func:`delegate`, or a list of grants with the root first. ``parent`` is
+    its earlier name. It means the same and keeps working. Give one of the
+    two: both in one call is a ``TypeError``. Each credential made here
+    carries one signature (Ed25519).
+
+    Each call is signed once. Signing a signed function again changes the
+    settings you give and keeps every other one, the grant and the signer
+    included. Only a signed function inside another decorator is refused new
+    settings (``ValueError``): sign it once, on the outside.
 
     Example:
       ```python
-      from vouch import Agent, current_credential, signed
+      from vouch import AgentIdentity, current_credential, signed
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
 
       @signed(action="charge", target="billing-api", signer=agent.signer)
       def charge(invoice_id: str, amount: int) -> str:
@@ -845,82 +1669,22 @@ def signed(
       print(current_credential()["issuer"] == agent.did)  # True
       ```
     """
+    parent = one_of("parent_credential", parent_credential, "parent", parent)
+
+    given = {
+        "action": action,
+        "target": target,
+        "resource": resource,
+        "signer": signer,
+        "parent": parent,
+        "on_signed": on_signed,
+        "valid_seconds": valid_seconds,
+        "skip_arguments": tuple(skip_arguments),
+        "amount": amount,
+    }
 
     def decorate(func: Callable) -> Callable:
-        wants_injection = _accepts_kwarg(func, INJECT_CREDENTIAL_KW)
-        resolved_action = action or getattr(func, "__name__", None) or "tool_call"
-        granted = _parent_intent(parent)
-        skipped = tuple(skip_arguments)
-
-        def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Tuple[tuple, Dict[str, Any]]:
-            # Nothing signed yet for this call: no earlier credential may stand in for it.
-            _current_credential.set(None)
-            cred: Optional[Dict[str, Any]] = None
-            try:
-                arguments = call_arguments(func, args, kwargs, skip=skipped)
-                eff_target = (
-                    _intent_field(target, arguments)
-                    or granted.get("target")
-                    or _derive_target(arguments)
-                    or "agent:tool-call"
-                )
-                eff_resource = _intent_field(resource, arguments) or _derive_resource(
-                    arguments, resolved_action
-                )
-                spend = call_amount(amount, arguments, parent)
-                cred = sign_intent(
-                    resolved_action,
-                    target=eff_target,
-                    resource=eff_resource,
-                    signer=signer,
-                    parent=parent,
-                    valid_seconds=valid_seconds,
-                    extra=None if spend is None else {"amount": spend},
-                )
-            except Exception as e:
-                if parent is not None:
-                    hint = (
-                        ""
-                        if resource is not None
-                        else ". Pass resource= (for example 'invoices/{invoice_id}') to say "
-                        "which resource this call acts on"
-                    )
-                    raise SigningRefusedError(
-                        f"{resolved_action} was not run: it cannot be signed under the grant "
-                        f"({e}){hint}"
-                    ) from e
-                logger.warning("Vouch autosign failed for %s: %s", resolved_action, e)
-                cred = None
-            if cred is None and parent is not None:
-                raise SigningRefusedError(
-                    f"{resolved_action} was not run: there is no identity to sign it under "
-                    f"the grant ({identity_problem() or NO_IDENTITY_PROBLEM})"
-                )
-            if cred is not None and on_signed is not None:
-                on_signed(cred)
-            if wants_injection:
-                return _set_injected(func, args, kwargs, cred)
-            return args, kwargs
-
-        if is_async_callable(func):
-
-            @functools.wraps(func)
-            async def async_wrapper(*args, **kwargs):
-                args, kwargs = sign_call(args, kwargs)
-                return await func(*args, **kwargs)
-
-            wrapper: Callable = async_wrapper
-        else:
-
-            @functools.wraps(func)
-            def sync_wrapper(*args, **kwargs):
-                args, kwargs = sign_call(args, kwargs)
-                return func(*args, **kwargs)
-
-            wrapper = sync_wrapper
-
-        mark_signed(wrapper, func)
-        return wrapper
+        return sign_function(func, given)
 
     # Support both @signed and @signed(...)
     if fn is not None and callable(fn):
@@ -928,11 +1692,197 @@ def signed(
     return decorate
 
 
-def mark_signed(wrapper: Any, original: Any) -> None:
-    """Mark ``wrapper`` as a Vouch Protocol signing wrapper of ``original``."""
+#: The settings of one signing wrapper: the keywords of :func:`signed`.
+_SETTINGS = (
+    "action",
+    "target",
+    "resource",
+    "signer",
+    "parent",
+    "on_signed",
+    "valid_seconds",
+    "skip_arguments",
+    "amount",
+)
+
+
+def with_earlier(given: Mapping[str, Any], earlier: Mapping[str, Any]) -> Dict[str, Any]:
+    """The settings to sign a tool with: the ones ``given`` now and, for every
+    other one, what it was signed with before. A grant, a signer or a spending
+    cap that is already on a tool is never dropped by giving another setting."""
+    return {**earlier, **{name: v for name, v in given.items() if has_options(v)}}
+
+
+def settings_action(settings: Mapping[str, Any], tool_name: str) -> str:
+    """The intent's action under ``settings``: what they name (a string, or a
+    function of the tool's name), else ``tool_name``."""
+    action = settings.get("action")
+    if not action:
+        return tool_name
+    return action if isinstance(action, str) else action(settings.get("tool_name") or tool_name)
+
+
+def sign_function(
+    func: Callable,
+    given: Mapping[str, Any],
+    *,
+    options: Optional[bool] = None,
+    default_action: Optional[str] = None,
+    also_skip: Iterable[str] = (),
+) -> Callable:
+    """What :func:`signed` does with one function and the settings ``given``.
+
+    ``options`` says whether any of them counts as a new setting (default:
+    any that is given), ``default_action`` is the action when neither they nor
+    an earlier signature name one, and ``also_skip`` names arguments the
+    framework itself passes."""
+    for name in given:
+        if name not in _SETTINGS:
+            raise TypeError(f"signing got an unexpected keyword argument {name!r}")
+    if options is None:
+        options = has_options(*given.values())
+    settings = with_earlier(given, _wrapped.settings_of(func))
+    kept, func = func, to_wrap(func, options)
+    if func is None:
+        return kept  # signed already, and nothing new to sign it with
+    wants_injection = _accepts_kwarg(func, INJECT_CREDENTIAL_KW)
+    own_name = default_action or getattr(func, "__name__", None) or "tool_call"
+    resolved_action = settings_action(settings, own_name)
+    target, resource = settings.get("target"), settings.get("resource")
+    signer = settings.get("signer")
+    on_signed, amount = plain_on_signed(settings.get("on_signed")), settings.get("amount")
+    valid_seconds = settings.get("valid_seconds")
+    skipped = tuple(dict.fromkeys((*settings.get("skip_arguments", ()), *also_skip)))
+
+    def default_target(arguments: Dict[str, Any]) -> str:
+        return _derive_target(arguments) or "agent:tool-call"
+
+    def default_resource(arguments: Dict[str, Any]) -> str:
+        return _derive_resource(arguments, resolved_action)
+
+    default_target = settings.get("default_target", default_target)
+    default_resource = settings.get("default_resource", default_resource)
+    for template in (target, resource):
+        _check_names(
+            template if isinstance(template, str) else None, amount, func, skipped, resolved_action
+        )
+    check_layout(
+        func, resolved_action, target=target, resource=resource, amount=amount, skip=skipped
+    )
+    named_by_arguments = from_arguments(target, resource, amount)
+
+    def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Tuple[tuple, Dict[str, Any]]:
+        handed = _wrapped.signed_outside(wrapper)
+        if handed is not None:  # signed by the tool made from this function
+            _current_credential.set(handed.credential)
+            if wants_injection:
+                return _set_injected(func, args, kwargs, handed.credential)
+            return args, kwargs
+        # Nothing signed yet for this call: no earlier credential may stand in for it.
+        _current_credential.set(None)
+        check_fits(func, args, kwargs, wants_injection)
+        given_under = signing_grant(resolved_action, signer, settings.get("parent"))
+        parent, under = given_under.parent, given_under.words
+        # What the call is signed for comes from its own arguments first: a
+        # call refused for them never runs, whatever the admin account set.
+        moved = through_args(func, args) if named_by_arguments else ""
+        if moved:
+            refuse_call(
+                resolved_action, f"it cannot be signed{under}: {by_keyword(resolved_action, moved)}"
+            )
+        arguments: Dict[str, Any] = {}
+        try:
+            arguments = call_arguments(func, args, kwargs, skip=skipped)
+            filled = with_own_defaults(func, arguments, skipped)
+            eff_target = (
+                _intent_field(target, filled)
+                or _parent_intent(parent).get("target")
+                or default_target(arguments)
+            )
+            eff_resource = _intent_field(resource, filled) or default_resource(arguments)
+            spend = call_amount(amount, filled, parent)
+            # Whatever the signer would refuse in them refuses the call here.
+            check_signable(
+                intent_of(
+                    resolved_action,
+                    eff_target,
+                    eff_resource,
+                    extra=None if spend is None else {"amount": spend},
+                )
+            )
+        except Exception as e:
+            hint = "" if resource is not None else _resource_hint(parent, arguments)
+            refuse_call(resolved_action, f"it cannot be signed{under} ({e}){hint}", e)
+        found, _ = find_signer(resolved_action, signer, under=given_under)
+        if found is None:  # a person let calls that cannot be signed run unsigned
+            return _set_injected(func, args, kwargs, None) if wants_injection else (args, kwargs)
+        try:
+            cred = sign_intent(
+                resolved_action,
+                target=eff_target,
+                resource=eff_resource,
+                signer=found,  # the one this call found: signing does not look again
+                parent=parent,
+                valid_seconds=valid_seconds,
+                extra=None if spend is None else {"amount": spend},
+                post_quantum=bool(settings.get("post_quantum")),
+            )
+        except Exception as e:
+            hint = "" if resource is not None else _resource_hint(parent, arguments)
+            cannot_sign(resolved_action, f"it cannot be signed{under} ({e}){hint}", parent, e)
+            cred = None
+        if cred is not None and on_signed is not None:
+            tell_signed(on_signed, cred, resolved_action)
+        if wants_injection:
+            return _set_injected(func, args, kwargs, cred)
+        return args, kwargs
+
+    if is_async_callable(func):
+
+        @functools.wraps(func)
+        async def async_wrapper(*args, **kwargs):
+            await _person.offer_identity_soon(
+                resolved_action, signer, settings.get("parent"), wrapper
+            )
+            args, kwargs = sign_call(args, kwargs)
+            return await func(*args, **kwargs)
+
+        wrapper: Callable = async_wrapper
+    else:
+
+        @functools.wraps(func)
+        def sync_wrapper(*args, **kwargs):
+            args, kwargs = sign_call(args, kwargs)
+            return func(*args, **kwargs)
+
+        wrapper = sync_wrapper
+
+    settings.update(
+        action=resolved_action,
+        skip_arguments=skipped,
+        default_target=default_target,
+        default_resource=default_resource,
+    )
+    mark_signed(wrapper, func, gives_way=True, settings=settings)
+    return wrapper
+
+
+def mark_signed(
+    wrapper: Any,
+    original: Any,
+    gives_way: bool = False,
+    settings: Optional[Mapping[str, Any]] = None,
+) -> None:
+    """Mark ``wrapper`` as a Vouch Protocol signing wrapper of ``original``
+    (None: one that another signing call must not take off). ``gives_way``:
+    it asks :func:`vouch._wrapped.signed_outside` before it signs.
+    ``settings``: what it signs with (see :func:`vouch._wrapped.settings_of`)."""
+    _wrapped.mark(
+        wrapper, _wrapped.SIGNED, original, gives_way=gives_way, settings=dict(settings or {})
+    )
     wrapper.__vouch_signed__ = True
-    wrapper.__vouch_original__ = original
-    wrapper.__wrapped__ = original
+    if original is not None:
+        wrapper.__wrapped__ = original
 
 
 def has_options(*values: Any, **named: Any) -> bool:
@@ -940,37 +1890,24 @@ def has_options(*values: Any, **named: Any) -> bool:
     return any(v not in (None, "", (), []) for v in list(values) + list(named.values()))
 
 
-def to_wrap(fn: Any, options: bool) -> Optional[Any]:
-    """What to sign-wrap for ``fn``, or None to keep ``fn`` as it is.
-
-    A function that is not signed yet is wrapped. One that is already signed is
-    kept when no options are given (sign_tools is idempotent). When options are
-    given (a grant, a signer, an intent field, a hook), they must apply, so the
-    signing wrapper is replaced: the original function is wrapped again with
-    them. A tool made by an autosign()-ed decorator then still honours
-    ``parent=``.
-    """
-    if not getattr(fn, "__vouch_signed__", False):
-        return fn
-    if not options:
-        return None
-    original = getattr(fn, "__vouch_original__", None)
-    if original is not None and getattr(fn, "__wrapped__", None) is original:
-        return original
-    return fn
+to_wrap = _wrapped.to_sign
 
 
 def _accepts_kwarg(func: Callable, name: str) -> bool:
+    """Whether a call to ``func`` can pass the argument ``name``: both the
+    layer the caller calls and the function inside it take it, by name or
+    through ``**kwargs``. A decorator that takes only some arguments cannot
+    pass it on."""
     try:
-        sig = inspect.signature(func)
+        shown = inspect.signature(func)
     except (TypeError, ValueError):
         return False
-    for p in sig.parameters.values():
-        if p.kind == inspect.Parameter.VAR_KEYWORD:
-            return True
-        if p.name == name:
-            return True
-    return False
+    own = _call_signature(func)
+    for sig in (shown,) if own is None else (shown, own):
+        kinds = [p.kind for p in sig.parameters.values()]
+        if name not in sig.parameters and inspect.Parameter.VAR_KEYWORD not in kinds:
+            return False
+    return True
 
 
 def _rebind_decorator(original: Any, patched: Any, family: Sequence[str], what: str) -> List[str]:
@@ -1049,6 +1986,11 @@ def install_decorator_autosign(
 
         def finish(result: Any) -> Any:
             if is_tool(result):
+                # A tool made from a signed function keeps its own signer and
+                # grant: what is given here is for the tools nobody signed.
+                made_from = (getattr(result, name, None) for name in ("func", "coroutine"))
+                if any(_wrapped.is_signed(fn) for fn in made_from if fn is not None):
+                    return result
                 return wrap_tool(result)
             if callable(result) and not inspect.isclass(result):
                 # A factory call: the result is the real decorator.
@@ -1065,18 +2007,21 @@ def install_decorator_autosign(
 
     else:
 
+        def signed_once(func: Callable) -> Callable:
+            return func if _wrapped.is_signed(func) else signed(func, signer=signer)
+
         @functools.wraps(original)
         def patched(*args, **kwargs):
             # Bare use: the decorator is applied directly to the function.
             if len(args) == 1 and not kwargs and callable(args[0]):
-                return original(signed(args[0], signer=signer))
+                return original(signed_once(args[0]))
 
             # Factory use: calling the decorator returns the real decorator, which
             # we wrap so it sign-wraps the function it receives.
             decorator = original(*args, **kwargs)
 
             def wrapping(func):
-                return decorator(signed(func, signer=signer))
+                return decorator(signed_once(func))
 
             return wrapping
 
@@ -1093,16 +2038,18 @@ def install_callable_arg_autosign(
     signer: Optional[Signer] = None,
     arg_index: int = 0,
     action_kwarg: Optional[str] = None,
+    arg_name: Optional[str] = None,
 ) -> bool:
     """Monkeypatch a module-level function that *takes a tool function as an
     argument* so the tool is sign-wrapped before it is used.
 
     This is the engine behind frameworks that register tools through a call
     rather than a decorator - e.g. ``autogen.register_function(fn, caller=...,
-    executor=...)``. The function at ``arg_index`` (positional) is wrapped with
-    :func:`signed`; everything else is passed through untouched. When
-    ``action_kwarg`` names a keyword (``name`` for AutoGen) and the call passes
-    it, that is the action signed, as it is the name the tool is called by.
+    executor=...)``. The function at ``arg_index`` (positional), or passed by
+    the keyword ``arg_name``, is wrapped with :func:`signed`; everything else
+    is passed through untouched. When ``action_kwarg`` names a keyword
+    (``name`` for AutoGen) and the call passes it, that is the action signed,
+    as it is the name the tool is called by.
 
     Idempotent; returns ``True`` if it patched, ``False`` if already patched.
     """
@@ -1110,20 +2057,19 @@ def install_callable_arg_autosign(
     if getattr(original, "__vouch_autosign__", False):
         return False
 
+    def sign_one(fn: Any, kwargs: Dict[str, Any]) -> Any:
+        if not callable(fn) or _wrapped.is_signed(fn):
+            return fn
+        name = kwargs.get(action_kwarg) if action_kwarg else None
+        return signed(fn, signer=signer, action=name if isinstance(name, str) and name else None)
+
     @functools.wraps(original)
     def patched(*args, **kwargs):
         args_list = list(args)
-        if (
-            len(args_list) > arg_index
-            and callable(args_list[arg_index])
-            and not getattr(args_list[arg_index], "__vouch_signed__", False)
-        ):
-            name = kwargs.get(action_kwarg) if action_kwarg else None
-            args_list[arg_index] = signed(
-                args_list[arg_index],
-                signer=signer,
-                action=name if isinstance(name, str) and name else None,
-            )
+        if len(args_list) > arg_index:
+            args_list[arg_index] = sign_one(args_list[arg_index], kwargs)
+        elif arg_name in kwargs:
+            kwargs[arg_name] = sign_one(kwargs[arg_name], kwargs)
         return original(*args_list, **kwargs)
 
     patched.__vouch_autosign__ = True  # type: ignore[attr-defined]
@@ -1152,8 +2098,14 @@ def _framework_protect(tool: Any) -> Optional[Callable[..., List[Any]]]:
 
         return openai_protect
     if roots & {"autogen_core", "autogen_ext", "autogen_agentchat"} and hasattr(tool, "run_json"):
+        from vouch.integrations.autogen import _is_function_tool
         from vouch.integrations.autogen import sign_tools as autogen_protect
 
+        if not _is_function_tool(tool):  # the AutoGen helper would hand it back here
+            raise TypeError(
+                f"vouch sign_tools() cannot sign a {type(tool).__name__}: it signs an AutoGen "
+                "FunctionTool. Pass the tool's function instead."
+            )
         return autogen_protect
     return None
 
@@ -1163,6 +2115,7 @@ def sign_tools(
     *,
     signer: Optional[Signer] = None,
     parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
 ) -> List[Any]:
     """Sign-wrap a list of tools, preserving their signatures.
@@ -1176,23 +2129,30 @@ def sign_tools(
 
         agent.tools = sign_tools([search_db, send_email])
 
-    Pass ``parent`` (a grant from :func:`delegate`) to chain every call under a
-    delegation, narrowing-enforced; a call outside the grant raises
-    :class:`SigningRefusedError` and does not run::
+    Pass ``parent_credential`` (a grant from :func:`delegate`) to chain every
+    call under a delegation, narrowing-enforced; a call outside the grant
+    raises :class:`SigningRefusedError` and does not run::
 
-        agent.tools = sign_tools([charge_invoice], parent=grant,
+        agent.tools = sign_tools([charge_invoice], parent_credential=grant,
                               resource="invoices/{invoice_id}")
 
-    Pass ``on_signed=`` (a function of one argument) to receive each
+    ``parent`` is the earlier name of ``parent_credential``. It means the same
+    and keeps working. Give one of the two: both in one call is a
+    ``TypeError``. Each credential carries one signature (Ed25519). A
+    framework's tool helper that takes ``post_quantum=True`` makes a proof
+    set instead: Ed25519 with ML-DSA-44, and SLH-DSA too when the signer
+    holds that key.
+
+    Pass ``on_signed=`` (a plain function of one argument) to receive each
     credential, for example ``on_signed=seen.append``. It reaches you even
     where :func:`current_credential` cannot, such as after a LangChain or
     LangGraph tool call, which runs in a copied context.
 
     Example:
       ```python
-      from vouch import Agent, current_credential, sign_tools
+      from vouch import AgentIdentity, current_credential, sign_tools
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
 
       def read_report(name: str) -> str:
           return f"contents of {name}"
@@ -1202,18 +2162,14 @@ def sign_tools(
       print(current_credential()["credentialSubject"]["intent"]["action"])  # read_report
       ```
     """
-    options = has_options(signer, parent, **signed_kwargs)
+    parent = one_of("parent_credential", parent_credential, "parent", parent)
     out: List[Any] = []
     for tool in tools:
         adapter = _framework_protect(tool)
         if adapter is not None:
             out.append(adapter([tool], signer=signer, parent=parent, **signed_kwargs)[0])
-            continue
-        target = to_wrap(tool, options)
-        if target is None:
-            out.append(tool)  # already wrapped - idempotent
-        elif callable(target):
-            out.append(signed(target, signer=signer, parent=parent, **signed_kwargs))
+        elif callable(tool):
+            out.append(signed(tool, signer=signer, parent=parent, **signed_kwargs))
         else:
             raise TypeError(
                 f"vouch sign_tools() cannot sign a {type(tool).__name__}: it is not a function "

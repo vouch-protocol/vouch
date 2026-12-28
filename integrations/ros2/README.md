@@ -39,8 +39,9 @@ latched topic, so anything that joins later can see what is running.
 ## Tested on a real ROS 2 graph
 
 Every change to this package runs through
-[`.github/workflows/ros2.yml`](../../.github/workflows/ros2.yml) in the official
-`ros:jazzy` and `ros:humble` containers. The job:
+[`.github/workflows/ros2.yml`](../../.github/workflows/ros2.yml). On Ubuntu, on
+amd64 and arm64, in the official `ros:jazzy` and `ros:humble` containers, the
+job:
 
 1. builds the `vouch-protocol` wheel from the same commit and installs it;
 2. runs `colcon build` and `colcon test` on this package (the test starts the
@@ -55,30 +56,37 @@ Every change to this package runs through
    the gate does not list;
 4. reads the black-box log the gate wrote and checks its hash chain.
 
+On Windows, a job for each distribution builds the package and runs
+`colcon test` and the gate logic tests against the official release archive.
+
 ## Which ROS 2
 
-ROS 2 **Jazzy** (Ubuntu 24.04) and **Humble** (Ubuntu 22.04), both covered by
-the CI job above. The package is pure `ament_python` and depends only on
+ROS 2 **Jazzy** (Ubuntu 24.04, Windows) and **Humble** (Ubuntu 22.04,
+Windows), all covered by the CI jobs above. The package is pure `ament_python` and depends only on
 `rclpy`, `std_msgs`, `launch`, `launch_ros` and `ament_index_python`, so it
 needs no message generation.
 
-## Install
+## Install from source with rosdep
 
 The gate needs the `vouch-protocol` Python package in the same Python that ROS
-uses. It comes from PyPI, not from the ROS index:
+uses. rosdep does not install it, so install it with pip:
 
 ```bash
-source /opt/ros/jazzy/setup.bash
+source /opt/ros/jazzy/setup.bash    # or humble
 # Ubuntu 24.04 needs --break-system-packages for a system-wide pip install.
+# Leave that flag out on Ubuntu 22.04.
 python3 -m pip install --break-system-packages vouch-protocol
 ```
 
-Then build the package in a colcon workspace:
+Then get the source, install the ROS dependencies and build:
 
 ```bash
+git clone https://github.com/vouch-protocol/vouch.git ~/vouch
 mkdir -p ~/robot_ws/src
-cp -r integrations/ros2 ~/robot_ws/src/vouch_ros2
+cp -r ~/vouch/integrations/ros2 ~/robot_ws/src/vouch_ros2
 cd ~/robot_ws
+sudo rosdep init    # only once on a new machine
+rosdep update
 rosdep install --from-paths src --ignore-src -y
 colcon build --packages-select vouch_ros2
 source install/setup.bash
@@ -320,6 +328,18 @@ past one million live requests the gate refuses new ones rather than forget
 one. Only one gate can use a store at a time (it holds a lock on
 `<file>.lock`), and a store path that is a symbolic link is refused.
 
+Only the user the gate runs as can change the store and its lock. On Linux
+they are created with mode `0600`. On Windows they get an access list for that
+user alone, and a store or lock file that other users or groups can change is
+refused; the message gives the `icacls` command that makes it owner-only.
+
+The gate also checks the store's folder, the way `ssh` checks `~/.ssh`. On
+Linux the folder must belong to the gate's user or root, and group and others
+must not be able to write to it, unless it has the sticky bit (like `/tmp`).
+On Windows only the gate's user, SYSTEM and Administrators may add or delete
+files in it. A refused start says how to fix the folder (`chmod 700 <dir>`, or
+an `icacls` command). A folder the gate creates is for its user alone.
+
 A gate on a busy or hostile graph keeps a steady cost per message. It keeps
 running counts and only the newest `blackbox.memory_entries` entries in
 memory, with the full log on disk at `blackbox.log_path`. Denials of messages
@@ -471,7 +491,9 @@ There are three layers:
   scope checks, the attestation, the black box, the parameters, the launch
   file and the package files.
 - **`colcon test`** runs [`test/test_gate_graph.py`](test/test_gate_graph.py):
-  the gate and the self-test planner as two nodes on a real graph.
+  the gate and the self-test planner as two nodes on a real graph. It also
+  runs the replay store tests and the ament copyright, flake8 and pep257
+  checks.
 - **The CI job** also starts the gate with `ros2 launch` and drives it from a
   separate process, as described at the top.
 
@@ -493,6 +515,26 @@ if decision.allowed:
 else:
     print(decision.denial_payload()["reasons"])
 ```
+
+## Versions and deprecation
+
+The package uses semantic versioning (MAJOR.MINOR.PATCH). A patch release holds
+fixes and documentation, a minor release adds something new, and a major
+release holds breaking changes.
+
+A change is breaking when you have to change your own code, configuration or
+files to keep working: for example a renamed parameter, launch argument or
+topic, a changed message field or denial reason, or a black box or replay store
+the new version cannot read.
+
+Something that is going away keeps working for at least one minor release, with
+a warning in the log and a changelog line that says what to use instead. It is
+removed only in a major release, unless a security fix cannot wait.
+
+## Quality
+
+This package claims **Quality Level 3** under REP-2004. See the
+[quality declaration](QUALITY_DECLARATION.md).
 
 ## License
 

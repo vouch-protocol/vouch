@@ -18,6 +18,7 @@ import pytest
 from vouch.servers import common as server_common
 from vouch.keys import (
     IdentityDamagedError,
+    IdentityError,
     KeyManager,
     StoredKey,
     _check_stored_key,
@@ -30,6 +31,17 @@ from vouch.keys import (
 )
 
 DID = "did:web:agent.example.com"
+
+
+@pytest.fixture(autouse=True)
+def _private_files():
+    """Files written here are the owner's alone, as the tools write them: a
+    private key file others can read is refused."""
+    old = os.umask(0o077)
+    try:
+        yield
+    finally:
+        os.umask(old)
 
 
 def _seed(keys):
@@ -56,6 +68,8 @@ def _kubernetes_secret(tmp_path, name, text):
     dated = volume / "..2026_11_28_10_00_00.123456789"
     dated.mkdir(parents=True)
     (dated / name).write_text(text)
+    # Mounted with defaultMode 0400: a key file must be private to its owner.
+    os.chmod(dated / name, 0o400)
     os.symlink(dated.name, volume / "..data")
     os.symlink(f"..data/{name}", volume / name)
     return volume / name
@@ -143,13 +157,14 @@ def test_server_key_file_is_the_multikey_format_only(tmp_path):
     ):
         path = tmp_path / name
         path.write_text(text)
+        os.chmod(path, 0o600)
         with pytest.raises(server_common.SetupError, match="vouch keys convert"):
             server_common.resolve_identity(key_path=str(path), did=DID, environ={})
 
 
-def test_validator_key_follows_a_kubernetes_secret_volume(tmp_path, monkeypatch):
+def test_vitals_key_follows_a_kubernetes_secret_volume(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
-    from vouch.servers.validator import server as validator_server
+    from vouch.servers.vitals import server as vitals_server
 
     for name in (
         server_common.SEED_ENV,
@@ -162,7 +177,7 @@ def test_validator_key_follows_a_kubernetes_secret_volume(tmp_path, monkeypatch)
     keys = generate_identity("agent.example.com")
     path = _kubernetes_secret(tmp_path, "key.json", keyfile.dumps(keyfile.from_key_pair(keys)))
     args = types.SimpleNamespace(key=str(path), dev=False, did=None, create_identity=False)
-    did, private_jwk, created = validator_server._validator_identity(args)
+    did, private_jwk, created = vitals_server._vitals_identity(args)
     assert did == DID and created is None
     assert json.loads(private_jwk)["d"] == json.loads(keys.private_key_jwk)["d"]
 
@@ -181,6 +196,7 @@ def test_a_link_to_a_fifo_is_refused_without_blocking(tmp_path):
 def test_a_link_to_a_file_over_one_mebibyte_is_refused(tmp_path):
     big = tmp_path / "big.json"
     big.write_bytes(b" " * ((1 << 20) + 1))
+    os.chmod(big, 0o600)
     link = tmp_path / "agent.jwk"
     os.symlink(big, link)
     with pytest.raises(IdentityDamagedError, match="too large"):
@@ -226,8 +242,8 @@ def test_keystore_files_are_never_read_through_a_link(tmp_path):
     # A link to a file beside it, so the name still resolves inside the keystore.
     beside = tmp_path / "keys" / "identity.data"
     beside.write_text(_identity_text(keys))
-    os.symlink(beside.name, km._get_filename(DID))
-    with pytest.raises(IdentityDamagedError, match="not a regular file"):
+    os.symlink(beside.name, km._path_named_for(DID))
+    with pytest.raises(IdentityError, match="is a link, and links are not followed there"):
         km.load_identity(DID)
     assert km.get_public_key(DID) is None
     assert km.list_identities() == []
@@ -293,6 +309,7 @@ def test_depth_scan_counts_brackets_outside_strings_only():
 def _write(tmp_path, text):
     path = tmp_path / "identity.json"
     path.write_bytes(text if isinstance(text, bytes) else text.encode())
+    os.chmod(path, 0o600)
     return str(path)
 
 

@@ -4,8 +4,8 @@ source, in one ordered timeline, each record checked before it is shown.
 
 An agent leaves traces in many places: the hash-chained audit trail, the
 flight recorder's log, transparency log receipts, the delegation grants it
-issued and received, the revocations a validator saw, and the heartbeat
-sessions, vouchers and equivocation proofs a validator keeps. Answering
+issued and received, the revocations a vitals service saw, and the heartbeat
+sessions, live_passes and equivocation proofs a vitals service keeps. Answering
 "what did this agent do, and can I trust what I am reading" means opening
 each one with its own tool. :func:`build_history` reads them all for one DID
 and merges them by time.
@@ -24,9 +24,9 @@ Every record gets a status:
   holds but no signed head covers it (anyone can write a hash chain, so an
   intact chain proves nothing about who wrote it); or it was signed by a
   did:key that is neither the agent nor a key the caller gave (anyone can
-  make a did:key and sign a grant or a voucher with it).
+  make a did:key and sign a grant or a live pass with it).
 - ``unsigned``: the format carries no signature or hash to check (the
-  flight recorder's log, a validator's local revocation list and journal
+  flight recorder's log, a vitals service's local revocation list and journal
   bookkeeping). It is shown as written.
 
 Nothing here contacts the network: the agent's own did:key is checked from
@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
@@ -75,7 +76,7 @@ class HistoryRecord:
         does not say.
       source: where it came from: ``audit-trail``, ``flight-recorder``,
         ``transparency``, ``grant``, ``revocation``, ``lineage``,
-        ``voucher``.
+        ``live_pass``.
       event: what happened, in a few words (``grant issued``, ``session
         opened``, ``equivocation proven`` ...).
       status: ``verified``, ``failed``, ``unverifiable`` or ``unsigned``.
@@ -119,12 +120,20 @@ def _short(value: Any, limit: int = 80) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
+# A date, or a date and time with no timezone, as some logs write them: read as
+# UTC. One fixed form, so a file gives the same timeline on every Python.
+_PLAIN_TIME = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2})(?:[T ]([0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?)"
+    r"(Z|[+-][0-9]{2}:[0-9]{2})?)?"
+)
+
+
 def _time(value: Any) -> Optional[str]:
-    """A time as protocol time (UTC, whole seconds), from protocol-time
-    text, other ISO 8601 text or a Unix timestamp. None when unreadable."""
+    """A time as protocol time (UTC, whole seconds), from protocol-time text,
+    a date with or without a time (UTC when it names no timezone, a space for
+    the ``T`` accepted), or a Unix timestamp. None when unreadable."""
     from vouch import timefmt
 
-    moment: Optional[datetime] = None
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -132,27 +141,45 @@ def _time(value: Any) -> Optional[str]:
             moment = datetime.fromtimestamp(value, tz=timezone.utc)
         except (OverflowError, OSError, ValueError):
             return None
-    elif isinstance(value, str):
-        try:
-            moment = timefmt.parse_protocol_time(value)
-        except ValueError:
-            try:
-                moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            except ValueError:
-                return None
-            if moment.tzinfo is None:
-                moment = moment.replace(tzinfo=timezone.utc)
-    if moment is None:
+        return timefmt.format_protocol_time(moment)
+    match = _PLAIN_TIME.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
         return None
-    return timefmt.format_protocol_time(moment.astimezone(timezone.utc))
+    day, clock, zone = match.groups()
+    try:
+        return timefmt.format_protocol_time(
+            timefmt.parse_protocol_time(f"{day}T{clock or '00:00:00'}{zone or 'Z'}")
+        )
+    except ValueError:
+        return None
 
 
-def _read(path: str) -> bytes:
+def _read(path: str, *, trail: bool = False) -> bytes:
+    """A source file's bytes. ``trail``: an audit trail, read between its
+    writer's writes."""
+    from vouch.accountability.audit_trail import _locked
+
     with open(path, "rb") as handle:
-        data = handle.read(MAX_SOURCE_BYTES + 1)
+        if trail:
+            with _locked(handle.fileno(), shared=True):
+                handle.seek(0)
+                data = handle.read(MAX_SOURCE_BYTES + 1)
+        else:
+            data = handle.read(MAX_SOURCE_BYTES + 1)
     if len(data) > MAX_SOURCE_BYTES:
         raise ValueError("the file is larger than 64 MiB")
     return data
+
+
+def _loads(text: str) -> Any:
+    """JSON read as the core reads it: a name given twice, or NaN or
+    Infinity, is not JSON, because readers differ on which copy wins."""
+    from vouch.keys import _unique_members
+
+    def _no_constant(name: str) -> Any:
+        raise ValueError(f"{name} is not a JSON number")
+
+    return json.loads(text, object_pairs_hook=_unique_members, parse_constant=_no_constant)
 
 
 def _json_items(path: str) -> List[Tuple[str, Any]]:
@@ -162,7 +189,7 @@ def _json_items(path: str) -> List[Tuple[str, Any]]:
     if not stripped:
         return []
     try:
-        whole = json.loads(stripped)
+        whole = _loads(stripped)
     except ValueError:
         whole = None
     else:
@@ -174,7 +201,7 @@ def _json_items(path: str) -> List[Tuple[str, Any]]:
         if not line.strip():
             continue
         try:
-            out.append((f"{path}:{number}", json.loads(line)))
+            out.append((f"{path}:{number}", _loads(line)))
         except ValueError:
             out.append((f"{path}:{number}", _Unreadable()))
     return out
@@ -325,8 +352,8 @@ def _proof_check(
         proof = classical[0]
     if not isinstance(proof, dict):
         return FAILED, "proof_missing"
-    vm = proof.get("verificationMethod")
-    if not isinstance(vm, str) or vm.split("#", 1)[0] != signer_did:
+    # The full check's rule: a proof for assertionMethod naming the signer.
+    if not data_integrity._proof_bound_to_issuer(proof, signer_did):
         return FAILED, "proof_not_by_signer"
     key = keys.given(signer_did) if given_only else keys.get(signer_did)
     if key is None:
@@ -374,7 +401,7 @@ def _head_document(head: Any) -> Any:
     """A signed head: as given (a dict), or read from a JSON file."""
     if isinstance(head, Mapping):
         return dict(head)
-    return json.loads(_read(str(head)).decode("utf-8"))
+    return _loads(_read(str(head)).decode("utf-8"))
 
 
 def _raw_key(key: Any) -> Optional[bytes]:
@@ -400,16 +427,17 @@ def _head_verdict(
     read. ``count`` is how many entries, from the start, the head covers.
 
     The head counts only when it is checked with a key the caller vouched for
-    (``head_key``, or the key ``keys`` gives a DID in ``head_signers``), and
-    never when the agent signed it: an agent vouching for its own trail
-    proves nothing. Then every entry from the first to the ``count``-th must
+    (``head_key``, or the key ``keys`` gives a DID in ``head_signers``) and its
+    proof names a key of the party in ``signedBy``. It never counts when the
+    agent signed it: an agent vouching for its own trail proves nothing. Then
+    every entry from the first to the ``count``-th must
     link to the one before and hash to what it says, recomputed here, and the
     last one's recomputed hash must be the head. One break anywhere in that
     range fails the whole range (``head_chain_broken``): a forged prefix
     followed by the genuine last entry must not pass as covered.
     """
     from vouch.accountability import audit_trail as at
-    from vouch.crypto import data_integrity
+    from vouch.accountability._owner import proof_problem
 
     if head is None:
         return UNVERIFIABLE, "no_signed_head", 0
@@ -439,11 +467,7 @@ def _head_verdict(
     agent_key = _raw_key(keys.get(did))
     if agent_key is not None and agent_key == _raw_key(key):
         return UNVERIFIABLE, "head_signed_by_agent", 0
-    try:
-        proof_ok = data_integrity.verify_proof(dict(doc), key)
-    except Exception:  # noqa: BLE001 - a head that cannot be checked is not valid
-        proof_ok = False
-    if not proof_ok:
+    if proof_problem(dict(doc), signer, key) is not None:
         return FAILED, "signed_head_invalid", 0
     if len(entries) < count:
         return FAILED, "truncated", 0
@@ -485,7 +509,7 @@ def _audit_trail(
     signed is ``unverifiable`` (``after_signed_head``)."""
     from vouch.accountability import audit_trail as at
 
-    text = _read(path).decode("utf-8", errors="replace")
+    text = _read(path, trail=True).decode("utf-8", errors="replace")
     parsed: List[Tuple[str, Any]] = []
     for number, line in enumerate(text.split("\n"), start=1):
         if not line:
@@ -630,7 +654,7 @@ def _transparency(did: str, path: str, keys: _Keys, log_key: Any) -> List[Histor
             status, reason = FAILED, "receipt_malformed"
         else:
             problem = tl.check_inclusion(entry, index, sth, proof, log_public_key=log_key)
-            if problem is not None:
+            if problem is not None and problem != tl.REASON_LOG_KEY_REQUIRED:
                 status, reason = FAILED, problem
             elif log_key is None:
                 status, reason = UNVERIFIABLE, "no_log_key"
@@ -655,7 +679,8 @@ def _transparency(did: str, path: str, keys: _Keys, log_key: Any) -> List[Histor
             summary = f"{_short(action, 40)}, {summary}"
         out.append(
             HistoryRecord(
-                _time(entry.get("validFrom")) or _time((sth or {}).get("validFrom")),
+                _time(entry.get("validFrom"))
+                or _time(sth.get("validFrom") if isinstance(sth, dict) else None),
                 "transparency",
                 "action logged",
                 status,
@@ -697,7 +722,7 @@ def _grants(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRecord]:
                 issuer = _issuer(grant)
                 if not isinstance(delegatee, str) or did not in (issuer, delegatee):
                     continue
-                key = (grant.get("id"), json.dumps(grant.get("proof"), sort_keys=True, default=str))
+                key = json.dumps([grant.get("id"), grant.get("proof")], sort_keys=True, default=str)
                 if key in seen:
                     continue
                 seen.add(key)
@@ -737,12 +762,12 @@ def _grants(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRecord]:
 
 
 def _revocations(did: str, directory: str) -> List[HistoryRecord]:
-    """The validator's revocation list: the operator's own records, unsigned."""
+    """The vitals service's revocation list: the operator's own records, unsigned."""
     path = os.path.join(directory, "revocations.json")
     if not os.path.isfile(path):
         return []
     try:
-        data = json.loads(_read(path).decode("utf-8"))
+        data = _loads(_read(path).decode("utf-8"))
         items = data.get("revocations") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ValueError("no revocations list")
@@ -786,7 +811,7 @@ def _opening_check(opening: Mapping[str, Any], did: str, keys: _Keys) -> Tuple[s
 
 
 def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
-    """The validator's lineage journal: sessions opened (each signed opening
+    """The vitals service's lineage journal: sessions opened (each signed opening
     checked with the agent's key), freezes with their equivocation proofs,
     and the operator's resets."""
     from vouch.heartbeat.lineage import verify_equivocation_proof
@@ -818,7 +843,8 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
             follows = ""
             if isinstance(pred, str):
                 follows = f" follows {_short(pred[len('session:') :] if pred.startswith('session:') else pred, 60)}"
-            held = openings.get((session, text)) if isinstance(session, str) else None
+            known = isinstance(session, str) and (text is None or isinstance(text, str))
+            held = openings.get((session, text)) if known else None
             if held is not None:
                 if follows and " follows " not in held.summary:
                     held.summary += follows
@@ -830,7 +856,7 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
                 )
             else:
                 try:
-                    opening = json.loads(text)
+                    opening = _loads(text)
                 except ValueError:
                     opening = None
                 if not isinstance(opening, dict):
@@ -851,17 +877,16 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
                         ref,
                     )
             out.append(shown)
-            if isinstance(session, str):
+            if known:
                 openings[(session, text)] = shown
         elif op == "freeze" and isinstance(record, dict) and isinstance(record.get("keys"), dict):
             agent_key = keys.get(did)
             for frozen_key, proof in record["keys"].items():
                 beats = proof.get("heartbeats") if isinstance(proof, dict) else None
-                times = [_time(b.get("issued_at")) for b in beats or [] if isinstance(b, dict)]
+                beats = [b for b in beats if isinstance(b, dict)] if isinstance(beats, list) else []
+                times = [_time(b.get("issued_at")) for b in beats]
                 when = max([t for t in times if t], default=None)
-                sessions = [
-                    _short(b.get("session_id"), 40) for b in beats or [] if isinstance(b, dict)
-                ]
+                sessions = [_short(b.get("session_id"), 40) for b in beats]
                 summary = "key held twice: sessions " + " and ".join(sessions)
                 if agent_key is not None:
                     ok, why = verify_equivocation_proof(proof, agent_key)
@@ -882,7 +907,7 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
                     "lineage",
                     "lineage reset",
                     UNSIGNED,
-                    "the validator dropped its chain head",
+                    "the vitals service dropped its chain head",
                     "journal_entry_has_no_signature",
                     ref,
                 )
@@ -894,7 +919,7 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
                     "lineage",
                     "freeze dropped",
                     UNSIGNED,
-                    "the validator dropped a freeze",
+                    "the vitals service dropped a freeze",
                     "journal_entry_has_no_signature",
                     ref,
                 )
@@ -902,51 +927,51 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
     return out
 
 
-def _vouchers(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRecord]:
-    """SessionVouchers for ``did``: each proof checked with its validator's
-    key at the voucher's own start time (an old voucher is history, not a
+def _live_passes(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRecord]:
+    """LivePasses for ``did``: each proof checked with its vitals service's
+    key at the live pass's own start time (an old live pass is history, not a
     failure)."""
     from vouch import timefmt
-    from vouch.heartbeat.voucher import _verify_voucher
+    from vouch.heartbeat.live_pass import _verify_live_pass
 
     out: List[HistoryRecord] = []
     for path in _files(paths):
         for ref, item in _json_items(path):
-            vouchers = item if isinstance(item, list) else [item]
-            for position, voucher in enumerate(vouchers):
-                where = ref if len(vouchers) == 1 else f"{ref}[{position}]"
-                if not isinstance(voucher, dict):
+            live_passes = item if isinstance(item, list) else [item]
+            for position, live_pass in enumerate(live_passes):
+                where = ref if len(live_passes) == 1 else f"{ref}[{position}]"
+                if not isinstance(live_pass, dict):
                     out.append(
                         HistoryRecord(
                             None,
-                            "voucher",
-                            "unreadable voucher",
+                            "livePass",
+                            "unreadable live pass",
                             FAILED,
                             "",
-                            "voucher_malformed",
+                            "live_pass_malformed",
                             where,
                         )
                     )
                     continue
-                subject = voucher.get("credentialSubject")
+                subject = live_pass.get("credentialSubject")
                 if not isinstance(subject, dict) or subject.get("id") != did:
                     continue
-                # A voucher names one validator, or several (a quorum).
-                named_issuers = voucher.get("issuer")
-                issuers = named_issuers if isinstance(named_issuers, list) else [_issuer(voucher)]
+                # A live pass names one vitals service, or several (a quorum).
+                named_issuers = live_pass.get("issuer")
+                issuers = named_issuers if isinstance(named_issuers, list) else [_issuer(live_pass)]
                 issuers = [i for i in issuers if isinstance(i, str)]
                 # Anyone can make a did:key and vouch for the agent with it:
-                # only a validator whose key the caller gave counts.
+                # only a vitals service whose key the caller gave counts.
                 issuer = next((i for i in issuers if keys.given(i) is not None), None)
                 key = keys.given(issuer)
-                start = voucher.get("validFrom")
+                start = live_pass.get("validFrom")
                 if key is None:
-                    status, reason = UNVERIFIABLE, "validator_not_given"
+                    status, reason = UNVERIFIABLE, "vitals_not_given"
                 elif not timefmt.is_protocol_time(start):
-                    status, reason = FAILED, "voucher_malformed"
+                    status, reason = FAILED, "live_pass_malformed"
                 else:
-                    ok, why = _verify_voucher(
-                        voucher,
+                    ok, why = _verify_live_pass(
+                        live_pass,
                         key,
                         at_time=timefmt.parse_protocol_time(start),
                         clock_skew_seconds=0,
@@ -958,12 +983,12 @@ def _vouchers(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRecord
                 session = subject.get("sessionId")
                 if isinstance(session, str):
                     summary += f", session {_short(session, 40)}"
-                until = _time(voucher.get("validUntil"))
+                until = _time(live_pass.get("validUntil"))
                 if until:
                     summary += f", until {until}"
                 out.append(
                     HistoryRecord(
-                        _time(start), "voucher", "voucher issued", status, summary, reason, where
+                        _time(start), "livePass", "live pass issued", status, summary, reason, where
                     )
                 )
     return out
@@ -984,8 +1009,8 @@ def build_history(
     flight_recorders: Sequence[str] = (),
     transparency: Sequence[str] = (),
     grants: Sequence[str] = (),
-    validator_dirs: Sequence[str] = (),
-    vouchers: Sequence[str] = (),
+    vitals_dirs: Sequence[str] = (),
+    live_passes: Sequence[str] = (),
     keys: Optional[Mapping[str, Any]] = None,
     key_resolver: Optional[Callable[[str], Any]] = None,
     log_public_key: Any = None,
@@ -1012,14 +1037,14 @@ def build_history(
       transparency: files of transparency log receipts, each
         ``{"entry": <credential>, "index": n, "proof": [...], "sth": <SignedTreeHead>}``.
       grants: grant files or folders of them (a grant, or a grant chain).
-      validator_dirs: heartbeat validator data directories (``revocations.json``
+      vitals_dirs: heartbeat vitals service data directories (``revocations.json``
         and ``lineage.jsonl``).
-      vouchers: SessionVoucher files (one, a list, or JSON lines).
+      live_passes: LivePass files (one, a list, or JSON lines).
       keys: ``{did: public key}`` for the signers you vouch for: grant
-        issuers, validators, log entry issuers, the DIDs in
+        issuers, vitals services, log entry issuers, the DIDs in
         ``audit_head_signers``, and the agent itself when
-        it is not a did:key. A grant from another did:key, or a voucher from
-        a validator, is verified only with a key given here.
+        it is not a did:key. A grant from another did:key, or a live pass from
+        a vitals service, is verified only with a key given here.
       key_resolver: ``did -> public key`` asked after ``keys``.
       log_public_key: the transparency log's key, to check its tree heads.
       mldsa44_keys: ``{did: ML-DSA-44 public key}`` (a Multikey string) for
@@ -1075,11 +1100,13 @@ def build_history(
         jobs.append(("transparency", path, lambda p=path: _transparency(did, p, resolved, log_key)))
     if grants:
         jobs.append(("grant", ", ".join(grants), lambda: _grants(did, grants, resolved)))
-    for directory in validator_dirs:
+    for directory in vitals_dirs:
         jobs.append(("revocation", directory, lambda d=directory: _revocations(did, d)))
         jobs.append(("lineage", directory, lambda d=directory: _lineage(did, d, resolved)))
-    if vouchers:
-        jobs.append(("voucher", ", ".join(vouchers), lambda: _vouchers(did, vouchers, resolved)))
+    if live_passes:
+        jobs.append(
+            ("livePass", ", ".join(live_passes), lambda: _live_passes(did, live_passes, resolved))
+        )
 
     records: List[HistoryRecord] = []
     for source, where, job in jobs:
