@@ -1322,7 +1322,7 @@
         {
           "name": "FileLimitStore",
           "kind": "class",
-          "summary": "An `ILimitStore` in one file, so the records survive a restart (new in the next release). Several programs on one computer can share the file: this SDK and the others that use the Vouch Protocol core's file store (Python keeps its own database file, so give it another one). A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. It does not open on Windows, where it cannot check who else may change the file.",
+          "summary": "An `ILimitStore` in one file, so the records survive a restart (new in the next release). Several programs on one computer can share the file: this SDK and the others that use the Vouch Protocol core's file store (Python keeps its own database file, so give it another one). A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. On Windows the owner and access list are checked, and a new file is for your user alone.",
           "members": [
             {
               "signature": "public FileLimitStore(string path)",
@@ -5286,7 +5286,7 @@
         {
           "name": "FileLimitStore",
           "kind": "class",
-          "summary": "A `LimitStore` in one file, so the records survive a restart (new in the next release). Several programs on one computer can share the file: this SDK and the others that use the Vouch Protocol core's file store (Python keeps its own database file, so give it another one). Give the file's full path. A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. It does not open on Windows, where it cannot check who else may change the file.",
+          "summary": "A `LimitStore` in one file, so the records survive a restart (new in the next release). Several programs on one computer can share the file: this SDK and the others that use the Vouch Protocol core's file store (Python keeps its own database file, so give it another one). Give the file's full path. A file that is not there is made on the first write, for its owner alone. A file that other users may change, or that cannot be read, is an error, which a limit answers with a refusal. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. On Windows the owner and access list are checked, and a new file is for your user alone.",
           "members": [
             {
               "signature": "public FileLimitStore(Path path)",
@@ -10051,7 +10051,7 @@
         {
           "name": "FileLimitStore",
           "kind": "struct",
-          "summary": "The records in one file, so they survive a restart. Several programs on one computer can share it. Give its full path. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused. It does not open on Windows, where it cannot check who else may change the file.",
+          "summary": "The records in one file, so they survive a restart. Several programs on one computer can share it. Give its full path. It keeps every record. A program keeps to the file it used: one that went away, or a folder put in its folder's place, is refused.",
           "members": [
             {
               "signature": "public let path: String",
