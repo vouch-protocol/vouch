@@ -19,6 +19,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -160,6 +161,15 @@ public sealed class RobotToolsOptions
 
     /// <summary>The time now, with the local offset from UTC (default: the computer's clock).</summary>
     public Func<DateTimeOffset>? Clock { get; init; }
+
+    /// <summary>
+    /// Gets each line of the audit trail (without its newline) as it is
+    /// written, before the tool runs, to keep the trail in a file or send it
+    /// away. When it throws, the line is not kept: the call is refused and the
+    /// robot does not move, and a peer message is refused. It must finish its
+    /// write before it returns (not an async lambda).
+    /// </summary>
+    public Action<string>? OnRecord { get; init; }
 }
 
 /// <summary>What <see cref="RobotTools.IssueRobotGrant"/> is given beside the operator.</summary>
@@ -247,8 +257,9 @@ public sealed class MotorCheck
 /// <summary>
 /// The guarded tools of one robot. Each call is checked in the Vouch Protocol
 /// core before the tool runs, and a refused call never reaches the hardware.
+/// Dispose it to clear the robot's seed from memory.
 /// </summary>
-public sealed class RobotTools
+public sealed class RobotTools : IDisposable
 {
     private sealed class LastRun
     {
@@ -272,6 +283,7 @@ public sealed class RobotTools
     private readonly Dictionary<string, RobotTool> _tools = new(StringComparer.Ordinal);
     private readonly Dictionary<string, JsonObject> _specs = new(StringComparer.Ordinal);
     private readonly JsonNode? _resource;
+    private readonly JsonArray _declarations;
     private readonly List<string> _statusUrls = new();
     private readonly RobotToolsOptions _opts;
     private readonly IReplayStore _peerStore;
@@ -285,6 +297,7 @@ public sealed class RobotTools
     private JsonNode? _trailState;
     private readonly StringBuilder _trailText = new();
     private readonly List<JsonObject> _entries = new();
+    private bool _disposed;
 
     /// <summary>
     /// Guard <paramref name="tools"/> for the robot whose DID is
@@ -330,6 +343,7 @@ public sealed class RobotTools
         _grant = (JsonObject)Plain(grant)!;
         _trust = (JsonObject)Plain(trust)!;
         _resource = Plain(started["resource"]);
+        _declarations = Plain(started["declarations"]) as JsonArray ?? new JsonArray();
         _opts = opts;
         _peerStore = opts.PeerReplayStore ?? new MemoryReplayStore();
         if (started["tools"] is JsonArray normalized)
@@ -353,6 +367,38 @@ public sealed class RobotTools
 
     /// <summary>The robot's DID.</summary>
     public string RobotDid => _robotDid;
+
+    /// <summary>
+    /// The Gemini function declarations for the tools, to give the model
+    /// ({"functionDeclarations": ...} in a tool): the same JSON the Python and
+    /// TypeScript guards give. A tool's spec may carry a "description".
+    /// </summary>
+    public JsonArray Declarations() => (JsonArray)_declarations.DeepClone();
+
+    /// <summary>
+    /// Clears the robot's seed. After it, <see cref="Call"/>,
+    /// <see cref="Respond"/>, <see cref="ReadPeerMessage"/> and
+    /// <see cref="SignedRecord"/> throw <see cref="ObjectDisposedException"/>,
+    /// and a call still waiting is refused. The trail stays readable.
+    /// </summary>
+    public void Dispose()
+    {
+        lock (_mu)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            CryptographicOperations.ZeroMemory(_seed);
+            Monitor.PulseAll(_mu);
+        }
+    }
+
+    private void ThrowIfDisposed()
+    {
+        lock (_mu)
+        {
+            if (_disposed) throw new ObjectDisposedException(nameof(RobotTools));
+        }
+    }
 
     // ---- JSON helpers -------------------------------------------------------
 
@@ -510,18 +556,33 @@ public sealed class RobotTools
 
     private long NowMs() => Now().ToUnixTimeMilliseconds();
 
+    // A request for a rule that needs no seed.
     private JsonObject Base(string fn)
     {
         var now = Now();
         return new JsonObject
         {
             ["fn"] = fn,
-            ["robot"] = new JsonObject { ["did"] = _robotDid, ["seed"] = Convert.ToBase64String(_seed) },
+            ["robot"] = new JsonObject { ["did"] = _robotDid },
             ["grant"] = Plain(_grant),
             ["trust"] = Plain(_trust),
             ["nowMs"] = now.ToUnixTimeMilliseconds(),
             ["utcOffsetMinutes"] = (long)now.Offset.TotalMinutes,
         };
+    }
+
+    // A request for a rule that signs, so it carries the robot's seed (check,
+    // readPeer and signedRecord). The lock keeps Dispose from clearing the
+    // seed while it is read.
+    private JsonObject Signing(string fn)
+    {
+        var req = Base(fn);
+        lock (_mu)
+        {
+            ThrowIfDisposed();
+            req["robot"]!["seed"] = Convert.ToBase64String(_seed);
+        }
+        return req;
     }
 
     // ---- public calls -------------------------------------------------------
@@ -551,7 +612,7 @@ public sealed class RobotTools
         }
     }
 
-    private bool ReplacedLocked(ulong generation, string cid) => _generation != generation || _cancelled.Contains(cid);
+    private bool ReplacedLocked(ulong generation, string cid) => _disposed || _generation != generation || _cancelled.Contains(cid);
 
     /// <summary>
     /// Checks one function call and runs it when it is allowed. The answer is
@@ -563,6 +624,7 @@ public sealed class RobotTools
     /// </summary>
     public JsonObject Call(string name, object? arguments, string? callId = null)
     {
+        ThrowIfDisposed();
         ulong generation;
         lock (_mu) generation = _generation;
         return CallAt(name ?? "", arguments, callId ?? "", generation);
@@ -585,6 +647,7 @@ public sealed class RobotTools
             if (names.Count > 0) Supersede(names.ToArray());
             return Array.Empty<JsonObject>();
         }
+        ThrowIfDisposed();
         var calls = toolCall["functionCalls"] as JsonArray ?? new JsonArray(toolCall.DeepClone());
         ulong generation;
         lock (_mu) generation = _generation;
@@ -613,7 +676,7 @@ public sealed class RobotTools
     /// </summary>
     public string? ReadPeerMessage(JsonObject message)
     {
-        var req = Base("readPeer");
+        var req = Signing("readPeer");
         req["peers"] = Plain(_opts.Peers);
         req["message"] = Plain(message);
         JsonObject answer = Rules(req);
@@ -644,7 +707,8 @@ public sealed class RobotTools
             }
             catch (Exception)
             {
-                // A message that is not written is still dropped or read as decided.
+                // A message whose record is not taken is refused.
+                accepted = false;
             }
         }
         return accepted ? Str(answer["text"]) : null;
@@ -670,7 +734,7 @@ public sealed class RobotTools
     /// <summary>The whole audit trail, signed by the robot (a VouchAuditTrailExport).</summary>
     public JsonObject? SignedRecord()
     {
-        var req = Base("signedRecord");
+        var req = Signing("signedRecord");
         req["text"] = TrailText();
         JsonObject answer = Rules(req);
         return answer["export"] is JsonObject export ? (JsonObject)export.DeepClone() : null;
@@ -682,7 +746,7 @@ public sealed class RobotTools
     // check found).
     private JsonObject Check(string name, JsonNode? args, string cid, JsonObject? earlier)
     {
-        var req = Base("check");
+        var req = Signing("check");
         req["name"] = name;
         req["tool"] = _specs.TryGetValue(name, out var spec) ? Plain(spec) : null;
         req["arguments"] = Plain(args);
@@ -765,7 +829,10 @@ public sealed class RobotTools
             if (checkedCall["order"] is JsonObject order && order["id"] != null) req["orderId"] = Plain(order["id"]);
         }
         JsonObject answer = Rules(req);
-        _trailText.Append(Str(answer["line"])).Append('\n');
+        string line = Str(answer["line"]);
+        // When OnRecord throws, the line is not kept.
+        _opts.OnRecord?.Invoke(line);
+        _trailText.Append(line).Append('\n');
         _trailState = Plain(answer["state"]);
         if (answer["entry"] is JsonObject entry) _entries.Add((JsonObject)entry.DeepClone());
     }
@@ -882,13 +949,14 @@ public sealed class RobotTools
             if (refused != null) return Refuse(refused);
             approvers = who;
         }
-        if (waited || (approvers != null && approvers.Count > 0))
+        if (waited || (spec["robotTool"] is JsonObject needs && IsTrue(needs["needsApproval"])))
         {
-            // Time passed: check again, at this moment, before the robot moves.
+            // Time passed: check again, at this moment, before the robot
+            // moves, on the arguments the first check read.
             JsonObject again;
             try
             {
-                again = Check(name, raw, cid, checkedCall);
+                again = Check(name, args, cid, checkedCall);
             }
             catch (Exception)
             {
@@ -1093,6 +1161,7 @@ public sealed class RobotTools
             check["used"] = _usedActions.Contains(request.ActionId);
             check["approvers"] = Plain(_opts.Approvers);
             check["threshold"] = _opts.Threshold != 0 ? _opts.Threshold : 1;
+            check["expires"] = request.Expires;
             JsonObject verdict;
             try
             {

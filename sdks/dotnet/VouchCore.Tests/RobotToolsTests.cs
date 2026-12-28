@@ -588,4 +588,210 @@ public class RobotToolsTests
         Assert.Equal(new[] { "order_not_verified" },
             RobotTools.CheckMotorCommand(order!, robot.Did, self, Command(Middle, robotKey: robot.PublicKey)).Reasons);
     }
+
+    private static RobotTools SinkGuard(Action<string> sink, RanLog ran)
+    {
+        var v = Vector();
+        var robot = VectorParty(v, "robot");
+        var person = VectorParty(v, "person");
+        return new RobotTools(VectorTools(v, ran), robot.Did, robot.Seed, MainGrant(), OperatorTrust(), new RobotToolsOptions
+        {
+            Where = () => Middle,
+            NearHumans = () => false,
+            Approvers = new JsonObject { [person.Did] = person.Public },
+            Approve = _ => null,
+            Peers = new JsonObject { [person.Did] = person.Public },
+            OnRecord = sink,
+        });
+    }
+
+    [Fact]
+    public void RecordSinkThatFailsRefusesTheCall()
+    {
+        var ran = new RanLog();
+        var guard = SinkGuard(_ => throw new IOException("the disk is full"), ran);
+        Assert.Contains("its record could not be written", ErrorText(guard.Call("move_arm", MoveArm())));
+        Assert.Equal(0, ran.Count);
+        Assert.Empty(guard.Entries());
+        Assert.Equal("", guard.TrailText());
+        // A refusal stands when its record is not taken.
+        Assert.Contains("Vouch Protocol refused", ErrorText(guard.Call("grip", new JsonObject { ["force_n"] = 100 })));
+        // A peer message whose record is not taken is refused.
+        var v = Vector();
+        var other = VectorParty(v, "person");
+        var message = RobotTools.RobotPeerMessage(other.Did, other.Seed, VectorParty(v, "robot").Did, "go");
+        Assert.Null(guard.ReadPeerMessage(message));
+        Assert.Empty(guard.Entries());
+        Assert.Equal(0, ran.Count);
+    }
+
+    [Fact]
+    public void RecordSinkGetsExactlyTheTrailLines()
+    {
+        var ran = new RanLog();
+        var lines = new List<string>();
+        var guard = SinkGuard(lines.Add, ran);
+        Assert.Equal("move_arm ran", Text(guard.Call("move_arm", MoveArm())["output"]));
+        ErrorText(guard.Call("grip", new JsonObject { ["force_n"] = 100 }));
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(string.Join("\n", lines) + "\n", guard.TrailText());
+    }
+
+    [Fact]
+    public void ApprovalThatComesAfterItsWaitIsRefused()
+    {
+        var v = Vector();
+        var robot = VectorParty(v, "robot");
+        var person = VectorParty(v, "person");
+        var ran = new RanLog();
+        var start = DateTimeOffset.Now;
+        var now = start;
+        var guard = new RobotTools(VectorTools(v, ran), robot.Did, robot.Seed, MainGrant(), OperatorTrust(), new RobotToolsOptions
+        {
+            Where = () => Middle,
+            NearHumans = () => false,
+            Approvers = new JsonObject { [person.Did] = person.Public },
+            ApprovalTimeout = TimeSpan.FromSeconds(5),
+            Clock = () => now,
+            Approve = r =>
+            {
+                var made = new JsonArray(PersonApproval(person, r.ActionId, r.RobotDid, "approve"));
+                // The robot's clock says the wait is over when the answer comes.
+                now = start.AddSeconds(20);
+                return made;
+            },
+        });
+        Assert.Contains("no person approved it in time", ErrorText(guard.Call("grip", new JsonObject { ["force_n"] = 10 })));
+        Assert.Equal(0, ran.Count);
+    }
+
+    [Fact]
+    public void CheckedAgainMustBeTheCallThatWasSigned()
+    {
+        var v = Vector();
+        var robot = VectorParty(v, "robot");
+        var person = VectorParty(v, "person");
+        var approvers = new JsonObject { [person.Did] = person.Public };
+        var started = VouchRules.RobotToolRules(new JsonObject
+        {
+            ["fn"] = "start",
+            ["robot"] = new JsonObject { ["did"] = robot.Did },
+            ["grant"] = MainGrant().DeepClone(),
+            ["trust"] = OperatorTrust(),
+            ["tools"] = v["tools"]!.DeepClone(),
+            ["where"] = true,
+            ["approve"] = true,
+            ["approvers"] = approvers,
+        });
+        var tool = started["tools"]!.AsArray().First(t => Text(t!["name"]) == "move_arm")!;
+        JsonObject Check(JsonObject args, string callId, JsonNode? signed)
+        {
+            var req = new JsonObject
+            {
+                ["fn"] = "check",
+                ["robot"] = new JsonObject { ["did"] = robot.Did, ["seed"] = robot.SeedB64 },
+                ["grant"] = MainGrant().DeepClone(),
+                ["trust"] = OperatorTrust(),
+                ["name"] = "move_arm",
+                ["tool"] = tool.DeepClone(),
+                ["arguments"] = args,
+                ["callId"] = callId,
+                ["nowMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                ["nearHumans"] = false,
+                ["where"] = new JsonArray(0.5, 0.5, 0.5),
+            };
+            if (signed != null) req["signed"] = signed.DeepClone();
+            return VouchRules.RobotToolRules(req);
+        }
+        var first = Check(MoveArm(), "call-1", null);
+        Assert.True(first["ok"]!.GetValue<bool>(), first.ToJsonString());
+        var signed = first["signed"]!;
+        Assert.True(Check(MoveArm(), "call-1", signed)["ok"]!.GetValue<bool>());
+        var moved = MoveArm();
+        moved["x"] = 0.9;
+        foreach (var again in new[] { Check(moved, "call-1", signed), Check(MoveArm(), "call-2", signed) })
+        {
+            Assert.False(again["ok"]!.GetValue<bool>(), again.ToJsonString());
+            Assert.True(JsonNode.DeepEquals(new JsonArray("grant_not_verified"), again["decision"]!["reasons"]), again.ToJsonString());
+        }
+    }
+
+    [Fact]
+    public void ArgumentsChangedWhileAPersonDecidesDoNotReachTheRobot()
+    {
+        var v = Vector();
+        var robot = VectorParty(v, "robot");
+        var person = VectorParty(v, "person");
+        var ran = new RanLog();
+        var tools = VectorTools(v, ran);
+        int grip = tools.FindIndex(t => Text(t.Spec["name"]) == "grip");
+        JsonObject? got = null;
+        tools[grip] = new RobotTool(tools[grip].Spec, call =>
+        {
+            got = call.Arguments;
+            return "gripped";
+        });
+        var args = new Dictionary<string, object?> { ["force_n"] = 10 };
+        var guard = new RobotTools(tools, robot.Did, robot.Seed, MainGrant(), OperatorTrust(), new RobotToolsOptions
+        {
+            Where = () => Middle,
+            NearHumans = () => false,
+            Approvers = new JsonObject { [person.Did] = person.Public },
+            Approve = r =>
+            {
+                args["force_n"] = 500;
+                r.Arguments["force_n"] = 500;
+                return new JsonArray(PersonApproval(person, r.ActionId, r.RobotDid, "approve"));
+            },
+        });
+        Assert.Equal("gripped", Text(guard.Call("grip", args)["output"]));
+        Assert.Equal(10, got!["force_n"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void DeclarationsAreTheOnesPythonGives()
+    {
+        var guard = GuardWith(_ => null, MainGrant(), OperatorTrust(), null, new RanLog());
+        var want = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "gemini-robotics-declarations.json")));
+        var got = guard.Declarations();
+        Assert.True(JsonNode.DeepEquals(want, got), got.ToJsonString());
+        // The caller's copy is its own.
+        got.Clear();
+        Assert.NotEmpty(guard.Declarations());
+    }
+
+    [Fact]
+    public void DisposedGuardClearsTheSeedAndRefuses()
+    {
+        var ran = new RanLog();
+        var person = VectorParty(Vector(), "person");
+        var guard = GuardWith(ApproveBy(person), MainGrant(), OperatorTrust(), null, ran);
+        var seed = (byte[])typeof(RobotTools)
+            .GetField("_seed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(guard)!;
+        Assert.Contains(seed, b => b != 0);
+        guard.Dispose();
+        guard.Dispose();
+        Assert.All(seed, b => Assert.Equal(0, b));
+        Assert.Throws<ObjectDisposedException>(() => guard.Call("move_arm", MoveArm()));
+        Assert.Throws<ObjectDisposedException>(() => guard.Respond(new JsonObject { ["name"] = "move_arm", ["args"] = MoveArm() }));
+        Assert.Throws<ObjectDisposedException>(() => guard.SignedRecord());
+        Assert.Throws<ObjectDisposedException>(() => guard.ReadPeerMessage(new JsonObject()));
+        Assert.Equal(0, ran.Count);
+    }
+
+    [Fact]
+    public void DisposeWhileAPersonDecidesRefusesTheCall()
+    {
+        var person = VectorParty(Vector(), "person");
+        var ran = new RanLog();
+        RobotTools? guard = null;
+        guard = GuardWith(r =>
+        {
+            guard!.Dispose();
+            return new JsonArray(PersonApproval(person, r.ActionId, r.RobotDid, "approve"));
+        }, MainGrant(), OperatorTrust(), null, ran);
+        ErrorText(guard.Call("grip", new JsonObject { ["force_n"] = 10 }));
+        Assert.Equal(0, ran.Count);
+    }
 }
