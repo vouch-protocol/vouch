@@ -94,7 +94,7 @@ def test_a_credential_from_a_did_webvh_issuer_verifies(served):
     log = served(gen.basic())
     cred = _signer(log.did).sign(intent=INTENT)
     ok, passport = Verifier(allow_did_resolution=True).check_vouch_credential(cred)
-    assert ok is True and passport.iss == log.did
+    assert ok is True and passport.issuer == log.did
     assert served.fetched == ["https://example.com/.well-known/did.jsonl"]
     ok, _ = vouch.verify(cred, replay_store=False)
     assert ok is True
@@ -572,7 +572,7 @@ def test_a_log_fetcher_verifies_without_the_network(served):
         return log.bytes()
 
     ok, passport = vouch.verify(cred, replay_store=False, did_log_fetcher=fetch)
-    assert ok is True and passport.iss == log.did
+    assert ok is True and passport.issuer == log.did
     assert asked == ["https://example.com/dids/issuer/did.jsonl"]
     assert served.fetched == []
     ok, _ = Verifier.verify(cred, replay_store=False, did_log_fetcher=fetch)
@@ -714,7 +714,7 @@ def test_a_created_did_issues_credentials_that_verify(served):
     keys.did = did
     cred = Signer.from_keypair(keys).sign(intent=INTENT)
     ok, passport = vouch.verify(cred, replay_store=False, did_log_fetcher=lambda url: log)
-    assert ok is True and passport.iss == did
+    assert ok is True and passport.issuer == did
     # Published at its URL, it verifies the same way over HTTPS.
     served.fetched.clear()
     did_webvh._STATES.clear()

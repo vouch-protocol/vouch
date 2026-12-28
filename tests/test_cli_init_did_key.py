@@ -461,7 +461,7 @@ def test_hosted_did_document_verifies_what_vouch_sign_makes(temp_keystore, capsy
     assert cli.cmd_sign(_sign_args('{"action":"read","target":"calendar","resource":"x"}')) == 0
     credential = json.loads(capsys.readouterr().out)
     valid, passport = resolve_and_verify(credential, replay_store=False)
-    assert valid and passport.iss == "did:web:agent.example.org"
+    assert valid and passport.issuer == "did:web:agent.example.org"
 
 
 def test_did_document_with_the_post_quantum_key(temp_keystore, capsys, monkeypatch):
@@ -597,7 +597,7 @@ def test_sign_and_verify_with_the_saved_did_key(temp_keystore, capsys, tmp_path)
     valid, passport = resolve_and_verify(
         credential, trusted_root=[did], allow_did_resolution=False, replay_store=False
     )
-    assert valid and passport.iss == did
+    assert valid and passport.issuer == did
 
 
 def test_delegate_and_sign_under_a_did_key_grant(temp_keystore, capsys, tmp_path):
@@ -649,7 +649,7 @@ def test_sidecar_signs_as_the_saved_did_key(temp_keystore, tmp_path, capsys):
     valid, passport = resolve_and_verify(
         credential, trusted_root=[did], allow_did_resolution=False, replay_store=False
     )
-    assert valid and passport.iss == did
+    assert valid and passport.issuer == did
 
 
 # ---------------------------------------------------------------------------

@@ -723,8 +723,8 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     let passport = answer["passport"].take();
     let replay = answer["replay"].take();
     let verified = answer["valid"] == Value::Bool(true)
-        && passport["iss"].as_str().is_some()
-        && passport["iss"].as_str() == claimed.as_deref()
+        && passport["issuer"].as_str().is_some()
+        && passport["issuer"].as_str() == claimed.as_deref()
         && replay["key"].as_str().is_some_and(|k| !k.is_empty())
         && replay["expiresAt"].as_f64().is_some_and(f64::is_finite);
     if !verified {

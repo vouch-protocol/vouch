@@ -155,7 +155,7 @@ def test_the_onboarding_verifier_template_pins_the_issuer_key():
     from vouch.tools import onboard
 
     sources = json.dumps(getattr(onboard, "__dict__", {}), default=str)
-    assert "public_key=ISSUER_PUBLIC_KEY" in sources and "passport.iss != ISSUER_DID" in sources
+    assert "public_key=ISSUER_PUBLIC_KEY" in sources and "passport.issuer != ISSUER_DID" in sources
 
 
 # ---------------------------------------------------------------------------

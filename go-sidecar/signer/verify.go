@@ -1348,7 +1348,7 @@ func resolveChainKeyAnswered(did string, rootKeys map[string]ed25519.PublicKey, 
 func passportFrom(raw json.RawMessage, credential map[string]any) (*CredentialPassport, error) {
 	var p struct {
 		Sub             string           `json:"sub"`
-		Iss             string           `json:"iss"`
+		Issuer          string           `json:"issuer"`
 		ValidFrom       any              `json:"validFrom"`
 		ValidUntil      any              `json:"validUntil"`
 		CredentialID    string           `json:"credentialId"`
@@ -1367,7 +1367,7 @@ func passportFrom(raw json.RawMessage, credential map[string]any) (*CredentialPa
 	}
 	passport := &CredentialPassport{
 		Sub:             p.Sub,
-		Issuer:          p.Iss,
+		Issuer:          p.Issuer,
 		ValidFrom:       asString(p.ValidFrom),
 		ValidUntil:      asString(p.ValidUntil),
 		CredentialID:    p.CredentialID,

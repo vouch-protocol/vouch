@@ -1277,7 +1277,7 @@ impl<'a> Check<'a> {
         self.lifetime(passport, true)?;
         let links = passport["delegationChain"].as_array();
         let links = links.map(Vec::as_slice).unwrap_or_default();
-        let issuer = passport["iss"].as_str().unwrap_or_default();
+        let issuer = passport["issuer"].as_str().unwrap_or_default();
         self.chain_rule(issuer, !links.is_empty())?;
         self.grant_lifetime(links)?;
         let above = links.iter().rev().skip(1);
@@ -1716,7 +1716,7 @@ impl<'a> Check<'a> {
         let passport = answer["passport"].take();
         let replay = &answer["replay"];
         let valid = answer["valid"] == Value::Bool(true) && replay["key"].is_string();
-        if !valid || passport["iss"].as_str() != Some(claimed) {
+        if !valid || passport["issuer"].as_str() != Some(claimed) {
             return Err(Refusal::failed(None).into());
         }
         Ok(Verified {

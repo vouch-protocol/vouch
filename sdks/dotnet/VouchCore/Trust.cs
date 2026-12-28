@@ -782,7 +782,7 @@ public static class RootOfTrust
             }
             JsonObject answer = JsonNode.Parse(TrustNative.Decision(request.ToJsonString(TrustNative.Writing)))!.AsObject();
             if (!answer["valid"]!.GetValue<bool>()) return null;
-            string? issuer = answer["passport"]?["iss"]?.GetValue<string>();
+            string? issuer = answer["passport"]?["issuer"]?.GetValue<string>();
             JsonObject replay = answer["replay"]!.AsObject();
             string? key = replay["key"]?.GetValue<string>();
             if (string.IsNullOrEmpty(issuer) || string.IsNullOrEmpty(key)) return null;

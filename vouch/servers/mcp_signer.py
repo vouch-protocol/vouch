@@ -1148,7 +1148,7 @@ def verify(
         return f"REJECTED: signature, validity window, or schema check failed.{note}"
 
     intent = getattr(passport, "intent", {}) or {}
-    issuer = getattr(passport, "iss", None) or getattr(passport, "sub", "(unknown)")
+    issuer = getattr(passport, "issuer", None) or getattr(passport, "sub", "(unknown)")
     mismatch = _intent_mismatch(intent, expected)
     if mismatch is not None:
         return mismatch + note

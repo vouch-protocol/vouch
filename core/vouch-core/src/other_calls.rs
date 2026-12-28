@@ -285,6 +285,9 @@ pub fn hasura_session_json(request: &Value) -> Result<Value> {
     let allowed = decision["allowed"]
         .as_bool()
         .ok_or_else(|| bad("\"decision\" must be a decision of the guard"))?;
+    if crate::decision::has_old_issuer(decision.get("passport")) {
+        return Err(bad(crate::decision::RENAMED_ISSUER));
+    }
     let body = if allowed {
         session(&decision["passport"], &roles)
             .ok_or_else(|| bad("the decision holds no verified credential"))?
@@ -302,7 +305,7 @@ pub fn hasura_session_json(request: &Value) -> Result<Value> {
 /// The session variables for a verified credential. Its `reputationScore` is
 /// the signer's own word, so no variable repeats it.
 fn session(passport: &Value, roles: &Roles) -> Option<Value> {
-    let signer = passport["iss"].as_str()?;
+    let signer = passport["issuer"].as_str()?;
     let chain = passport["delegationChain"].as_array()?;
     let mut out = Map::new();
     let role = roles.role(signer, !chain.is_empty());

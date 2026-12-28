@@ -339,6 +339,15 @@ impl Decision {
     }
 }
 
+/// What a passport that still says `iss` is refused with.
+pub(crate) const RENAMED_ISSUER: &str = "iss was renamed: use issuer";
+
+/// Whether a passport handed in still names its issuer `iss`. It is refused,
+/// never read.
+pub(crate) fn has_old_issuer(passport: Option<&Value>) -> bool {
+    passport.is_some_and(|p| p.get("iss").is_some())
+}
+
 /// The verifier budget limit a credential's delegation chain breaks ("depth"
 /// when the caller set `max_depth` and the chain has more links, "size" when
 /// its JCS form is over 1 MiB), or None.
@@ -1391,7 +1400,7 @@ pub fn passport(cred: &Value, grants: &[&Value]) -> Value {
     let text = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or_default().to_string();
     json!({
         "sub": text(subject.get("id")),
-        "iss": issuer_did(cred).unwrap_or_default(),
+        "issuer": issuer_did(cred).unwrap_or_default(),
         "validFrom": cred["validFrom"],
         "validUntil": cred["validUntil"],
         "credentialId": text(cred.get("id")),

@@ -49,7 +49,7 @@ function comparable(passport: Obj | null | undefined): Obj | null {
   if (!passport) return null;
   return {
     sub: passport.sub,
-    iss: passport.iss,
+    issuer: passport.issuer,
     validFrom: passport.validFrom,
     validUntil: passport.validUntil,
     credentialId: passport.credentialId,

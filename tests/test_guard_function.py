@@ -212,7 +212,7 @@ def test_the_passport_is_available_while_the_body_runs_only():
 
     @require(make_guard(did))
     def whoami() -> str:
-        return current_passport().iss
+        return current_passport().issuer
 
     assert whoami(credential=cred(signer, "whoami", {})) == did
     assert current_passport() is None

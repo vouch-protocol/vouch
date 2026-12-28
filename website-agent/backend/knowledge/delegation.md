@@ -75,7 +75,7 @@ action = worker.sign(
     parent_credential=chain,
 )
 ok, passport = vouch.verify(action, trusted_root=[company.did])
-print(ok, passport.iss == worker.did)   # True True
+print(ok, passport.issuer == worker.did)   # True True
 ```
 
 `AgentIdentity` holds an identity and signs with it.

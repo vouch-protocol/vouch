@@ -96,7 +96,7 @@ fn a_chain_is_checked_from_the_root_you_name() {
     assert!(why(checker.verify_with(&credential, &from(checker.did()))).contains("starting point"));
     let ok = checker.verify_with(&credential, &from(boss.did()));
     assert!(ok.valid, "{ok:?}");
-    assert_eq!(ok.passport.unwrap()["iss"], helper.did());
+    assert_eq!(ok.passport.unwrap()["issuer"], helper.did());
     assert!(why(checker.verify_with(&credential, &from(boss.did()))).contains("already used"));
     let tampered = credential.replace("accounts/7", "accounts/8");
     assert!(!checker.verify_with(&tampered, &from(boss.did())).valid);

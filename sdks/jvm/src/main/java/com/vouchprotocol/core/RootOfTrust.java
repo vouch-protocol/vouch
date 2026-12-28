@@ -227,7 +227,7 @@ public final class RootOfTrust {
             if (!TrustNative.yes(answer, "valid")) return null;
             Object replay = answer.get("replay");
             Used used = new Used();
-            used.issuer = JsonReader.string(answer.get("passport"), "iss");
+            used.issuer = JsonReader.string(answer.get("passport"), "issuer");
             used.key = JsonReader.string(replay, "key");
             if (used.issuer == null || used.key == null) return null;
             used.expiresAt = ((Number) JsonReader.member(replay, "expiresAt")).doubleValue();

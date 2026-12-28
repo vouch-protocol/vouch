@@ -70,7 +70,7 @@ def test_verify_succeeds_for_valid_credential():
     assert valid is True
     assert isinstance(passport, CredentialPassport)
     assert passport.sub == signer.did
-    assert passport.iss == signer.did
+    assert passport.issuer == signer.did
     assert passport.intent == _intent()
     assert passport.credential_id.startswith("urn:uuid:")
 
@@ -286,7 +286,7 @@ def test_verify_returns_issuer_for_one_signer():
         modern_cred, public_key=_ed25519_public_from_signer(signer)
     )
     assert modern_valid is True
-    assert modern_passport.iss == signer.did
+    assert modern_passport.issuer == signer.did
 
 
 # ---------------------------------------------------------------------------

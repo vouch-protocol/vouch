@@ -1778,7 +1778,7 @@ class Guard {
       if (!decision.passport_.empty()) {
         const Json verified = Json::parse(decision.passport_);
         passport = Json::object();
-        for (const char* name : {"iss", "credentialId"}) {
+        for (const char* name : {"issuer", "credentialId"}) {
           const Json* member = verified.find(name);
           passport.set(name, member != nullptr ? *member : Json());
         }

@@ -111,7 +111,7 @@ class AgentIdentity:
       agent = AgentIdentity(persist=False)  # a did:key identity, kept in memory only
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = agent.verify(credential)
-      print(ok, passport.iss == agent.did)  # True True
+      print(ok, passport.issuer == agent.did)  # True True
       ```
     """
 

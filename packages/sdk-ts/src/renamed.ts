@@ -24,6 +24,9 @@ export function refuseRenamed(options: unknown, renamed: Readonly<Record<string,
 /** `trustedRoots` became `trustedRoot`. */
 export const TRUSTED_ROOT_RENAMED: Readonly<Record<string, string>> = { trustedRoots: 'trustedRoot' };
 
+/** A passport's `iss` became `issuer`. */
+export const ISSUER_RENAMED: Readonly<Record<string, string>> = { iss: 'issuer' };
+
 /** The fields of a verify result that were renamed. */
 export const RESULT_RENAMED: Readonly<Record<string, string>> = { isValid: 'valid', error: 'reason' };
 

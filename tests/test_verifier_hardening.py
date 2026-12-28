@@ -392,7 +392,7 @@ def test_object_and_odd_issuers_never_raise():
     body["issuer"] = {"id": signer.did}
     body["proof"] = data_integrity.build_proof(body, signer._raw_priv, signer.did + "#key-1")
     ok, passport = Verifier.verify(body, public_key=signer.get_public_key_multikey())
-    assert ok is True and passport.iss == signer.did
+    assert ok is True and passport.issuer == signer.did
     # An object issuer naming someone else with the proof by this key: refused.
     other = copy.deepcopy(body)
     other.pop("proof")

@@ -155,7 +155,7 @@ fn a_chain_is_followed_one_document_at_a_time() {
     let (outcome, fetches) = run(request.clone(), &host, "fresh");
     assert_eq!(outcome["valid"], true, "{outcome}");
     assert_eq!(fetches, 1);
-    assert_eq!(outcome["passport"]["iss"], WEB);
+    assert_eq!(outcome["passport"]["issuer"], WEB);
 
     // A failed fetch, or the wrong key in the document, is a refusal.
     let (failed, _) = run(request.clone(), &json!({"documents": {WEB: null}}), "fresh");

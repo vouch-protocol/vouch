@@ -89,7 +89,7 @@ describe('AgentIdentity.verify checks its own post-quantum credentials', () => {
     const signed = await agent.signer.signPostQuantum({ intent: INTENT, postQuantumSuites: suites });
     expect(suitesOf(signed)).toEqual(['eddsa-jcs-2022', ...suites]);
     const result = await agent.verify(signed);
-    expect([result.valid, result.passport?.iss]).toEqual([true, agent.did]);
+    expect([result.valid, result.passport?.issuer]).toEqual([true, agent.did]);
     // Its plain credentials verify too, though it holds more keys.
     expect((await agent.verify(await agent.sign({ intent: INTENT }))).valid).toBe(true);
     if (suites.length === 2) {

@@ -61,7 +61,7 @@ def test_it_checks_its_own_post_quantum_credential(held):
     signed = agent.signer.sign_post_quantum(INTENT, post_quantum_suites=list(held))
     assert suites_of(signed) == ["eddsa-jcs-2022", *held]
     ok, passport = agent.verify(signed)
-    assert ok and passport.iss == agent.did
+    assert ok and passport.issuer == agent.did
     # as text too, and with one post-quantum proof of the two
     assert agent.verify(
         json.dumps(agent.signer.sign_post_quantum(INTENT, post_quantum_suites=[held[0]]))

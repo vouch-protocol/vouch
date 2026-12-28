@@ -60,7 +60,7 @@ const credential = await signer.sign({
 // Verify on the receiving side
 const result = await Verifier.verify(credential, keys.publicKeyJwk);
 if (result.valid) {
-  console.log('Verified agent:', result.passport!.iss);
+  console.log('Verified agent:', result.passport!.issuer);
   console.log('Authorized intent:', result.passport!.intent);
 }
 ```

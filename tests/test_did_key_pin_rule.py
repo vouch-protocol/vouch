@@ -66,7 +66,7 @@ def test_a_named_did_key_verifies(stranger, how):
         )
         outcome = verifier.check_vouch_credential(cred)
     assert outcome.valid is True, outcome.reason
-    assert outcome.passport.iss == stranger.did
+    assert outcome.passport.issuer == stranger.did
 
 
 def test_naming_another_did_does_not_pin_this_one(stranger):

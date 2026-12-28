@@ -16,7 +16,7 @@ export interface Passport {
   /** Subject DID */
   sub: string;
   /** Issuer DID */
-  iss: string;
+  issuer: string;
   /** Issued at timestamp */
   iat: number;
   /** Expiration timestamp */
@@ -51,7 +51,7 @@ export interface CredentialPassport {
   /** credentialSubject.id, the agent's DID */
   sub: string;
   /** issuer DID */
-  iss: string;
+  issuer: string;
   /** ISO 8601 timestamp string */
   validFrom: string;
   /** ISO 8601 timestamp string */
@@ -66,8 +66,6 @@ export interface CredentialPassport {
   target?: string;
   /** Convenience accessor: intent.resource. */
   resource?: string;
-  /** Issuer DID. Alias for `iss`. */
-  issuer: string;
   /** True if the credential's validity window has passed (no skew). */
   isExpired: boolean;
   /** Optional self-reported reputation score in [0, 100] */

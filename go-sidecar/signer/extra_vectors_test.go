@@ -192,7 +192,7 @@ type spanDecision struct {
 	Issuer   string
 	RuleID   string `json:"ruleId"`
 	Passport *struct {
-		Iss          string `json:"iss"`
+		Issuer       string `json:"issuer"`
 		CredentialID string `json:"credentialId"`
 	}
 }
@@ -200,7 +200,7 @@ type spanDecision struct {
 func (d spanDecision) guard() GuardDecision {
 	out := GuardDecision{Allowed: d.Allowed, Reason: d.Reason, Detail: d.Detail, Issuer: d.Issuer, RuleID: d.RuleID}
 	if d.Passport != nil {
-		out.Passport = &CredentialPassport{Issuer: d.Passport.Iss, CredentialID: d.Passport.CredentialID}
+		out.Passport = &CredentialPassport{Issuer: d.Passport.Issuer, CredentialID: d.Passport.CredentialID}
 	}
 	return out
 }

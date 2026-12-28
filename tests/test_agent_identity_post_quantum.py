@@ -100,7 +100,7 @@ def test_it_signs_with_every_post_quantum_key_it_holds(held):
     one = agent.sign_post_quantum(intent(1))
     assert suites_of(one) == [ED, *held]
     ok, passport = agent.verify(one)
-    assert ok and passport.iss == agent.did and passport.resource == "reports/1"
+    assert ok and passport.issuer == agent.did and passport.resource == "reports/1"
     # Whoever was handed its keys checks every proof.
     assert pinned(agent, agent.sign_post_quantum(intent(2)))[0]
     # The named arguments work as for sign, and the answer is plain JSON.

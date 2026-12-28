@@ -154,14 +154,14 @@ def _card_refusal(guard: Guard, card: Dict[str, Any], decision: Decision) -> Opt
             note=unreadable.place,
         )
     trust = guard.policy.trust
-    if passport.iss in trust.issuers or passport.iss in trust.keys or passport.iss in trust.roots:
+    if passport.issuer in trust.issuers or passport.issuer in trust.keys or passport.issuer in trust.roots:
         return None
     grants = _grants_of_a_root(passport, trust)
-    foreign = foreign_address(addresses, passport.iss, grants)
+    foreign = foreign_address(addresses, passport.issuer, grants)
     if foreign is None and (grants or card_url(card) is not None):
         return None
     detail = decision.issuer
-    if foreign is not None and (grants or _issuer_owns_url(passport.iss, card_url(card))):
+    if foreign is not None and (grants or _issuer_owns_url(passport.issuer, card_url(card))):
         # The issuer is fine, one more address is not: it is somebody else's or
         # outside the grant. Or, with no grant, it is not https, so nothing
         # shows whose it is.

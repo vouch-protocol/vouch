@@ -825,7 +825,7 @@ public enum RootOfTrust {
         }
         guard let answer = try? askCore({ try VouchCore.verifyDecision(requestJson: $0) }, object(pairs)),
             answer["valid"]?.bool == true,
-            let issuer = answer["passport"]?["iss"]?.string,
+            let issuer = answer["passport"]?["issuer"]?.string,
             let replay = answer["replay"], let key = replay["key"]?.string,
             let expires = replay["expiresAt"]?.double, let single = replay["singleUse"]?.bool
         else { return nil }

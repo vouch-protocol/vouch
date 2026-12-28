@@ -1762,7 +1762,7 @@ fn verify_credential(
     let issuer = decision
         .passport
         .as_ref()
-        .and_then(|p| p.get("iss"))
+        .and_then(|p| p.get("issuer"))
         .and_then(Value::as_str);
     if issuer != Some(did) {
         return Ok(Some(

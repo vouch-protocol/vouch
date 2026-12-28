@@ -234,7 +234,7 @@ func TestHasuraVector(t *testing.T) {
 	for _, given := range vector.Sessions {
 		t.Run("session "+given.Name, func(t *testing.T) {
 			var passport struct {
-				Iss             string                  `json:"iss"`
+				Issuer          string                  `json:"issuer"`
 				DelegationChain []signer.DelegationLink `json:"delegationChain"`
 				Intent          json.RawMessage         `json:"intent"`
 			}
@@ -242,7 +242,7 @@ func TestHasuraVector(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := given.Roles.mapping().SessionVariables(&signer.CredentialPassport{
-				Issuer: passport.Iss, DelegationChain: passport.DelegationChain,
+				Issuer: passport.Issuer, DelegationChain: passport.DelegationChain,
 				Intent: numbersAsWritten(t, passport.Intent),
 			})
 			if !reflect.DeepEqual(got, given.Session) {

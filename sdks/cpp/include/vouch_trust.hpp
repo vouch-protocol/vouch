@@ -790,7 +790,7 @@ inline bool decide_action(const IdentityChainOptions& options, std::string* issu
   const detail::Json out = vouch::detail::ask<VouchError>(vouch_verify_decision, request);
   if (!out.at("valid").as_boolean()) return false;
   const detail::Json passport = out.at("passport");
-  *issuer = vouch::detail::member(passport, "iss").as_text_or_empty();
+  *issuer = vouch::detail::member(passport, "issuer").as_text_or_empty();
   const detail::Json& replay = out.at("replay");
   *key = replay.at("key").as_text();
   *expires_at = replay.at("expiresAt").as_number();

@@ -844,7 +844,7 @@ mod tests {
         let credential = signed(&me);
         let outcome = me.verify(&credential);
         assert!(outcome.valid, "{outcome:?}");
-        assert_eq!(outcome.passport.unwrap()["iss"], me.did());
+        assert_eq!(outcome.passport.unwrap()["issuer"], me.did());
         let again = me.verify(&credential);
         assert!(again.help.is_some());
         assert_eq!(why(again), ALREADY_USED);

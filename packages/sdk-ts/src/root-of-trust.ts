@@ -467,7 +467,7 @@ export async function verifyIdentityChain(
         actionListEnds
       );
       actionPassport = passport ?? undefined;
-      return { valid: passport !== null, issuer: passport ? passport.iss : null };
+      return { valid: passport !== null, issuer: passport ? passport.issuer : null };
     }
   );
   if (!out.ok) return chainRefused(out.reason ?? undefined);
@@ -493,7 +493,7 @@ export async function verifyIdentityChain(
     const marked = await rememberOnce(
       chooseReplayStore(opts.replayStore),
       opts.actionCredential as Record<string, unknown>,
-      actionPassport.iss,
+      actionPassport.issuer,
       clockSkew
     );
     if (marked !== null) {

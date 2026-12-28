@@ -62,7 +62,7 @@ def _guarded(case: Dict[str, Any]) -> None:
 
     given = case["decision"]
     passport = given["passport"] and SimpleNamespace(
-        iss=given["passport"]["iss"], credential_id=given["passport"]["credentialId"]
+        issuer=given["passport"]["issuer"], credential_id=given["passport"]["credentialId"]
     )
     decision = Decision(
         given["allowed"],
@@ -294,7 +294,7 @@ def guards() -> List[Dict[str, Any]]:
     from vouch.guard import _engine
 
     agent, partner = "did:web:agent.example", "did:web:partner.example"
-    seen = {"iss": agent, "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"}
+    seen = {"issuer": agent, "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001"}
 
     def yes(**changes: Any) -> Dict[str, Any]:
         given = {"passport": dict(seen, **changes), "ruleId": "read-reports", "issuer": agent}

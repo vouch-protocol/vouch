@@ -64,7 +64,7 @@ def test_the_same_grant_checked_as_a_grant_verifies():
     grant = _grant(boss, worker)
     out = vouch.verify(grant, policy=_policy({"issuers": [boss.did]}), as_grant=True)
     assert out.valid, out.reason
-    assert out.passport.iss == boss.did
+    assert out.passport.issuer == boss.did
 
 
 def test_a_refused_grant_is_not_used_up():
@@ -128,7 +128,7 @@ def test_the_delegate_own_call_credential_still_verifies():
     )
     out = vouch.verify(call, policy=_policy({"roots": [boss.did]}), replay_store=False)
     assert out.valid, out.reason
-    assert out.passport.iss == worker.did
+    assert out.passport.issuer == worker.did
 
 
 def test_a_plain_call_credential_is_unchanged():

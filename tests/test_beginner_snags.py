@@ -209,7 +209,7 @@ def test_it_opens_the_only_saved_identity_and_signs_as_it(keystore):
     assert agent.did == keys.did
     credential = agent.sign(action="read", target="files", resource="reports/q3")
     ok, passport = agent.verify(credential)
-    assert ok and passport.iss == keys.did
+    assert ok and passport.issuer == keys.did
     # The raw key stays gated, as with from_store.
     with pytest.raises(PermissionError):
         agent.private_key_jwk  # noqa: B018

@@ -200,7 +200,7 @@ def read_local_log(url):
 
 credential = signer.sign(intent=intent)
 ok, passport = vouch.verify(credential, did_log_fetcher=read_local_log)
-print(ok, passport.iss == did)
+print(ok, passport.issuer == did)
 
 # A credential can be used once, so a second check of the same one is refused.
 ok, passport = vouch.verify(credential, did_log_fetcher=read_local_log)

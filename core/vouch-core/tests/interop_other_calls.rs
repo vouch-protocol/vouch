@@ -453,7 +453,7 @@ fn headers_with_a_mistake_are_an_error() {
 }
 
 fn passport(signer: &str) -> Value {
-    json!({"iss": signer, "intent": {"action": "hasura.request"}, "delegationChain": []})
+    json!({"issuer": signer, "intent": {"action": "hasura.request"}, "delegationChain": []})
 }
 
 fn session(passport: Value, roles: Value) -> Value {
@@ -502,7 +502,7 @@ fn only_a_clear_yes_opens_a_session() {
         json!({"allowed": 1, "passport": good}),
         json!({"allowed": true}),
         json!({"allowed": true, "passport": null}),
-        json!({"allowed": true, "passport": {"iss": SIGNER}}),
+        json!({"allowed": true, "passport": {"issuer": SIGNER}}),
         json!({"allowed": true, "passport": {"intent": {}, "delegationChain": []}}),
     ] {
         assert!(ask(&decision, &Value::Null).is_err(), "{decision}");
@@ -529,7 +529,7 @@ fn only_a_clear_yes_opens_a_session() {
 fn signed_card(card: &Value, signer: &str) -> (AgentCard, Value) {
     let card = AgentCard::read(&card.to_string()).unwrap();
     let digest = json!({ "cardDigest": card.digest() });
-    let passport = json!({"iss": signer, "intent": digest, "delegationChain": []});
+    let passport = json!({"issuer": signer, "intent": digest, "delegationChain": []});
     (card, passport)
 }
 

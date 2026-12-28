@@ -404,7 +404,7 @@ route_guard = RouteGuard()      # ./vouch-policy.json, or the file VOUCH_POLICY 
 
 @app.get("/invoices/{invoice_id}")
 async def charge(passport: Annotated[Any, Depends(route_guard(action="charge"))]):
-    return {"agent": passport.iss}      # rejects unsigned and untrusted callers
+    return {"agent": passport.issuer}      # rejects unsigned and untrusted callers
 ```
 
 The caller signs a credential for exactly this request and sends it in the

@@ -305,7 +305,7 @@ export function record(recording: Recording, decision: Decided, call: Called, no
       passport && typeof passport === 'object'
         ? Object.fromEntries(
             [
-              ['iss', text(passport.iss)],
+              ['issuer', text(passport.issuer)],
               ['credentialId', text(passport.credentialId)],
             ].filter(([, value]) => value !== null),
           )

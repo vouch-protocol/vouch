@@ -87,7 +87,7 @@ describe('credentials from a did:webvh issuer', () => {
     const cred = await signer(log.did).sign({ intent: INTENT });
     const r = await new Verifier().checkVouchCredential(cred, { ...s.options, replayStore: false });
     expect(r.valid, r.reason).toBe(true);
-    expect(r.passport!.iss).toBe(log.did);
+    expect(r.passport!.issuer).toBe(log.did);
     expect(s.fetched).toEqual(['https://example.com/.well-known/did.jsonl']);
     expect((await verify(cred, undefined, { ...s.options, replayStore: false })).valid).toBe(true);
     expect(s.webFetched).toEqual([]);
@@ -488,6 +488,6 @@ describe('a DID made with createDidWebvhLog', () => {
     const cred = await signer(did).sign({ intent: INTENT });
     const r = await verify(cred, undefined, { replayStore: false, fetchDidLog: async () => log });
     expect(r.valid, r.reason).toBe(true);
-    expect(r.passport!.iss).toBe(did);
+    expect(r.passport!.issuer).toBe(did);
   });
 });

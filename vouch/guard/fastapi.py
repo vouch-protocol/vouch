@@ -10,7 +10,7 @@
 
     @app.post("/charge")
     async def charge(passport = Depends(route_guard(action="charge"))):
-        return {"agent": passport.iss}
+        return {"agent": passport.issuer}
 
 The credential comes in the ``Vouch-Credential`` header only (a LivePass
 in ``Vouch-Live-Pass``), and a request that sends two credentials there

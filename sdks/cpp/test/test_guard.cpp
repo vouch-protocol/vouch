@@ -103,7 +103,7 @@ static std::string loaded(const std::string& store = "memory", const std::string
 static std::string decision(const std::string& allowed, const std::string& reason = "null") {
   return "{\"allowed\":" + allowed + ",\"reason\":" + reason +
          ",\"detail\":null,\"help\":null,\"code\":null,\"note\":null,\"issuer\":\"did:web:a.example\","
-         "\"ruleId\":\"r1\",\"tier\":\"routine\",\"passport\":{\"iss\":\"did:web:a.example\"},\"log\":\"one line\"}";
+         "\"ruleId\":\"r1\",\"tier\":\"routine\",\"passport\":{\"issuer\":\"did:web:a.example\"},\"log\":\"one line\"}";
 }
 static std::string mark(const std::string& key = "k", const std::string& first = decision("true"),
                         const std::string& used = decision("false", "\"credential already used\""),
@@ -284,7 +284,7 @@ static void test_answers() {
     const auto gate = guard_with(core_saying(mark()));
     const vouch::Decision d = ask(gate);
     check(d.allowed() && d && d.issuer() == "did:web:a.example" && d.rule_id() == "r1" && d.reason().empty() &&
-              d.passport_json() == "{\"iss\":\"did:web:a.example\"}",
+              d.passport_json() == "{\"issuer\":\"did:web:a.example\"}",
           "a first use is allowed");
     const vouch::Decision again = ask(gate);
     check(!again && again.reason() == "credential already used", "and a second use is not");

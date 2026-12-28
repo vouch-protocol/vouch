@@ -249,7 +249,7 @@ func TestVerifyDecisionVectorThroughVerifyWith(t *testing.T) {
 				t.Fatalf("reason = %q, want %q", reason, wantReason)
 			}
 			if p, _ := c.Expect["passport"].(map[string]any); p != nil {
-				if passport == nil || passport.Issuer != p["iss"] || passport.Sub != p["sub"] || passport.CredentialID != p["credentialId"] {
+				if passport == nil || passport.Issuer != p["issuer"] || passport.Sub != p["sub"] || passport.CredentialID != p["credentialId"] {
 					t.Fatalf("passport %+v, want %v", passport, p)
 				}
 			}

@@ -68,7 +68,13 @@ import {
 import { codeFor, helpFor } from './help';
 import type { CredentialPassport, VerifyOutcome, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
-import { detectRenamedFields, refuseRenamed, RESULT_RENAMED, TRUSTED_ROOT_RENAMED } from './renamed';
+import {
+  detectRenamedFields,
+  ISSUER_RENAMED,
+  refuseRenamed,
+  RESULT_RENAMED,
+  TRUSTED_ROOT_RENAMED,
+} from './renamed';
 
 /** A public key in any form `Verifier.verify` accepts. */
 export type PublicKeyInput = crypto.KeyObject | string | Record<string, unknown>;
@@ -1012,7 +1018,7 @@ export interface StructureOnlyOptions {
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
  * const result = await Verifier.verify(credential, agent.publicKeyJwk);
- * console.log(result.valid, result.passport?.iss === agent.did); // true true
+ * console.log(result.valid, result.passport?.issuer === agent.did); // true true
  * ```
  */
 export class Verifier {
@@ -1431,7 +1437,7 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
     op.decision(result.valid, result.reason);
     const passport = result.valid ? result.passport : null;
     if (passport) {
-      op.set(ATTR_DID, showableText(passport.iss || undefined, '<did>'));
+      op.set(ATTR_DID, showableText(passport.issuer || undefined, '<did>'));
       op.set(ATTR_ACTION, showableAction(passport.action));
       op.set(ATTR_CREDENTIAL_ID, showableText(passport.credentialId, '<credential>'));
       op.set(ATTR_PROOF, proofSuite(passport.rawCredential));
@@ -1610,7 +1616,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
 function toPassport(p: Obj, cred: Obj): CredentialPassport {
   const intent = p.intent as Intent;
   const until = Date.parse(p.validUntil as string);
-  const issuer = p.iss as string;
+  const issuer = p.issuer as string;
   const chain = ((p.delegationChain as Obj[]) ?? []).map(
     (link) =>
       ({
@@ -1622,9 +1628,8 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
         parentProofValue: link.parentProofValue,
       }) as unknown as DelegationLink
   );
-  return {
+  const passport: CredentialPassport = {
     sub: p.sub as string,
-    iss: issuer,
     issuer,
     validFrom: p.validFrom as string,
     validUntil: p.validUntil as string,
@@ -1639,6 +1644,7 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
     rawCredential: cred as unknown as VouchCredential,
     ...(typeof p.parentGrantDigest === 'string' ? { parentGrantDigest: p.parentGrantDigest } : {}),
   };
+  return detectRenamedFields(passport, ISSUER_RENAMED);
 }
 
 // ---------------------------------------------------------------------------

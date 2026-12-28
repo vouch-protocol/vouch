@@ -1076,7 +1076,7 @@ credential = signer.sign(
 
 # Until did.jsonl is online, hand the log to the verifier yourself.
 ok, passport = vouch.verify(credential, did_log_fetcher=lambda url: log)
-print(ok, passport.iss == did)           # True True
+print(ok, passport.issuer == did)           # True True
 \`\`\`
 
 \`create_log\` takes a key and a domain:
@@ -1109,7 +1109,7 @@ def read_local_log(url):
 
 credential = signer.sign(intent=intent)
 ok, passport = vouch.verify(credential, did_log_fetcher=read_local_log)
-print(ok, passport.iss == did)
+print(ok, passport.issuer == did)
 
 # A credential can be used once, so a second check of the same one is refused.
 ok, passport = vouch.verify(credential, did_log_fetcher=read_local_log)
@@ -2014,7 +2014,7 @@ action = worker.sign(
     parent_credential=chain,
 )
 ok, passport = vouch.verify(action, trusted_root=[company.did])
-print(ok, passport.iss == worker.did)   # True True
+print(ok, passport.issuer == worker.did)   # True True
 \`\`\`
 
 A verifier accepts a credential once, so checking the same credential a second time returns \`(False, None)\`. In a demo, pass \`replay_store=False\` to check it again.
@@ -2327,7 +2327,7 @@ def call(signer, its_grant, action="read", resource="https://shop.example.com/or
     )
 
 ok, passport = vouch.verify(call(copy, grant), trusted_root=[agent.did])
-print(ok, passport.iss == copy.did)
+print(ok, passport.issuer == copy.did)
 
 # More than the grant: the signer says no.
 try:
@@ -2716,7 +2716,7 @@ guard = Guard(load_policy("vouch-policy.json"))
 
 @require(guard)
 def transfer(amount: int, to: str, *, credential: str = "") -> str:
-    return f"{current_passport().iss} sent {amount} to {to}"
+    return f"{current_passport().issuer} sent {amount} to {to}"
 
 # The credential names the function and its exact arguments.
 resource = call_resource({"amount": 10, "to": "bob"})
@@ -4296,7 +4296,7 @@ route_guard = RouteGuard()      # one per app; reads vouch-policy.json
 
 @app.post("/charge")
 async def charge(passport=Depends(route_guard(action="charge"))):
-    return {"agent": passport.iss}
+    return {"agent": passport.issuer}
 \`\`\`
 
 For a route that reads, say what it acts on. The template is filled from the route's own path, so a grant for \`reports\` covers it. The signature then covers that resource, and not the body or the query:
@@ -4304,7 +4304,7 @@ For a route that reads, say what it acts on. The template is filled from the rou
 \`\`\`python
 @app.get("/reports/{name}")
 async def read(passport=Depends(route_guard(action="read", resource="reports/{name}"))):
-    return {"agent": passport.iss}
+    return {"agent": passport.issuer}
 \`\`\`
 
 ## How the caller sends the credential

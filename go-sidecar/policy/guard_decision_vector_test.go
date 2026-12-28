@@ -253,7 +253,7 @@ func passportValue(p *signer.CredentialPassport) any {
 	chain := []signer.DelegationLink{}
 	chain = append(chain, p.DelegationChain...)
 	return map[string]any{
-		"sub": p.Sub, "iss": p.Issuer, "validFrom": p.ValidFrom, "validUntil": p.ValidUntil,
+		"sub": p.Sub, "issuer": p.Issuer, "validFrom": p.ValidFrom, "validUntil": p.ValidUntil,
 		"credentialId": p.CredentialID, "intent": p.Intent, "reputationScore": p.ReputationScore,
 		"delegationChain": chain, "parentGrantDigest": orNil(p.ParentGrantDigest),
 	}

@@ -1150,7 +1150,7 @@ def _identity_problem(
         return "the identity credential could not be checked"
     if not outcome.valid:
         return f"the identity credential does not verify: {outcome.reason}"
-    if outcome.passport.iss != claimed.did:
+    if outcome.passport.issuer != claimed.did:
         return "the identity credential was issued by another DID"
     return None
 

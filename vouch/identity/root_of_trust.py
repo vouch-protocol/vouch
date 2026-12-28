@@ -362,7 +362,7 @@ def verify_identity_chain(
         )
         verified = bool(ok) and passport is not None
         action["passport"] = passport if verified else None
-        return {"valid": verified, "issuer": passport.iss if verified else None}
+        return {"valid": verified, "issuer": passport.issuer if verified else None}
 
     result = walk_chain(
         {

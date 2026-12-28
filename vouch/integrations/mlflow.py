@@ -469,7 +469,7 @@ def _anchor_problem(
     from vouch.trusted_roots import normalize_root
     from vouch.verifier import _normalize_trusted_roots
 
-    issuer = passport.iss
+    issuer = passport.issuer
     if expected_issuer is not None and issuer != normalize_root(expected_issuer):
         return "the model was signed by another issuer than the one expected"
     roots: Optional[List[str]] = None

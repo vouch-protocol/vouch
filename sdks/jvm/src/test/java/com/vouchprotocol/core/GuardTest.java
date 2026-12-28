@@ -87,7 +87,7 @@ class GuardTest {
         assertTrue(first.allowed());
         assertNull(first.reason());
         assertEquals("did:key:zA", first.issuer());
-        assertEquals("did:key:zA", first.passport().get("iss"));
+        assertEquals("did:key:zA", first.passport().get("issuer"));
         refused(gate.check("{}", READ), GuardReason.ALREADY_USED, null);
     }
 

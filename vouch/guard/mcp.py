@@ -700,7 +700,7 @@ async def _say_listed(
         return decision
     # The identity the guard verified for this call, for keeping the names.
     passport = decision.passport
-    identity = getattr(passport, "iss", None) if passport is not None else None
+    identity = getattr(passport, "issuer", None) if passport is not None else None
     if not await _listed(lowlevel, name, context, identity, peer):
         return decision
     told = _TOLD.setdefault(guard, set())

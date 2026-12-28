@@ -162,7 +162,7 @@ describe('issueReplicaIdentity', () => {
     const cred = await replica.sign({ intent: { action: 'read', target: 'cal', resource: 'cal/x' }, parentCredential: grant });
     const result = await Verifier.verify(cred as never, undefined, 30, { trustedRoot: [parent.did] });
     expect(result.valid).toBe(true);
-    expect(result.passport?.iss).toBe(replica.getDid());
+    expect(result.passport?.issuer).toBe(replica.getDid());
     const stranger = await AgentIdentity.create(undefined, { persist: false });
     const untrusted = await Verifier.verify(cred as never, undefined, 30, { trustedRoot: [stranger.did] });
     expect(untrusted.valid).toBe(false);

@@ -326,6 +326,9 @@ def _refusal_of(answer: Dict[str, Any], reason: str) -> VerifyOutcome:
     )
 
 
+_ISS_RENAMED = "iss was renamed: use issuer"
+
+
 @dataclass
 class DelegationLink:
     """
@@ -353,7 +356,7 @@ class Passport:
 
     Attributes:
       sub: Subject (the agent's DID)
-      iss: Issuer (who signed the token)
+      issuer: Issuer (who signed the token)
       iat: Issued-at timestamp
       exp: Expiration timestamp
       jti: JWT ID (unique nonce)
@@ -369,12 +372,12 @@ class Passport:
       agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = agent.verify(credential)
-      print(passport.iss == agent.did, passport.intent["action"])  # True read
+      print(passport.issuer == agent.did, passport.intent["action"])  # True read
       ```
     """
 
     sub: str
-    iss: str
+    issuer: str
     iat: int
     exp: int
     jti: str
@@ -382,6 +385,11 @@ class Passport:
     raw_claims: Dict[str, Any]
     reputation_score: Optional[int] = None
     delegation_chain: List[DelegationLink] = field(default_factory=list)
+
+    @property
+    def iss(self) -> str:
+        """Renamed. Reading it raises, so an old caller never gets a silent default."""
+        raise TypeError(_ISS_RENAMED)
 
 
 class VerificationError(Exception):
@@ -435,7 +443,7 @@ class CredentialPassport:
 
     Attributes:
       sub: credentialSubject.id (the agent's DID)
-      iss: issuer (DID that signed the credential)
+      issuer: DID that signed the credential
       valid_from: ISO 8601 timestamp string
       valid_until: ISO 8601 timestamp string
       credential_id: The credential's `id` field (e.g. urn:uuid:...)
@@ -461,12 +469,12 @@ class CredentialPassport:
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = vouch.verify(credential, agent.public_key_jwk)
       print(isinstance(passport, CredentialPassport))  # True
-      print(passport.iss == agent.did, passport.action, passport.resource)  # True read reports/q3
+      print(passport.issuer == agent.did, passport.action, passport.resource)  # True read reports/q3
       ```
     """
 
     sub: str
-    iss: str
+    issuer: str
     valid_from: str
     valid_until: str
     credential_id: str
@@ -495,9 +503,9 @@ class CredentialPassport:
         return (self.intent or {}).get("resource")
 
     @property
-    def issuer(self) -> str:
-        """The issuer DID. Alias for :attr:`iss`."""
-        return self.iss
+    def iss(self) -> str:
+        """Renamed. Reading it raises, so an old caller never gets a silent default."""
+        raise TypeError(_ISS_RENAMED)
 
     @property
     def is_expired(self) -> bool:
@@ -1333,7 +1341,7 @@ class Verifier:
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       verifier = Verifier()  # keep one verifier: it remembers used credentials
       ok, passport = verifier.verify(credential, agent.public_key_jwk)
-      print(ok, passport.iss == agent.did)  # True True
+      print(ok, passport.issuer == agent.did)  # True True
       print(verifier.verify(credential, agent.public_key_jwk).reason)  # this credential was already used
       ```
     """
@@ -2264,7 +2272,7 @@ def _record_decision(op: Any, outcome: VerifyOutcome) -> None:
     op.decision(outcome.valid, outcome.reason)
     passport = outcome.passport
     if outcome.valid and passport is not None:
-        op.set(telemetry.ATTR_DID, telemetry.showable_text(passport.iss or None, "<did>"))
+        op.set(telemetry.ATTR_DID, telemetry.showable_text(passport.issuer or None, "<did>"))
         op.set(telemetry.ATTR_ACTION, telemetry.showable_action(passport.action))
         op.set(
             telemetry.ATTR_CREDENTIAL_ID,
@@ -2583,7 +2591,7 @@ def _passport(
     ]
     return CredentialPassport(
         sub=found["sub"],
-        iss=found["iss"],
+        issuer=found["issuer"],
         valid_from=found["validFrom"] if from_core else cred["validFrom"],
         valid_until=found["validUntil"] if from_core else cred["validUntil"],
         credential_id=found["credentialId"],
@@ -2748,7 +2756,7 @@ def verify(
       agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = vouch.verify(credential, agent.public_key_jwk)
-      print(ok, passport.iss == agent.did)  # True True
+      print(ok, passport.issuer == agent.did)  # True True
       ```
     """
     if credential is None:
@@ -2937,7 +2945,7 @@ def _verified_under_rules(
     passport = outcome.passport
     if not outcome.valid or passport is None:
         return outcome
-    refusal = _refusal_under(rules, freshness, target, passport.intent, passport.iss, as_grant)
+    refusal = _refusal_under(rules, freshness, target, passport.intent, passport.issuer, as_grant)
     if refusal is None:
         refusal = _use_once(
             passport.raw_credential,

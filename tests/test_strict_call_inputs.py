@@ -1285,7 +1285,7 @@ def test_a_route_refuses_two_credential_headers(caplog: pytest.LogCaptureFixture
 
     @app.post("/charge")
     async def charge(passport: Any = Depends(route_guard())):  # noqa: B008
-        return {"agent": passport.iss}
+        return {"agent": passport.issuer}
 
     client = TestClient(app)
     body = b'{"amount":5}'

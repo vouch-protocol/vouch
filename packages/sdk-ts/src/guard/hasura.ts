@@ -75,7 +75,7 @@ function roleOf(config: RoleMapping, issuer: string, delegated: boolean): string
  */
 export function sessionVars(roles: RoleMapping, passport: Obj): Record<string, string> {
   const chain = (passport.delegationChain ?? []) as Array<{ issuer: string }>;
-  const issuer = passport.iss as string;
+  const issuer = passport.issuer as string;
   const session: Record<string, string> = {
     'X-Hasura-Role': roleOf(roles, issuer, chain.length > 0),
     'X-Hasura-User-Id': issuer,

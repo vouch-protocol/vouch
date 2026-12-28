@@ -880,8 +880,8 @@ export class Guard {
         if (!decision.allowed) op.set(ATTR_REFUSED_ISSUER, refusedIssuer(decision.issuer));
         if (decision.allowed) {
           op.set(ATTR_RULE_ID, showableText(decision.ruleId || undefined, '<rule>'));
-          const passport = decision.passport as { iss?: unknown; credentialId?: unknown } | undefined;
-          op.set(ATTR_DID, showableText(passport?.iss || undefined, '<did>'));
+          const passport = decision.passport as { issuer?: unknown; credentialId?: unknown } | undefined;
+          op.set(ATTR_DID, showableText(passport?.issuer || undefined, '<did>'));
           op.set(ATTR_CREDENTIAL_ID, showableText(passport?.credentialId, '<credential>'));
         }
         return decision;
@@ -1962,7 +1962,7 @@ async function registryRefusal(
   passport: Record<string, unknown>,
   budget: number,
 ): Promise<[string, string] | undefined> {
-  const dids = [passport.iss as string];
+  const dids = [passport.issuer as string];
   for (const link of (passport.delegationChain ?? []) as Array<Record<string, unknown>>) {
     for (const did of [link?.issuer, link?.subject]) {
       if (typeof did === 'string' && did && !dids.includes(did)) dids.push(did);

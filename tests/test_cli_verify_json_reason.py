@@ -37,7 +37,7 @@ def test_an_unnamed_did_key_signer_is_refused_with_its_reason(capsys):
     assert code == 1
     assert out["valid"] is False
     assert out["reason"] == REASON_UNPINNED_DID_KEY
-    assert out["iss"] == credential["issuer"]
+    assert out["issuer"] == credential["issuer"]
 
 
 def test_a_tampered_credential_gives_a_different_reason(capsys):
@@ -82,7 +82,7 @@ def test_success_json_is_unchanged(capsys):
     code, out = _verify_json(["--trust", credential["issuer"], json.dumps(credential)], capsys)
     assert code == 0
     assert out["valid"] is True and "reason" not in out
-    assert out["iss"] == credential["issuer"]
+    assert out["issuer"] == credential["issuer"]
 
 
 def test_paths_under_home_print_with_a_tilde(monkeypatch, tmp_path):

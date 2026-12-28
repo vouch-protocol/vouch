@@ -320,7 +320,7 @@ def passport_of(p: Any) -> Optional[Dict[str, Any]]:
         return None
     return {
         "sub": p.sub,
-        "iss": p.iss,
+        "issuer": p.issuer,
         "validFrom": p.valid_from,
         "validUntil": p.valid_until,
         "credentialId": p.credential_id,

@@ -450,7 +450,7 @@ guard = Guard(load_policy("vouch-policy.json"))
 
 @require(guard)
 def transfer(amount: int, to: str, *, credential: str = "") -> str:
-    return f"{current_passport().iss} sent {amount} to {to}"
+    return f"{current_passport().issuer} sent {amount} to {to}"
 
 # The credential names the function and its exact arguments.
 resource = call_resource({"amount": 10, "to": "bob"})
@@ -490,7 +490,7 @@ route_guard = RouteGuard()      # one per app; reads vouch-policy.json
 
 @app.post("/charge")
 async def charge(passport=Depends(route_guard(action="charge"))):
-    return {"agent": passport.iss}
+    return {"agent": passport.issuer}
 ```
 
 The caller signs a credential for the exact request and sends it in a header. The resource is the upper-case method and the URL. For a POST, PUT or PATCH (and a DELETE that has a body), a digest of the body follows. `http_resource` builds it:
@@ -516,7 +516,7 @@ For a route that reads, say what it acts on with a template. It's filled from th
 ```python
 @app.get("/reports/{name}")
 async def read(passport=Depends(route_guard(action="read", resource="reports/{name}"))):
-    return {"agent": passport.iss}
+    return {"agent": passport.issuer}
 ```
 
 The guard won't be built until the policy says who may call it. Use one of these in `trust`:

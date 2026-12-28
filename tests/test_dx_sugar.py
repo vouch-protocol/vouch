@@ -36,7 +36,7 @@ def test_from_keypair_matches_manual_construction(keypair):
     cred = s1.sign(intent=INTENT)
     ok, passport = Verifier.verify(cred, public_key=keypair.public_key_jwk)
     assert ok
-    assert passport.iss == keypair.did
+    assert passport.issuer == keypair.did
 
 
 def test_from_keypair_requires_did():
@@ -58,7 +58,7 @@ def test_generate_identity_without_a_domain_is_a_did_key():
     ok, passport = vouch.verify(
         credential, trusted_root=[kp.did], allow_did_resolution=False, replay_store=False
     )
-    assert ok and passport.iss == kp.did
+    assert ok and passport.issuer == kp.did
 
 
 # ---------------------------------------------------------------------------
@@ -241,7 +241,7 @@ def test_passport_accessors(keypair):
     assert p.action == "read"
     assert p.target == "did:web:files"
     assert p.resource == "https://files/x"
-    assert p.issuer == p.iss == keypair.did
+    assert p.issuer == p.issuer == keypair.did
     assert p.is_expired is False
 
 

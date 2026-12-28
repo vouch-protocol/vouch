@@ -53,11 +53,11 @@ def app():
 
         @api.post("/charge")
         async def charge(passport=Depends(route_guard(**route))):  # noqa: B008
-            return {"iss": passport.iss}
+            return {"iss": passport.issuer}
 
         @api.get("/items")
         async def items(passport=Depends(route_guard())):  # noqa: B008
-            return {"iss": passport.iss}
+            return {"iss": passport.issuer}
 
         return TestClient(api, raise_server_exceptions=False)
 
@@ -612,7 +612,7 @@ def test_hasura_org_roles_are_exact_dids_and_prefixes_whole_labels():
     )
 
     def role(iss):
-        return webhook._role(SimpleNamespace(iss=iss, delegation_chain=[], reputation_score=None))
+        return webhook._role(SimpleNamespace(issuer=iss, delegation_chain=[], reputation_score=None))
 
     assert role("did:web:acme.com") == "acme_admin"
     assert role("did:web:acme.com:u:mallory") != "acme_admin"
@@ -630,7 +630,7 @@ def test_hasura_delegation_is_evaluated_before_org_roles():
         roles=RoleMapping(org_roles={"did:web:acme.com": "acme_admin"}, delegated_role="narrow"),
     )
     passport = SimpleNamespace(
-        iss="did:web:acme.com", delegation_chain=[object()], reputation_score=None
+        issuer="did:web:acme.com", delegation_chain=[object()], reputation_score=None
     )
     assert webhook._role(passport) == "narrow"
 

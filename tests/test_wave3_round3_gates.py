@@ -261,7 +261,7 @@ def test_wildcard_subdomains_cannot_crowd_out_other_callers(monkeypatch):
 
     @app.post("/charge")
     async def charge(p=Depends(route_guard(action="query", resource="hasura:prod"))):  # noqa: B008
-        return {"iss": p.iss}
+        return {"iss": p.issuer}
 
     bad = generate_identity()
     legit = Signer(private_key=good.private_key_jwk, did="did:web:acme.com")

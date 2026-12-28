@@ -464,7 +464,7 @@ def test_an_http_refusal_before_the_guard_is_asked_is_recorded(here, caplog):
 
     @api.post("/charge")
     async def charge(passport=Depends(route_guard())):  # noqa: B008
-        return {"iss": passport.iss}
+        return {"iss": passport.issuer}
 
     secret = "4111-1111-1111-1111"
     with caplog.at_level(logging.INFO, logger="vouch.guard"):

@@ -295,6 +295,9 @@ fn entry(members: &Map<String, Value>) -> Result<Value> {
         Some(Value::Bool(allowed)) => *allowed,
         _ => return refuse("decision.allowed must be true or false"),
     };
+    if crate::decision::has_old_issuer(decision.get("passport")) {
+        return refuse(crate::decision::RENAMED_ISSUER);
+    }
     let passport = decision.get("passport").and_then(Value::as_object);
 
     let mut entry = Map::new();
@@ -302,7 +305,7 @@ fn entry(members: &Map<String, Value>) -> Result<Value> {
     entry.insert("action".into(), json!(action));
     // The agent: the signer of a credential that verified, or the DID a
     // refused one claims.
-    let actor = some_text(passport.and_then(|p| p.get("iss")))
+    let actor = some_text(passport.and_then(|p| p.get("issuer")))
         .or_else(|| some_text(decision.get("issuer")).filter(|did| did.starts_with("did:")));
     if let Some(actor) = actor {
         entry.insert("actor".into(), json!(clean(actor)));
@@ -671,7 +674,7 @@ mod tests {
         let call = json!({"action": "pay", "resource": "{\"card\":\"4111\"}", "logResource": null,
                           "arguments": {"card": "4111"}});
         let decision = json!({"allowed": true, "issuer": "did:key:z6Mk", "ruleId": "r1",
-                              "passport": {"iss": "did:key:z6Mk", "credentialId": "urn:uuid:1"},
+                              "passport": {"issuer": "did:key:z6Mk", "credentialId": "urn:uuid:1"},
                               "note": "secret", "detail": "secret"});
         let got = rules_json(&json!({"fn": "entry", "now": "2026-12-27T00:00:00Z",
                                      "policyId": "sha256:00", "call": call, "decision": decision}))

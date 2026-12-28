@@ -2535,7 +2535,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 )
         if (servers or servers_grant) and valid and passport is not None:
             # The policy's target and rules, as a server reading it applies them.
-            refusal = _policy_refusal(policy, passport.intent, passport.iss, bool(servers_grant))
+            refusal = _policy_refusal(policy, passport.intent, passport.issuer, bool(servers_grant))
             if refusal is not None:
                 return _print_refused(refusal, issuer, args.json)
         if public_key:
@@ -2553,7 +2553,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     "valid": True,
                     "key_source": key_source,
                     "sub": passport.sub,
-                    "iss": passport.iss,
+                    "issuer": passport.issuer,
                     "valid_from": passport.valid_from,
                     "valid_until": passport.valid_until,
                     "credential_id": passport.credential_id,
@@ -2571,7 +2571,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             else:
                 print("✅ VALID")
                 print(f"   Subject: {_plain(passport.sub)}")
-                print(f"   Issuer:  {_plain(passport.iss)}")
+                print(f"   Issuer:  {_plain(passport.issuer)}")
                 print(f"   Intent:  {json.dumps(passport.intent)}")
                 if grant_delegatee is not None:
                     print(
@@ -2606,7 +2606,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 shown = _NOT_TRUSTED_NO_GRANT
             refusal = {"valid": False, "reason": shown}
             if issuer:
-                refusal["iss"] = issuer
+                refusal["issuer"] = issuer
             if reason in _NO_STATUS:
                 refusal["status_lists"] = _status_lists_of(credential)
             _with_help(refusal, shown, reason)
@@ -2922,7 +2922,7 @@ def _print_refused(
         shown: Dict[str, Any] = {"valid": False, "reason": reason}
         print(
             json.dumps(
-                _with_help({**shown, **({"iss": issuer} if issuer else {})}, reason), indent=2
+                _with_help({**shown, **({"issuer": issuer} if issuer else {})}, reason), indent=2
             )
         )
     else:

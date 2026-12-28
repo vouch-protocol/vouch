@@ -186,7 +186,7 @@ def test_verify_refuses_a_grant_longer_than_the_limit():
     outcome = vouch.verify(grant, as_grant=True, policy=_verify_policy(root_did, "1h"))
     assert outcome.reason == REASON_POLICY_GRANT_LIFETIME
     ok, passport = vouch.verify(grant, as_grant=True, policy=_verify_policy(root_did, "2h"))
-    assert ok and passport.iss == root_did
+    assert ok and passport.issuer == root_did
 
 
 def test_verify_checks_the_grants_a_call_carries():

@@ -496,7 +496,7 @@ def http_app():
 
     @api.get("/items")
     async def items(passport=Depends(route_guard())):  # noqa: B008
-        return {"iss": passport.iss}
+        return {"iss": passport.issuer}
 
     return TestClient(api, raise_server_exceptions=False), did, signer
 

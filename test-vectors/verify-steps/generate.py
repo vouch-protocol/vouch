@@ -362,7 +362,7 @@ def outcome_of(outcome: Any, kept: List[str], case: Dict[str, Any]) -> Dict[str,
         "valid": outcome.valid,
         "reason": _start_hidden(outcome.reason, "trustedRoot" in case),
         "code": None,
-        "issuer": passport["iss"] if outcome.valid else None,
+        "issuer": passport["issuer"] if outcome.valid else None,
         "passport": passport,
         "keep": kept,
     }

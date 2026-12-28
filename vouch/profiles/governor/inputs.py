@@ -389,22 +389,22 @@ class InputLevels:
 
     def _level(self, role: str, passport: Any, clean: Mapping[str, bytes]) -> _Verdict:
         chain = passport.delegation_chain or []
-        named = {passport.iss}
+        named = {passport.issuer}
         named.update(d for link in chain for d in (link.issuer, link.subject))
         cid = passport.credential_id
         if self._worker is not None and self._worker in named:
-            return _refuse(WORKER_SIGNED, issuer=passport.iss)
+            return _refuse(WORKER_SIGNED, issuer=passport.issuer)
         if len(chain) > MAX_CHAIN_DEPTH:
-            return _refuse(CHAIN_TOO_DEEP, issuer=passport.iss)
+            return _refuse(CHAIN_TOO_DEEP, issuer=passport.issuer)
         action = (passport.intent or {}).get("action")
         if role == ROLE_OWNER:
-            if passport.iss != self.owner_did or chain or action != OWNER_ACTION:
-                return _refuse(NOT_OWNER, "E1", issuer=passport.iss)
-            return _Verdict(LEVEL_OWNER, OWNER_SIGNED, None, passport.iss, cid)
+            if passport.issuer != self.owner_did or chain or action != OWNER_ACTION:
+                return _refuse(NOT_OWNER, "E1", issuer=passport.issuer)
+            return _Verdict(LEVEL_OWNER, OWNER_SIGNED, None, passport.issuer, cid)
         problem = _inputs_problem(passport.raw_credential.get("credentialSubject"), clean)
         if problem is not None:
-            return _refuse(problem, issuer=passport.iss)
-        return _Verdict(LEVEL_PEER, VOUCHED_CLEAN, None, passport.iss, cid, action)
+            return _refuse(problem, issuer=passport.issuer)
+        return _Verdict(LEVEL_PEER, VOUCHED_CLEAN, None, passport.issuer, cid, action)
 
 
 def _inputs_problem(subject: Any, clean: Mapping[str, bytes]) -> Optional[str]:
