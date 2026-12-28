@@ -74,8 +74,9 @@
 
                         <div class="docstring"><p>Reputation disputes (reputation Phase 5).</p>
 
-<p>A <code>DisputeCredential</code> challenges a specific receipt by id and content digest
-(the receipt without its proof), signed by the challenger. A <code>DisputeResolution</code> signed by an arbiter upholds or
+<p>A <code>DisputeCredential</code> challenges a specific receipt by id, content digest
+(the receipt without its proof) and claim (what it says, whatever its id or
+dates), signed by the challenger. A <code>DisputeResolution</code> signed by an arbiter upholds or
 dismisses it. When a resolution is upheld and applied to a <code>ReputationLedger</code>,
 the disputed receipt is excluded from scoring and from the evidence Merkle root.</p>
 </div>
@@ -133,7 +134,9 @@ the disputed receipt is excluded from scoring and from the evidence Merkle root.
     </div>
     <a class="headerlink" href="#build_dispute"></a>
     
-            <div class="docstring"><p>Challenge a specific receipt, binding to its id and content digest.</p>
+            <div class="docstring"><p>Challenge a specific receipt, binding to its id, content digest and claim:
+what it says, the same for a copy its issuer signs again under a new id or
+date.</p>
 </div>
 
 
