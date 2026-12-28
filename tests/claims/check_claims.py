@@ -31,11 +31,17 @@ a ``check(`` in a C++ test program).
 tests/claims/claims.json lists each claim with the tests that check it. This
 script fails when a claim has no entry, when an entry names a claim that is
 no longer in the documents (it was reworded: update the entry), or when an
-entry's test does not exist. ``--write`` refreshes the line numbers.
+entry's test does not exist.
+
+An entry holds no line number: the script finds each claim by its text and
+prints the line when it reports a problem. Entries are kept in order of their
+text (source first), so two changes that each add a claim almost always add it
+at different places and do not clash, even when they pick similar ids.
+``--write`` puts the entries in that order.
 
     python tests/claims/check_claims.py           # check
     python tests/claims/check_claims.py --list    # print every claim found
-    python tests/claims/check_claims.py --write   # refresh line numbers
+    python tests/claims/check_claims.py --write   # put the entries in order
 """
 
 from __future__ import annotations
@@ -392,47 +398,62 @@ def test_exists(ref: str, root: Path = ROOT) -> bool:
     return False
 
 
-def check(write: bool = False) -> List[str]:
+def _order(entry: Dict[str, object]) -> Tuple[str, str]:
+    """Where an entry sits in claims.json: by source, then by its text."""
+    return (str(entry["source"]), normalize(str(entry["text"])))
+
+
+def check(write: bool = False, index_path: Path = INDEX, root: Path = ROOT) -> List[str]:
     problems: List[str] = []
-    found = all_claims()
-    index = json.loads(INDEX.read_text(encoding="utf-8"))
+    found = all_claims(root)
+    index = json.loads(index_path.read_text(encoding="utf-8"))
     entries = index["claims"]
+    if write:
+        # Older entries stored a line number; it is found from the text now.
+        for e in entries:
+            e.pop("line", None)
+        entries.sort(key=_order)
     by_text = {(e["source"], normalize(e["text"])): e for e in entries}
     seen = set()
     for c in found:
         key = (c["source"], normalize(str(c["text"])))
         seen.add(key)
+        where = f"{c['source']}:{c['line']}"
         e = by_text.get(key)
         if e is None:
-            problems.append(
-                f"{c['source']}:{c['line']}: claim has no entry in claims.json: {c['text']}"
-            )
+            problems.append(f"{where}: claim has no entry in claims.json: {c['text']}")
             continue
-        if e.get("line") != c["line"]:
-            if write:
-                e["line"] = c["line"]
         if not e.get("tests"):
-            problems.append(f"{e['id']}: names no test")
+            problems.append(f"{e['id']} ({where}): names no test")
         for ref in e.get("tests", []):
-            if not test_exists(ref):
-                problems.append(f"{e['id']}: test not found: {ref}")
+            if not test_exists(ref, root):
+                problems.append(f"{e['id']} ({where}): test not found: {ref}")
     for key, e in by_text.items():
         if key not in seen:
             problems.append(
                 f"{e['id']}: the claim is no longer in {e['source']} (reworded?): {e['text']}"
             )
+    for e in entries:
+        if "line" in e:
+            problems.append(
+                f"{e['id']}: holds a line number; run check_claims.py --write to take it out"
+            )
     ids = [e["id"] for e in entries]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         problems.append(f"{dup}: id used twice")
+    if entries != sorted(entries, key=_order):
+        problems.append("claims.json is not in order of text; run check_claims.py --write")
     if write:
-        INDEX.write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        index_path.write_text(
+            json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
     return problems
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--list", action="store_true", help="print every claim found")
-    ap.add_argument("--write", action="store_true", help="refresh line numbers in claims.json")
+    ap.add_argument("--write", action="store_true", help="put the entries of claims.json in order")
     args = ap.parse_args(argv)
     if args.list:
         for c in all_claims():

@@ -322,6 +322,11 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Fixed
 
+- **`Signer` now reads a key file.** Before, `Signer(private_key=open("agent.key.json").read())` failed, because it only took a JWK. Now it takes the key file that `vouch init` or the MCP demo setup writes. You can leave `did` out, since the key file names it, and the key file's post-quantum key signs too.
+- `vouch run` no longer says that the process watching the agent ended early when some other process on the machine simply finished while it was looking.
+- **A rule written in Go can leave part of what it allows out**, with `policy.WithExcept("reports/private/**")`. Python already had this, and TypeScript code now type checks when you write `except`.
+- **The C++ build script works on a fresh copy.** It makes the `lib` folder itself.
+- **The Rust examples no longer leave a `vouch-audit.jsonl` file** in the project folder when you run them as tests.
 - **Go now says why `PinnedDID` cannot check a signed scope.** A scope is someone's say over your robot, so the check needs the signer's key. Its name alone is not enough. Every language refuses this. Go now adds what to pass: `BareKey(key)` or `KeyFor(did, key)`.
 - **`delegate` stops a grant with a `*` in it, in every language.** In a grant, `*` is an ordinary character, so a grant for `reports/**` would not cover `reports/q3`. Wildcards belong in policy rules. A grant already covers everything under its resource, so `delegate` now refuses and says what to grant instead: `reports`. `vouch delegate` says it in the same words.
 - **A grant with a `*` made some other way now says why it covers nothing below it.** Signing under such a grant still fails, and the refusal now explains that `*` is an ordinary character in a grant.
