@@ -2456,7 +2456,7 @@ The guard takes the amount from the call, and compares it with what was signed a
 
 A per-action limit does not stop a hundred small payments. For that, give the agent a budget: a signed credential with a daily, a monthly or a per-payee limit. In Python, \`BudgetVerifier\` counts each payment against it.
 
-The totals live in a store, not in your program. Give it \`FileLimitStore("/var/lib/myapp/limits.db")\`, and the totals are still there after a restart. Several programs on one computer can share the file.
+The totals live in a store, not in your program. Give it \`FileLimitStore("/var/lib/myapp/limits.json")\`, and the totals are still there after a restart. Several programs on one computer can share the file.
 
 ## Exact numbers
 

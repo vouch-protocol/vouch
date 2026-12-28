@@ -13,9 +13,8 @@ Two stores are provided:
   default, and one is shared by everything in the process. The records end
   with the process.
 - :class:`FileLimitStore` keeps them in one file. They survive a restart, and
-  several processes on one computer can share the file. On Windows it is the
-  file the other Vouch Protocol SDKs use, so programs in other languages on
-  that computer can share it too.
+  several processes on one computer can share the file, in any language: it
+  is the file the other Vouch Protocol SDKs keep too.
 
 Example::
 
@@ -23,9 +22,9 @@ Example::
     from vouch.profiles.budgets import BudgetVerifier
 
     budget = BudgetVerifier(credential, public_key=key, agent_did=agent.did,
-                            store=FileLimitStore("/var/lib/myapp/limits.db"))
+                            store=FileLimitStore("/var/lib/myapp/limits.json"))
 
-Give the file's full path. A short name such as ``limits.db`` is looked up in
+Give the file's full path. A short name such as ``limits.json`` is looked up in
 the folder the program was started from, so a start from another folder would
 begin a new file.
 
@@ -43,15 +42,13 @@ import inspect
 import json
 import logging
 import os
-import pathlib
 import random
 import shlex
-import stat
 import threading
 import time
 import weakref
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, Iterator, Optional, Set, Tuple, TypeVar
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, TypeVar
 
 from vouch import _forksafe
 from vouch.crypto import jcs
@@ -277,107 +274,9 @@ class MemoryLimitStore(LimitStore):
 _making_file = threading.Lock()
 
 
-def _check_folder(folder: str) -> None:
-    """Raise LimitStoreError unless ``folder`` belongs to this user (or to
-    root) and no other user can add a file to it."""
-    _check_owned(folder, os.stat(folder), folder=True)  # an OSError is for the caller
-
-
-def _check_owned(path: str, found: Any, *, folder: bool) -> None:
-    """Raise LimitStoreError, with the command that puts it right, unless
-    ``path`` belongs to this user (a folder may belong to root too) and no
-    other user can change it. ``found`` is its ``os.stat``."""
-    me = os.geteuid()
-    shown = shlex.quote(path)
-    what = f"the folder {path} of the limit file" if folder else f"the limit file {path}"
-    elsewhere = "Run: mkdir -m 700 ~/limits, and keep the limit file in that folder"
-    if found.st_uid != me and not (folder and found.st_uid == 0):
-        if folder:
-            raise LimitStoreError(f"{what} belongs to another user. {elsewhere}")
-        raise LimitStoreError(f"{what} belongs to another user. Run: sudo chown {me} {shown}")
-    if found.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        if not folder:
-            raise LimitStoreError(f"other users can change {what}. Run: chmod 600 {shown}")
-        # Only a folder of this user's own, that is not meant to be shared,
-        # gets the chmod advice. A shared folder such as /tmp stays as it is.
-        if found.st_uid == me and not found.st_mode & stat.S_ISVTX:
-            raise LimitStoreError(
-                f"other users can add files to {what}. Run: chmod go-w {shown}, and "
-                "remove any file in it that you did not make, or keep the limit file "
-                "in a folder of your own"
-            )
-        raise LimitStoreError(f"other users can add files to {what}. {elsewhere}")
-
-
-def _check_above(folder: str) -> None:
-    """Raise LimitStoreError unless every folder above ``folder`` belongs to
-    this user or to root, and no other user can rename what is in it. A shared
-    folder with the sticky bit, such as /tmp, passes: there only the owner of
-    a folder in it may rename that folder."""
-    me = os.geteuid()
-    elsewhere = "Run: mkdir -m 700 ~/limits, and keep the limit file in that folder"
-    at = folder
-    while True:
-        above = os.path.dirname(at)
-        if above == at:
-            return
-        at = above
-        found = os.stat(at)  # an OSError is for the caller
-        what = f"the folder {at} above the limit file"
-        if found.st_uid not in (me, 0):
-            raise LimitStoreError(f"{what} belongs to another user. {elsewhere}")
-        if found.st_mode & (stat.S_IWGRP | stat.S_IWOTH) and not found.st_mode & stat.S_ISVTX:
-            if found.st_uid == me:
-                raise LimitStoreError(
-                    f"other users can rename folders in {what}. Run: chmod go-w "
-                    f"{shlex.quote(at)}, or keep the limit file in a folder of your own"
-                )
-            raise LimitStoreError(f"other users can rename folders in {what}. {elsewhere}")
-
-
-_SQLITE_FILES = ("-journal", "-wal", "-shm")
-"""The files SQLite keeps next to a database, and reads as part of it."""
-
-
-def _check_sqlite_files(real: str) -> None:
-    """Raise LimitStoreError when a file SQLite keeps next to ``real`` (such
-    as ``limits.db-journal``) is there and was not made by this user alone:
-    SQLite would read it as part of the limits."""
-    me = os.geteuid()
-    for ending in _SQLITE_FILES:
-        path = real + ending
-        try:
-            found = os.lstat(path)
-        except FileNotFoundError:
-            continue
-        except OSError as e:
-            raise LimitStoreError(
-                f"cannot check the file {path} next to the limit file: "
-                f"{e.strerror or type(e).__name__}"
-            ) from None
-        if found.st_nlink == 0:
-            # SQLite removed it while it was being looked at, as it does after
-            # each write. A file with no name left can never be opened again,
-            # so it counts as missing. A journal that is there may also be a
-            # new one from the next write: only a link (a symlink or a second
-            # name) or a file that is not this user's alone is refused.
-            continue
-        if (
-            not stat.S_ISREG(found.st_mode)
-            or found.st_uid != me
-            or found.st_nlink > 1
-            or found.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-        ):
-            raise LimitStoreError(
-                f"the file {path} next to the limit file was not made by this program "
-                f"alone, and SQLite would read it as part of the limits. Remove it: "
-                f"rm {shlex.quote(path)}"
-            )
-
-
-def _make_folders(folder: str) -> None:
+def _make_folders(folder: str) -> List[str]:
     """Make ``folder`` and each folder above it that is not there yet, each
-    one for this user alone."""
+    one for this user alone. Returns the folders it made, the deepest last."""
     missing = []
     at = folder
     while not os.path.exists(at):
@@ -386,22 +285,27 @@ def _make_folders(folder: str) -> None:
         if above == at:
             break
         at = above
+    made = []
     for part in reversed(missing):
         with contextlib.suppress(FileExistsError):
             os.mkdir(part, 0o700)
+            made.append(part)
+    return made
 
 
 def _permission_advice(path: str) -> str:
     """What to run when this user may not make or open the limit file."""
+    if os.name == "nt":
+        return (
+            ". Keep the limit file in a folder of your own. In Command Prompt run: mkdir "
+            '"%LOCALAPPDATA%\\limits", and keep the limit file in that folder'
+        )
     folder = shlex.quote(os.path.dirname(path))
     return (
         ". Keep the limit file in a folder of your own. Run: mkdir -m 700 ~/limits, and "
-        "use ~/limits/limits.db. Or let this user have the folder. Run: "
+        "use ~/limits/limits.json. Or let this user have the folder. Run: "
         f"sudo install -d -m 700 -o {os.geteuid()} {folder}"
     )
-
-
-_MAX_LINKS = 40
 
 
 def _make_empty_file(path: str) -> bool:
@@ -538,169 +442,60 @@ def _make_owner_only_on_windows(path: str, data: bytes) -> None:
 
 
 _CHECK_KEY = "vouch:check"
-"""The key read when a store in the core's file is made: reading it runs the
-core's checks. Nothing is ever written under it."""
+"""The key read as a store is made: reading it runs the core's checks.
+Nothing is ever written under it."""
 
+_BUSY = "locked. Nothing was changed"
+"""What the core says when another program kept the file's folder locked for
+the whole wait."""
 
-def _first(done: Any) -> Tuple[int, Any]:
-    """How many rows a statement changed, and the first row it gave."""
-    return done.rowcount, done.fetchone()
-
-
-def _busy(error: Exception) -> bool:
-    """True when SQLite says another connection holds the file
-    (``SQLITE_BUSY``)."""
-    code = getattr(error, "sqlite_errorcode", None)  # Python 3.11 and later
-    if code is not None:
-        return code & 0xFF == 5
-    return str(error).startswith("database is locked")
-
-
-def _check_links(path: str) -> None:
-    """Raise LimitStoreError unless every link on the way to ``path`` sits in
-    a folder that passes :func:`_check_folder`, with folders above it that
-    pass :func:`_check_above`, so nobody else can point it at another file or
-    put another folder with another link in its place. A link that points to another link is followed, one link at
-    a time, and each one is checked. Parts of the path that are not there yet
-    are left for later."""
-    at = os.sep  # the folder reached so far: it holds no link
-    left = list(pathlib.PurePath(path).parts[1:])
-    links = 0
-    while left:
-        part = left.pop(0)
-        if part in ("", "."):
-            continue
-        if part == "..":
-            at = os.path.dirname(at)
-            continue
-        step = os.path.join(at, part)
-        if not os.path.islink(step):
-            at = step
-            continue
-        links += 1
-        if links > _MAX_LINKS:
-            raise LimitStoreError(f"too many links on the way to the limit file {path}")
-        _check_folder(at)  # an OSError is for the caller
-        _check_above(at)
-        target = pathlib.PurePath(os.readlink(step))
-        if target.is_absolute():
-            at = os.sep
-            left = list(target.parts[1:]) + left
-        else:
-            left = list(target.parts) + left
-
-
-class _Turns:
-    """The threads of this process take turns on one limit file, in the
-    order they came. One that waits past its time gives up its place."""
-
-    def __init__(self) -> None:
-        self._cond = threading.Condition()
-        self._next = 0  # the number the next thread to come gets
-        self._now = 0  # the number whose turn it is
-        self._left: Set[int] = set()  # numbers whose threads gave up
-
-    @contextlib.contextmanager
-    def turn(self, until: float, too_late: Callable[[], Exception]) -> Iterator[None]:
-        """Wait for this thread's turn until the time ``until`` (on
-        ``time.monotonic``), and raise ``too_late()`` when it does not come."""
-        with self._cond:
-            mine = self._next
-            self._next += 1
-        try:
-            with self._cond:
-                while self._now != mine:
-                    left = until - time.monotonic()
-                    if left <= 0:
-                        raise too_late()
-                    self._cond.wait(min(left, 60.0))
-            yield
-        finally:  # done, timed out or stopped: the next thread goes on
-            with self._cond:
-                if self._now == mine:
-                    self._pass_on()
-                elif self._now < mine:
-                    self._left.add(mine)
-
-    def _pass_on(self) -> None:
-        """Give the turn to the next thread still waiting. The caller holds
-        ``self._cond``."""
-        self._now += 1
-        while self._now in self._left:
-            self._left.discard(self._now)
-            self._now += 1
-        self._cond.notify_all()
-
-
-_turns_lock = threading.Lock()
-_all_turns: Dict[Tuple[int, int], _Turns] = {}
-
-
-def _turns(identity: Tuple[int, int]) -> _Turns:
-    """The turns of this process on the file ``identity`` (its device and
-    inode)."""
-    with _turns_lock:
-        found = _all_turns.get(identity)
-        if found is None:
-            found = _all_turns[identity] = _Turns()
-        return found
+_MAX_WAIT_SECONDS = 86_400.0
+"""The longest wait the core takes: a day."""
 
 
 class FileLimitStore(LimitStore):
     """Keeps the records in one file, so they survive a restart.
 
-    Several processes on one computer can share the file. Each write is on the
-    disk before ``swap`` says True, and a program or a computer that stops in
-    the middle of a write leaves the record as it was. The file is an SQLite
-    database. Keep it on a local disk, because a network drive may not lock
-    files. It never deletes a record.
+    Several processes on one computer can share the file, in every language:
+    it is the file the Go, Rust, C++, .NET, Java, Swift and TypeScript SDKs
+    keep too, so a Python program and, say, a Go program on one computer count
+    against the same limits. The Rust core reads and writes it, with the lock
+    every language takes. Each write is on the disk before ``swap`` says True,
+    and a program or a computer that stops in the middle of a write leaves the
+    record as it was. Keep the file on a local disk. It never deletes a record.
 
-    Give the file's full path. A short name such as ``limits.db`` is looked up
-    in the folder the program was started from. A file that is not there is
+    Give the file's full path. A short name such as ``limits.json`` is looked
+    up in the folder the program was started from. A file that is not there is
     made, for its owner alone, and the store logs one warning with the full
-    path, because every limit in a new file starts at zero.
+    path, because every limit in a new file starts at zero. Folders that are
+    not there are made, each for its owner alone.
 
-    On Linux and macOS the store also checks who may change the file. A file
-    that was there before has to belong to the user the program runs as, and no other
-    user may be able to change it. Its folder has to belong to that user (or
-    to root), and no other user may be able to add a file to it, because
-    SQLite keeps files of its own next to the database. A file SQLite would
-    read next to it (such as ``limits.db-journal``) has to be this user's
-    alone too. Each folder above it has to belong to that user or to root,
-    and no other user may be able to rename what is in it (a shared folder
-    with the sticky bit, such as /tmp, is fine). Folders that are not there
-    are made, each for its owner alone.
-    A link on the way to the file has to sit in such a folder too, and so does
-    each link it leads to. The store then keeps to the file it checked: before
-    and after each use it checks that the file and its folder are still the
-    ones it checked, and still private. When either was replaced, the store
-    stops with an error and never starts again from zero.
+    The store checks who may change the file, the core's way, on every read
+    and every write. The file has to belong to the user the program runs as,
+    and no other user may be able to change it. Its folder has to belong to
+    that user (or to root), and no other user may be able to add a file to
+    it. Each folder above it has to belong to that user or to root, and no
+    other user may be able to rename what is in it (a shared folder with the
+    sticky bit, such as /tmp, is fine). A link on the way to the file has to
+    sit in such a folder too, and so does each link it leads to. On Windows the
+    same is read from the owner and the access list of each, where this user,
+    the system and the Administrators are the ones trusted, and the error
+    names the ``icacls`` command that fixes it. The store keeps to the file it
+    used: a file that went away, or a folder put in its folder's place, is
+    refused and never a new start at zero. So is a file that is not one of
+    ours, an empty one too.
 
-    On Windows the store keeps the records in the file every other Vouch
-    Protocol SDK uses there (Go, Rust, C++, .NET, Java and TypeScript), so a
-    Python program and, say, a Go program on one computer count against the
-    same limits. That file is JSON text, not SQLite, and the Rust core reads
-    and writes it, with the lock every language takes. Python also checks it
-    the core's way: the owner and the access list of the file, of its folder
-    and of each folder above it. Only this user, the system and the
-    Administrators may change them. A new file is made for this user alone, and
-    a file or folder others may change is refused with the ``icacls`` command
-    that fixes it. A file that is not one of ours, an empty one too, is
-    refused, never taken as a new start. The core waits up to ten seconds for
-    the lock, whatever ``wait_seconds`` says. On Linux and macOS each language
-    keeps its own file, so give Python a different file there.
-
-    On other systems that are neither POSIX nor Windows, the store cannot
-    check who owns the file and its folders, so it does not open: use
-    :class:`MemoryLimitStore` or a store of your own there. When this user may
-    not make or open the file, the error says what to run.
+    On other systems the store cannot check who owns the file and its
+    folders, so it does not open: use :class:`MemoryLimitStore` or a store of
+    your own there.
 
     Args:
       path: the file. It is made, with its folder, when it is not there.
-      wait_seconds: how long to wait for another process to finish with the
-        file. A read or a write still waiting then raises
+      wait_seconds: how long a write waits for another process to finish with
+        the file. A write still waiting then raises
         :class:`LimitStoreBusyError` (``limit_store_busy``) and changes
-        nothing.
+        nothing. A read never waits: a write puts the new file in place in one
+        step.
       create: pass False once the file exists, so that a file that went away
         is an error and never a new start at zero.
 
@@ -708,7 +503,7 @@ class FileLimitStore(LimitStore):
       LimitStoreError: the file cannot be used, or this system is neither
         POSIX nor Windows. The message says why.
       ValueError: ``create`` is not True or False, or ``wait_seconds`` is
-        not a number of seconds, zero or more.
+        not a number of seconds, from zero to a day.
     """
 
     def __init__(self, path: Any, *, wait_seconds: float = 10.0, create: bool = True) -> None:
@@ -716,119 +511,70 @@ class FileLimitStore(LimitStore):
             raise ValueError("create must be True or False")
         self.path = os.path.abspath(os.fsdecode(path))
         self._wait = float(wait_seconds)
-        if not 0 <= self._wait < float("inf"):
-            raise ValueError("wait_seconds must be a number of seconds, zero or more")
-        #: On Windows: the records are in the core's file (see above).
-        self._in_core = _windows()
-        if self._in_core:
-            self._open_in_core(create)
-            return
-        if not _posix():
+        if not 0 <= self._wait <= _MAX_WAIT_SECONDS:
+            raise ValueError("wait_seconds must be a number of seconds, from zero to a day")
+        if not (_posix() or _windows()):
             raise LimitStoreError(
                 f"cannot use the limit file {self.path}: on this system the store cannot "
-                "check who else may change the file or add files next to it. Use "
-                "MemoryLimitStore, or a store of your own"
+                "check who else may change the file. Use MemoryLimitStore, or a store of "
+                "your own"
             )
         with _making_file:
+            self._open(create)
+
+    def _open(self, create: bool) -> None:
+        """Check the file the core's way as the store is made, so a file or a
+        folder others may change is refused now and not at the first payment.
+        Make it, and its folders, when it is not there."""
+        made: List[str] = []
+        try:
             try:
                 if create:
-                    # The links already there are checked before any folder is
-                    # made through them.
-                    _check_links(self.path)
-                    _make_folders(os.path.dirname(self.path))
-                # SQLite reads the files it keeps next to the database (such as
-                # "limits.db-journal") as part of it, so the folder has to be
-                # private too. A link is judged by the folder of its target
-                # too, and by the folder it sits in.
-                _check_links(self.path)
-                _check_folder(os.path.dirname(self.path))
-                if create:
-                    with contextlib.suppress(FileExistsError):
-                        # Only a new file is opened here. To close one that is in
-                        # use would let go of the locks this process has on it.
-                        os.close(os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
-                # From here on the store opens the file itself, never the links
-                # on the way to it.
-                self._real = os.path.realpath(self.path)
-                found = os.stat(self._real)
-                _check_folder(os.path.dirname(self._real))
-                # Nobody else may rename a folder on the way, so nobody can put
-                # a folder of their own in its place and take it away again.
-                _check_above(os.path.dirname(self._real))
-                folder = os.stat(os.path.dirname(self._real))
+                    made = _make_folders(os.path.dirname(self.path))
+                there = os.path.lexists(self.path)
             except OSError as e:
-                if isinstance(e, FileNotFoundError) and not create:
-                    raise LimitStoreError(
-                        f"the limit file {self.path} is not there. To start a new one, with "
-                        "every limit at zero, leave out create=False"
-                    ) from None
-                advice = _permission_advice(self.path) if isinstance(e, PermissionError) else ""
+                raise self._cannot(e) from None
+            if not there and not create:
                 raise LimitStoreError(
-                    f"cannot use the limit file {self.path}: "
-                    f"{e.strerror or type(e).__name__}{advice}"
-                ) from None
-        if not stat.S_ISREG(found.st_mode):
-            raise LimitStoreError(f"cannot use the limit file {self.path}: it is not a file")
-        _check_owned(self.path, found, folder=False)
-        #: The file itself: two stores with the same one share every record.
-        self._identity: Tuple[int, int] = (found.st_dev, found.st_ino)
-        self._folder_identity: Tuple[int, int] = (folder.st_dev, folder.st_ino)
-        _, table = self._run("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'limits'")
-        if table is None:
-            if not create:
-                raise LimitStoreError(
-                    f"the limit file {self.path} holds no limits. To start it, with every "
-                    "limit at zero, leave out create=False"
+                    f"the limit file {self.path} is not there. To start a new one, with "
+                    "every limit at zero, leave out create=False"
                 )
-            self._run(
-                "CREATE TABLE IF NOT EXISTS limits "
-                "(key TEXT PRIMARY KEY, record TEXT NOT NULL, keep_until REAL)",
-                write=True,
-            )
+            if there and not os.path.isfile(self.path):
+                raise LimitStoreError(f"cannot use the limit file {self.path}: it is not a file")
+            # Reading checks every folder on the way, and the file when it is
+            # there, so nothing is made in a folder that fails.
+            self._in_file("limits.fileRead", key=_CHECK_KEY)
+        except LimitStoreError:
+            # The folders made for a file that cannot be used go again.
+            for folder in reversed(made):
+                with contextlib.suppress(OSError):
+                    os.rmdir(folder)
+            raise
+        if there:
+            return
+        try:
+            new = _make_empty_file(self.path)
+        except OSError as e:
+            raise self._cannot(e) from None
+        # The new file is checked the core's way too.
+        self._in_file("limits.fileRead", key=_CHECK_KEY)
+        if new:
             logger.warning(
                 "started a new limit file at %s. Every limit in it starts at zero", self.path
             )
 
-    def _open_in_core(self, create: bool) -> None:
-        """Check the file the core's way, as the store is made, so a file or a
-        folder others may change is refused now and not at the first payment."""
-        try:
-            if create:
-                os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            there = os.path.lexists(self.path)
-        except OSError as e:
-            raise LimitStoreError(
-                f"cannot use the limit file {self.path}: {e.strerror or type(e).__name__}"
-            ) from None
-        if not there and not create:
-            raise LimitStoreError(
-                f"the limit file {self.path} is not there. To start a new one, with "
-                "every limit at zero, leave out create=False"
-            )
-        if there and not os.path.isfile(self.path):
-            raise LimitStoreError(f"cannot use the limit file {self.path}: it is not a file")
-        # Reading checks every folder on the way, and the file when it is there,
-        # so nothing is made in a folder that fails.
-        self._in_file("limits.fileRead", key=_CHECK_KEY)
-        if there:
-            return
-        try:
-            made = _make_empty_file(self.path)
-        except OSError as e:
-            raise LimitStoreError(
-                f"cannot make the limit file {self.path}: {e.strerror or type(e).__name__}"
-            ) from None
-        # The new file is checked the core's way too.
-        self._in_file("limits.fileRead", key=_CHECK_KEY)
-        if made:
-            logger.warning(
-                "started a new limit file at %s. Every limit in it starts at zero", self.path
-            )
+    def _cannot(self, e: OSError) -> LimitStoreError:
+        advice = _permission_advice(self.path) if isinstance(e, PermissionError) else ""
+        return LimitStoreError(
+            f"cannot use the limit file {self.path}: {e.strerror or type(e).__name__}{advice}"
+        )
 
     def _in_file(self, rule: str, **members: Any) -> Dict[str, Any]:
         """One call of the core's file store on this file.
 
         Raises:
+          LimitStoreBusyError: another process kept the file's folder locked
+            for all of ``wait_seconds``. Nothing was written.
           LimitStoreError: the core could not use the file. The message says
             why, and what to run when others may change it.
         """
@@ -839,164 +585,16 @@ class FileLimitStore(LimitStore):
                 "limits_rules", {"fn": rule, "path": self.path, **members}
             )
         except _corecall.CoreError as e:
-            raise LimitStoreError(
-                f"cannot use the limit file {self.path}: {_corecall.message(e)}"
-            ) from None
+            said = _corecall.message(e)
+            if _BUSY in said:
+                raise LimitStoreBusyError(
+                    f"another process kept the limit file {self.path} locked for "
+                    f"{self._wait:g} seconds, so nothing was changed; try again"
+                ) from None
+            raise LimitStoreError(f"cannot use the limit file {self.path}: {said}") from None
         if not isinstance(answer, dict):
             raise LimitStoreError(f"the limit file {self.path} gave no answer")
         return answer
-
-    def _run(
-        self, statement: str, values: Tuple[Any, ...] = (), *, write: bool = False
-    ) -> Tuple[int, Any]:
-        """Run one statement on a connection of its own. Returns how many rows
-        it changed and the first row it gave.
-
-        A ``write`` is one transaction that takes the write lock first, and
-        is on the disk before this returns. While another connection holds
-        the file, this one waits its turn for up to ``wait_seconds``.
-
-        Raises:
-          LimitStoreBusyError: the file stayed locked for all of
-            ``wait_seconds``. Nothing was written.
-          LimitStoreError: the file did not answer.
-        """
-        try:
-            import sqlite3
-        except ImportError:  # a Python built without it
-            raise LimitStoreError(
-                "this Python has no sqlite3 module, which keeps the file"
-            ) from None
-        # "rw": a file that went away is an error, never an empty store.
-        where = pathlib.Path(self._real).as_uri() + "?mode=rw"
-        until = time.monotonic() + self._wait
-
-        try:
-            # Threads of this process use the file one at a time, in the
-            # order they came, so only one of them at a time waits for other
-            # processes.
-            with _turns(self._identity).turn(until, self._busy_error):
-                # Checked once this thread's turn has come, just before the
-                # file is opened.
-                self._still_the_same()
-                # timeout=0: SQLite does not wait on its own. Its wait checks
-                # less and less often, so a writer that has waited long loses
-                # each turn to the ones that came after it. This store waits
-                # instead, and checks just as often however long it waited.
-                with contextlib.closing(
-                    sqlite3.connect(where, uri=True, timeout=0, isolation_level=None)
-                ) as db:
-                    # A write is on the disk before the statement returns.
-                    self._when_free(
-                        until,
-                        lambda: (
-                            db.execute("PRAGMA synchronous = EXTRA"),
-                            db.execute("PRAGMA fullfsync = ON"),
-                        ),
-                    )
-                    if not write:
-                        changed, row = self._when_free(
-                            until, lambda: _first(db.execute(statement, values))
-                        )
-                    else:
-                        changed, row = self._write(db, until, statement, values)
-        except (sqlite3.Error, sqlite3.Warning) as e:
-            raise LimitStoreError(f"the limit file {self.path} did not answer: {e}") from e
-        # A file or folder put in place of these and left there is caught
-        # here, and the answer does not count. No other user can put one in
-        # and take it away again, because no folder on the way lets them
-        # rename what is in it.
-        self._still_the_same()
-        return changed, row
-
-    def _write(self, db: Any, until: float, statement: str, values: Tuple[Any, ...]) -> Any:
-        """Run ``statement`` in a transaction of its own on ``db``, waiting
-        for the file until the time ``until``. Returns how many rows it
-        changed and the first row it gave."""
-        import sqlite3
-
-        while True:
-            # The write lock comes first, before anything is read.
-            self._when_free(until, lambda: db.execute("BEGIN IMMEDIATE"))
-            try:
-                answer = _first(db.execute(statement, values))
-            except sqlite3.OperationalError as e:
-                if db.in_transaction:  # SQLite may have rolled it back already
-                    db.execute("ROLLBACK")
-                if not _busy(e):
-                    raise
-                self._pause(until)
-                continue
-            # A reader still in the file keeps the write from the disk. The
-            # transaction stays open, so the same write is tried again until
-            # the reader goes. When the wait ends first, closing the
-            # connection drops the write whole.
-            self._when_free(until, lambda: db.execute("COMMIT"))
-            return answer
-
-    def _busy_error(self) -> LimitStoreBusyError:
-        return LimitStoreBusyError(
-            f"another connection kept the limit file {self.path} locked for "
-            f"{self._wait:g} seconds, so nothing was changed; try again"
-        )
-
-    def _when_free(self, until: float, attempt: Callable[[], _T]) -> _T:
-        """What ``attempt`` gives, tried again while another connection holds
-        the file, until the time ``until`` (on ``time.monotonic``).
-
-        Raises:
-          LimitStoreBusyError: the file was still held at ``until``.
-        """
-        import sqlite3
-
-        while True:
-            try:
-                return attempt()
-            except sqlite3.OperationalError as e:
-                if not _busy(e):
-                    raise
-            self._pause(until)
-
-    def _pause(self, until: float) -> None:
-        """Wait a few milliseconds before the next try, or raise
-        LimitStoreBusyError when the time ``until`` has come."""
-        left = until - time.monotonic()
-        if left <= 0:
-            raise self._busy_error()
-        # A millisecond or two, at random, so the processes that wait do not
-        # all try at the same moment.
-        time.sleep(min(left, random.uniform(0.0005, 0.002)))
-
-    def _still_the_same(self) -> None:
-        """Raise LimitStoreError unless the file and its folder are the ones
-        this store checked when it was made, and still private, and SQLite
-        finds no file next to it that someone else made."""
-        folder_path = os.path.dirname(self._real)
-        try:
-            found = os.stat(self._real)
-            folder = os.stat(folder_path)
-        except OSError as e:
-            raise LimitStoreError(
-                f"cannot use the limit file {self.path}: {e.strerror or type(e).__name__}"
-            ) from None
-        if (found.st_dev, found.st_ino) != self._identity or (
-            folder.st_dev,
-            folder.st_ino,
-        ) != self._folder_identity:
-            raise LimitStoreError(
-                f"the limit file {self.path} is not the one this store checked: it or its "
-                "folder was replaced. Each payment is refused until the same file is back "
-                "in place, or the program is started again with the right file"
-            )
-        _check_owned(self._real, found, folder=False)
-        _check_owned(folder_path, folder, folder=True)
-        try:
-            _check_above(folder_path)
-        except OSError as e:
-            raise LimitStoreError(
-                f"cannot use the limit file {self.path}: {e.strerror or type(e).__name__}"
-            ) from None
-        _check_sqlite_files(self._real)
 
     def read(self, key: str) -> Optional[str]:
         """The text stored under ``key``, or None.
@@ -1004,49 +602,27 @@ class FileLimitStore(LimitStore):
         Raises:
           LimitStoreError: the file cannot be read.
         """
-        if self._in_core:
-            stored = self._in_file("limits.fileRead", key=key).get("stored")
-            if stored is not None and not isinstance(stored, str):
-                raise LimitRecordError(
-                    f"the limit file {self.path} holds something other than text"
-                )
-            return stored
-        _, row = self._run("SELECT record FROM limits WHERE key = ?", (key,))
-        if row is None:
-            return None
-        if not isinstance(row[0], str):
+        stored = self._in_file("limits.fileRead", key=key).get("stored")
+        if stored is not None and not isinstance(stored, str):
             raise LimitRecordError(f"the limit file {self.path} holds something other than text")
-        return row[0]
+        return stored
 
     def swap(self, key: str, old: Optional[str], new: str, keep_until: Optional[float]) -> bool:
-        """Write ``new`` if the stored text is still ``old``. One statement in
-        one transaction, so it is one step for every process that has the
-        file open.
+        """Write ``new`` if the stored text is still ``old``, in one step for
+        every process that shares the file. The file keeps every record for
+        good, so ``keep_until`` is not written.
 
         Raises:
           LimitStoreBusyError: another process kept the file locked for all
             of ``wait_seconds``. Nothing was written.
           LimitStoreError: the file cannot be written.
         """
-        if self._in_core:
-            # The core's file keeps every record for good, as the database does.
-            swapped = self._in_file("limits.fileSwap", key=key, old=old, new=new).get("swapped")
-            if not isinstance(swapped, bool):
-                raise LimitStoreError(f"the limit file {self.path} gave no answer")
-            return swapped
-        if old is None:
-            changed, _ = self._run(
-                "INSERT OR IGNORE INTO limits (key, record, keep_until) VALUES (?, ?, ?)",
-                (key, new, keep_until),
-                write=True,
-            )
-        else:
-            changed, _ = self._run(
-                "UPDATE limits SET record = ?, keep_until = ? WHERE key = ? AND record = ?",
-                (new, keep_until, key, old),
-                write=True,
-            )
-        return changed == 1
+        swapped = self._in_file(
+            "limits.fileSwap", key=key, old=old, new=new, waitSeconds=self._wait
+        ).get("swapped")
+        if not isinstance(swapped, bool):
+            raise LimitStoreError(f"the limit file {self.path} gave no answer")
+        return swapped
 
 
 # ---------------------------------------------------------------------------
@@ -1091,10 +667,8 @@ _locks: "weakref.WeakValueDictionary[str, Any]" = weakref.WeakValueDictionary()
 
 @_forksafe.on_fork
 def _after_fork() -> None:
-    global _default_lock, _locks_lock, _locks, _making_file, _turns_lock, _all_turns
+    global _default_lock, _locks_lock, _locks, _making_file
     _default_lock = threading.Lock()
-    _turns_lock = threading.Lock()
-    _all_turns = {}
     _locks_lock = threading.Lock()
     _locks = weakref.WeakValueDictionary()
     _making_file = threading.Lock()

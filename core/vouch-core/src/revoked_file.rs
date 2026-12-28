@@ -490,8 +490,16 @@ impl Drop for Locked {
 /// it ([`LOCK_NAME`]), which Python and Node take too. Waits at most
 /// [`LOCK_SECONDS`].
 pub(crate) fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
+    one_at_a_time_within(file, Duration::from_secs(LOCK_SECONDS))
+}
+
+/// [`one_at_a_time`], waiting at most `wait` for another program to let go.
+pub(crate) fn one_at_a_time_within(
+    file: &Path,
+    wait: Duration,
+) -> core::result::Result<Locked, String> {
     let folder = folder_of(file);
-    let until = Instant::now() + Duration::from_secs(LOCK_SECONDS);
+    let until = Instant::now() + wait;
     let busy = || {
         format!(
             "another program keeps the folder {} locked. Nothing was changed. Try again \

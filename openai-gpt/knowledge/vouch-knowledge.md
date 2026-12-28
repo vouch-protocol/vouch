@@ -8123,7 +8123,7 @@ What to know:
   memory serves the whole process, and it ends with the process. It is for one
   process. To keep the totals over a restart, or to share them between
   processes on one computer, pass
-  `store=FileLimitStore("/var/lib/myapp/limits.db")` (new in 4.5.0; not in 4.4.1) (from
+  `store=FileLimitStore("/var/lib/myapp/limits.json")` (new in 4.5.0; not in 4.4.1) (from
   `vouch.limit_store`). For several computers, write your own store. It has
   two methods, `read` and `swap`. A payment is allowed only once it is
   counted. When the store can't answer, the payment is refused
@@ -8132,22 +8132,25 @@ What to know:
   folder it starts in. A new file is logged once, with its path, because every
   total in it starts at zero. Add `create=False` once the file exists, and a
   file that is not there is an error.
-- **The file is yours alone.** On Linux and macOS, a file that was there
-  before is used only when it belongs to the user the program runs as and no
-  other user can change it. Its folder has to be yours too, and no other user
-  may add a file to it. No other user may rename anything in the folders
-  above it either (a shared folder such as /tmp is fine), and a file SQLite
-  keeps next to it, such as `limits.db-journal`, has to be yours alone.
-  Otherwise the store stops and shows the command that puts it right. It does
-  the same when you may not write the folder. Folders the store makes are
-  yours alone. On Windows the store keeps its totals in the file the other
-  languages use there, so they all count against the same limits. Windows
-  itself says who may change the file and its folders, and a file or folder
-  other users may change is refused, with the `icacls` command that fixes it.
-  The store keeps to the file it checked. If the file or its
-  folder is replaced while the program runs, each payment is refused
-  (`limit_store_unavailable`) until the same file is back in place, or the
-  program is started again with the right file.
+- **The file is yours alone.** A file that was there before is used only
+  when it belongs to the user the program runs as and no other user can
+  change it. Its folder has to be yours too, and no other user may add a file
+  to it. No other user may rename anything in the folders above it either (a
+  shared folder such as /tmp is fine). Otherwise the store stops and shows
+  the command that puts it right. It does the same when you may not write the
+  folder. Folders the store makes are yours alone. On Windows, Windows itself
+  says who may change the file and its folders, and the command is an
+  `icacls` one. An empty file, or one that is not a limit file, is refused,
+  never taken as a new start. The store keeps to the file it checked. If the
+  file goes away or its folder is replaced while the program runs, each
+  payment is refused (`limit_store_unavailable`) until the same file is back
+  in place, or the program is started again with the right file.
+- **One file for every language.** Python keeps its totals in the same file
+  as Go, Rust, C++, .NET, Java, Swift and TypeScript, so programs in different
+  languages on one computer count against the same limits.
+- **When another program is writing.** A write waits for it up to
+  `wait_seconds` (10 by default), then is refused with `limit_store_busy`
+  and changes nothing. A read never waits.
 - **Budgets from principals you do not know.** The store in memory holds up
   to 100,000 records and 256 MiB. When it is full, a payment is refused with
   `limit_record_full`. It makes room only by dropping the totals of budgets
@@ -16440,15 +16443,13 @@ What to know:
   The figures behind a limit are in `numbers`.
 - **Totals that survive a restart.** Give the verifier a `FileLimitStore` with
   the file's full path, in a folder only you can change (a file straight in
-  /tmp is refused). Programs on one computer, in any of these seven
-  languages, can share it. On Linux and macOS, Python keeps its own database
-  file, so give Python and the others different files there. For several
+  /tmp is refused). Programs on one computer, in any of these languages, can
+  share it: Go, Rust, C++, .NET, Java, Swift, Python and TypeScript all use
+  the same file, so they count against the same limits. For several
   computers, write a store over your own database: two methods, `read` and
   `swap`.
-- **On Windows.** Go, Rust, C++, .NET, Java, Python and TypeScript all use the
-  same file there, so programs in different languages on one Windows computer
-  count against the same limits. Each checks who owns the file and its folder
-  and who may change them, and a new file is made for your user only. If other
+- **On Windows.** Each language checks who owns the file and its folder and
+  who may change them, and a new file is made for your user only. If other
   users could change them, the store refuses and shows the command that fixes
   it. TypeScript asks Windows PowerShell who may change the file, so each read
   or write takes a moment longer there.

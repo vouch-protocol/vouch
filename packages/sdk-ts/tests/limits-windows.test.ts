@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { FileLimitStore } from '../src';
-import { allowed, fix, judge, lookAndMake, parseDescriptor, sidString } from '../src/limits/windows-acl';
+import { allowed, fix, judge, lookAndMake, parseDescriptor, powershell, sidString } from '../src/limits/windows-acl';
 
 const USER = 'S-1-5-21-1-2-3-1001';
 const EVERYONE = 'S-1-1-0';
@@ -66,6 +66,16 @@ function descriptor(owner: string, acl: Uint8Array | null, daclPresent = true): 
 }
 
 describe('who may change the limit file on Windows', () => {
+  it('runs PowerShell from the Windows folder, never from PATH', () => {
+    const end = '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+    expect(powershell({ SystemRoot: 'D:\\WINDOWS' })).toBe(`D:\\WINDOWS${end}`);
+    expect(powershell({ SystemRoot: 'D:\\WINDOWS\\' })).toBe(`D:\\WINDOWS${end}`);
+    for (const odd of [undefined, '', 'WINDOWS', '\\\\server\\share', 'C:\\a;b', 'C:\\%x%']) {
+      expect(powershell({ SystemRoot: odd, PATH: 'C:\\evil' })).toBe(`C:\\Windows${end}`);
+    }
+    expect(powershell({ windir: 'E:\\other' })).toBe(`C:\\Windows${end}`);
+  });
+
   it('lets only the user, the system and the Administrators change it', () => {
     const ours: Ace[] = [
       [0, 0, FULL, USER],

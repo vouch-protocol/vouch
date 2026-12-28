@@ -222,8 +222,14 @@ function literal(text: string): string {
   return `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(text, 'utf8').toString('base64')}'))`;
 }
 
-function powershell(): string {
-  const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+/**
+ * Windows PowerShell by its full path, from the Windows folder, never looked up
+ * on PATH: a program of the same name earlier on PATH is never run. A
+ * SystemRoot that is not a plain folder on a drive counts as missing.
+ */
+export function powershell(env: NodeJS.ProcessEnv = process.env): string {
+  const given = env.SystemRoot ?? '';
+  const root = /^[A-Za-z]:\\[^"*?<>|;%]*$/.test(given) ? given.replace(/\\+$/, '') : 'C:\\Windows';
   return `${root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
 }
 
@@ -232,6 +238,13 @@ function powershell(): string {
  * file `make` (when given) with an access list that names this user alone. The
  * list is set as the file is made, so there is no moment when someone else
  * could open it. One run of PowerShell does it all.
+ *
+ * Why PowerShell: Node has no call that reads a file's owner or access list
+ * (`fs.stat` gives 0 for the owner on Windows), and a native add-on would be a
+ * new dependency. `icacls` prints the list in the system's own language and
+ * leaves out the owner. PowerShell ships with Windows and hands back the
+ * security descriptor as bytes, which the checks above read the core's way.
+ * It is started with -NoProfile and -NonInteractive, so no profile script runs.
  */
 export function lookAndMake(paths: string[], make?: string): Looked {
   const lines = [

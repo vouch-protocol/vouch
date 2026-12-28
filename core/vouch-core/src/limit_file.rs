@@ -4,17 +4,17 @@
 //! The file is a JSON object of `key: record text`. A change takes the lock on
 //! the file's folder that every language takes (see [`crate::revoked_file`]),
 //! and the new file takes the old one's place in one step. A file that is not
-//! there is made on the first write, for its owner alone. On Linux and macOS
-//! Python keeps its own `FileLimitStore` in a database file, so give Python
-//! and the other SDKs different files there. On Windows Python's
-//! `FileLimitStore` uses this file, through this module, and TypeScript reads
-//! and writes it the same way.
+//! there is made on the first write, for its owner alone. Every SDK keeps its
+//! `FileLimitStore` in this file: Python through this module, like Go, .NET,
+//! Java, C++ and Swift, and TypeScript reads and writes it the same way. A
+//! change waits for the lock up to `waitSeconds` (ten when left out). A read
+//! takes no lock: a change puts the whole new file in place at once.
 //!
 //! A file that cannot be read or written is an error, which a limit answers
 //! with a refusal. It is never "nothing spent".
 //!
-//! Who may change the file is checked as Python's `FileLimitStore` checks it:
-//! every link on the way, the file's folder and each folder above it, and the
+//! Who may change the file is checked on every read and change: every link on
+//! the way, the file's folder and each folder above it, and the
 //! file itself once it is open. A program that has used a file keeps to it: a
 //! file that went away, or a folder put in its folder's place, is refused.
 //! On Windows the same is read from the owner and the access list of each
@@ -29,11 +29,18 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
-use crate::revoked_file::one_at_a_time;
+use crate::revoked_file::one_at_a_time_within;
 use crate::rule_request::object;
 
 /// The largest file read or written, in bytes.
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
+
+/// How long a change waits for another program to let go of the file's
+/// folder, when the request does not say.
+const WAIT_SECONDS: f64 = 10.0;
+
+/// The longest wait a request may ask for: a day.
+const MAX_WAIT_SECONDS: f64 = 86_400.0;
 
 fn error(message: impl Into<String>) -> CoreError {
     CoreError::Json(message.into())
@@ -235,6 +242,25 @@ mod system {
 
     const ELSEWHERE: &str = "Run: mkdir -m 700 ~/limits, and keep the limit file in that folder";
 
+    fn me() -> u32 {
+        extern "C" {
+            fn geteuid() -> u32;
+        }
+        // SAFETY: it takes nothing, touches no memory and never fails.
+        unsafe { geteuid() }
+    }
+
+    /// A path as a shell takes it, quoted when it needs to be (as Python's
+    /// `shlex.quote`).
+    fn quoted(path: &Path) -> String {
+        let text = path.display().to_string();
+        let plain = |c: char| c.is_ascii_alphanumeric() || "@%+=:,./-_".contains(c);
+        if !text.is_empty() && text.chars().all(plain) {
+            return text;
+        }
+        format!("'{}'", text.replace('\'', "'\"'\"'"))
+    }
+
     fn look(path: &Path) -> Result<Metadata> {
         fs::metadata(path).map_err(|e| {
             error(format!(
@@ -254,8 +280,19 @@ mod system {
             return Err(error("the limit file's folder is not a folder"));
         }
         if owned_by_another(&info) || info.mode() & 0o022 != 0 {
+            // Only a folder of this user's own, that is not meant to be
+            // shared, gets the chmod. A shared folder such as /tmp stays as it is.
+            let fix = if info.uid() == me() && info.mode() & 0o1000 == 0 {
+                format!(
+                    "Run: chmod go-w {}, and remove any file in it that you did not make, \
+                     or keep the limit file in a folder of your own",
+                    quoted(folder)
+                )
+            } else {
+                ELSEWHERE.to_owned()
+            };
             return Err(error(format!(
-                "other users may change the folder of the limit file ({}). {ELSEWHERE}",
+                "other users may change the folder of the limit file ({}). {fix}",
                 folder.display()
             )));
         }
@@ -271,8 +308,16 @@ mod system {
             let info = look(above)?;
             let shared = info.mode() & 0o022 != 0 && info.mode() & 0o1000 == 0;
             if owned_by_another(&info) || shared {
+                let fix = if info.uid() == me() {
+                    format!(
+                        "Run: chmod go-w {}, or keep the limit file in a folder of your own",
+                        quoted(above)
+                    )
+                } else {
+                    ELSEWHERE.to_owned()
+                };
                 return Err(error(format!(
-                    "other users may rename folders in {}, above the limit file. {ELSEWHERE}",
+                    "other users may rename folders in {}, above the limit file. {fix}",
                     above.display()
                 )));
             }
@@ -289,17 +334,19 @@ mod system {
     }
 
     /// The file that was opened is this user's alone.
-    pub(super) fn check_file(_path: &Path, _file: &File, info: &Metadata) -> Result<()> {
-        extern "C" {
-            fn geteuid() -> u32;
-        }
-        // SAFETY: it takes nothing, touches no memory and never fails.
-        let me = unsafe { geteuid() };
-        if info.uid() != me {
-            return Err(error("the limit file belongs to another user"));
+    pub(super) fn check_file(path: &Path, _file: &File, info: &Metadata) -> Result<()> {
+        if info.uid() != me() {
+            return Err(error(format!(
+                "the limit file belongs to another user. Run: sudo chown {} {}",
+                me(),
+                quoted(path)
+            )));
         }
         if info.mode() & 0o022 != 0 {
-            return Err(error("other users may change the limit file"));
+            return Err(error(format!(
+                "other users may change the limit file. Run: chmod 600 {}",
+                quoted(path)
+            )));
         }
         Ok(())
     }
@@ -513,17 +560,36 @@ pub(crate) fn read_json(request: &Value) -> Result<Value> {
     Ok(json!({ "stored": stored.unwrap_or(Value::Null) }))
 }
 
-/// `{"fn": "limits.fileSwap", "path", "key", "old": text | null, "new"}` to
-/// `{"swapped": bool}`: true only once the write is on the disk.
+/// How long to wait for the lock: `waitSeconds`, or ten seconds.
+fn wait_of(members: &Map<String, Value>) -> Result<std::time::Duration> {
+    let seconds = match members.get("waitSeconds") {
+        None => WAIT_SECONDS,
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(-1.0),
+        Some(_) => -1.0,
+    };
+    if !(0.0..=MAX_WAIT_SECONDS).contains(&seconds) {
+        return Err(error(
+            "\"waitSeconds\" must be a number of seconds, from 0 to 86400",
+        ));
+    }
+    Ok(std::time::Duration::from_secs_f64(seconds))
+}
+
+/// `{"fn": "limits.fileSwap", "path", "key", "old": text | null, "new",
+/// "waitSeconds"?}` to `{"swapped": bool}`: true only once the write is on the
+/// disk. A change waits up to `waitSeconds` (ten when it is left out) for
+/// another program to let go of the file's folder, and then fails, writing
+/// nothing.
 pub(crate) fn swap_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "path", "key", "old", "new"])?;
+    let members = object(request, &["fn", "path", "key", "old", "new", "waitSeconds"])?;
     let path = path_of(members)?;
     let key = text(members, "key")?;
     let old = maybe_text(members, "old")?;
     let new = text(members, "new")?;
+    let wait = wait_of(members)?;
     // Checked before the lock, so no lock file is made in a folder that fails.
     let place = place::checked(&path)?;
-    let _lock = one_at_a_time(&path).map_err(error)?;
+    let _lock = one_at_a_time_within(&path, wait).map_err(error)?;
     let mut records = load(&path, &place)?.unwrap_or_default();
     if records.get(key).and_then(Value::as_str) != old {
         return Ok(json!({ "swapped": false }));
@@ -866,6 +932,36 @@ mod tests {
         assert!(swapped(&path).is_err());
         assert!(stored(&path).is_err());
         assert!(!path.exists());
+    }
+
+    /// Another program holds the folder: the change waits as long as it was
+    /// told, then fails and writes nothing.
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn a_change_waits_as_long_as_it_is_told() {
+        let folder = own_folder();
+        let path = folder.join("limits.json");
+        assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
+        let lock = folder.join(crate::revoked_file::LOCK_NAME);
+        fs::write(&lock, crate::revoked_file::lock_text()).unwrap();
+        let swap = |wait: Value| {
+            call(
+                "limits.fileSwap",
+                &path,
+                json!({"key": "k", "old": "one", "new": "two", "waitSeconds": wait}),
+            )
+        };
+        let started = std::time::Instant::now();
+        let busy = swap(json!(0.2)).unwrap_err().to_string();
+        assert!(busy.contains("locked. Nothing was changed"), "{busy}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        for bad in [json!(-1), json!(86_401), json!("10"), json!(null)] {
+            assert!(swap(bad.clone()).is_err(), "{bad}");
+        }
+        assert_eq!(stored(&path).unwrap(), json!({"stored": "one"}));
+        fs::remove_file(&lock).unwrap();
+        assert_eq!(swap(json!(0)).unwrap(), json!({"swapped": true}));
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

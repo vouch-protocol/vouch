@@ -146,9 +146,8 @@ func (s *MemoryLimitStore) Swap(key string, oldText *string, newText string, kee
 }
 
 // FileLimitStore keeps the records in one file, so they survive a restart.
-// Several programs on one computer can share the file (on Linux and macOS
-// Python keeps its own database file, so give it another one there; on Windows
-// Python uses this file too). The reading, the locking and the
+// Several programs on one computer can share the file, in every language,
+// Python too. The reading, the locking and the
 // writing are the core's. A file that cannot be read is an error, which a
 // limit answers with a refusal.
 // A program keeps to the file it used: one that went away, or a folder put in

@@ -170,6 +170,16 @@ const used = new Map<string, Place>();
 const MAX_LINKS = 40;
 const ELSEWHERE = 'Run: mkdir -m 700 ~/limits, and keep the limit file in that folder';
 
+/** A path as a shell takes it, quoted when it needs to be, as the core quotes it. */
+function quoted(path: string): string {
+  if (path !== '' && /^[A-Za-z0-9@%+=:,./_-]+$/.test(path)) return path;
+  return `'${path.split("'").join(`'"'"'`)}'`;
+}
+
+function myUid(): number | undefined {
+  return process.geteuid?.();
+}
+
 function replaced(path: string): Error {
   return new Error(
     `the limit file ${path} is not the one this program used: it or its folder was replaced. ` +
@@ -190,7 +200,13 @@ function checkFolder(folder: string): import('node:fs').Stats {
   const info = look(folder);
   if (!info.isDirectory()) throw new Error("the limit file's folder is not a folder");
   if (ownedByAnother(info) || info.mode & 0o022) {
-    throw new Error(`other users may change the folder of the limit file (${folder}). ${ELSEWHERE}`);
+    // Only a folder of this user's own, not meant to be shared, gets the chmod.
+    const fix =
+      info.uid === myUid() && !(info.mode & 0o1000)
+        ? `Run: chmod go-w ${quoted(folder)}, and remove any file in it that you did not make, ` +
+          'or keep the limit file in a folder of your own'
+        : ELSEWHERE;
+    throw new Error(`other users may change the folder of the limit file (${folder}). ${fix}`);
   }
   return info;
 }
@@ -206,7 +222,11 @@ function checkAbove(folder: string): void {
     at = nodePath.dirname(at);
     const info = look(at);
     if (ownedByAnother(info) || (info.mode & 0o022 && !(info.mode & 0o1000))) {
-      throw new Error(`other users may rename folders in ${at}, above the limit file. ${ELSEWHERE}`);
+      const fix =
+        info.uid === myUid()
+          ? `Run: chmod go-w ${quoted(at)}, or keep the limit file in a folder of your own`
+          : ELSEWHERE;
+      throw new Error(`other users may rename folders in ${at}, above the limit file. ${fix}`);
     }
   }
 }
@@ -407,13 +427,12 @@ function stillTheSame(path: string, place: Place): void {
 
 /**
  * Keeps the records in one file, so they survive a restart. Several programs
- * on one computer can share the file, this SDK and the others that use the
- * core's file store (on Linux and macOS Python keeps its own database file, so
- * give it another one there; on Windows Python uses this file too). Node only.
+ * on one computer can share the file: this SDK and every other Vouch Protocol
+ * SDK, Python too, keep it the same way. Node only.
  * Give the file's full path, in a folder of your own. A file that is not there
  * is made on the first write, for its owner alone. A file or a folder that
  * other users may change, or a file that cannot be read, is an error, which a
- * limit answers with a refusal. Who may change the file is checked as Python
+ * limit answers with a refusal. Who may change the file is checked as the core
  * checks it, in every folder above it too. A program keeps to the file it
  * used: one that went away, or a folder put in its folder's place, is refused.
  * On Windows the owner and access list of the file and of each folder are
@@ -504,8 +523,12 @@ export class FileLimitStore implements LimitStore {
       const status = fs.fstatSync(fd);
       if (!status.isFile()) throw new Error('the limit file is not a file');
       // On Windows its owner and access list were read with its folders'.
-      if (!windows() && status.uid !== process.geteuid?.()) throw new Error('the limit file belongs to another user');
-      if (!windows() && status.mode & 0o022) throw new Error('other users may change the limit file');
+      if (!windows() && status.uid !== myUid()) {
+        throw new Error(`the limit file belongs to another user. Run: sudo chown ${myUid()} ${quoted(place.real)}`);
+      }
+      if (!windows() && status.mode & 0o022) {
+        throw new Error(`other users may change the limit file. Run: chmod 600 ${quoted(place.real)}`);
+      }
       if (status.size > MAX_FILE_BYTES) throw new Error('the limit file is too large');
       bytes = fs.readFileSync(fd);
     } finally {

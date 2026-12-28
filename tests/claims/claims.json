@@ -10396,10 +10396,37 @@
       "id": "cl-limits-a-replaced-limit-file-is-refused",
       "source": "CHANGELOG.md",
       "line": 117,
-      "text": "The store keeps to the file it checked: if the file or its folder is replaced while the program runs, each payment is refused until the same file is back in place, or the program is started again with the right file.",
+      "text": "The store keeps to the file it checked: if the file goes away or its folder is replaced while the program runs, each payment is refused until the same file is back in place, or the program is started again with the right file.",
       "tests": [
         "tests/test_limit_store.py::test_a_file_put_in_place_of_the_store_is_never_a_new_start",
-        "tests/test_limit_store.py::test_a_folder_put_in_place_of_the_stores_folder_is_never_a_new_start"
+        "tests/test_limit_store.py::test_a_folder_put_in_place_of_the_stores_folder_is_never_a_new_start",
+        "tests/test_limit_store.py::test_the_store_keeps_to_the_file_it_checked"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-limits-the-old-python-limit-file-is-refused",
+      "source": "CHANGELOG.md",
+      "line": 42,
+      "text": "The database file it kept before is not read: a store pointed at one refuses it.",
+      "tests": [
+        "tests/test_limit_store.py::test_the_old_database_file_is_refused_and_never_read"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-limits-a-write-that-waits-too-long-is-busy",
+      "source": "CHANGELOG.md",
+      "line": 118,
+      "text": "A write waits up to `wait_seconds` for another program that is writing, and then is refused with `limit_store_busy`.",
+      "tests": [
+        "tests/test_limit_store.py::test_a_lock_that_outlasts_the_wait_is_busy_and_writes_nothing",
+        "tests/test_limit_store.py::test_no_wait_is_busy_at_once",
+        "tests/test_limit_store.py::test_a_write_waits_for_a_lock_let_go_in_time"
       ],
       "languages": [
         "python"
@@ -10423,7 +10450,7 @@
       "id": "cl-limits-the-windows-file-store-refuses-what-others-may-change",
       "source": "CHANGELOG.md",
       "line": 117,
-      "text": "Windows itself says who may change the file and its folders, and a file or folder other users may change is refused, with the `icacls` command that fixes it.",
+      "text": "On Windows, Windows itself says who may change the file and its folders, and a file or folder other users may change is refused, with the `icacls` command that fixes it.",
       "tests": [
         "tests/test_limit_file_shared.py::test_a_folder_other_users_may_change_is_refused",
         "tests/test_limit_file_shared.py::test_a_file_everyone_may_write_is_refused_with_the_fix",

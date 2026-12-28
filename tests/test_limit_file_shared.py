@@ -1,9 +1,7 @@
 """
-On Windows, FileLimitStore keeps its records in the core's limit file: the
-one Go, Rust, C++, .NET, Java and TypeScript use there. These tests run that
-store on every system (on Linux and macOS it is asked for as Windows asks for
-it), and check that Python, the Rust core and TypeScript each read what the
-others wrote in one file.
+FileLimitStore keeps its records in the core's limit file: the one Go, Rust,
+C++, .NET, Java, Swift and TypeScript keep too. These tests check that Python,
+the Rust core and TypeScript each read what the others wrote in one file.
 """
 
 import json
@@ -14,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from vouch import _corecall, limit_store
+from vouch import _corecall
 from vouch.limit_store import FileLimitStore, LimitStoreError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,10 +22,8 @@ WINDOWS = os.name == "nt"
 
 
 @pytest.fixture
-def folder(tmp_path, monkeypatch):
-    """A folder of this user's own, with the store kept in the core's file."""
-    if not WINDOWS:
-        monkeypatch.setattr(limit_store, "_windows", lambda: True)
+def folder(tmp_path):
+    """A folder of this user's own."""
     mine = tmp_path / "limits"
     mine.mkdir(mode=0o700)
     return mine
