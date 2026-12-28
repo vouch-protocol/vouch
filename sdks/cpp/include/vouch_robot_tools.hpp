@@ -136,6 +136,12 @@ struct RobotToolsOptions {
   std::chrono::milliseconds repeat_window{0};
   // The time now (the system clock when not given).
   std::function<std::chrono::system_clock::time_point()> clock;
+  // Gets each line of the audit trail (without the newline) as it is written,
+  // before the tool runs, to keep the trail in a file or send it away. When it
+  // throws, the line is not kept and the record fails: an allowed call is
+  // refused and the robot does not move, and a peer message is refused. It
+  // must not call back into the guard.
+  std::function<void(const std::string& line)> on_record;
 };
 
 namespace robot_detail {
@@ -147,13 +153,39 @@ inline bool seed_text_ok(const std::string& seed) {
   return seed.find_first_not_of(letters) == 43;
 }
 
-// Runs one robot-tools rule of the core and reads the answer. The request text
-// may hold a seed, so it is written over before it goes.
-inline Json rules(const Json& request) {
-  std::string text = request.dump();
-  internal::WipeOnExit wipe{text};
+// A text that holds a seed, written over with zero bytes when it goes. The
+// writes are volatile, so the compiler cannot remove them.
+struct Secret {
+  std::string text;
+  ~Secret() {
+    volatile char* bytes = text.data();
+    for (size_t i = 0; i < text.size(); i++) bytes[i] = '\0';
+  }
+};
+
+inline Json run_rules(const std::string& text) {
   char* err = nullptr;
   return Json::parse(detail::take(vouch_robot_tools_rules(detail::cstr(text), &err), err));
+}
+
+// Runs one robot-tools rule of the core that signs nothing, and reads the answer.
+inline Json rules(const Json& request) { return run_rules(request.dump()); }
+
+// Runs a rule that signs: check, signedRecord, readPeer, peerMessage and
+// issueGrant. The request gets the member who: {"did", "seed"}. The seed (base64
+// letters, see seed_text_ok) is written straight into the request text, which
+// is made at its full size once and written over after use, so no JSON value
+// or outgrown buffer keeps a copy.
+inline Json signing_rules(const Json& request, const char* who, const std::string& did,
+                          const std::string& seed_b64) {
+  const std::string head = std::string("{\"") + who + "\":{\"did\":" + Json::text(did).dump() + ",\"seed\":\"";
+  const std::string tail = "\"}," + request.dump().substr(1);  // a request is never empty
+  Secret body;
+  body.text.reserve(head.size() + seed_b64.size() + tail.size());
+  body.text += head;
+  body.text += seed_b64;
+  body.text += tail;
+  return run_rules(body.text);
 }
 
 inline const Json* member(const Json& value, const std::string& name) {
@@ -264,13 +296,6 @@ inline Json error_answer(Json words) {
   return out;
 }
 
-inline Json with_seed(const std::string& did, const std::string& seed_b64) {
-  Json who = Json::object();
-  who.set("did", Json::text(did));
-  who.set("seed", Json::text(seed_b64));
-  return who;
-}
-
 }  // namespace robot_detail
 
 // The guarded tools. Build them with the robot's DID and its Ed25519 seed
@@ -283,19 +308,17 @@ class RobotTools {
   RobotTools(std::vector<RobotTool> tools, std::string robot_did, std::string robot_seed_b64,
              Json grant, Json trust, RobotToolsOptions options = {})
       : robot_did_(std::move(robot_did)),
-        seed_(std::move(robot_seed_b64)),
+        seed_{std::move(robot_seed_b64)},
         grant_(std::move(grant)),
         trust_(std::move(trust)),
         options_(std::move(options)) {
     namespace rd = robot_detail;
-    if (!rd::seed_text_ok(seed_)) {
-      wipe_seed();
+    if (!rd::seed_text_ok(seed_.text)) {
       throw VouchError("robot_seed_b64 must be the robot's Ed25519 seed: 32 bytes in standard base64");
     }
     Json specs = Json::array();
     for (const RobotTool& tool : tools) {
       if (!tool.run) {
-        wipe_seed();
         throw VouchError("each tool needs a run function");
       }
       specs.push(tool.spec);
@@ -321,13 +344,8 @@ class RobotTools {
     if (options_.repeat_window.count() != 0) {
       request.set("repeatWindowSeconds", rd::seconds(options_.repeat_window));
     }
-    Json started;
-    try {
-      started = rd::rules(request);
-    } catch (...) {
-      wipe_seed();
-      throw;
-    }
+    const Json started = rd::rules(request);
+    declarations_ = rd::get(started, "declarations");
     resource_ = rd::get(started, "resource");
     peer_store_ = options_.peer_replay_store;
     if (!peer_store_) peer_store_ = std::make_shared<MemoryReplayStore>();
@@ -350,10 +368,14 @@ class RobotTools {
 
   RobotTools(const RobotTools&) = delete;
   RobotTools& operator=(const RobotTools&) = delete;
-  ~RobotTools() { wipe_seed(); }
 
   // The robot's DID.
   const std::string& robot_did() const { return robot_did_; }
+
+  // The Gemini function declarations for the tools, to give the model
+  // ({"functionDeclarations": ...} in a tool): the same JSON the Python and
+  // TypeScript guards give.
+  Json declarations() const { return declarations_; }
 
   // Marks calls that have not reached the robot yet as replaced. Call it
   // whenever the app sends new text or speech to a Live session, and after a
@@ -428,10 +450,10 @@ class RobotTools {
   // cannot read the request.
   std::optional<std::string> read_peer_message(const Json& message) {
     namespace rd = robot_detail;
-    Json request = base("readPeer");
+    Json request = request_for("readPeer");
     request.set("peers", options_.peers);
     request.set("message", message);
-    const Json answer = rd::rules(request);
+    const Json answer = signing(request);
     bool accepted = rd::is_true(answer, "ok");
     if (accepted) {
       try {
@@ -452,6 +474,8 @@ class RobotTools {
       try {
         record_locked(Json(), nullptr, &peer);
       } catch (...) {
+        // A message whose record is not taken is refused.
+        accepted = false;
       }
     }
     if (!accepted) return std::nullopt;
@@ -472,9 +496,9 @@ class RobotTools {
 
   // The whole audit trail, signed by the robot (a VouchAuditTrailExport).
   Json signed_record() {
-    Json request = base("signedRecord");
+    Json request = request_for("signedRecord");
     request.set("text", Json::text(trail_text()));
-    return robot_detail::get(robot_detail::rules(request), "export");
+    return robot_detail::get(signing(request), "export");
   }
 
  private:
@@ -503,24 +527,36 @@ class RobotTools {
     bool ok = false;
   };
 
-  void wipe_seed() { std::fill(seed_.begin(), seed_.end(), '\0'); }
-
   std::chrono::system_clock::time_point now() const {
     return options_.clock ? options_.clock() : std::chrono::system_clock::now();
   }
 
   int64_t now_ms() const { return robot_detail::unix_ms(now()); }
 
-  Json base(const char* fn) const {
+  // A request without the robot, for signing() to add it with the seed.
+  Json request_for(const char* fn) const {
     const auto at = now();
     Json request = Json::object();
     request.set("fn", Json::text(fn));
-    request.set("robot", robot_detail::with_seed(robot_did_, seed_));
     request.set("grant", grant_);
     request.set("trust", trust_);
     request.set("nowMs", Json::integer(robot_detail::unix_ms(at)));
     request.set("utcOffsetMinutes", Json::integer(robot_detail::utc_offset_minutes(at)));
     return request;
+  }
+
+  // A request for a rule that signs nothing: the robot's DID, no seed.
+  Json base(const char* fn) const {
+    Json request = request_for(fn);
+    Json robot = Json::object();
+    robot.set("did", Json::text(robot_did_));
+    request.set("robot", robot);
+    return request;
+  }
+
+  // Runs a rule that signs, with the robot's seed.
+  Json signing(const Json& request) const {
+    return robot_detail::signing_rules(request, "robot", robot_did_, seed_.text);
   }
 
   bool replaced_locked(uint64_t generation, const std::string& cid) const {
@@ -532,7 +568,7 @@ class RobotTools {
   // first check found).
   Json check(const std::string& name, const Json& args, const std::string& cid, const Json* earlier) {
     namespace rd = robot_detail;
-    Json request = base("check");
+    Json request = request_for("check");
     request.set("name", Json::text(name));
     const auto spec = specs_.find(name);
     request.set("tool", spec == specs_.end() ? Json() : spec->second);
@@ -607,7 +643,7 @@ class RobotTools {
       const Json world = rd::get(*earlier, "world");
       if (!world.is_null()) request.set("world", world);
     }
-    Json answer = rd::rules(request);
+    Json answer = signing(request);
     if (rd::is(answer, "next", "resolve")) {
       // The resolver gets a copy, so what it changes cannot change what the robot gets.
       const Json arguments = rd::get(answer, "arguments");
@@ -626,7 +662,7 @@ class RobotTools {
       request.set("world", world);
       request.set("signed", rd::get(answer, "signed"));
       request.set("callId", rd::get(answer, "callId"));
-      return rd::rules(request);
+      return signing(request);
     }
     return answer;
   }
@@ -654,7 +690,10 @@ class RobotTools {
       if (!order_id.is_null()) request.set("orderId", order_id);
     }
     const Json answer = rd::rules(request);
-    trail_text_ += rd::text(answer, "line");
+    const std::string line = rd::text(answer, "line");
+    // A line the sink does not take is not kept: what it throws goes on up.
+    if (options_.on_record) options_.on_record(line);
+    trail_text_ += line;
     trail_text_ += '\n';
     trail_state_ = rd::get(answer, "state");
     const Json entry = rd::get(answer, "entry");
@@ -760,11 +799,12 @@ class RobotTools {
       if (!got.ok) return refuse(got.refused);
       approvers = got.who;
     }
-    if (waited || (approvers.is_list() && !approvers.as_list().empty())) {
-      // Time passed: check again, at this moment, before the robot moves.
+    if (waited || rd::is_true(rd::get(spec, "robotTool"), "needsApproval")) {
+      // Time passed: check again, at this moment, before the robot moves, on
+      // the arguments the first check read.
       Json again;
       try {
-        again = check(name, raw, cid, &checked);
+        again = check(name, args, cid, &checked);
       } catch (...) {
         return refuse(refusal(name, "grant_not_verified", cid, args));
       }
@@ -983,6 +1023,7 @@ class RobotTools {
     verdict_request.set("callId", Json::text(cid));
     verdict_request.set("arguments", args);
     verdict_request.set("answer", answer);
+    verdict_request.set("expires", Json::text(asked.expires));
     verdict_request.set("used", Json::boolean(used_actions_.count(asked.action_id) > 0));
     verdict_request.set("approvers", options_.approvers);
     verdict_request.set("threshold", Json::integer(options_.threshold != 0 ? options_.threshold : 1));
@@ -1002,7 +1043,7 @@ class RobotTools {
   }
 
   std::string robot_did_;
-  std::string seed_;
+  robot_detail::Secret seed_;
   Json grant_;
   Json trust_;
   RobotToolsOptions options_;
@@ -1010,6 +1051,7 @@ class RobotTools {
   std::map<std::string, Json> specs_;
   Json resource_;
   std::vector<std::string> status_urls_;
+  Json declarations_;
   std::shared_ptr<ReplayStore> peer_store_;
 
   mutable std::mutex mu_;
@@ -1033,11 +1075,10 @@ inline Json robot_peer_message(const std::string& sender_did, const std::string&
   }
   Json request = Json::object();
   request.set("fn", Json::text("peerMessage"));
-  request.set("sender", robot_detail::with_seed(sender_did, sender_seed_b64));
   request.set("to", Json::text(to));
   request.set("text", Json::text(text));
   request.set("nowMs", Json::integer(robot_detail::unix_ms(std::chrono::system_clock::now())));
-  return robot_detail::rules(request);
+  return robot_detail::signing_rules(request, "sender", sender_did, sender_seed_b64);
 }
 
 // What issue_robot_grant is given beside the operator.
@@ -1074,7 +1115,6 @@ inline Json issue_robot_grant(const std::string& operator_did, const std::string
   }
   Json request = Json::object();
   request.set("fn", Json::text("issueGrant"));
-  request.set("operator", robot_detail::with_seed(operator_did, operator_seed_b64));
   request.set("robot", Json::text(options.robot));
   request.set("tools", robot_detail::text_list(options.tools));
   request.set("area", options.area);
@@ -1084,7 +1124,7 @@ inline Json issue_robot_grant(const std::string& operator_did, const std::string
   if (!options.rate.is_null()) request.set("rate", options.rate);
   if (!options.resource.empty()) request.set("resource", Json::text(options.resource));
   if (!options.grant_id.empty()) request.set("grantId", Json::text(options.grant_id));
-  return robot_detail::rules(request);
+  return robot_detail::signing_rules(request, "operator", operator_did, operator_seed_b64);
 }
 
 // What check_motor_command is given beside the order.

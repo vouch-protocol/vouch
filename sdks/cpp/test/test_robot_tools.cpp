@@ -670,6 +670,148 @@ static void did_web_robot_hands_off_and_its_controller_checks_with_its_key() {
         "a robot that trusts only itself is refused");
 }
 
+static void record_sink_that_fails_refuses_the_call() {
+  const Party robot = vector_party("robot");
+  const Party person = vector_party("person");
+  for (const bool fails : {false, true}) {
+    auto ran = std::make_shared<RanLog>();
+    auto lines = std::make_shared<std::vector<std::string>>();
+    rb::RobotToolsOptions opts;
+    opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
+    opts.near_humans = [] { return std::optional<bool>(false); };
+    opts.approvers = trust_of(person);
+    opts.approve = [](const rb::RobotApprovalRequest&) { return Json(); };
+    opts.peers = trust_of(person);
+    opts.on_record = [fails, lines](const std::string& line) {
+      if (fails) throw std::runtime_error("the disk is full");
+      lines->push_back(line);
+    };
+    rb::RobotTools guard(vector_tools(ran), robot.did, robot.seed, main_grant(), operator_trust(), opts);
+    const Json r = guard.call("move_arm", move_arm());
+    const auto read = guard.read_peer_message(rb::robot_peer_message(person.did, person.seed, robot.did, "clear"));
+    if (fails) {
+      check(has(error_text(r), "its record could not be written"), "a failing sink refuses the call: " + r.dump());
+      check(ran->count() == 0, "a failing sink never calls the hardware");
+      check(!read, "a failing sink refuses a peer message");
+      check(guard.entries().empty() && guard.trail_text().empty(), "lines the sink refused are not kept");
+      // A refusal stands when its record fails.
+      const Json refused = guard.call("grip", grip(500));
+      check(refused.find("error") != nullptr && ran->count() == 0, "a refusal stands: " + refused.dump());
+    } else {
+      check(same(get(r, "output"), Json::text("move_arm ran")), "a working sink lets the call run: " + r.dump());
+      check(read && *read == "clear", "a working sink lets a peer message be read");
+      std::string joined;
+      for (const std::string& line : *lines) joined += line + "\n";
+      check(lines->size() == 2 && joined == guard.trail_text(), "the sink gets exactly the trail lines");
+    }
+  }
+}
+
+static void approval_that_comes_after_its_wait_is_refused() {
+  const Party robot = vector_party("robot");
+  const Party person = vector_party("person");
+  auto ran = std::make_shared<RanLog>();
+  struct Clock {
+    std::mutex mu;
+    std::chrono::system_clock::time_point at = std::chrono::system_clock::now();
+  };
+  auto clock = std::make_shared<Clock>();
+  rb::RobotToolsOptions opts;
+  opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
+  opts.near_humans = [] { return std::optional<bool>(false); };
+  opts.approvers = trust_of(person);
+  opts.approval_timeout = std::chrono::seconds(5);
+  opts.clock = [clock] {
+    std::lock_guard<std::mutex> lock(clock->mu);
+    return clock->at;
+  };
+  opts.approve = [clock, person](const rb::RobotApprovalRequest& r) {
+    const Json made = approvals(person_approval(person, r.action_id, r.robot_did, "approve"));
+    // The robot's clock says the wait is over when the answer comes.
+    std::lock_guard<std::mutex> lock(clock->mu);
+    clock->at += std::chrono::seconds(20);
+    return made;
+  };
+  rb::RobotTools guard(vector_tools(ran), robot.did, robot.seed, main_grant(), operator_trust(), opts);
+  const std::string w = error_text(guard.call("grip", grip(10)));
+  check(has(w, "no person approved it in time"), "a late approval is refused: " + w);
+  check(ran->count() == 0, "a late approval never calls the hardware");
+}
+
+static void check_again_is_bound_to_the_call() {
+  const Party robot = vector_party("robot");
+  const auto now_ms = [] { return Json::integer(rb::robot_detail::unix_ms(std::chrono::system_clock::now())); };
+  const Json who = object({{"did", Json::text(robot.did)}});
+  const Json started = rb::robot_detail::rules(object({{"fn", Json::text("start")},
+                                                       {"robot", who},
+                                                       {"grant", main_grant()},
+                                                       {"trust", operator_trust()},
+                                                       {"tools", g_vector.at("tools")},
+                                                       {"where", Json::boolean(true)},
+                                                       {"approve", Json::boolean(true)},
+                                                       {"stops", Json::boolean(false)},
+                                                       {"approvers", trust_of(vector_party("person"))}}));
+  Json request = object({{"fn", Json::text("check")},
+                         {"grant", main_grant()},
+                         {"trust", operator_trust()},
+                         {"nowMs", now_ms()},
+                         {"name", Json::text("grip")},
+                         {"tool", started.at("tools").as_list()[1]},
+                         {"arguments", grip(10)},
+                         {"callId", Json::text("call-1")},
+                         {"where", rb::robot_detail::finite_list({0.5, 0.5, 0.5})},
+                         {"nearHumans", Json::boolean(false)}});
+  const auto ask = [&](const Json& r) { return rb::robot_detail::signing_rules(r, "robot", robot.did, robot.seed); };
+  const Json first = ask(request);
+  check(rb::robot_detail::is_true(first, "ok"), "the first check passes: " + first.dump());
+  request.set("signed", get(first, "signed"));
+  check(rb::robot_detail::is_true(ask(request), "ok"), "the same call checked again passes");
+  Json wanted = Json::array();
+  wanted.push(Json::text("grant_not_verified"));
+  for (const auto& [member, value] : {std::pair<const char*, Json>{"arguments", grip(12)},
+                                      std::pair<const char*, Json>{"callId", Json::text("call-2")}}) {
+    Json changed = request;
+    changed.set(member, value);
+    const Json again = ask(changed);
+    check(!rb::robot_detail::is_true(again, "ok") && same(get(get(again, "decision"), "reasons"), wanted),
+          std::string("a changed ") + member + " is refused: " + again.dump());
+  }
+}
+
+static void call_runs_with_the_approved_arguments() {
+  const Party person = vector_party("person");
+  const Party robot = vector_party("robot");
+  auto ran = std::make_shared<RanLog>();
+  auto got = std::make_shared<Json>();
+  auto list = vector_tools(ran);
+  check(list[1].spec.at("name").as_text() == "grip", "tool 1 is grip");
+  list[1].run = [got](const rb::RobotCall& call) {
+    *got = call.arguments;
+    return Json::text("gripped");
+  };
+  auto passed_in = std::make_shared<Json>(grip(10));
+  rb::RobotToolsOptions opts;
+  opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
+  opts.near_humans = [] { return std::optional<bool>(false); };
+  opts.approvers = trust_of(person);
+  opts.approve = [person, passed_in](const rb::RobotApprovalRequest& r) {
+    // The host changes the arguments it passed while the person decides.
+    passed_in->set("force_n", Json::integer(500));
+    return approvals(person_approval(person, r.action_id, r.robot_did, "approve"));
+  };
+  rb::RobotTools guard(list, robot.did, robot.seed, main_grant(), operator_trust(), opts);
+  const Json r = guard.call("grip", *passed_in);
+  check(same(get(r, "output"), Json::text("gripped")), "the approved call runs: " + r.dump());
+  check(same(*got, grip(10)), "with the approved arguments: " + got->dump());
+}
+
+static void declarations_are_the_ones_python_gives(const std::string& vectors) {
+  auto ran = std::make_shared<RanLog>();
+  auto tools = guard_with(approve_by(vector_party("person")), main_grant(), operator_trust(), nullptr, ran);
+  const Json want = Json::parse(read_file(vectors + "/gemini-robotics/declarations.json"));
+  check(same(tools->declarations(), want), "declarations: " + tools->declarations().dump());
+}
+
 int main(int argc, char** argv) {
   // A throwaway HOME, so nothing here reads or writes the real ~/.vouch.
   std::string home = (std::filesystem::temp_directory_path() / "vouch-robot-tools-XXXXXX").string();
@@ -691,6 +833,11 @@ int main(int argc, char** argv) {
   did_web_robot_moves_under_a_did_web_operator_grant();
   did_web_grant_from_an_untrusted_operator_is_refused();
   did_web_robot_hands_off_and_its_controller_checks_with_its_key();
+  record_sink_that_fails_refuses_the_call();
+  approval_that_comes_after_its_wait_is_refused();
+  check_again_is_bound_to_the_call();
+  call_runs_with_the_approved_arguments();
+  declarations_are_the_ones_python_gives(vectors);
 
   std::error_code ignored;
   std::filesystem::remove_all(home, ignored);
