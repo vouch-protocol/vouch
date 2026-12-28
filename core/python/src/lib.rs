@@ -346,6 +346,7 @@ fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyStr
         "transport_rules" => vouch_core::transport_rules::rules_json_text,
         "media_rules" => vouch_core::media_rules::rules_json_text,
         "limits_rules" => vouch_core::limits::rules_json_text,
+        "job_rules" => vouch_core::job::rules_json_text,
         "identity_rules" => vouch_core::identity::rules_json_text,
         other => return Err(refused(format!("no core entry point named {other:?}"))),
     };

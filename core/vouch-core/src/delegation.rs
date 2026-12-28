@@ -1057,6 +1057,11 @@ pub fn verify_delegation_chain_noting(
 
     let mut views: Vec<Value> = grants.iter().map(|g| capability_view(g, true)).collect();
     views.push(capability_view(credential, true));
+    // A job card sits on the first grant only (a child may add a policy key
+    // its parent lacks, so this is its own rule).
+    if attenuation::job_misplaced(&views) {
+        return Some(crate::grant_chain::REASON_JOB_CARD_MISPLACED.into());
+    }
     if let Err(dim) = attenuation::first_broader_step(&views) {
         return Some(format!("scope_exceeds_parent:{}", dim.as_str()));
     }

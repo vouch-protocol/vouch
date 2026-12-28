@@ -160,6 +160,12 @@ pub mod integration_proof;
 pub mod issuance;
 pub mod jcs;
 #[cfg(feature = "std")]
+pub mod job;
+#[cfg(feature = "std")]
+mod job_approval;
+#[cfg(feature = "revoked-file")]
+mod job_store;
+#[cfg(feature = "std")]
 pub mod justification;
 #[cfg(feature = "std")]
 pub mod kernel_rules;

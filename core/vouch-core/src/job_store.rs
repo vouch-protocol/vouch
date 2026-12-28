@@ -1,0 +1,675 @@
+//! The job counter on one computer: one folder that every guard on the
+//! computer counts a card's lines in, whatever language it is written in.
+//!
+//! The folder (`<VOUCH_DIR>/jobs/<store id>/`):
+//!
+//! ```text
+//! store.json                 {"format": 1, "storeId": "st_..."}
+//! stopped                    there: the owner stopped every card counted here
+//! lines/<key hex>/count      {"n": calls taken, "total": amount taken}
+//! lines/<key hex>/v/<hex>    one empty file per different value counted
+//! lines/<key hex>/.vouch-job.lock
+//! creds/<hex>                one empty file per credential counted
+//! requests/<n>.json          a request filed for the owner
+//! calls/<call digest>        the number of the open request for that call
+//! approvals/<request id>.json  the owner's approval of one request
+//! used/<request id>          the approval was used
+//! members/<did hex>.json     {"did", "parent"}: who called under the card
+//! ```
+//!
+//! One take is one locked step: the locks of every line it touches, taken in
+//! the order of their key hex (so two takes never wait on each other), then
+//! [`crate::job::take_step`] decides, then the writes. A line's lock is the
+//! operating system's lock on its folder plus a lock file in it, the same
+//! pair the revoked list uses, so Node (which has no `flock`) can join. There
+//! is no retry loop and no "busy": a take waits for the lock, up to 10 s.
+//!
+//! Writes go in the order that errs toward counting more: the count first,
+//! then the value, then the credential. A crash between two of them leaves a
+//! line that counts one more than was used, never one less.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Map, Value};
+
+use crate::error::{CoreError, Result};
+use crate::job::{self, key_hex};
+use crate::rule_request::object;
+
+/// The format of `store.json` this build reads.
+const STORE_FORMAT: u64 = 1;
+/// The lock file in each line's folder.
+pub const LOCK_NAME: &str = ".vouch-job.lock";
+/// How long a take waits for a line's lock.
+const LOCK_WAIT: Duration = Duration::from_secs(10);
+/// The most requests a store files.
+const MAX_REQUESTS: u64 = 100_000;
+
+/// One store rule: its name and what it does with a request.
+type StoreRule = (&'static str, fn(&Value) -> Result<Value>);
+
+pub(crate) const RULES: &[StoreRule] = &[
+    ("job.storeOpen", open_json),
+    ("job.storeTake", take_json),
+    ("job.storeFree", free_json),
+    ("job.storeStop", stop_json),
+    ("job.storeRead", read_json),
+    ("job.storeApprove", approve_json),
+];
+
+fn bad(message: impl Into<String>) -> CoreError {
+    CoreError::Json(message.into())
+}
+
+fn io(what: &str, path: &Path, e: &std::io::Error) -> String {
+    format!("cannot {what} {}: {e}", path.display())
+}
+
+/// A folder made for this user alone (0700 on Unix).
+fn make_folder(path: &Path) -> core::result::Result<(), String> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path).map_err(|e| io("make", path, &e))
+}
+
+/// The store's own folder must belong to this user, and nobody else may write
+/// in it: anyone who could would change the counts.
+fn check_owner(path: &Path) -> core::result::Result<(), String> {
+    let info = fs::symlink_metadata(path).map_err(|e| io("look at", path, &e))?;
+    if !info.is_dir() {
+        return Err(format!("{} is not a folder", path.display()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        extern "C" {
+            fn geteuid() -> u32;
+        }
+        // SAFETY: geteuid takes nothing and cannot fail.
+        let me = unsafe { geteuid() };
+        if info.uid() != me && info.uid() != 0 {
+            return Err(format!("{} belongs to another user", path.display()));
+        }
+        if info.mode() & 0o022 != 0 {
+            return Err(format!(
+                "others may write in {}, so its counts cannot be trusted",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Make a file that must not be there yet. Ok(false) when it was.
+fn make_new(path: &Path, text: &[u8]) -> core::result::Result<bool, String> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    match options.open(path) {
+        Ok(mut file) => {
+            file.write_all(text).map_err(|e| io("write", path, &e))?;
+            Ok(true)
+        }
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(io("make", path, &e)),
+    }
+}
+
+/// Replace a file whole: write a file beside it, then rename it over.
+fn replace(path: &Path, text: &[u8]) -> core::result::Result<(), String> {
+    let mut beside = path.as_os_str().to_owned();
+    beside.push(format!(".{}.tmp", std::process::id()));
+    let beside = PathBuf::from(beside);
+    let _ = fs::remove_file(&beside);
+    if !make_new(&beside, text)? {
+        return Err(format!("cannot write {}", beside.display()));
+    }
+    fs::rename(&beside, path).map_err(|e| io("write", path, &e))
+}
+
+fn there(path: &Path) -> core::result::Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(io("look at", path, &e)),
+    }
+}
+
+fn read_json_file(path: &Path) -> core::result::Result<Option<Value>, String> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|_| format!("{} is not JSON", path.display())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io("read", path, &e)),
+    }
+}
+
+/// The locks on one line's folder, let go when dropped.
+struct LineLock {
+    #[allow(dead_code)]
+    folder: File,
+    file: PathBuf,
+    ours: String,
+}
+
+impl Drop for LineLock {
+    fn drop(&mut self) {
+        if fs::read_to_string(&self.file).is_ok_and(|text| text == self.ours) {
+            let _ = fs::remove_file(&self.file);
+        }
+    }
+}
+
+fn lock_line(folder: &Path, until: Instant) -> core::result::Result<LineLock, String> {
+    let busy = || format!("the job counter at {} stayed locked", folder.display());
+    let opened = File::open(folder).map_err(|e| io("open", folder, &e))?;
+    let mut pause = Duration::from_micros(200);
+    let wait = |pause: &mut Duration| -> core::result::Result<(), String> {
+        if Instant::now() >= until {
+            return Err(busy());
+        }
+        std::thread::sleep(*pause);
+        *pause = (*pause * 2).min(Duration::from_millis(8));
+        Ok(())
+    };
+    loop {
+        match opened.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock) => wait(&mut pause)?,
+            Err(std::fs::TryLockError::Error(e)) => return Err(io("lock", folder, &e)),
+        }
+    }
+    let file = folder.join(LOCK_NAME);
+    let ours = crate::revoked_file::lock_text();
+    loop {
+        if make_new(&file, ours.as_bytes())? {
+            return Ok(LineLock {
+                folder: opened,
+                file,
+                ours,
+            });
+        }
+        if !crate::revoked_file::clear_if_left_behind(&file) {
+            wait(&mut pause)?;
+        }
+    }
+}
+
+/// A store folder, opened and checked.
+pub struct Store {
+    root: PathBuf,
+    id: String,
+}
+
+impl Store {
+    /// Open the store at `root`, or make it when `create` is true. Its id must
+    /// be `store_id`.
+    pub fn open(root: &Path, store_id: &str, create: bool) -> core::result::Result<Self, String> {
+        if !job::store_id_ok(store_id) {
+            return Err("the store id must be \"st_\" and 16 bytes in base58".into());
+        }
+        let meta = root.join("store.json");
+        if create {
+            make_folder(root)?;
+            check_owner(root)?;
+            let text = serde_json::to_vec(&json!({"format": STORE_FORMAT, "storeId": store_id}))
+                .map_err(|e| e.to_string())?;
+            make_new(&meta, &text)?;
+            for part in [
+                "lines",
+                "creds",
+                "requests",
+                "calls",
+                "approvals",
+                "used",
+                "members",
+            ] {
+                make_folder(&root.join(part))?;
+            }
+        }
+        check_owner(root)?;
+        let Some(found) = read_json_file(&meta)? else {
+            return Err(format!("no job counter at {}", root.display()));
+        };
+        if found.get("format").and_then(Value::as_u64) != Some(STORE_FORMAT) {
+            return Err(format!(
+                "{} is not a job counter this build reads",
+                meta.display()
+            ));
+        }
+        if found.get("storeId").and_then(Value::as_str) != Some(store_id) {
+            return Err(job::CODE_WRONG_STORE.into());
+        }
+        Ok(Store {
+            root: root.to_path_buf(),
+            id: store_id.into(),
+        })
+    }
+
+    fn stopped(&self) -> core::result::Result<bool, String> {
+        there(&self.root.join("stopped"))
+    }
+
+    fn record_members(&self, check: &Value) -> core::result::Result<(), String> {
+        let mut members = check
+            .get("family")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        // The caller's parent is the last grant's issuer, which is the caller's
+        // own delegatee entry already; the caller itself is that delegatee.
+        let caller = check.get("caller").and_then(Value::as_str);
+        if let Some(caller) = caller {
+            if !members.iter().any(|m| m["did"] == caller) {
+                let parent = members
+                    .last()
+                    .map(|m| m["did"].clone())
+                    .unwrap_or(Value::Null);
+                members.push(json!({"did": caller, "parent": parent}));
+            }
+        }
+        for member in members {
+            let Some(did) = member.get("did").and_then(Value::as_str) else {
+                continue;
+            };
+            let path = self
+                .root
+                .join("members")
+                .join(format!("{}.json", key_hex(did)));
+            if there(&path)? {
+                continue;
+            }
+            let text = serde_json::to_vec(&member).map_err(|e| e.to_string())?;
+            make_new(&path, &text)?;
+        }
+        Ok(())
+    }
+
+    /// The number of the open request for a call, and its request id.
+    fn open_request(&self, call_hex: &str) -> core::result::Result<Option<(u64, String)>, String> {
+        let pointer = self.root.join("calls").join(call_hex);
+        let n = match fs::read_to_string(&pointer) {
+            Ok(text) => text.trim().parse::<u64>().ok(),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(io("read", &pointer, &e)),
+        };
+        let Some(n) = n else { return Ok(None) };
+        let request = read_json_file(&self.root.join("requests").join(format!("{n}.json")))?;
+        let id = request
+            .as_ref()
+            .and_then(|r| r.get("requestId"))
+            .and_then(Value::as_str)
+            .map(String::from);
+        let Some(id) = id else { return Ok(None) };
+        if there(&self.root.join("used").join(&id))? {
+            return Ok(None);
+        }
+        Ok(Some((n, id)))
+    }
+
+    fn file_request(
+        &self,
+        check: &Value,
+        arguments: &Value,
+        kind: &str,
+        line: &Value,
+    ) -> core::result::Result<u64, String> {
+        let call_hex = check["callDigest"].as_str().unwrap_or_default().to_string();
+        if let Some((n, _)) = self.open_request(&call_hex)? {
+            return Ok(n);
+        }
+        let mut random = [0u8; 16];
+        crate::random::fill(&mut random).map_err(|_| "no random numbers on this computer")?;
+        let request_id = bs58::encode(random).into_string();
+        let folder = self.root.join("requests");
+        let mut n = fs::read_dir(&folder)
+            .map_err(|e| io("read", &folder, &e))?
+            .count() as u64
+            + 1;
+        let record = |n: u64| {
+            json!({
+                "n": n,
+                "requestId": request_id,
+                "kind": kind,
+                "lineId": line,
+                "callDigest": call_hex,
+                "cardDigest": check["cardDigest"],
+                "cardId": check["cardId"],
+                "action": check["action"],
+                "target": check["target"],
+                "arguments": arguments,
+                "caller": check["caller"],
+                "title": check["title"],
+            })
+        };
+        loop {
+            if n > MAX_REQUESTS {
+                return Err("this job counter holds too many requests".into());
+            }
+            let text = serde_json::to_vec(&record(n)).map_err(|e| e.to_string())?;
+            if make_new(&folder.join(format!("{n}.json")), &text)? {
+                break;
+            }
+            n += 1;
+        }
+        replace(
+            &self.root.join("calls").join(&call_hex),
+            n.to_string().as_bytes(),
+        )?;
+        Ok(n)
+    }
+
+    /// One take, under the locks of every line it touches.
+    pub fn take(&self, check: &Value, arguments: &Value) -> core::result::Result<Value, String> {
+        if check.get("cardStore").and_then(Value::as_str) != Some(self.id.as_str()) {
+            return Ok(json!({"answer": "wrong_store"}));
+        }
+        let takes = check
+            .get("takes")
+            .and_then(Value::as_array)
+            .filter(|t| !t.is_empty())
+            .ok_or("the check has nothing for the counter to take")?;
+        let mut keys: Vec<String> = takes
+            .iter()
+            .map(|t| t["keyHex"].as_str().unwrap_or_default().to_string())
+            .collect();
+        if keys
+            .iter()
+            .any(|k| k.len() != 64 || !k.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err("a take's key is not 64 hex digits".into());
+        }
+        keys.sort();
+        keys.dedup();
+        let until = Instant::now() + LOCK_WAIT;
+        let mut held = Vec::with_capacity(keys.len());
+        for key in &keys {
+            let folder = self.root.join("lines").join(key);
+            make_folder(&folder.join("v"))?;
+            held.push(lock_line(&folder, until)?);
+        }
+        // Everything below is decided on what the store holds now.
+        let mut stored = Map::new();
+        for (take, key) in takes
+            .iter()
+            .map(|t| (t, t["keyHex"].as_str().unwrap_or_default()))
+        {
+            let folder = self.root.join("lines").join(key);
+            let count = read_json_file(&folder.join("count"))?.unwrap_or(json!({}));
+            let mut entry = json!({
+                "n": count.get("n").cloned().unwrap_or(json!(0)),
+                "total": count.get("total").cloned().unwrap_or(json!(0)),
+            });
+            if let Some(value) = take.get("valueDigest").and_then(Value::as_str) {
+                if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err("a value digest is not 64 hex digits".into());
+                }
+                entry["valueSeen"] = json!(there(&folder.join("v").join(value))?);
+            }
+            stored.insert(key.to_string(), entry);
+        }
+        let cred = check["credentialKey"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        if cred.len() != 64 || !cred.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("the credential key is not 64 hex digits".into());
+        }
+        let cred_path = self.root.join("creds").join(&cred);
+        let call_hex = check["callDigest"].as_str().unwrap_or_default().to_string();
+        if call_hex.len() != 64 || !call_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("the call digest is not 64 hex digits".into());
+        }
+        let approval = match self.open_request(&call_hex)? {
+            Some((_, id)) if there(&self.root.join("approvals").join(format!("{id}.json")))? => {
+                json!({"requestId": id})
+            }
+            _ => Value::Null,
+        };
+        let step = job::take_step(&json!({
+            "takes": takes,
+            "stored": stored,
+            "credentialSeen": there(&cred_path)?,
+            "approval": approval,
+            "stopped": self.stopped()?,
+        }))
+        .map_err(|e| e.to_string())?;
+        let answer = step["answer"].as_str().unwrap_or_default().to_string();
+        let mut out = json!({"answer": answer});
+        if let Some(full) = step.get("full") {
+            out["full"] = full.clone();
+        }
+        if answer == "allowed" {
+            // The approval first: used once, whoever comes first.
+            if let Some(id) = step.get("useApproval").and_then(Value::as_str) {
+                if !make_new(&self.root.join("used").join(id), b"")? {
+                    return Ok(json!({"answer": "need_approval"}));
+                }
+                let _ = fs::remove_file(self.root.join("calls").join(&call_hex));
+                out["usedApproval"] = json!(id);
+            }
+            for write in step["writes"].as_array().into_iter().flatten() {
+                let key = write["keyHex"].as_str().unwrap_or_default();
+                let folder = self.root.join("lines").join(key);
+                let count = json!({"n": write["n"], "total": write["total"]});
+                replace(&folder.join("count"), count.to_string().as_bytes())?;
+                if let Some(value) = write.get("value").and_then(Value::as_str) {
+                    make_new(&folder.join("v").join(value), b"")?;
+                }
+            }
+            if !make_new(&cred_path, b"")? {
+                // Cannot happen under the locks; counted already, so refuse.
+                return Ok(json!({"answer": "already_used"}));
+            }
+        } else if step["fileRequest"] == json!(true) {
+            let kind = if answer == "need_approval" {
+                "ask"
+            } else {
+                "full"
+            };
+            let line = step
+                .pointer("/full/lineId")
+                .cloned()
+                .unwrap_or_else(|| takes[0]["lineId"].clone());
+            out["request"] = json!(self.file_request(check, arguments, kind, &line)?);
+        }
+        drop(held);
+        self.record_members(check)?;
+        Ok(out)
+    }
+}
+
+fn folder_member(members: &Map<String, Value>) -> Result<PathBuf> {
+    match members.get("folder").and_then(Value::as_str) {
+        Some(folder) if !folder.is_empty() => Ok(PathBuf::from(folder)),
+        _ => Err(bad("\"folder\" must be the store's folder")),
+    }
+}
+
+fn store_member(members: &Map<String, Value>) -> Result<&str> {
+    members
+        .get("storeId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("\"storeId\" must be text"))
+}
+
+/// `{folder, storeId, create}` to `{storeId, folder}`. Make the store, or
+/// open the one there and check its id.
+fn open_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "folder", "storeId", "create"])?;
+    let folder = folder_member(m)?;
+    let create = m.get("create").and_then(Value::as_bool).unwrap_or(false);
+    let store = Store::open(&folder, store_member(m)?, create).map_err(bad)?;
+    Ok(json!({"storeId": store.id, "folder": folder.to_string_lossy()}))
+}
+
+fn unavailable(why: String) -> Value {
+    if why == job::CODE_WRONG_STORE {
+        return json!({"answer": "wrong_store"});
+    }
+    json!({"answer": "unavailable", "why": why})
+}
+
+/// `{folder, check, arguments}` to the take's answer: `{answer, full?,
+/// request?}`, ready for `job.answer`. A store that cannot be read or written
+/// answers "unavailable", which refuses.
+fn take_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "folder", "check", "arguments"])?;
+    let folder = folder_member(m)?;
+    let check = m.get("check").unwrap_or(&Value::Null);
+    let store = check
+        .get("cardStore")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let empty = json!({});
+    let arguments = m.get("arguments").unwrap_or(&empty);
+    Ok(Store::open(&folder, store, false)
+        .and_then(|s| s.take(check, arguments))
+        .unwrap_or_else(unavailable))
+}
+
+/// `{folder, check}` for a free call: `{answer: "allowed" | "stopped" |
+/// "unavailable"}`. Records the caller in the family.
+fn free_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "folder", "check"])?;
+    let folder = folder_member(m)?;
+    let check = m.get("check").unwrap_or(&Value::Null);
+    let store = check
+        .get("cardStore")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let result = Store::open(&folder, store, false).and_then(|s| {
+        if s.stopped()? {
+            return Ok(json!({"answer": "stopped"}));
+        }
+        s.record_members(check)?;
+        Ok(json!({"answer": "allowed"}))
+    });
+    Ok(result.unwrap_or_else(unavailable))
+}
+
+/// `{folder, storeId}`: stop every card counted here. Every take after this
+/// is refused, free calls too.
+fn stop_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "folder", "storeId"])?;
+    let store = Store::open(&folder_member(m)?, store_member(m)?, false).map_err(bad)?;
+    make_new(&store.root.join("stopped"), b"").map_err(bad)?;
+    Ok(json!({"stopped": true}))
+}
+
+fn files_in(folder: &Path) -> core::result::Result<Vec<PathBuf>, String> {
+    let mut out: Vec<PathBuf> = fs::read_dir(folder)
+        .map_err(|e| io("read", folder, &e))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| !p.to_string_lossy().ends_with(".tmp"))
+        .collect();
+    out.sort();
+    Ok(out)
+}
+
+/// `{folder, storeId}` to what the store holds: `{storeId, stopped, lines:
+/// [{keyHex, n, total, values}], requests: [...], members: [...]}`. Each
+/// request says whether it was approved and used.
+fn read_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "folder", "storeId"])?;
+    let store = Store::open(&folder_member(m)?, store_member(m)?, false).map_err(bad)?;
+    let result = (|| -> core::result::Result<Value, String> {
+        let mut lines = Vec::new();
+        for folder in files_in(&store.root.join("lines"))? {
+            let count = read_json_file(&folder.join("count"))?.unwrap_or(json!({}));
+            let values = files_in(&folder.join("v")).map(|v| v.len()).unwrap_or(0);
+            lines.push(json!({
+                "keyHex": folder.file_name().map(|n| n.to_string_lossy().into_owned()),
+                "n": count.get("n").cloned().unwrap_or(json!(0)),
+                "total": count.get("total").cloned().unwrap_or(json!(0)),
+                "values": values,
+            }));
+        }
+        let mut requests = Vec::new();
+        for file in files_in(&store.root.join("requests"))? {
+            if let Some(mut r) = read_json_file(&file)? {
+                let id = r["requestId"].as_str().unwrap_or_default().to_string();
+                r["approved"] = json!(there(
+                    &store.root.join("approvals").join(format!("{id}.json"))
+                )?);
+                r["used"] = json!(there(&store.root.join("used").join(&id))?);
+                requests.push(r);
+            }
+        }
+        requests.sort_by_key(|r| r["n"].as_u64());
+        let mut members = Vec::new();
+        for file in files_in(&store.root.join("members"))? {
+            if let Some(member) = read_json_file(&file)? {
+                members.push(member);
+            }
+        }
+        Ok(json!({
+            "storeId": store.id,
+            "stopped": store.stopped()?,
+            "lines": lines,
+            "requests": requests,
+            "members": members,
+        }))
+    })();
+    result.map_err(bad)
+}
+
+/// `{folder, storeId, n, approval, card}`: keep the owner's approval of
+/// request `n`, once `approval.verify` says it is the card owner's yes to that
+/// very call. The next take of that call uses it, once.
+fn approve_json(request: &Value) -> Result<Value> {
+    let m = object(
+        request,
+        &["fn", "folder", "storeId", "n", "approval", "card", "now"],
+    )?;
+    let store = Store::open(&folder_member(m)?, store_member(m)?, false).map_err(bad)?;
+    let n = m
+        .get("n")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| bad("\"n\" must be the request's number"))?;
+    let path = store.root.join("requests").join(format!("{n}.json"));
+    let filed = read_json_file(&path)
+        .map_err(bad)?
+        .ok_or_else(|| bad(format!("there is no request {n}")))?;
+    if store.stopped().map_err(bad)? {
+        return Err(bad("this job was stopped, so nothing can be approved"));
+    }
+    let approval = m.get("approval").unwrap_or(&Value::Null);
+    let card = m.get("card").unwrap_or(&Value::Null);
+    let now = m
+        .get("now")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("\"now\" must be a protocol time"))?;
+    crate::job_approval::verify(approval, card, &filed, now)?;
+    let id = filed["requestId"].as_str().unwrap_or_default();
+    if there(&store.root.join("used").join(id)).map_err(bad)? {
+        return Err(bad(format!("request {n} was approved and used already")));
+    }
+    let text = serde_json::to_vec(approval).map_err(|e| bad(e.to_string()))?;
+    if !make_new(
+        &store.root.join("approvals").join(format!("{id}.json")),
+        &text,
+    )
+    .map_err(bad)?
+    {
+        return Err(bad(format!("request {n} is approved already")));
+    }
+    Ok(json!({"approved": n}))
+}
+
+#[cfg(test)]
+#[path = "job_store_tests.rs"]
+mod tests;

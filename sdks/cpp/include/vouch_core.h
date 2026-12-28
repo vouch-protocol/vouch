@@ -2455,6 +2455,17 @@ char *vouch_identity_store(const char *request_json, char **err_out);
 char *vouch_limits_rules(const char *request_json, char **err_out);
 
 /**
+ * The job card rules (vouch_core::job::rules_json), one JSON request with
+ * the rule's name in "fn": "job.validate", "job.issue", "job.callResource",
+ * "job.check", "job.takeStep", "job.answer", the counter on disk
+ * ("job.storeOpen", "job.storeTake", "job.storeFree", "job.storeStop",
+ * "job.storeRead", "job.storeApprove") and the owner's approval
+ * ("approval.build", "approval.verify"). Returns the answer as JSON text;
+ * free it with vouch_string_free.
+ */
+char *vouch_job_rules(const char *request_json, char **err_out);
+
+/**
  * The media rules (vouch_core::media_rules::rules_json), one JSON request
  * with the rule's name in "fn":
  *

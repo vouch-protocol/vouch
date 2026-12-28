@@ -206,6 +206,8 @@ pub const REPLICA_OF: &str = "replicaOf";
 
 /// The credentialSubject field where a sub-grant names its direct parent grant.
 pub const PARENT_GRANT_DIGEST: &str = "parentGrantDigest";
+/// The code for a job card anywhere but the first grant of a chain.
+pub const REASON_JOB_CARD_MISPLACED: &str = "job_card_misplaced";
 
 /// The refusal when a single grant that names a parent grant is passed alone.
 pub const NAMES_PARENT_GRANT: &str =
@@ -1030,6 +1032,22 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
             "Delegation refused: grant {} of the grant chain is a replica grant, and a replica \
              cannot hand its authority on (replica_chain_too_long)",
             index + 1
+        )));
+    }
+    // A job card sits on the first grant only: no later grant, and not the
+    // new intent, may add one or carry another.
+    let mut placed: Vec<Value> = grants
+        .iter()
+        .map(|g| delegation::capability_view(g, false))
+        .collect();
+    placed.push(delegation::capability_view(
+        &json!({"credentialSubject": {"intent": intent}}),
+        false,
+    ));
+    if attenuation::job_misplaced(&placed) {
+        return Err(refused(format!(
+            "Delegation refused: a job card may only be the first grant of a chain, and \
+             this grant adds one or changes it ({REASON_JOB_CARD_MISPLACED})"
         )));
     }
     // A single grant has no grant before it; the signer checks the new intent

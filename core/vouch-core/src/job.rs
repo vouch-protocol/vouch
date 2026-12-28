@@ -1,0 +1,1412 @@
+//! Job cards: one owner-signed grant that says what an agent, and every helper
+//! it makes, is free to do, may do only so many times, and must ask about
+//! first.
+//!
+//! A card is an ordinary root grant whose intent carries `policy.job`:
+//!
+//! ```json
+//! {"format": 1, "title": "Fix the login bug", "countedAt": {"store": "st_..."},
+//!  "lines": [{"id": "f1", "action": "read_file", "where": {"path": {"within": "app/"}}},
+//!            {"id": "l1", "action": "crm_lookup", "different": "customer_id", "max": 20},
+//!            {"id": "a1", "action": "deploy", "ask": true}]}
+//! ```
+//!
+//! The rules here are pure: nothing reads a file, the clock or the network,
+//! and nothing draws a random number except [`new_ids`]. The counter that
+//! keeps the family's numbers is in `job_store` (native builds), and its
+//! decision is [`take_step`], so a memory store in any language decides the
+//! same way.
+//!
+//! What each part does:
+//!
+//! - [`Card::read`] reads `policy.job` strictly: an unknown member, a line
+//!   that is both free and limited, a count past 100,000 or an unsafe path
+//!   is refused.
+//! - [`issue`] turns a card body into the intent the owner signs, with the
+//!   actions sorted, so the same body always gives the same bytes.
+//! - [`call_resource`] is the resource a call under a card signs:
+//!   `job:<card id>/sha256:<hex of the JCS arguments>`. So the arguments sit
+//!   under the agent's signature, and a guard cannot change them.
+//! - [`placement_problem`]: a `job` part may sit only on the first grant of a
+//!   chain. A later grant that adds one, or carries another, is refused by the
+//!   signer and by the verifier (`job_card_misplaced`).
+//! - [`check`] is the guard's job step: which lines a call matches, and what
+//!   the counter must take for it. [`answer`] turns the counter's reply into
+//!   the guard's decision and its words.
+
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeSet;
+
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+
+use crate::attenuation::{resource_is_unsafe, resource_within};
+use crate::error::{CoreError, Result};
+use crate::jcs;
+use crate::rule_request::{object, rule_name, unknown_rule, with_secrets};
+
+/// The one format this build reads.
+pub const FORMAT: u64 = 1;
+/// The most lines one card may hold.
+pub const MAX_LINES: usize = 200;
+/// The largest `max` a line may set, for calls, different values or a total.
+pub const MAX_COUNT: u64 = 100_000;
+/// The longest title, in characters.
+pub const MAX_TITLE: usize = 200;
+/// The shortest and longest a card may last, in seconds.
+pub const MIN_SECONDS: i64 = 60;
+pub const MAX_SECONDS: i64 = 86_400;
+/// What every job resource starts with.
+pub const RESOURCE_PREFIX: &str = "job:";
+/// The argument name a guard adapter uses for the credential. It is never
+/// part of a call's arguments.
+pub const RESERVED_ARGUMENT: &str = "credential";
+/// The most `where` rules on one line, and values in one `oneOf`.
+const MAX_WHERES: usize = 16;
+const MAX_ONE_OF: usize = 64;
+/// The longest action or argument name, and the longest `within` path.
+const MAX_NAME: usize = 128;
+const MAX_PATH: usize = 1024;
+/// The largest JCS form of one pinned value.
+const MAX_VALUE_BYTES: usize = 4096;
+
+// The fixed words of a job refusal, the same in every language. Each is a
+// refusal code, and the guard's `reason` is the text beside it.
+pub const CODE_OUTSIDE: &str = "job_outside";
+pub const CODE_FULL: &str = "job_full";
+pub const CODE_ASK: &str = "job_ask";
+pub const CODE_ARGUMENTS: &str = "job_arguments_mismatch";
+pub const CODE_NO_CARD: &str = "job_no_card";
+pub const CODE_MISPLACED: &str = "job_card_misplaced";
+pub const CODE_WRONG_STORE: &str = "job_wrong_store";
+pub const CODE_UNAVAILABLE: &str = "job_store_unavailable";
+pub const CODE_STOPPED: &str = "job_stopped";
+pub const CODE_ALREADY_USED: &str = "job_already_used";
+
+/// Every code, sorted.
+pub const CODES: &[&str] = &[
+    CODE_ALREADY_USED,
+    CODE_ARGUMENTS,
+    CODE_ASK,
+    CODE_MISPLACED,
+    CODE_FULL,
+    CODE_NO_CARD,
+    CODE_OUTSIDE,
+    CODE_STOPPED,
+    CODE_UNAVAILABLE,
+    CODE_WRONG_STORE,
+];
+
+/// The guard's `reason` for each code.
+pub fn reason_for(code: &str) -> &'static str {
+    match code {
+        CODE_OUTSIDE => "outside the job card",
+        CODE_FULL => "job limit reached",
+        CODE_ASK => "needs the owner's approval",
+        CODE_ARGUMENTS => "arguments do not match the credential",
+        CODE_NO_CARD => "no job card",
+        CODE_MISPLACED => "credential did not verify",
+        CODE_WRONG_STORE => "job counted elsewhere",
+        CODE_UNAVAILABLE => "job counter unavailable",
+        CODE_STOPPED => "job stopped",
+        CODE_ALREADY_USED => "call already counted",
+        _ => "outside the job card",
+    }
+}
+
+fn bad(message: impl Into<String>) -> CoreError {
+    CoreError::Json(message.into())
+}
+
+// ---------------------------------------------------------------------------
+// The card
+// ---------------------------------------------------------------------------
+
+/// What a `where` rule asks of one argument.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Rule {
+    /// A path that equals this one or sits under it at a `/`.
+    Within(String),
+    /// Exactly this JSON value (compared as JCS bytes).
+    Value(Value),
+    /// One of these JSON values.
+    OneOf(Vec<Value>),
+}
+
+/// Which group a line is in, and what it counts.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// Allowed, and not counted.
+    Free,
+    /// At most `max` calls for the whole family.
+    Calls { max: u64 },
+    /// At most `max` different values of one argument.
+    Different { argument: String, max: u64 },
+    /// The argument's amounts add up to at most `max`.
+    Total { argument: String, max: u64 },
+    /// Each call needs the owner's yes.
+    Ask,
+}
+
+impl Kind {
+    fn prefix(&self) -> char {
+        match self {
+            Kind::Free => 'f',
+            Kind::Ask => 'a',
+            _ => 'l',
+        }
+    }
+
+    /// The word the counter uses for what it keeps.
+    pub fn take_kind(&self) -> &'static str {
+        match self {
+            Kind::Free => "free",
+            Kind::Calls { .. } => "calls",
+            Kind::Different { .. } => "different",
+            Kind::Total { .. } => "total",
+            Kind::Ask => "ask",
+        }
+    }
+
+    fn limit(&self) -> Option<u64> {
+        match self {
+            Kind::Calls { max } | Kind::Different { max, .. } | Kind::Total { max, .. } => {
+                Some(*max)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// One line of a card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub id: String,
+    pub action: String,
+    /// The argument rules, in the card's order (sorted by name).
+    pub wheres: Vec<(String, Rule)>,
+    pub kind: Kind,
+}
+
+/// A card's `policy.job`, read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Card {
+    pub title: String,
+    pub lines: Vec<Line>,
+    /// The id of the one store that counts this card.
+    pub store: String,
+}
+
+fn has_control(text: &str) -> bool {
+    text.chars().any(|c| c.is_control())
+}
+
+fn name_ok(text: &str) -> bool {
+    !text.is_empty() && text.chars().count() <= MAX_NAME && !has_control(text)
+}
+
+/// A whole number from `low` to `high`, never a float or a bool.
+fn whole(value: &Value, low: u64, high: u64) -> Option<u64> {
+    value.as_u64().filter(|n| (low..=high).contains(n))
+}
+
+/// 16 random bytes in base58btc, the form of a card id.
+fn id16_ok(text: &str) -> bool {
+    bs58::decode(text)
+        .into_vec()
+        .is_ok_and(|bytes| bytes.len() == 16 && bs58::encode(&bytes).into_string() == text)
+}
+
+/// True for a card id: 16 bytes in base58btc.
+pub fn card_id_ok(text: &str) -> bool {
+    id16_ok(text)
+}
+
+/// True for a store id: `st_` and 16 bytes in base58btc.
+pub fn store_id_ok(text: &str) -> bool {
+    text.strip_prefix("st_").is_some_and(id16_ok)
+}
+
+fn read_rule(name: &str, value: &Value) -> Result<Rule> {
+    let wrong = || {
+        bad(format!(
+            "the rule for argument \"{name}\" must be {{\"within\": path}}, {{\"value\": v}} \
+             or {{\"oneOf\": [v, ...]}}"
+        ))
+    };
+    let members = value.as_object().ok_or_else(wrong)?;
+    if members.len() != 1 {
+        return Err(wrong());
+    }
+    let (kind, inner) = members.iter().next().ok_or_else(wrong)?;
+    let small = |v: &Value| jcs::canonicalize(v).len() <= MAX_VALUE_BYTES;
+    match kind.as_str() {
+        "within" => {
+            let path = inner.as_str().ok_or_else(wrong)?;
+            if path.is_empty() || path.chars().count() > MAX_PATH || resource_is_unsafe(path) {
+                return Err(bad(format!(
+                    "the path for argument \"{name}\" must be a plain path with no \"..\", \
+                     \"%2F\" or backslash"
+                )));
+            }
+            Ok(Rule::Within(path.into()))
+        }
+        "value" if small(inner) => Ok(Rule::Value(inner.clone())),
+        "oneOf" => {
+            let values = inner.as_array().ok_or_else(wrong)?;
+            if values.is_empty() || values.len() > MAX_ONE_OF || !values.iter().all(small) {
+                return Err(bad(format!(
+                    "\"oneOf\" for argument \"{name}\" must hold 1 to {MAX_ONE_OF} values"
+                )));
+            }
+            Ok(Rule::OneOf(values.clone()))
+        }
+        _ => Err(wrong()),
+    }
+}
+
+fn read_wheres(value: Option<&Value>) -> Result<Vec<(String, Rule)>> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let members = value
+        .as_object()
+        .filter(|m| !m.is_empty() && m.len() <= MAX_WHERES)
+        .ok_or_else(|| {
+            bad(format!(
+                "\"where\" must be an object of 1 to {MAX_WHERES} argument rules"
+            ))
+        })?;
+    let mut wheres = Vec::with_capacity(members.len());
+    for (name, rule) in members {
+        if !name_ok(name) || name == RESERVED_ARGUMENT {
+            return Err(bad(format!(
+                "\"{name}\" cannot be an argument name on a job card"
+            )));
+        }
+        wheres.push((name.clone(), read_rule(name, rule)?));
+    }
+    wheres.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(wheres)
+}
+
+fn argument_name(value: &Value, what: &str) -> Result<String> {
+    match value.as_str() {
+        Some(name) if name_ok(name) && name != RESERVED_ARGUMENT => Ok(name.into()),
+        _ => Err(bad(format!("\"{what}\" must name an argument"))),
+    }
+}
+
+fn read_kind(members: &Map<String, Value>) -> Result<Kind> {
+    let max = members.get("max");
+    let different = members.get("different");
+    let total = members.get("total");
+    let count = |v: &Value| {
+        whole(v, 1, MAX_COUNT).ok_or_else(|| {
+            bad(format!(
+                "\"max\" must be a whole number from 1 to {MAX_COUNT}"
+            ))
+        })
+    };
+    if let Some(ask) = members.get("ask") {
+        if ask != &Value::Bool(true) {
+            return Err(bad("\"ask\" must be true, or left out"));
+        }
+        if max.is_some() || different.is_some() || total.is_some() {
+            return Err(bad(
+                "an ask-first line has no \"max\", \"different\" or \"total\"",
+            ));
+        }
+        return Ok(Kind::Ask);
+    }
+    if let Some(total) = total {
+        if max.is_some() || different.is_some() {
+            return Err(bad(
+                "a line with \"total\" has no \"max\" or \"different\" of its own",
+            ));
+        }
+        let parts = object(total, &["argument", "max"])
+            .map_err(|_| bad("\"total\" must be {\"argument\": name, \"max\": n}"))?;
+        let argument = argument_name(
+            parts.get("argument").unwrap_or(&Value::Null),
+            "total.argument",
+        )?;
+        let max = count(parts.get("max").unwrap_or(&Value::Null))?;
+        return Ok(Kind::Total { argument, max });
+    }
+    match (max, different) {
+        (Some(max), None) => Ok(Kind::Calls { max: count(max)? }),
+        (Some(max), Some(different)) => Ok(Kind::Different {
+            argument: argument_name(different, "different")?,
+            max: count(max)?,
+        }),
+        (None, Some(_)) => Err(bad("a line with \"different\" needs a \"max\"")),
+        (None, None) => Ok(Kind::Free),
+    }
+}
+
+const LINE_KEYS: &[&str] = &["id", "action", "where", "different", "max", "total", "ask"];
+
+impl Line {
+    /// One line. `id` is the line's id when the card names none (a body
+    /// being issued); a card names every one.
+    fn read(value: &Value, id: Option<String>) -> Result<Line> {
+        let members = object(value, LINE_KEYS)
+            .map_err(|_| bad(format!("a job line holds only: {}", LINE_KEYS.join(", "))))?;
+        let action = match members.get("action").and_then(Value::as_str) {
+            Some(action) if name_ok(action) => action.to_string(),
+            _ => return Err(bad("every job line names its \"action\"")),
+        };
+        let kind = read_kind(members)?;
+        let wheres = read_wheres(members.get("where"))?;
+        let id = match (members.get("id"), id) {
+            (Some(Value::String(id)), None) => id.clone(),
+            (None, Some(id)) => id,
+            (Some(_), Some(_)) => return Err(bad("a card body names no line ids")),
+            _ => return Err(bad("every line on a card has an \"id\"")),
+        };
+        let mut chars = id.chars();
+        let digits: String = chars.clone().skip(1).collect();
+        let well_formed = chars.next() == Some(kind.prefix())
+            && !digits.is_empty()
+            && digits.len() <= 4
+            && !digits.starts_with('0')
+            && digits.bytes().all(|b| b.is_ascii_digit());
+        if !well_formed {
+            return Err(bad(format!(
+                "line id \"{id}\" must be \"{}\" and a number, for this kind of line",
+                kind.prefix()
+            )));
+        }
+        Ok(Line {
+            id,
+            action,
+            wheres,
+            kind,
+        })
+    }
+
+    /// The line as the card writes it.
+    pub fn to_json(&self) -> Value {
+        let mut out = Map::new();
+        out.insert("id".into(), json!(self.id));
+        out.insert("action".into(), json!(self.action));
+        if !self.wheres.is_empty() {
+            let mut wheres = Map::new();
+            for (name, rule) in &self.wheres {
+                let rule = match rule {
+                    Rule::Within(path) => json!({ "within": path }),
+                    Rule::Value(v) => json!({ "value": v }),
+                    Rule::OneOf(values) => json!({ "oneOf": values }),
+                };
+                wheres.insert(name.clone(), rule);
+            }
+            out.insert("where".into(), Value::Object(wheres));
+        }
+        match &self.kind {
+            Kind::Free => {}
+            Kind::Calls { max } => {
+                out.insert("max".into(), json!(max));
+            }
+            Kind::Different { argument, max } => {
+                out.insert("different".into(), json!(argument));
+                out.insert("max".into(), json!(max));
+            }
+            Kind::Total { argument, max } => {
+                out.insert("total".into(), json!({ "argument": argument, "max": max }));
+            }
+            Kind::Ask => {
+                out.insert("ask".into(), json!(true));
+            }
+        }
+        Value::Object(out)
+    }
+}
+
+fn read_title(value: Option<&Value>) -> Result<String> {
+    match value.and_then(Value::as_str) {
+        Some(title)
+            if !title.trim().is_empty()
+                && title.chars().count() <= MAX_TITLE
+                && !has_control(title) =>
+        {
+            Ok(title.into())
+        }
+        _ => Err(bad(format!(
+            "\"title\" must be text of 1 to {MAX_TITLE} characters on one line"
+        ))),
+    }
+}
+
+fn read_lines(value: Option<&Value>, numbered: bool) -> Result<Vec<Line>> {
+    let lines = value
+        .and_then(Value::as_array)
+        .filter(|l| !l.is_empty() && l.len() <= MAX_LINES)
+        .ok_or_else(|| bad(format!("\"lines\" must hold 1 to {MAX_LINES} lines")))?;
+    let mut out = Vec::with_capacity(lines.len());
+    let mut counts = [0usize; 3];
+    for line in lines {
+        let id = if numbered {
+            None
+        } else {
+            // A body: number the lines in order, per group.
+            let kind = read_kind(
+                line.as_object()
+                    .ok_or_else(|| bad("a line must be an object"))?,
+            )?;
+            let slot = match kind.prefix() {
+                'f' => 0,
+                'l' => 1,
+                _ => 2,
+            };
+            counts[slot] += 1;
+            Some(format!("{}{}", kind.prefix(), counts[slot]))
+        };
+        out.push(Line::read(line, id)?);
+    }
+    let mut seen = BTreeSet::new();
+    if !out.iter().all(|l| seen.insert(l.id.clone())) {
+        return Err(bad("two lines on the card have the same id"));
+    }
+    Ok(out)
+}
+
+impl Card {
+    /// Read a card's `policy.job` strictly.
+    pub fn read(value: &Value) -> Result<Card> {
+        crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
+        let members = object(value, &["format", "title", "lines", "countedAt"])
+            .map_err(|_| bad("a job card holds only: format, title, lines, countedAt"))?;
+        if members.get("format").and_then(Value::as_u64) != Some(FORMAT) {
+            return Err(bad(
+                "this job card's \"format\" is not 1, the one this build reads",
+            ));
+        }
+        let title = read_title(members.get("title"))?;
+        let lines = read_lines(members.get("lines"), true)?;
+        let counted = members
+            .get("countedAt")
+            .ok_or_else(|| bad("a job card names where it is counted (\"countedAt\")"))?;
+        let at = object(counted, &["store"])
+            .map_err(|_| bad("\"countedAt\" must be {\"store\": id}"))?;
+        let store = match at.get("store").and_then(Value::as_str) {
+            Some(store) if store_id_ok(store) => store.to_string(),
+            _ => {
+                return Err(bad(
+                    "\"countedAt.store\" must be \"st_\" and 16 bytes in base58",
+                ))
+            }
+        };
+        Ok(Card {
+            title,
+            lines,
+            store,
+        })
+    }
+
+    /// The card as `policy.job` writes it.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "format": FORMAT,
+            "title": self.title,
+            "lines": self.lines.iter().map(Line::to_json).collect::<Vec<_>>(),
+            "countedAt": {"store": self.store},
+        })
+    }
+
+    /// Every action on the card, sorted, once each.
+    pub fn actions(&self) -> Vec<String> {
+        let set: BTreeSet<&str> = self.lines.iter().map(|l| l.action.as_str()).collect();
+        set.into_iter().map(String::from).collect()
+    }
+
+    /// The line with this id.
+    pub fn line(&self, id: &str) -> Option<&Line> {
+        self.lines.iter().find(|l| l.id == id)
+    }
+}
+
+/// `policy.job` of a grant, when it has one.
+pub fn job_of(grant: &Value) -> Option<&Value> {
+    grant
+        .get("credentialSubject")
+        .and_then(|s| s.get("intent"))
+        .and_then(|i| i.get("policy"))
+        .and_then(|p| p.get("job"))
+}
+
+// ---------------------------------------------------------------------------
+// Issuing a card
+// ---------------------------------------------------------------------------
+
+/// A card body, as the suggester or the YAML gives it: `{title, endsIn,
+/// lines}` with no line ids. Its lines and how long it lasts.
+pub fn read_body(body: &Value) -> Result<(String, i64, Vec<Line>)> {
+    let members = object(body, &["title", "endsIn", "lines"])
+        .map_err(|_| bad("a card body holds only: title, endsIn, lines"))?;
+    let title = read_title(members.get("title"))?;
+    let ends_in = members
+        .get("endsIn")
+        .and_then(Value::as_i64)
+        .filter(|s| (MIN_SECONDS..=MAX_SECONDS).contains(s))
+        .ok_or_else(|| {
+            bad(format!(
+                "\"endsIn\" must be a whole number of seconds from {MIN_SECONDS} to {MAX_SECONDS}"
+            ))
+        })?;
+    let lines = read_lines(members.get("lines"), false)?;
+    Ok((title, ends_in, lines))
+}
+
+/// The intent the owner signs for a card body, and its window. Nothing here
+/// reads the clock or draws a number: the same inputs give the same bytes.
+pub fn issue(
+    body: &Value,
+    card_id: &str,
+    store_id: &str,
+    now_iso: &str,
+    owner_did: &str,
+    agent_did: &str,
+    target: &str,
+) -> Result<Value> {
+    let (title, ends_in, lines) = read_body(body)?;
+    if !card_id_ok(card_id) {
+        return Err(bad("\"cardId\" must be 16 bytes in base58"));
+    }
+    if !store_id_ok(store_id) {
+        return Err(bad("\"storeId\" must be \"st_\" and 16 bytes in base58"));
+    }
+    if !name_ok(owner_did) || !name_ok(agent_did) || owner_did.len() > 4096 {
+        return Err(bad("\"ownerDid\" and \"agentDid\" must be DIDs"));
+    }
+    if owner_did == agent_did {
+        return Err(bad(
+            "the owner and the agent are one identity. A job card is signed by the owner \
+             for another identity: give the agent its own",
+        ));
+    }
+    if target.is_empty() || has_control(target) || target.chars().count() > MAX_PATH {
+        return Err(bad("\"target\" must be the guard's target, as text"));
+    }
+    let from = crate::time::iso_to_epoch_seconds(now_iso)?;
+    let card = Card {
+        title,
+        lines,
+        store: store_id.into(),
+    };
+    let job = card.to_json();
+    // What is issued reads back as the same card.
+    Card::read(&job)?;
+    Ok(json!({
+        "intent": {
+            "action": card.actions(),
+            "target": target,
+            "resource": format!("{RESOURCE_PREFIX}{card_id}"),
+            "delegatee": agent_did,
+            "policy": {"job": job},
+        },
+        "validFrom": crate::time::epoch_seconds_to_iso(from),
+        "validUntil": crate::time::epoch_seconds_to_iso(from + ends_in),
+        "validSeconds": ends_in,
+    }))
+}
+
+/// A fresh card id and store id (16 random bytes each, base58btc).
+#[cfg(feature = "std")]
+pub fn new_ids() -> Result<Value> {
+    let mut bytes = [0u8; 32];
+    crate::random::fill(&mut bytes).map_err(|_| bad("no random numbers on this computer"))?;
+    Ok(json!({
+        "cardId": bs58::encode(&bytes[..16]).into_string(),
+        "storeId": format!("st_{}", bs58::encode(&bytes[16..]).into_string()),
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// The call resource and the digests
+// ---------------------------------------------------------------------------
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+/// A number the JCS bytes of every language agree on: a whole number that
+/// fits 64 bits, or a float. A float that is a whole number past 2^53 is
+/// refused, because a whole number that big was rounded on the way here.
+fn numbers_ok(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => {
+            n.is_i64()
+                || n.is_u64()
+                || n.as_f64()
+                    .is_some_and(|f| f.fract() != 0.0 || f.abs() < 9_007_199_254_740_992.0)
+        }
+        Value::Array(items) => items.iter().all(numbers_ok),
+        Value::Object(members) => members.values().all(numbers_ok),
+        _ => true,
+    }
+}
+
+fn arguments_object(arguments: &Value) -> Result<&Map<String, Value>> {
+    let members = arguments
+        .as_object()
+        .ok_or_else(|| bad("a call's arguments must be an object"))?;
+    if members.contains_key(RESERVED_ARGUMENT) {
+        return Err(bad(format!(
+            "the argument name \"{RESERVED_ARGUMENT}\" is reserved"
+        )));
+    }
+    if !numbers_ok(arguments) {
+        return Err(bad(
+            "the arguments hold a whole number outside 64 bits. Write such a number as text",
+        ));
+    }
+    Ok(members)
+}
+
+/// The hex of SHA-256 over the JCS of a call's arguments.
+pub fn arguments_hex(arguments: &Value) -> Result<String> {
+    arguments_object(arguments)?;
+    Ok(sha256_hex(&jcs::canonicalize(arguments)))
+}
+
+/// The resource a call under a card signs: `job:<card id>/sha256:<hex>`.
+pub fn call_resource(card_id: &str, arguments: &Value) -> Result<String> {
+    if !card_id_ok(card_id) {
+        return Err(bad("\"cardId\" must be 16 bytes in base58"));
+    }
+    Ok(format!(
+        "{RESOURCE_PREFIX}{card_id}/sha256:{}",
+        arguments_hex(arguments)?
+    ))
+}
+
+/// What an owner's approval names: SHA-256 (hex) of the JCS of `{action,
+/// target, resource}`. It leaves the credential out, so the agent may sign the
+/// same call again after a yes.
+pub fn call_digest(action: &str, target: &str, resource: &str) -> String {
+    sha256_hex(&jcs::canonicalize(
+        &json!({"action": action, "target": target, "resource": resource}),
+    ))
+}
+
+/// The counter's key for one line: `job:<card digest>:<line id>`.
+pub fn count_key(card_digest: &str, line_id: &str) -> String {
+    format!("job:{card_digest}:{line_id}")
+}
+
+/// The hex the store names a key's folder with.
+pub fn key_hex(key: &str) -> String {
+    sha256_hex(key.as_bytes())
+}
+
+/// The digest of one value of a `different` argument: SHA-256 (hex) of the JCS
+/// of `[card digest, line id, value]`. "C1" and "c1" are two values.
+pub fn value_digest(card_digest: &str, line_id: &str, value: &Value) -> String {
+    sha256_hex(&jcs::canonicalize(&json!([card_digest, line_id, value])))
+}
+
+/// What the counter remembers a credential by: SHA-256 (hex) of the JCS of the
+/// credential without its proof, so a proof set shown with a proof taken out
+/// is still the same call.
+pub fn credential_key(credential: &Value) -> String {
+    let mut body = credential.clone();
+    if let Some(members) = body.as_object_mut() {
+        members.remove("proof");
+    }
+    sha256_hex(&jcs::canonicalize(&body))
+}
+
+/// The digest of a card grant, as the chain names it (`u...`).
+pub fn card_digest(card: &Value) -> Result<String> {
+    crate::grant_chain::grant_digest(card).map_err(|e| bad(e.0))
+}
+
+// ---------------------------------------------------------------------------
+// Where a card may sit
+// ---------------------------------------------------------------------------
+
+/// `job_card_misplaced` when a link after the first carries a `job` that its
+/// parent's effective policy lacks, or a different one. `views` are capability
+/// views, root first (the last may be the call).
+pub fn placement_problem(views: &[Value]) -> Option<&'static str> {
+    crate::attenuation::job_misplaced(views).then_some(CODE_MISPLACED)
+}
+
+/// The grants of a credential's embedded chain, root first.
+pub fn chain_grants(credential: &Value) -> Vec<&Value> {
+    credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("delegationChain"))
+        .and_then(Value::as_array)
+        .map(|links| {
+            links
+                .iter()
+                .filter_map(|l| l.get("parentCredential").filter(|g| g.is_object()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn issuer_of(credential: &Value) -> Option<String> {
+    crate::decision::issuer_did(credential).map(String::from)
+}
+
+// ---------------------------------------------------------------------------
+// The guard's job step
+// ---------------------------------------------------------------------------
+
+/// Why a call does not match one line: the part that failed.
+fn line_miss(line: &Line, action: &str, arguments: &Map<String, Value>) -> Option<String> {
+    if line.action != action {
+        return Some(format!("the action '{action}' is not on the job card"));
+    }
+    for (name, rule) in &line.wheres {
+        let Some(value) = arguments.get(name) else {
+            return Some(format!(
+                "the call has no '{name}', which the job card fixes"
+            ));
+        };
+        let same = |v: &Value| jcs::canonicalize(v) == jcs::canonicalize(value);
+        match rule {
+            Rule::Within(path) => {
+                let inside = value.as_str().is_some_and(|v| resource_within(v, path));
+                if !inside {
+                    return Some(format!("'{name}' is outside '{path}' on the job card"));
+                }
+            }
+            Rule::Value(v) if !same(v) => {
+                return Some(format!("'{name}' is not the value on the job card"));
+            }
+            Rule::OneOf(values) if !values.iter().any(same) => {
+                return Some(format!("'{name}' is not one of the values on the job card"));
+            }
+            _ => {}
+        }
+    }
+    match &line.kind {
+        Kind::Different { argument, .. } if !arguments.contains_key(argument) => Some(format!(
+            "the call has no '{argument}', which the job card counts"
+        )),
+        Kind::Total { argument, .. } => match arguments.get(argument).and_then(Value::as_u64) {
+            Some(n) if n <= crate::attenuation::MAX_SAFE_INTEGER as u64 => None,
+            _ => Some(format!(
+                "'{argument}' must be a whole number from 0 up, because the job card adds it up"
+            )),
+        },
+        _ => None,
+    }
+}
+
+/// The plural noun for what a line counts: `customer_id` gives "customers".
+pub fn counted_noun(line: &Line) -> String {
+    match &line.kind {
+        Kind::Different { argument, .. } => {
+            let mut stem = argument.as_str();
+            for suffix in ["_ids", "_id", "Ids", "Id", "_ID", "-id", "_name", "_key"] {
+                if let Some(s) = stem.strip_suffix(suffix).filter(|s| !s.is_empty()) {
+                    stem = s;
+                    break;
+                }
+            }
+            let words = stem.replace(['_', '-'], " ").to_lowercase();
+            if words.ends_with('s') || words.ends_with('x') || words.ends_with("ch") {
+                format!("{words}es")
+            } else if words.ends_with('y') && !words.ends_with("ey") && !words.ends_with("ay") {
+                format!("{}ies", &words[..words.len() - 1])
+            } else {
+                format!("{words}s")
+            }
+        }
+        Kind::Total { argument, .. } => argument.replace(['_', '-'], " "),
+        _ => format!("calls to {}", line.action),
+    }
+}
+
+fn refusal(code: &str, detail: impl Into<String>) -> Value {
+    json!({
+        "kind": "refused",
+        "refusal": {"code": code, "reason": reason_for(code), "detail": detail.into()},
+    })
+}
+
+/// The guard's job step. `credential` is the verified call credential;
+/// `chain` (optional) its grants, root first, when the host holds them apart
+/// from the credential. `call` is `{action, target, resource, arguments}`.
+/// `storeId` is the store this guard counts in, or null on the signer's side.
+///
+/// Answers `{kind: "not_a_job" | "free" | "limited" | "ask" | "refused"}`;
+/// "refused" carries `refusal: {code, reason, detail}`, and "limited" and
+/// "ask" carry `takes` for the counter, sorted by `keyHex` (the order its
+/// locks are taken in).
+pub fn check(
+    credential: &Value,
+    chain: Option<&[Value]>,
+    call: &Value,
+    store_id: Option<&str>,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, call);
+    let call = object(call, &["action", "target", "resource", "arguments"])?;
+    let action = call
+        .get("action")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("\"call.action\" must be text"))?;
+    let target = call
+        .get("target")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("\"call.target\" must be text"))?;
+    let resource = call
+        .get("resource")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("\"call.resource\" must be text"))?;
+    let empty = Value::Object(Map::new());
+    let arguments = call.get("arguments").unwrap_or(&empty);
+
+    let embedded = chain_grants(credential);
+    let grants: Vec<&Value> = match chain {
+        Some(given) => given.iter().collect(),
+        None => embedded,
+    };
+    let is_job_call = resource.starts_with(RESOURCE_PREFIX);
+    let Some(root) = grants.first() else {
+        return Ok(match is_job_call {
+            true => refusal(
+                CODE_NO_CARD,
+                "this call names a job, and no job card is in its chain",
+            ),
+            false => json!({"kind": "not_a_job"}),
+        });
+    };
+    // A card sits on the first grant only; checked again here.
+    let mut views: Vec<Value> = grants
+        .iter()
+        .map(|g| crate::delegation::capability_view(g, false))
+        .collect();
+    views.push(crate::delegation::capability_view(credential, false));
+    if placement_problem(&views).is_some() {
+        return Ok(refusal(
+            CODE_MISPLACED,
+            "a job card may only be the first grant of a chain",
+        ));
+    }
+    let Some(job) = job_of(root) else {
+        return Ok(match is_job_call {
+            true => refusal(
+                CODE_NO_CARD,
+                "this call names a job, and no job card is in its chain",
+            ),
+            false => json!({"kind": "not_a_job"}),
+        });
+    };
+    let card = match Card::read(job) {
+        Ok(card) => card,
+        Err(e) => {
+            return Ok(refusal(
+                CODE_NO_CARD,
+                format!("the job card cannot be read: {e}"),
+            ))
+        }
+    };
+    let card_resource = root
+        .get("credentialSubject")
+        .and_then(|s| s.get("intent"))
+        .and_then(|i| i.get("resource"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let card_id = card_resource
+        .strip_prefix(RESOURCE_PREFIX)
+        .unwrap_or_default();
+    if !card_id_ok(card_id) {
+        return Ok(refusal(
+            CODE_NO_CARD,
+            "the job card's resource is not job:<card id>",
+        ));
+    }
+    // The call signs its own arguments.
+    let members = match arguments_object(arguments) {
+        Ok(members) => members,
+        Err(e) => return Ok(refusal(CODE_ARGUMENTS, e.to_string())),
+    };
+    let expected = call_resource(card_id, arguments)?;
+    if resource != expected {
+        return Ok(refusal(
+            CODE_ARGUMENTS,
+            "the call's arguments are not the ones its credential signed",
+        ));
+    }
+
+    // Which lines match. Leans to refusal.
+    let mut asks = Vec::new();
+    let mut limited = Vec::new();
+    let mut free = false;
+    let mut first_miss: Option<(usize, String)> = None;
+    for line in &card.lines {
+        match line_miss(line, action, members) {
+            None => match line.kind {
+                Kind::Free => free = true,
+                Kind::Ask => asks.push(line),
+                _ => limited.push(line),
+            },
+            Some(why) => {
+                // Name the part that failed on the closest line: one for
+                // this action beats a line for another action.
+                let rank = usize::from(line.action != action);
+                if first_miss.as_ref().is_none_or(|(r, _)| rank < *r) {
+                    first_miss = Some((rank, why));
+                }
+            }
+        }
+    }
+    let digest = card_digest(root)?;
+    let caller = issuer_of(credential).unwrap_or_default();
+    let family: Vec<Value> = grants
+        .iter()
+        .filter_map(|g| {
+            let who = g
+                .get("credentialSubject")
+                .and_then(|s| s.get("intent"))
+                .and_then(|i| i.get("delegatee"))
+                .and_then(Value::as_str)?;
+            Some(json!({"did": who, "parent": issuer_of(g)}))
+        })
+        .collect();
+    let base = |kind: &str| {
+        json!({
+            "kind": kind,
+            "cardDigest": digest,
+            "cardId": card_id,
+            "cardStore": card.store,
+            "callDigest": call_digest(action, target, resource),
+            "credentialKey": credential_key(credential),
+            "caller": caller,
+            "family": family,
+            "action": action,
+            "target": target,
+            "title": card.title,
+        })
+    };
+    let lines: Vec<&Line> = if !asks.is_empty() { asks } else { limited };
+    if lines.is_empty() {
+        if free {
+            return Ok(base("free"));
+        }
+        let why = first_miss
+            .map(|(_, why)| why)
+            .unwrap_or_else(|| format!("the action '{action}' is not on the job card"));
+        return Ok(refusal(CODE_OUTSIDE, why));
+    }
+    // Counted lines are counted in the one store the card names.
+    if let Some(store) = store_id {
+        if store != card.store {
+            return Ok(refusal(
+                CODE_WRONG_STORE,
+                "this guard counts in another store than the one the job card names",
+            ));
+        }
+    }
+    let mut takes: Vec<Value> = lines
+        .iter()
+        .map(|line| {
+            let key = count_key(&digest, &line.id);
+            let mut take = json!({
+                "key": key,
+                "keyHex": key_hex(&key),
+                "kind": line.kind.take_kind(),
+                "lineId": line.id,
+                "noun": counted_noun(line),
+            });
+            if let Some(limit) = line.kind.limit() {
+                take["limit"] = json!(limit);
+            }
+            match &line.kind {
+                Kind::Different { argument, .. } => {
+                    let value = members.get(argument).unwrap_or(&Value::Null);
+                    take["valueDigest"] = json!(value_digest(&digest, &line.id, value));
+                }
+                Kind::Total { argument, .. } => {
+                    take["amount"] = members.get(argument).cloned().unwrap_or(json!(0));
+                }
+                _ => {}
+            }
+            take
+        })
+        .collect();
+    takes.sort_by(|a, b| a["keyHex"].as_str().cmp(&b["keyHex"].as_str()));
+    let kind = if lines[0].kind == Kind::Ask {
+        "ask"
+    } else {
+        "limited"
+    };
+    let mut out = base(kind);
+    out["takes"] = Value::Array(takes);
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// The counter's decision
+// ---------------------------------------------------------------------------
+
+fn stored_u64(stored: &Value, key: &str, name: &str) -> Result<u64> {
+    match stored.get(key).and_then(|s| s.get(name)) {
+        None | Some(Value::Null) => Ok(0),
+        Some(v) => v
+            .as_u64()
+            .ok_or_else(|| bad(format!("\"stored.{key}.{name}\" must be a whole number"))),
+    }
+}
+
+/// One take, decided. The pure part of every store: `takes` from [`check`],
+/// `stored` what the store holds for each key hex (`{n, total, valueSeen}`),
+/// `credentialSeen`, `approval` (`{requestId}` of an unused approval of this
+/// call, or null) and `stopped`.
+///
+/// Answers `{answer: "allowed" | "full" | "need_approval" | "already_used" |
+/// "stopped", writes: [{keyHex, n, total, value?}], useApproval?, fileRequest,
+/// full?: {lineId, used, limit, noun, kind, amount?}}`. The store writes
+/// `writes` (and marks the credential and the approval used) only when the
+/// answer is "allowed", and files a request when `fileRequest` is true.
+pub fn take_step(request: &Value) -> Result<Value> {
+    let members = object(
+        request,
+        &[
+            "fn",
+            "takes",
+            "stored",
+            "credentialSeen",
+            "approval",
+            "stopped",
+        ],
+    )?;
+    let takes = members
+        .get("takes")
+        .and_then(Value::as_array)
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| bad("\"takes\" must be a list of one take or more"))?;
+    let empty = Value::Object(Map::new());
+    let stored = members.get("stored").unwrap_or(&empty);
+    let flag = |name: &str| members.get(name).and_then(Value::as_bool).unwrap_or(false);
+    let approval = members
+        .get("approval")
+        .filter(|a| !a.is_null())
+        .and_then(|a| a.get("requestId"))
+        .and_then(Value::as_str);
+    if flag("stopped") {
+        return Ok(json!({"answer": "stopped", "writes": [], "fileRequest": false}));
+    }
+    if flag("credentialSeen") {
+        return Ok(json!({"answer": "already_used", "writes": [], "fileRequest": false}));
+    }
+    let mut writes = Vec::new();
+    let mut full: Option<Value> = None;
+    let mut needs_yes = false;
+    for take in takes {
+        let key = take
+            .get("keyHex")
+            .and_then(Value::as_str)
+            .filter(|k| k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(|| bad("every take has a \"keyHex\""))?;
+        let kind = take.get("kind").and_then(Value::as_str).unwrap_or_default();
+        let limit = take.get("limit").and_then(Value::as_u64);
+        let n = stored_u64(stored, key, "n")?;
+        let total = stored_u64(stored, key, "total")?;
+        let line = take.get("lineId").cloned().unwrap_or(Value::Null);
+        let noun = take.get("noun").cloned().unwrap_or(Value::Null);
+        let mut report_full = |used: u64, limit: u64, extra: Option<u64>| {
+            if full.is_none() {
+                let mut f = json!({"lineId": line, "used": used, "limit": limit, "noun": noun,
+                                   "kind": kind});
+                if let Some(a) = extra {
+                    f["amount"] = json!(a);
+                }
+                full = Some(f);
+            }
+        };
+        match kind {
+            "ask" => {
+                needs_yes = true;
+                writes.push(json!({"keyHex": key, "n": n + 1, "total": total}));
+            }
+            "calls" => {
+                let limit = limit.ok_or_else(|| bad("a calls take has a \"limit\""))?;
+                if n >= limit {
+                    report_full(n, limit, None);
+                }
+                writes.push(json!({"keyHex": key, "n": n + 1, "total": total}));
+            }
+            "different" => {
+                let limit = limit.ok_or_else(|| bad("a different take has a \"limit\""))?;
+                let value = take
+                    .get("valueDigest")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| bad("a different take has a \"valueDigest\""))?;
+                let seen = stored
+                    .get(key)
+                    .and_then(|s| s.get("valueSeen"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if seen {
+                    continue; // a value already counted takes no slot
+                }
+                if n >= limit {
+                    report_full(n, limit, None);
+                }
+                writes.push(json!({"keyHex": key, "n": n + 1, "total": total, "value": value}));
+            }
+            "total" => {
+                let limit = limit.ok_or_else(|| bad("a total take has a \"limit\""))?;
+                let amount = take
+                    .get("amount")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| bad("a total take has a whole \"amount\""))?;
+                let sum = total
+                    .checked_add(amount)
+                    .ok_or_else(|| bad("the total is too large"))?;
+                if sum > limit {
+                    report_full(total, limit, Some(amount));
+                }
+                writes.push(json!({"keyHex": key, "n": n + 1, "total": sum}));
+            }
+            _ => return Err(bad("a take's \"kind\" is calls, different, total or ask")),
+        }
+    }
+    let blocked = needs_yes || full.is_some();
+    if blocked {
+        if let Some(request_id) = approval {
+            return Ok(json!({
+                "answer": "allowed", "writes": writes, "useApproval": request_id,
+                "fileRequest": false,
+            }));
+        }
+        let mut out = json!({
+            "answer": if needs_yes { "need_approval" } else { "full" },
+            "writes": [],
+            "fileRequest": true,
+        });
+        if let Some(f) = full {
+            out["full"] = f;
+        }
+        return Ok(out);
+    }
+    Ok(json!({"answer": "allowed", "writes": writes, "fileRequest": false}))
+}
+
+/// The guard's decision from the check and what the counter said:
+/// `{allowed: true}` or `{allowed: false, code, reason, detail}`. The words of
+/// a refusal live only here.
+///
+/// `taken` is `{answer, full?, request?}`: the take's answer, and the number
+/// of the request the store filed for the owner, when it filed one. An answer
+/// the store could not give is `{"answer": "unavailable"}`.
+pub fn answer(check: &Value, taken: &Value) -> Result<Value> {
+    if let Some(refusal) = check.get("refusal").filter(|r| r.is_object()) {
+        let mut out = refusal.clone();
+        out["allowed"] = json!(false);
+        return Ok(out);
+    }
+    let kind = check
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if matches!(kind, "not_a_job" | "free") && taken.is_null() {
+        return Ok(json!({"allowed": true}));
+    }
+    let refuse = |code: &str, detail: String| json!({"allowed": false, "code": code, "reason": reason_for(code), "detail": detail});
+    let request = taken.get("request").and_then(Value::as_u64);
+    let waiting = |text: String| match request {
+        Some(n) => format!("{text} Request {n} is waiting for the owner."),
+        None => text,
+    };
+    let said = taken
+        .get("answer")
+        .and_then(Value::as_str)
+        .unwrap_or("unavailable");
+    Ok(match said {
+        "allowed" if matches!(kind, "limited" | "ask" | "free" | "not_a_job") => {
+            json!({"allowed": true})
+        }
+        "stopped" => refuse(CODE_STOPPED, "Stopped: the owner stopped this job.".into()),
+        "already_used" => refuse(
+            CODE_ALREADY_USED,
+            "This signed call was counted once already. Sign the call again to make a new one."
+                .into(),
+        ),
+        "need_approval" => {
+            let action = check
+                .get("action")
+                .and_then(Value::as_str)
+                .unwrap_or("this");
+            refuse(
+                CODE_ASK,
+                waiting(format!(
+                    "Waiting: '{action}' needs the owner's yes first. Ask the owner."
+                )),
+            )
+        }
+        "full" => {
+            let full = taken.get("full").cloned().unwrap_or(Value::Null);
+            let used = full.get("used").and_then(Value::as_u64).unwrap_or(0);
+            let limit = full.get("limit").and_then(Value::as_u64).unwrap_or(0);
+            let noun = full.get("noun").and_then(Value::as_str).unwrap_or("calls");
+            let text = match full.get("amount").and_then(Value::as_u64) {
+                Some(amount) => format!(
+                    "Stopped: {used} of {limit} {noun} used, and this call needs {amount} more. \
+                     Ask the owner for more."
+                ),
+                None => format!("Stopped: {used} of {limit} {noun} used. Ask the owner for more."),
+            };
+            refuse(CODE_FULL, waiting(text))
+        }
+        _ => refuse(
+            CODE_UNAVAILABLE,
+            "The job counter could not be reached, so the call was refused and nothing was \
+             counted."
+                .into(),
+        ),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// The JSON entry
+// ---------------------------------------------------------------------------
+
+type JobRule = fn(&Value) -> Result<Value>;
+
+fn rules_table() -> Vec<(&'static str, JobRule)> {
+    #[allow(unused_mut)]
+    let mut table: Vec<(&'static str, JobRule)> = vec![
+        ("job.reasons", reasons_json),
+        ("job.validate", validate_json),
+        ("job.issue", issue_json),
+        ("job.newIds", new_ids_json),
+        ("job.callResource", call_resource_json),
+        ("job.callDigest", call_digest_json),
+        ("job.check", check_json),
+        ("job.answer", answer_json),
+        ("job.takeStep", take_step),
+        ("approval.build", crate::job_approval::build_json),
+        ("approval.verify", crate::job_approval::verify_json),
+    ];
+    #[cfg(feature = "revoked-file")]
+    table.extend_from_slice(crate::job_store::RULES);
+    table
+}
+
+/// Every job rule as one JSON request, with the rule's name in `fn`.
+pub fn rules_json(request: &Value) -> Result<Value> {
+    let name = rule_name(request)?;
+    let table = rules_table();
+    match table.iter().find(|(known, _)| *known == name) {
+        Some((_, rule)) => rule(request),
+        None => unknown_rule(&table.iter().map(|(n, _)| *n).collect::<Vec<_>>()),
+    }
+}
+
+/// [`rules_json`] on a request text that may hold a secret (an approval being
+/// signed). The text is read strictly and wiped.
+pub fn rules_json_text(request: String) -> Result<Value> {
+    with_secrets(request, rules_json)
+}
+
+fn reasons_json(request: &Value) -> Result<Value> {
+    object(request, &["fn"])?;
+    let reasons: Vec<Value> = CODES
+        .iter()
+        .map(|c| json!({"code": c, "reason": reason_for(c)}))
+        .collect();
+    Ok(json!({ "reasons": reasons }))
+}
+
+fn validate_json(request: &Value) -> Result<Value> {
+    let members = object(request, &["fn", "card"])?;
+    let card = Card::read(members.get("card").unwrap_or(&Value::Null))?;
+    Ok(json!({"card": card.to_json(), "actions": card.actions()}))
+}
+
+fn text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
+    members
+        .get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad(format!("\"{name}\" must be text")))
+}
+
+fn issue_json(request: &Value) -> Result<Value> {
+    let m = object(
+        request,
+        &[
+            "fn", "body", "cardId", "storeId", "nowIso", "ownerDid", "agentDid", "target",
+        ],
+    )?;
+    issue(
+        m.get("body").unwrap_or(&Value::Null),
+        text(m, "cardId")?,
+        text(m, "storeId")?,
+        text(m, "nowIso")?,
+        text(m, "ownerDid")?,
+        text(m, "agentDid")?,
+        text(m, "target")?,
+    )
+}
+
+fn new_ids_json(request: &Value) -> Result<Value> {
+    object(request, &["fn"])?;
+    new_ids()
+}
+
+fn call_resource_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "cardId", "arguments"])?;
+    let resource = call_resource(
+        text(m, "cardId")?,
+        m.get("arguments").unwrap_or(&Value::Null),
+    )?;
+    Ok(json!({ "resource": resource }))
+}
+
+fn call_digest_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "action", "target", "resource"])?;
+    Ok(json!({
+        "callDigest": call_digest(text(m, "action")?, text(m, "target")?, text(m, "resource")?)
+    }))
+}
+
+fn check_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "credential", "chain", "call", "storeId"])?;
+    let credential = m
+        .get("credential")
+        .filter(|c| c.is_object())
+        .ok_or_else(|| bad("\"credential\" must be the verified credential, as an object"))?;
+    let chain = match m.get("chain") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(grants)) => Some(grants.as_slice()),
+        Some(_) => return Err(bad("\"chain\" must be a list of grants, root first")),
+    };
+    let store = match m.get("storeId") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.as_str()),
+        Some(_) => return Err(bad("\"storeId\" must be text, or null")),
+    };
+    check(
+        credential,
+        chain,
+        m.get("call").unwrap_or(&Value::Null),
+        store,
+    )
+}
+
+fn answer_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "check", "taken"])?;
+    answer(
+        m.get("check").unwrap_or(&Value::Null),
+        m.get("taken").unwrap_or(&Value::Null),
+    )
+}
+
+#[cfg(test)]
+#[path = "job_tests.rs"]
+pub(crate) mod tests;
