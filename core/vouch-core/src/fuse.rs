@@ -496,7 +496,7 @@ fn verify_chain(seed: &[u8], steps: i128, proof: &Value) -> Result<bool> {
 
 /// Python's `unmb64`: base64url after a `u`, read as leniently as
 /// `base64.urlsafe_b64decode` reads it.
-fn unmb64(value: &str) -> Option<Vec<u8>> {
+pub(crate) fn unmb64(value: &str) -> Option<Vec<u8>> {
     let body = value.strip_prefix('u')?;
     let mut text = body.replace('-', "+").replace('_', "/");
     for _ in 0..(4 - body.chars().count() % 4) % 4 {

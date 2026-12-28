@@ -1,0 +1,1666 @@
+{
+ "cases": [
+  {
+   "answer": {
+    "concern": {
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "the numbers were changed",
+     "subjectDescriptor": "model-x eval"
+    }
+   },
+   "name": "the least a concern holds",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "answer": {
+    "concern": {
+     "corroborationThreshold": 3,
+     "evidenceAnchors": {
+      "count": "3",
+      "flag": "True",
+      "list": "[1]",
+      "none": "None",
+      "report": "uAbc"
+     },
+     "maxGapSeconds": 86400,
+     "releaseConditions": [
+      "author-liveness-lapse",
+      "author-release",
+      "author-release",
+      "corroboration-threshold",
+      "time-lock-expiry"
+     ],
+     "statement": "the numbers were changed",
+     "subjectDescriptor": "model-x eval",
+     "timeLock": "2026-02-01T10:20:30Z"
+    }
+   },
+   "name": "everything given",
+   "request": {
+    "corroborationThreshold": 3,
+    "evidenceAnchors": {
+     "count": 3,
+     "flag": true,
+     "list": [
+      1
+     ],
+     "none": null,
+     "report": "uAbc"
+    },
+    "fn": "pacing.dissent.concernObject",
+    "maxGapSeconds": 86400,
+    "releaseConditions": [
+     "time-lock-expiry",
+     "author-liveness-lapse",
+     "corroboration-threshold",
+     "author-release",
+     "author-release"
+    ],
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval",
+    "timeLock": "2026-02-01T10:20:30.5Z"
+   }
+  },
+  {
+   "answer": {
+    "concern": {
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "the numbers were changed",
+     "subjectDescriptor": "model-x eval"
+    }
+   },
+   "name": "conditions given as an object",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "releaseConditions": {
+     "author-release": 1
+    },
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "answer": {
+    "concern": {
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "the numbers were changed",
+     "subjectDescriptor": "model-x eval"
+    }
+   },
+   "name": "conditions that are empty text",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "releaseConditions": "",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "conditions that are text",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "releaseConditions": "author-release",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "conditions that are a number",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "releaseConditions": 5,
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "an unknown condition",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "releaseConditions": [
+     "whim"
+    ],
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "a condition that is a list",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "releaseConditions": [
+     [
+      "author-release"
+     ]
+    ],
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "no statement",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "statement": "",
+    "subjectDescriptor": "x"
+   }
+  },
+  {
+   "error": true,
+   "name": "a subject that is zero",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "statement": "x",
+    "subjectDescriptor": 0
+   }
+  },
+  {
+   "error": true,
+   "name": "liveness with no gap",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "releaseConditions": [
+     "author-liveness-lapse"
+    ],
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "a gap that is true",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "maxGapSeconds": true,
+    "releaseConditions": [
+     "author-liveness-lapse"
+    ],
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "a threshold of one",
+   "request": {
+    "corroborationThreshold": 1,
+    "fn": "pacing.dissent.concernObject",
+    "releaseConditions": [
+     "corroboration-threshold"
+    ],
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "answer": {
+    "concern": {
+     "corroborationThreshold": 4,
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "the numbers were changed",
+     "subjectDescriptor": "model-x eval"
+    }
+   },
+   "name": "a threshold nothing declares",
+   "request": {
+    "corroborationThreshold": "4",
+    "fn": "pacing.dissent.concernObject",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "answer": {
+    "concern": {
+     "corroborationThreshold": 2,
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "the numbers were changed",
+     "subjectDescriptor": "model-x eval"
+    }
+   },
+   "name": "a threshold that is a float",
+   "request": {
+    "corroborationThreshold": 2.9,
+    "fn": "pacing.dissent.concernObject",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "a gap that is not a number",
+   "request": {
+    "fn": "pacing.dissent.concernObject",
+    "maxGapSeconds": "soon",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "evidence that is a list",
+   "request": {
+    "evidenceAnchors": [
+     1
+    ],
+    "fn": "pacing.dissent.concernObject",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "answer": {
+    "concern": {
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "the numbers were changed",
+     "subjectDescriptor": "model-x eval"
+    }
+   },
+   "name": "empty evidence",
+   "request": {
+    "evidenceAnchors": {},
+    "fn": "pacing.dissent.concernObject",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "answer": {
+    "subjectTag": "ugb-uvV4rLCQq-kqPXnOrXtx71SKa3HGXgXGCx7i2I7U"
+   },
+   "name": "a tag",
+   "request": {
+    "fn": "pacing.dissent.subjectTag",
+    "registrySalt": "uSEhISEhISEhISEhISEhISA",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "answer": {
+    "subjectTag": "u_qrlRZEQRYSeVKNWUCtQvwqX-hV7S27JrK_c2utaLR4"
+   },
+   "name": "an empty descriptor",
+   "request": {
+    "fn": "pacing.dissent.subjectTag",
+    "registrySalt": "uSEhISEhISEhISEhISEhISA",
+    "subjectDescriptor": ""
+   }
+  },
+  {
+   "answer": {
+    "subjectTag": "uNi4XBUuM6jccsmiwdPaHGudUE9BZRj_dAclK1w0XnHE"
+   },
+   "name": "a long salt",
+   "request": {
+    "fn": "pacing.dissent.subjectTag",
+    "registrySalt": "uCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+    "subjectDescriptor": "\u00e9"
+   }
+  },
+  {
+   "error": true,
+   "name": "a short salt",
+   "request": {
+    "fn": "pacing.dissent.subjectTag",
+    "registrySalt": "uAQEBAQEBAQEBAQEBAQEB",
+    "subjectDescriptor": "x"
+   }
+  },
+  {
+   "answer": {
+    "concern": {
+     "count": 2.5,
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    }
+   },
+   "name": "a sealed concern",
+   "request": {
+    "escrowPrivateKey": "uR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0c",
+    "fn": "pacing.dissent.unsealConcern",
+    "sealed": {
+     "algorithm": "x25519-hkdf-sha256-aes256gcm",
+     "ciphertext": "ux0nkBBUWI9T-nSDDHx1lVoPhQSqRpi6lZ-0B7RlXNKFaVAPlKp4-NzgNbIVupezk1Ht51Nrq2hyfOuBOmwbZ8nd9klmlXWkaOty1tcTUhg6vyHCsIzmiPlfsF5bQg7gIgr_qwzqSWbu6Sz2F2KZ5m3DIdI6yalY",
+     "ephemeralPublicKey": "uL9_gvAmpHgH3QL735mIr9NiDegqPyGJGlJG9gKHmw1o",
+     "nonce": "uS0tLS0tLS0tLS0tL"
+    }
+   }
+  },
+  {
+   "answer": {
+    "concern": {
+     "count": 2.5,
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    }
+   },
+   "name": "letters that are skipped",
+   "request": {
+    "escrowPrivateKey": "uR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0c",
+    "fn": "pacing.dissent.unsealConcern",
+    "sealed": {
+     "algorithm": "x25519-hkdf-sha256-aes256gcm",
+     "ciphertext": "ux0nkBBUWI9T-nSDDHx1lVoPhQSqRpi6lZ-0B7RlXNKFaVAPlKp4-NzgNbIVupezk1Ht51Nrq2hyfOuBOmwbZ8nd9klmlXWkaOty1tcTUhg6vyHCsIzmiPlfsF5bQg7gIgr_qwzqSWbu6Sz2F2KZ5m3DIdI6yalY",
+     "ephemeralPublicKey": "uL9_gvAmpHgH3QL735mIr9NiDegqPyGJGlJG9gKHmw1o",
+     "nonce": "uS0tLS0tLS0tLS0tL !"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "another key",
+   "request": {
+    "escrowPrivateKey": "uRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkY",
+    "fn": "pacing.dissent.unsealConcern",
+    "sealed": {
+     "algorithm": "x25519-hkdf-sha256-aes256gcm",
+     "ciphertext": "ux0nkBBUWI9T-nSDDHx1lVoPhQSqRpi6lZ-0B7RlXNKFaVAPlKp4-NzgNbIVupezk1Ht51Nrq2hyfOuBOmwbZ8nd9klmlXWkaOty1tcTUhg6vyHCsIzmiPlfsF5bQg7gIgr_qwzqSWbu6Sz2F2KZ5m3DIdI6yalY",
+     "ephemeralPublicKey": "uL9_gvAmpHgH3QL735mIr9NiDegqPyGJGlJG9gKHmw1o",
+     "nonce": "uS0tLS0tLS0tLS0tL"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "a short key",
+   "request": {
+    "escrowPrivateKey": "uR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRw",
+    "fn": "pacing.dissent.unsealConcern",
+    "sealed": {
+     "algorithm": "x25519-hkdf-sha256-aes256gcm",
+     "ciphertext": "ux0nkBBUWI9T-nSDDHx1lVoPhQSqRpi6lZ-0B7RlXNKFaVAPlKp4-NzgNbIVupezk1Ht51Nrq2hyfOuBOmwbZ8nd9klmlXWkaOty1tcTUhg6vyHCsIzmiPlfsF5bQg7gIgr_qwzqSWbu6Sz2F2KZ5m3DIdI6yalY",
+     "ephemeralPublicKey": "uL9_gvAmpHgH3QL735mIr9NiDegqPyGJGlJG9gKHmw1o",
+     "nonce": "uS0tLS0tLS0tLS0tL"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "another algorithm",
+   "request": {
+    "escrowPrivateKey": "uR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0c",
+    "fn": "pacing.dissent.unsealConcern",
+    "sealed": {
+     "algorithm": "none",
+     "ciphertext": "ux0nkBBUWI9T-nSDDHx1lVoPhQSqRpi6lZ-0B7RlXNKFaVAPlKp4-NzgNbIVupezk1Ht51Nrq2hyfOuBOmwbZ8nd9klmlXWkaOty1tcTUhg6vyHCsIzmiPlfsF5bQg7gIgr_qwzqSWbu6Sz2F2KZ5m3DIdI6yalY",
+     "ephemeralPublicKey": "uL9_gvAmpHgH3QL735mIr9NiDegqPyGJGlJG9gKHmw1o",
+     "nonce": "uS0tLS0tLS0tLS0tL"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "no nonce",
+   "request": {
+    "escrowPrivateKey": "uR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0c",
+    "fn": "pacing.dissent.unsealConcern",
+    "sealed": {
+     "algorithm": "x25519-hkdf-sha256-aes256gcm",
+     "ciphertext": "ux0nkBBUWI9T-nSDDHx1lVoPhQSqRpi6lZ-0B7RlXNKFaVAPlKp4-NzgNbIVupezk1Ht51Nrq2hyfOuBOmwbZ8nd9klmlXWkaOty1tcTUhg6vyHCsIzmiPlfsF5bQg7gIgr_qwzqSWbu6Sz2F2KZ5m3DIdI6yalY",
+     "ephemeralPublicKey": "uL9_gvAmpHgH3QL735mIr9NiDegqPyGJGlJG9gKHmw1o"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "a changed ciphertext",
+   "request": {
+    "escrowPrivateKey": "uR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0c",
+    "fn": "pacing.dissent.unsealConcern",
+    "sealed": {
+     "algorithm": "x25519-hkdf-sha256-aes256gcm",
+     "ciphertext": "ux0nkBBUWI9T-nSDDHx1lVoPhQSqRpi6lZ-0B7RlXNKFaVAPlKp4-NzgNbIVupezk1Ht51Nrq2hyfOuBOmwbZ8nd9klmlXWkaOty1tcTUhg6vyHCsIzmiPlfsF5bQg7gIgr_qwzqSWbu6Sz2F2KZ5m3DIdI6AAAA",
+     "ephemeralPublicKey": "uL9_gvAmpHgH3QL735mIr9NiDegqPyGJGlJG9gKHmw1o",
+     "nonce": "uS0tLS0tLS0tLS0tL"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "a public key of zeros",
+   "request": {
+    "escrowPrivateKey": "uR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0c",
+    "fn": "pacing.dissent.unsealConcern",
+    "sealed": {
+     "algorithm": "x25519-hkdf-sha256-aes256gcm",
+     "ciphertext": "ux0nkBBUWI9T-nSDDHx1lVoPhQSqRpi6lZ-0B7RlXNKFaVAPlKp4-NzgNbIVupezk1Ht51Nrq2hyfOuBOmwbZ8nd9klmlXWkaOty1tcTUhg6vyHCsIzmiPlfsF5bQg7gIgr_qwzqSWbu6Sz2F2KZ5m3DIdI6yalY",
+     "ephemeralPublicKey": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "nonce": "uS0tLS0tLS0tLS0tL"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "a sealed object that is text",
+   "request": {
+    "escrowPrivateKey": "uR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0c",
+    "fn": "pacing.dissent.unsealConcern",
+    "sealed": "sealed"
+   }
+  },
+  {
+   "error": true,
+   "name": "a short public key",
+   "request": {
+    "concern": {
+     "count": 2.5,
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    },
+    "escrowPublicKey": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "fn": "pacing.dissent.sealConcern"
+   }
+  },
+  {
+   "error": true,
+   "name": "a public key of zeros",
+   "request": {
+    "concern": {
+     "count": 2.5,
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    },
+    "escrowPublicKey": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "fn": "pacing.dissent.sealConcern"
+   }
+  },
+  {
+   "answer": {
+    "sealed": {
+     "algorithm": "x25519-hkdf-sha256-aes256gcm",
+     "ciphertext": "ux0nkBBUWI9T-nSDDHx1lVoPhQSqRpi6lZ-0B7RlXNKFaVAPlKp4-NzgNbIVupezk1Ht51Nrq2hyfOuBOmwbZ8nd9klmlXWkaOty1tcTUhg6vyHCsIzmiPlfsF5bQg7gIgr_qwzqSWbu6Sz2F2KZ5m3DIdI6yalY",
+     "ephemeralPublicKey": "uL9_gvAmpHgH3QL735mIr9NiDegqPyGJGlJG9gKHmw1o",
+     "nonce": "uS0tLS0tLS0tLS0tL"
+    }
+   },
+   "name": "sealing",
+   "opens": {
+    "count": 2.5,
+    "releaseConditions": [
+     "author-release"
+    ],
+    "statement": "s",
+    "subjectDescriptor": "model-x eval"
+   },
+   "request": {
+    "concern": {
+     "count": 2.5,
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    },
+    "escrowPublicKey": "uYD_lVRMwv20sF0onNvoplr-DEaJZs4qe10lCWoNWKQk",
+    "fn": "pacing.dissent.sealConcern"
+   }
+  },
+  {
+   "answer": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "commitment": "u5t_dK1V1cvhFrO9IfvKb3MsgJJW3YvAmVBgCC6JR6D4",
+    "entryDigest": "ub3_TFBZI1ClwWYjV6I0-HOV92DikHaA2-emsUz3ksC0",
+    "sealed": {
+     "algorithm": "x25519-hkdf-sha256-aes256gcm",
+     "ciphertext": "ux0nkBBUWI9T-nSDDHx1lVoPhQSqRpi6lZ-0B7RlXNKFaVAPlKp4-NzgNbIVupezk1Ht51Nrq2hyfOuBOmwbZ8nd9klmlXWkaOty1tcTUhg6vyHCsIzmiPlfsF5bQg7gIgr_qwzqSWbu6Sz2F2KZ5m3DIdI6yalY",
+     "ephemeralPublicKey": "uL9_gvAmpHgH3QL735mIr9NiDegqPyGJGlJG9gKHmw1o",
+     "nonce": "uS0tLS0tLS0tLS0tL"
+    },
+    "subjectTag": "ugb-uvV4rLCQq-kqPXnOrXtx71SKa3HGXgXGCx7i2I7U"
+   },
+   "name": "a registration",
+   "opens": {
+    "count": 2.5,
+    "releaseConditions": [
+     "author-release"
+    ],
+    "statement": "s",
+    "subjectDescriptor": "model-x eval"
+   },
+   "request": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "concern": {
+     "count": 2.5,
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    },
+    "escrowPublicKey": "uYD_lVRMwv20sF0onNvoplr-DEaJZs4qe10lCWoNWKQk",
+    "fn": "pacing.dissent.registerConcern",
+    "registrySalt": "uSEhISEhISEhISEhISEhISA"
+   }
+  },
+  {
+   "answer": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "commitment": "u4Wx1qs6mC6T0idYKT_95wiVosRI12SHvUKwQhLHpXdo",
+    "entryDigest": "uVQvpmK4KoRKSujgxDoLFZu_XMGTZ_C-7nMyBjdtwec0",
+    "sealed": {
+     "algorithm": "x25519-hkdf-sha256-aes256gcm",
+     "ciphertext": "ux0n0HwEMMpuhwXrUCR1kEZIKbNxEKxuzF-OF1elnu0q4",
+     "ephemeralPublicKey": "uL9_gvAmpHgH3QL735mIr9NiDegqPyGJGlJG9gKHmw1o",
+     "nonce": "uS0tLS0tLS0tLS0tL"
+    },
+    "subjectTag": "u4y9W5NDJvsd02CDDLGEM49EUutvvC9AjcV3IMTbt444"
+   },
+   "name": "no descriptor",
+   "opens": {
+    "statement": "s"
+   },
+   "request": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "concern": {
+     "statement": "s"
+    },
+    "escrowPublicKey": "uYD_lVRMwv20sF0onNvoplr-DEaJZs4qe10lCWoNWKQk",
+    "fn": "pacing.dissent.registerConcern",
+    "registrySalt": "uSEhISEhISEhISEhISEhISA"
+   }
+  },
+  {
+   "error": true,
+   "name": "a short blinding",
+   "request": {
+    "blinding": "uAAAAAAAAAAAAAAAAAAAA",
+    "concern": {
+     "count": 2.5,
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    },
+    "escrowPublicKey": "uYD_lVRMwv20sF0onNvoplr-DEaJZs4qe10lCWoNWKQk",
+    "fn": "pacing.dissent.registerConcern",
+    "registrySalt": "uSEhISEhISEhISEhISEhISA"
+   }
+  },
+  {
+   "error": true,
+   "name": "a short salt for a registration",
+   "request": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "concern": {
+     "count": 2.5,
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    },
+    "escrowPublicKey": "uYD_lVRMwv20sF0onNvoplr-DEaJZs4qe10lCWoNWKQk",
+    "fn": "pacing.dissent.registerConcern",
+    "registrySalt": "uAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "error": true,
+   "name": "a concern that is a list",
+   "request": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "concern": [
+     1
+    ],
+    "escrowPublicKey": "uYD_lVRMwv20sF0onNvoplr-DEaJZs4qe10lCWoNWKQk",
+    "fn": "pacing.dissent.registerConcern",
+    "registrySalt": "uSEhISEhISEhISEhISEhISA"
+   }
+  },
+  {
+   "error": true,
+   "name": "a float with no exact text",
+   "request": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "concern": {
+     "n": 1e+20,
+     "statement": "s"
+    },
+    "escrowPublicKey": "uYD_lVRMwv20sF0onNvoplr-DEaJZs4qe10lCWoNWKQk",
+    "fn": "pacing.dissent.registerConcern",
+    "registrySalt": "uSEhISEhISEhISEhISEhISA"
+   }
+  },
+  {
+   "answer": {
+    "count": 3
+   },
+   "name": "distinct commitments",
+   "request": {
+    "entries": [
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "a",
+      "note": 1,
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "b",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "c",
+      "subjectTag": "uOther"
+     },
+     {
+      "commitment": "d",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": 5,
+      "subjectTag": "uTag"
+     },
+     {
+      "subjectTag": "uTag"
+     },
+     "not an entry",
+     {
+      "commitment": "e",
+      "subjectTag": null
+     }
+    ],
+    "fn": "pacing.dissent.corroborationCount",
+    "tag": "uTag"
+   }
+  },
+  {
+   "answer": {
+    "count": 1
+   },
+   "name": "the word None",
+   "request": {
+    "entries": [
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "a",
+      "note": 1,
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "b",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "c",
+      "subjectTag": "uOther"
+     },
+     {
+      "commitment": "d",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": 5,
+      "subjectTag": "uTag"
+     },
+     {
+      "subjectTag": "uTag"
+     },
+     "not an entry",
+     {
+      "commitment": "e",
+      "subjectTag": null
+     }
+    ],
+    "fn": "pacing.dissent.corroborationCount",
+    "tag": "None"
+   }
+  },
+  {
+   "answer": {
+    "count": 2
+   },
+   "name": "by author",
+   "request": {
+    "authors": {
+     "a": "ann",
+     "b": "ann",
+     "d": "dee"
+    },
+    "entries": [
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "a",
+      "note": 1,
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "b",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "c",
+      "subjectTag": "uOther"
+     },
+     {
+      "commitment": "d",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": 5,
+      "subjectTag": "uTag"
+     },
+     {
+      "subjectTag": "uTag"
+     },
+     "not an entry",
+     {
+      "commitment": "e",
+      "subjectTag": null
+     }
+    ],
+    "fn": "pacing.dissent.corroborationCount",
+    "tag": "uTag"
+   }
+  },
+  {
+   "answer": {
+    "count": 0
+   },
+   "name": "authors that are empty or unknown",
+   "request": {
+    "authors": {
+     "a": "",
+     "b": 5
+    },
+    "entries": [
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "a",
+      "note": 1,
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "b",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "c",
+      "subjectTag": "uOther"
+     },
+     {
+      "commitment": "d",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": 5,
+      "subjectTag": "uTag"
+     },
+     {
+      "subjectTag": "uTag"
+     },
+     "not an entry",
+     {
+      "commitment": "e",
+      "subjectTag": null
+     }
+    ],
+    "fn": "pacing.dissent.corroborationCount",
+    "tag": "uTag"
+   }
+  },
+  {
+   "answer": {
+    "count": 0
+   },
+   "name": "no known authors",
+   "request": {
+    "authors": {},
+    "entries": [
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "a",
+      "note": 1,
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "b",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "c",
+      "subjectTag": "uOther"
+     },
+     {
+      "commitment": "d",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": 5,
+      "subjectTag": "uTag"
+     },
+     {
+      "subjectTag": "uTag"
+     },
+     "not an entry",
+     {
+      "commitment": "e",
+      "subjectTag": null
+     }
+    ],
+    "fn": "pacing.dissent.corroborationCount",
+    "tag": "uTag"
+   }
+  },
+  {
+   "answer": {
+    "chain": {
+     "commitment": null,
+     "lastSeen": null
+    }
+   },
+   "name": "a new chain",
+   "request": {
+    "fn": "pacing.dissent.livenessChain",
+    "now": "2026-01-10T00:00:00Z"
+   }
+  },
+  {
+   "answer": {
+    "chain": {
+     "commitment": "uC",
+     "lastSeen": "2026-01-01T00:00:00.000001Z"
+    }
+   },
+   "name": "a saved chain",
+   "request": {
+    "commitment": "uC",
+    "fn": "pacing.dissent.livenessChain",
+    "lastSeen": "2026-01-01T00:00:00.000001+00:00",
+    "now": "2026-01-10T00:00:00Z"
+   }
+  },
+  {
+   "answer": {
+    "chain": {
+     "commitment": null,
+     "lastSeen": "2026-01-01T00:00:00Z"
+    }
+   },
+   "name": "an offset",
+   "request": {
+    "commitment": null,
+    "fn": "pacing.dissent.livenessChain",
+    "lastSeen": "2026-01-01T05:30:00+05:30",
+    "now": "2026-01-10T00:00:00Z"
+   }
+  },
+  {
+   "answer": {
+    "chain": {
+     "commitment": null,
+     "lastSeen": "2026-01-10T00:02:00Z"
+    }
+   },
+   "name": "two minutes ahead",
+   "request": {
+    "commitment": null,
+    "fn": "pacing.dissent.livenessChain",
+    "lastSeen": "2026-01-10T00:02:00Z",
+    "now": "2026-01-10T00:00:00Z"
+   }
+  },
+  {
+   "error": true,
+   "name": "too far ahead",
+   "request": {
+    "commitment": null,
+    "fn": "pacing.dissent.livenessChain",
+    "lastSeen": "2026-01-10T00:02:01Z",
+    "now": "2026-01-10T00:00:00Z"
+   }
+  },
+  {
+   "error": true,
+   "name": "no timezone",
+   "request": {
+    "commitment": null,
+    "fn": "pacing.dissent.livenessChain",
+    "lastSeen": "2026-01-01T00:00:00",
+    "now": "2026-01-10T00:00:00Z"
+   }
+  },
+  {
+   "error": true,
+   "name": "a commitment that is a number",
+   "request": {
+    "commitment": 5,
+    "fn": "pacing.dissent.livenessChain",
+    "lastSeen": null,
+    "now": "2026-01-10T00:00:00Z"
+   }
+  },
+  {
+   "answer": {
+    "chain": {
+     "commitment": "uFjZ6rLZ6SgF8jairlWgsyzkIY3gPcRTdoKDgxVZEx8Q",
+     "lastSeen": "2026-01-10T00:00:00Z"
+    },
+    "ok": true
+   },
+   "name": "the first sign of life",
+   "request": {
+    "chain": {
+     "commitment": null,
+     "lastSeen": null
+    },
+    "fn": "pacing.dissent.pulse",
+    "nextSecret": "uc2Vjb25k",
+    "now": "2026-01-10T00:00:00Z",
+    "secret": "uZmlyc3Qgc2VjcmV0"
+   }
+  },
+  {
+   "answer": {
+    "chain": {
+     "commitment": "uFjZ6rLZ6SgF8jairlWgsyzkIY3gPcRTdoKDgxVZEx8Q",
+     "lastSeen": "2026-01-10T00:00:00Z"
+    },
+    "ok": true
+   },
+   "name": "the next one",
+   "request": {
+    "chain": {
+     "commitment": "uogV22bjUKOqQERNLaD5869j4iyUOAFIJQGNczyPZUW8",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "fn": "pacing.dissent.pulse",
+    "nextSecret": "uc2Vjb25k",
+    "now": "2026-01-10T00:00:00Z",
+    "secret": "uZmlyc3Qgc2VjcmV0"
+   }
+  },
+  {
+   "answer": {
+    "chain": {
+     "commitment": "uFjZ6rLZ6SgF8jairlWgsyzkIY3gPcRTdoKDgxVZEx8Q",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "ok": true
+   },
+   "name": "a clock moved back",
+   "request": {
+    "atTime": "2026-01-01T00:00:00Z",
+    "chain": {
+     "commitment": "uogV22bjUKOqQERNLaD5869j4iyUOAFIJQGNczyPZUW8",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "fn": "pacing.dissent.pulse",
+    "nextSecret": "uc2Vjb25k",
+    "now": "2026-01-10T00:00:00Z",
+    "secret": "uZmlyc3Qgc2VjcmV0"
+   }
+  },
+  {
+   "answer": {
+    "chain": {
+     "commitment": "uogV22bjUKOqQERNLaD5869j4iyUOAFIJQGNczyPZUW8",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "ok": false
+   },
+   "name": "the wrong secret",
+   "request": {
+    "chain": {
+     "commitment": "uogV22bjUKOqQERNLaD5869j4iyUOAFIJQGNczyPZUW8",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "fn": "pacing.dissent.pulse",
+    "nextSecret": "uc2Vjb25k",
+    "now": "2026-01-10T00:00:00Z",
+    "secret": "udGhpcmQ"
+   }
+  },
+  {
+   "error": true,
+   "name": "dated ahead",
+   "request": {
+    "atTime": "2026-01-10T00:02:01Z",
+    "chain": {
+     "commitment": "uogV22bjUKOqQERNLaD5869j4iyUOAFIJQGNczyPZUW8",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "fn": "pacing.dissent.pulse",
+    "nextSecret": "uc2Vjb25k",
+    "now": "2026-01-10T00:00:00Z",
+    "secret": "uZmlyc3Qgc2VjcmV0"
+   }
+  },
+  {
+   "answer": {
+    "chain": {
+     "commitment": "uFjZ6rLZ6SgF8jairlWgsyzkIY3gPcRTdoKDgxVZEx8Q",
+     "lastSeen": "2026-01-10T00:00:00Z"
+    },
+    "ok": true
+   },
+   "name": "an empty first secret",
+   "request": {
+    "chain": {
+     "commitment": null,
+     "lastSeen": null
+    },
+    "fn": "pacing.dissent.pulse",
+    "nextSecret": "uc2Vjb25k",
+    "now": "2026-01-10T00:00:00Z",
+    "secret": "u"
+   }
+  },
+  {
+   "error": true,
+   "name": "an empty secret against a commitment",
+   "request": {
+    "chain": {
+     "commitment": "uogV22bjUKOqQERNLaD5869j4iyUOAFIJQGNczyPZUW8",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "fn": "pacing.dissent.pulse",
+    "nextSecret": "uc2Vjb25k",
+    "now": "2026-01-10T00:00:00Z",
+    "secret": "u"
+   }
+  },
+  {
+   "error": true,
+   "name": "an empty next secret",
+   "request": {
+    "chain": {
+     "commitment": "uogV22bjUKOqQERNLaD5869j4iyUOAFIJQGNczyPZUW8",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "fn": "pacing.dissent.pulse",
+    "nextSecret": "u",
+    "now": "2026-01-10T00:00:00Z",
+    "secret": "uZmlyc3Qgc2VjcmV0"
+   }
+  },
+  {
+   "error": true,
+   "name": "an empty commitment",
+   "request": {
+    "chain": {
+     "commitment": "",
+     "lastSeen": null
+    },
+    "fn": "pacing.dissent.pulse",
+    "nextSecret": "uc2Vjb25k",
+    "now": "2026-01-10T00:00:00Z",
+    "secret": "uZmlyc3Qgc2VjcmV0"
+   }
+  },
+  {
+   "answer": {
+    "lapsed": false
+   },
+   "name": "within the gap",
+   "request": {
+    "atTime": "2026-01-06T00:00:00Z",
+    "chain": {
+     "commitment": "uogV22bjUKOqQERNLaD5869j4iyUOAFIJQGNczyPZUW8",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "fn": "pacing.dissent.lapsed",
+    "maxGapSeconds": 86400
+   }
+  },
+  {
+   "answer": {
+    "lapsed": true
+   },
+   "name": "past the gap",
+   "request": {
+    "atTime": "2026-01-06T00:00:00.000001Z",
+    "chain": {
+     "commitment": "uogV22bjUKOqQERNLaD5869j4iyUOAFIJQGNczyPZUW8",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "fn": "pacing.dissent.lapsed",
+    "maxGapSeconds": 86400
+   }
+  },
+  {
+   "answer": {
+    "lapsed": false
+   },
+   "name": "never seen",
+   "request": {
+    "atTime": "2027-01-01T00:00:00Z",
+    "chain": {
+     "commitment": "uC",
+     "lastSeen": null
+    },
+    "fn": "pacing.dissent.lapsed",
+    "maxGapSeconds": 0
+   }
+  },
+  {
+   "error": true,
+   "name": "a gap that is text",
+   "request": {
+    "atTime": "2027-01-01T00:00:00Z",
+    "chain": {
+     "commitment": "uogV22bjUKOqQERNLaD5869j4iyUOAFIJQGNczyPZUW8",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "fn": "pacing.dissent.lapsed",
+    "maxGapSeconds": "9"
+   }
+  },
+  {
+   "answer": {
+    "conditionsMet": [],
+    "released": false
+   },
+   "name": "nothing met",
+   "request": {
+    "atTime": "2026-01-05T12:00:00Z",
+    "concern": {
+     "corroborationThreshold": 3,
+     "maxGapSeconds": 86400,
+     "releaseConditions": [
+      "author-liveness-lapse",
+      "author-release",
+      "corroboration-threshold",
+      "escrow-quorum-release",
+      "time-lock-expiry"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval",
+     "timeLock": "2026-02-01T00:00:00Z"
+    },
+    "fn": "pacing.dissent.evaluateRelease"
+   }
+  },
+  {
+   "answer": {
+    "conditionsMet": [
+     "author-release",
+     "escrow-quorum-release",
+     "time-lock-expiry",
+     "author-liveness-lapse",
+     "corroboration-threshold"
+    ],
+    "released": true
+   },
+   "name": "every condition",
+   "request": {
+    "atTime": "2026-02-01T00:00:00Z",
+    "authorReleased": true,
+    "concern": {
+     "corroborationThreshold": 3,
+     "maxGapSeconds": 86400,
+     "releaseConditions": [
+      "author-liveness-lapse",
+      "author-release",
+      "corroboration-threshold",
+      "escrow-quorum-release",
+      "time-lock-expiry"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval",
+     "timeLock": "2026-02-01T00:00:00Z"
+    },
+    "escrowQuorumReleased": 1,
+    "fn": "pacing.dissent.evaluateRelease",
+    "liveness": {
+     "commitment": "uC",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "registryEntries": [
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "b",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "d",
+      "subjectTag": "uTag"
+     }
+    ],
+    "tag": "uTag"
+   }
+  },
+  {
+   "answer": {
+    "conditionsMet": [],
+    "released": false
+   },
+   "name": "a condition not declared",
+   "request": {
+    "atTime": "2026-01-05T12:00:00Z",
+    "authorReleased": true,
+    "concern": {
+     "releaseConditions": [],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    },
+    "fn": "pacing.dissent.evaluateRelease"
+   }
+  },
+  {
+   "answer": {
+    "conditionsMet": [],
+    "released": false
+   },
+   "name": "a longer gap",
+   "request": {
+    "atTime": "2026-01-07T00:00:00Z",
+    "concern": {
+     "corroborationThreshold": 3,
+     "maxGapSeconds": 86400,
+     "releaseConditions": [
+      "author-liveness-lapse",
+      "author-release",
+      "corroboration-threshold",
+      "escrow-quorum-release",
+      "time-lock-expiry"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval",
+     "timeLock": "2026-02-01T00:00:00Z"
+    },
+    "fn": "pacing.dissent.evaluateRelease",
+    "liveness": {
+     "commitment": "uC",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "maxGapSeconds": 999999
+   }
+  },
+  {
+   "answer": {
+    "conditionsMet": [],
+    "released": false
+   },
+   "name": "a shorter gap",
+   "request": {
+    "atTime": "2026-01-05T12:00:00Z",
+    "concern": {
+     "corroborationThreshold": 3,
+     "maxGapSeconds": 86400,
+     "releaseConditions": [
+      "author-liveness-lapse",
+      "author-release",
+      "corroboration-threshold",
+      "escrow-quorum-release",
+      "time-lock-expiry"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval",
+     "timeLock": "2026-02-01T00:00:00Z"
+    },
+    "fn": "pacing.dissent.evaluateRelease",
+    "liveness": {
+     "commitment": "uC",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    },
+    "maxGapSeconds": 1
+   }
+  },
+  {
+   "answer": {
+    "conditionsMet": [],
+    "released": false
+   },
+   "name": "liveness with no committed gap",
+   "request": {
+    "atTime": "2027-01-01T00:00:00Z",
+    "concern": {
+     "releaseConditions": [
+      "author-liveness-lapse"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    },
+    "fn": "pacing.dissent.evaluateRelease",
+    "liveness": {
+     "commitment": "uC",
+     "lastSeen": "2026-01-05T00:00:00Z"
+    }
+   }
+  },
+  {
+   "answer": {
+    "conditionsMet": [],
+    "released": false
+   },
+   "name": "too few registrations",
+   "request": {
+    "atTime": "2026-01-05T12:00:00Z",
+    "concern": {
+     "corroborationThreshold": 3,
+     "maxGapSeconds": 86400,
+     "releaseConditions": [
+      "author-liveness-lapse",
+      "author-release",
+      "corroboration-threshold",
+      "escrow-quorum-release",
+      "time-lock-expiry"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval",
+     "timeLock": "2026-02-01T00:00:00Z"
+    },
+    "fn": "pacing.dissent.evaluateRelease",
+    "registryEntries": [
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "b",
+      "subjectTag": "uTag"
+     }
+    ],
+    "tag": "uTag"
+   }
+  },
+  {
+   "answer": {
+    "conditionsMet": [],
+    "released": false
+   },
+   "name": "one author",
+   "request": {
+    "atTime": "2026-01-05T12:00:00Z",
+    "concern": {
+     "corroborationThreshold": 3,
+     "maxGapSeconds": 86400,
+     "releaseConditions": [
+      "author-liveness-lapse",
+      "author-release",
+      "corroboration-threshold",
+      "escrow-quorum-release",
+      "time-lock-expiry"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval",
+     "timeLock": "2026-02-01T00:00:00Z"
+    },
+    "fn": "pacing.dissent.evaluateRelease",
+    "registryAuthors": {
+     "a": "ann",
+     "b": "ann",
+     "d": "ann"
+    },
+    "registryEntries": [
+     {
+      "commitment": "a",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "b",
+      "subjectTag": "uTag"
+     },
+     {
+      "commitment": "d",
+      "subjectTag": "uTag"
+     }
+    ],
+    "tag": "uTag"
+   }
+  },
+  {
+   "answer": {
+    "conditionsMet": [],
+    "released": false
+   },
+   "name": "no entries",
+   "request": {
+    "atTime": "2026-01-05T12:00:00Z",
+    "concern": {
+     "corroborationThreshold": 3,
+     "maxGapSeconds": 86400,
+     "releaseConditions": [
+      "author-liveness-lapse",
+      "author-release",
+      "corroboration-threshold",
+      "escrow-quorum-release",
+      "time-lock-expiry"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval",
+     "timeLock": "2026-02-01T00:00:00Z"
+    },
+    "fn": "pacing.dissent.evaluateRelease",
+    "tag": "uTag"
+   }
+  },
+  {
+   "error": true,
+   "name": "a bad time lock",
+   "request": {
+    "atTime": "2026-01-05T12:00:00Z",
+    "concern": {
+     "releaseConditions": [
+      "time-lock-expiry"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval",
+     "timeLock": "tomorrow"
+    },
+    "fn": "pacing.dissent.evaluateRelease"
+   }
+  },
+  {
+   "error": true,
+   "name": "conditions that are a number",
+   "request": {
+    "atTime": "2026-01-05T12:00:00Z",
+    "concern": {
+     "releaseConditions": 4,
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    },
+    "fn": "pacing.dissent.evaluateRelease"
+   }
+  },
+  {
+   "error": true,
+   "name": "a concern that is a list",
+   "request": {
+    "atTime": "2026-01-05T12:00:00Z",
+    "concern": [
+     1
+    ],
+    "fn": "pacing.dissent.evaluateRelease"
+   }
+  },
+  {
+   "answer": {
+    "reasons": []
+   },
+   "name": "the concern that was registered",
+   "request": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "fn": "pacing.dissent.verifyRelease",
+    "registrationEntry": {
+     "commitment": "uTZ1RMDJNR7u8ct0U7DdRYbLQT0oSJueHuXBiKudD4tI"
+    },
+    "revealedConcern": {
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    }
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "commitment_mismatch"
+    ]
+   },
+   "name": "a changed concern",
+   "request": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "fn": "pacing.dissent.verifyRelease",
+    "registrationEntry": {
+     "commitment": "uTZ1RMDJNR7u8ct0U7DdRYbLQT0oSJueHuXBiKudD4tI"
+    },
+    "revealedConcern": {
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "t",
+     "subjectDescriptor": "model-x eval"
+    }
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "commitment_mismatch"
+    ]
+   },
+   "name": "another blinding",
+   "request": {
+    "blinding": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "fn": "pacing.dissent.verifyRelease",
+    "registrationEntry": {
+     "commitment": "uTZ1RMDJNR7u8ct0U7DdRYbLQT0oSJueHuXBiKudD4tI"
+    },
+    "revealedConcern": {
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    }
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "commitment_mismatch"
+    ]
+   },
+   "name": "a short blinding",
+   "request": {
+    "blinding": "uAAAAAAAAAAAAAAAAAAAA",
+    "fn": "pacing.dissent.verifyRelease",
+    "registrationEntry": {
+     "commitment": "uTZ1RMDJNR7u8ct0U7DdRYbLQT0oSJueHuXBiKudD4tI"
+    },
+    "revealedConcern": {
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    }
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "commitment_mismatch"
+    ]
+   },
+   "name": "no commitment",
+   "request": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "fn": "pacing.dissent.verifyRelease",
+    "registrationEntry": {},
+    "revealedConcern": {
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "an entry that is a list",
+   "request": {
+    "blinding": "uSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUk",
+    "fn": "pacing.dissent.verifyRelease",
+    "registrationEntry": [
+     1
+    ],
+    "revealedConcern": {
+     "releaseConditions": [
+      "author-release"
+     ],
+     "statement": "s",
+     "subjectDescriptor": "model-x eval"
+    }
+   }
+  }
+ ],
+ "escrowPrivateKey": "uR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0c"
+}
