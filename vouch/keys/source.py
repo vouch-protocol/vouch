@@ -33,7 +33,10 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from typing import Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Mapping, Optional, Tuple
+
+if TYPE_CHECKING:
+    from vouch.keys.keyfile import KeyFile
 
 KEY_ENV = "VOUCH_KEY"
 DID_ENV = "VOUCH_DID"
@@ -234,27 +237,40 @@ def key_spec(env: Optional[Mapping[str, str]] = None) -> Optional[KeySpec]:
     return parse_key_spec(value)
 
 
-def _from_key_file_text(text: str, where: str) -> Tuple[str, Optional[str]]:
+def _from_key_file_text(
+    text: str, where: str, setting: str = KEY_ENV
+) -> Tuple[str, Optional[KeyFile]]:
+    """The private JWK a key's text holds (a key file, a private JWK or a
+    private Multikey), and the key file it is (None for a bare key). Errors
+    start with ``setting`` and never quote the text."""
     from vouch.keys import keyfile
 
     stripped = text.strip()
     if stripped.startswith("z"):
-        return private_multikey_to_jwk(stripped), None
+        try:
+            return private_multikey_to_jwk(stripped), None
+        except KeySourceError:
+            raise KeySourceError(f"{setting}: {where} is not a private Ed25519 Multikey") from None
     try:
         data = json.loads(stripped)
     except ValueError:
-        raise KeySourceError(f"VOUCH_KEY: {where} holds no key") from None
+        raise KeySourceError(f"{setting}: {where} holds no key") from None
     if isinstance(data, dict) and data.get("kty") == "OKP" and data.get("d"):
         return stripped, None
     try:
         keys = keyfile.loads(stripped)
     except keyfile.KeyFileError as e:
         if str(e) == keyfile._OLDER_FORMAT:  # fixed text: it says what to do
-            raise KeySourceError(f"VOUCH_KEY: {where}: {e}") from None
-        raise KeySourceError(f"VOUCH_KEY: {where} is not a key file ({type(e).__name__})") from None
+            raise KeySourceError(f"{setting}: {where}: {e}") from None
+        raise KeySourceError(f"{setting}: {where} is not a key file ({type(e).__name__})") from None
     except Exception as e:  # noqa: BLE001 - one plain error, never echoing the text
-        raise KeySourceError(f"VOUCH_KEY: {where} is not a key file ({type(e).__name__})") from None
-    return keys.private_jwk(), keys.did
+        raise KeySourceError(f"{setting}: {where} is not a key file ({type(e).__name__})") from None
+    return keys.private_jwk(), keys
+
+
+def _jwk_and_did(text: str, where: str) -> Tuple[str, Optional[str]]:
+    private_jwk, keys = _from_key_file_text(text, where)
+    return private_jwk, None if keys is None else keys.did
 
 
 def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[str, Optional[str]]:
@@ -265,7 +281,7 @@ def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[s
       KeySourceError: the key cannot be read, or ``spec`` is another kind.
     """
     if spec.kind == "inline":
-        return _from_key_file_text(spec.value, "the inline value")
+        return _jwk_and_did(spec.value, "the inline value")
     if spec.kind == "keyring":
         from vouch.keys.store import KeyringKeyStore
 
@@ -292,7 +308,7 @@ def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[s
         # Fixed text: the path came from VOUCH_KEY, and a mistyped VOUCH_KEY
         # may be the key itself.
         raise KeySourceError(f"VOUCH_KEY: cannot read the key file ({type(e).__name__})") from None
-    return _from_key_file_text(text, "the key file")
+    return _jwk_and_did(text, "the key file")
 
 
 def key_place(spec: Optional[KeySpec], option: str = KEY_ENV) -> str:
