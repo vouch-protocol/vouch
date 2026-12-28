@@ -12,8 +12,8 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 
 use vouch_core::sdk::{
-    check_motor_command, robot_peer_message, AgentIdentity, MotorCommand, RobotApprovalRequest,
-    RobotTool, RobotTools, RobotToolsOptions,
+    check_motor_command, issue_robot_grant, robot_peer_message, AgentIdentity, MotorCommand,
+    RobotApprovalRequest, RobotGrantOptions, RobotTool, RobotTools, RobotToolsOptions,
 };
 
 const VECTOR: &str = include_str!("../../../test-vectors/gemini-robotics/vector.json");
@@ -634,4 +634,163 @@ fn a_fresh_heartbeat_lets_the_call_run_and_a_forged_one_does_not() {
         assert_eq!(r.get("output").is_some(), runs, "{r}");
         assert_eq!(ran.lock().unwrap().len(), usize::from(runs));
     }
+}
+
+/// A did:web robot and its grant from a did:web operator, with the trust
+/// that names the operator.
+fn web_world(issuer: &AgentIdentity, robot: &AgentIdentity) -> Value {
+    issue_robot_grant(
+        issuer,
+        &RobotGrantOptions {
+            robot: robot.did().into(),
+            tools: vec!["move_arm".into(), "grip".into(), "run_instruction".into()],
+            area: json!({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}),
+            limits: Some(json!({"maxForceN": 20, "maxSpeedMps": 0.5})),
+            valid_seconds: 3600,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+fn web_guard(
+    v: &Value,
+    robot: &AgentIdentity,
+    grant: Value,
+    trust: Value,
+    ran: &Ran,
+    list: Option<Vec<RobotTool>>,
+) -> RobotTools {
+    let mut options = RobotToolsOptions::default();
+    options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+    options.near_humans = Some(Arc::new(|| Ok(Some(false))));
+    let person = party(v, "person");
+    options.approvers = Some(json!({person.did: person.key}));
+    options.approve = Some(Arc::new(|_| Ok(None)));
+    RobotTools::new(
+        list.unwrap_or_else(|| tools(v, ran)),
+        robot,
+        grant,
+        trust,
+        options,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_did_web_robot_moves_under_a_did_web_operator_grant() {
+    let v = vector();
+    let operator = AgentIdentity::create_for_domain("operator.example").unwrap();
+    let robot = AgentIdentity::create_for_domain("robot.example").unwrap();
+    let trust = json!({operator.did(): URL_SAFE_NO_PAD.encode(operator.public_key())});
+    let ran: Ran = Arc::default();
+    let guard = web_guard(&v, &robot, web_world(&operator, &robot), trust, &ran, None);
+    let r = guard.call(
+        "move_arm",
+        &json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}),
+        None,
+    );
+    assert_eq!(r, json!({"output": "move_arm ran"}));
+    assert_eq!(ran.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_did_web_grant_from_an_operator_the_robot_does_not_trust_is_refused() {
+    let v = vector();
+    let operator = AgentIdentity::create_for_domain("operator.example").unwrap();
+    let stranger = AgentIdentity::create_for_domain("stranger.example").unwrap();
+    let robot = AgentIdentity::create_for_domain("robot.example").unwrap();
+    let trust = json!({operator.did(): URL_SAFE_NO_PAD.encode(operator.public_key())});
+    let ran: Ran = Arc::default();
+    let guard = web_guard(&v, &robot, web_world(&stranger, &robot), trust, &ran, None);
+    let r = guard.call(
+        "move_arm",
+        &json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}),
+        None,
+    );
+    assert!(
+        r["error"]
+            .as_str()
+            .unwrap()
+            .contains("signed grant does not hold"),
+        "{r}"
+    );
+    assert!(ran.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_did_web_robot_hands_off_and_its_controller_checks_with_its_key() {
+    let v = vector();
+    let operator = AgentIdentity::create_for_domain("operator.example").unwrap();
+    let robot = AgentIdentity::create_for_domain("robot.example").unwrap();
+    let trust = json!({operator.did(): URL_SAFE_NO_PAD.encode(operator.public_key())});
+    let ran: Ran = Arc::default();
+    let order: Arc<Mutex<Option<Value>>> = Arc::default();
+    let seen = order.clone();
+    let mut list = tools(&v, &ran);
+    list[5] = RobotTool::new(v["tools"][5].clone(), move |call| {
+        *seen.lock().unwrap() = call.order.clone();
+        Ok(json!("handed over"))
+    });
+    let guard = web_guard(
+        &v,
+        &robot,
+        web_world(&operator, &robot),
+        trust.clone(),
+        &ran,
+        Some(list),
+    );
+    let r = guard.call(
+        "run_instruction",
+        &json!({"instruction": "pick up the cup"}),
+        None,
+    );
+    assert_eq!(r, json!({"output": "handed over"}));
+    let order = order.lock().unwrap().clone().unwrap();
+    let mut inside = MotorCommand {
+        point: vec![0.5, 0.5, 0.5],
+        force_n: Some(5.0),
+        speed_mps: Some(0.2),
+        near_humans: Some(false),
+        robot_key: Some(robot.public_key().to_vec()),
+        ..Default::default()
+    };
+    let ok = check_motor_command(&order, robot.did(), &trust, &inside, None).unwrap();
+    assert!(ok.ok, "{:?}", ok.reasons);
+    // Without the robot's key a did:web order cannot be checked.
+    inside.robot_key = None;
+    let no = check_motor_command(&order, robot.did(), &trust, &inside, None).unwrap();
+    assert_eq!(no.reasons, vec!["order_not_verified"]);
+    // Another key: refused.
+    let other = AgentIdentity::create_for_domain("robot.example").unwrap();
+    inside.robot_key = Some(other.public_key().to_vec());
+    let no = check_motor_command(&order, robot.did(), &trust, &inside, None).unwrap();
+    assert_eq!(no.reasons, vec!["order_not_verified"]);
+    // The robot's key never lets the robot start a grant: with only the
+    // robot in trust, its order is refused.
+    inside.robot_key = Some(robot.public_key().to_vec());
+    let self_trust = json!({robot.did(): URL_SAFE_NO_PAD.encode(robot.public_key())});
+    let no = check_motor_command(&order, robot.did(), &self_trust, &inside, None).unwrap();
+    assert_eq!(no.reasons, vec!["order_not_verified"]);
+}
+
+#[test]
+fn a_trusted_key_whose_base64url_text_starts_with_z_is_read() {
+    // One base64url key in 64 starts with z, the letter a Multikey starts
+    // with: it is still read as base64url.
+    let v = vector();
+    let operator = (0u8..=255)
+        .map(|i| AgentIdentity::load("did:web:operator.example", &[i; 32]).unwrap())
+        .find(|a| URL_SAFE_NO_PAD.encode(a.public_key()).starts_with('z'))
+        .unwrap();
+    let robot = AgentIdentity::create_for_domain("robot.example").unwrap();
+    let trust = json!({operator.did(): URL_SAFE_NO_PAD.encode(operator.public_key())});
+    let ran: Ran = Arc::default();
+    let guard = web_guard(&v, &robot, web_world(&operator, &robot), trust, &ran, None);
+    let r = guard.call(
+        "move_arm",
+        &json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}),
+        None,
+    );
+    assert_eq!(r, json!({"output": "move_arm ran"}));
 }

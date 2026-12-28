@@ -92,8 +92,8 @@ pub use replay::{
 pub use replica::ReplicaOptions;
 pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
 pub use robot_tools::{
-    check_motor_command, robot_peer_message, MotorCheck, MotorCommand, RobotApprovalRequest,
-    RobotCall, RobotTool, RobotTools, RobotToolsOptions,
+    check_motor_command, issue_robot_grant, robot_peer_message, MotorCheck, MotorCommand,
+    RobotApprovalRequest, RobotCall, RobotGrantOptions, RobotTool, RobotTools, RobotToolsOptions,
 };
 pub use sidecar::SidecarClient;
 pub use tools::*;

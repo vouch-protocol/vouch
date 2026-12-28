@@ -895,6 +895,53 @@ pub fn robot_peer_message(sender: &AgentIdentity, to: &str, text: &str) -> Resul
     }))
 }
 
+/// What [`issue_robot_grant`] is given beside the operator.
+#[derive(Default, Clone)]
+pub struct RobotGrantOptions {
+    /// The robot's DID (any DID, did:web included).
+    pub robot: String,
+    /// The tools the robot may call.
+    pub tools: Vec<String>,
+    /// The work area: a box, sphere or altitude band in meters, for example
+    /// `{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}`.
+    pub area: Value,
+    /// How long both grants hold, in seconds.
+    pub valid_seconds: i64,
+    /// The physical limits (`maxForceN`, `maxSpeedMps`,
+    /// `maxSpeedNearHumansMps`, `allowedZones`, `shiftWindows`).
+    pub limits: Option<Value>,
+    /// The call rate, for example `{"limit": 30, "window": "PT1M"}`.
+    pub rate: Option<Value>,
+    /// The resource (default `robot/<robot DID>`).
+    pub resource: Option<String>,
+    /// The work area's grant id (default a fresh `urn:uuid:`).
+    pub grant_id: Option<String>,
+}
+
+/// A robot's grant for its tools (a `RobotToolGrant`), signed by
+/// `operator`: a tool grant naming the tools the robot may call and a work
+/// area grant with its area and physical limits. Give it to
+/// [`RobotTools::new`]; the robot trusts the operator's key.
+pub fn issue_robot_grant(operator: &AgentIdentity, options: &RobotGrantOptions) -> Result<Value> {
+    let seed = Zeroizing::new(STANDARD.encode(Zeroizing::new(operator.seed()?).as_slice()));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    rules(json!({
+        "fn": "issueGrant",
+        "operator": {"did": operator.did(), "seed": &*seed},
+        "robot": options.robot,
+        "tools": options.tools,
+        "area": options.area,
+        "validSeconds": options.valid_seconds,
+        "limits": options.limits,
+        "rate": options.rate,
+        "resource": options.resource,
+        "grantId": options.grant_id,
+        "nowMs": now,
+    }))
+}
+
 /// What [`check_motor_command`] is given beside the order.
 #[derive(Default, Clone)]
 pub struct MotorCommand {
@@ -914,6 +961,11 @@ pub struct MotorCommand {
     pub stop_authorities: Option<Value>,
     /// The fleet names the robot answers to.
     pub fleet: Option<Vec<String>>,
+    /// The robot's public key (32 bytes), for a robot whose DID is not a
+    /// did:key (a did:web robot, for example). Without it such an order is
+    /// refused. It only checks the robot's own signature: it never lets the
+    /// robot start a grant.
+    pub robot_key: Option<Vec<u8>>,
     /// The time to check at (default: now).
     pub now: Option<SystemTime>,
     /// The local time's offset from UTC in minutes.
@@ -963,6 +1015,9 @@ pub fn check_motor_command(
         "utcOffsetMinutes": command.utc_offset_minutes.unwrap_or(0),
         "statusFetch": status_lists.is_some(),
     });
+    if let Some(key) = &command.robot_key {
+        req["robotKey"] = STANDARD.encode(key).into();
+    }
     if let Some(stops) = &command.stops {
         req["stops"] = stops.clone();
         req["stopAuthorities"] = command.stop_authorities.clone().unwrap_or(Value::Null);

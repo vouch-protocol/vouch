@@ -29,7 +29,8 @@
 //!
 //! `{"fn": name, ...}` to a JSON answer. The names are `start`, `check`,
 //! `allowed`, `approvalRequest`, `approval`, `sameAsLast`, `gate`, `repeat`, `refusal`,
-//! `record`, `signedRecord`, `motorCheck`, `peerMessage` and `readPeer`.
+//! `record`, `signedRecord`, `motorCheck`, `peerMessage`, `readPeer` and
+//! `issueGrant`.
 //! See each function below.
 
 use alloc::{
@@ -95,6 +96,7 @@ const RULES: &[&str] = &[
     "motorCheck",
     "peerMessage",
     "readPeer",
+    "issueGrant",
 ];
 
 /// Every rule as one JSON request, with the rule's name in `fn`.
@@ -114,6 +116,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "motorCheck" => motor_check(request),
         "peerMessage" => peer_message(request),
         "readPeer" => read_peer(request),
+        "issueGrant" => issue_grant(request),
         _ => unknown_rule(RULES),
     }
 }
@@ -219,15 +222,21 @@ fn random_hex(bytes: usize) -> Result<String> {
     Ok(to_hex(&buf))
 }
 
+fn multikey_ed25519(s: &str) -> Option<Vec<u8>> {
+    match crate::multikey::decode(s) {
+        Ok(d) if d.algorithm == "Ed25519" => Some(d.raw_key),
+        _ => None,
+    }
+}
+
 /// The 32 raw bytes of an Ed25519 public key: a Multikey (`z...`), base64 or
 /// base64url text of the 32 bytes, or a JWK object.
 fn raw_key(v: &Value) -> Option<Vec<u8>> {
     let raw = match v {
-        Value::String(s) if s.starts_with('z') && s.len() > 40 => {
-            match crate::multikey::decode(s) {
-                Ok(d) if d.algorithm == "Ed25519" => Some(d.raw_key),
-                _ => None,
-            }
+        // A Multikey starts with z, and so does one base64url key in 64: a
+        // text that is no Ed25519 Multikey is read as base64.
+        Value::String(s) if s.starts_with('z') && s.len() > 40 && multikey_ed25519(s).is_some() => {
+            multikey_ed25519(s)
         }
         Value::String(s) => {
             let trimmed = s.trim_end_matches('=');
@@ -1920,9 +1929,12 @@ fn signed_record(request: &Value) -> Result<Value> {
 /// `motorCheck` checks one motor command against a signed order, in the
 /// robot's own controller, for a plan from a hand-off tool.
 ///
-/// Request: `{order, robot (its DID), trust, point, forceN?, speedMps?,
-/// nearHumans?, zone?, nowMs, utcOffsetMinutes?, stops?, stopAuthorities?,
-/// fleet?, statusFetch, statusLists?}`. Answers `{"next": "fetch", "urls"}`
+/// Request: `{order, robot (its DID), robotKey?, trust, point, forceN?,
+/// speedMps?, nearHumans?, zone?, nowMs, utcOffsetMinutes?, stops?,
+/// stopAuthorities?, fleet?, statusFetch, statusLists?}`. `robotKey` is the
+/// robot's public key, needed for a robot whose DID is not a did:key (a
+/// did:web robot, for example): it only checks the robot's own signature
+/// and never lets the robot start a grant. Answers `{"next": "fetch", "urls"}`
 /// (fetch these status lists, then ask again with `statusLists` `{url: list
 /// | null}`) or `{"next": "done", "ok", "reasons", "instruction"}`. Send the
 /// command only when `ok` is true.
@@ -1954,8 +1966,24 @@ fn motor_check(request: &Value) -> Result<Value> {
     if !order.is_object() || issuer_of(order) != Some(robot) {
         return Ok(no("order_not_verified", ""));
     }
-    let Ok(robot_key) = crate::keys::did_key_to_ed25519(robot) else {
-        return Ok(no("order_not_verified", ""));
+    // The robot's own key checks its signature on the order: a did:key
+    // robot carries it in its DID, any other robot (did:web, for example)
+    // needs it in `robotKey`. It never lets the robot start a grant: only
+    // `trust` can.
+    let named_key = match o.get("robotKey") {
+        None | Some(Value::Null) => None,
+        Some(k) => match raw_key(k) {
+            Some(raw) => Some(raw),
+            None => return Ok(no("order_not_verified", "")),
+        },
+    };
+    let robot_key = match (crate::keys::did_key_to_ed25519(robot).ok(), named_key) {
+        (Some(own), Some(given)) if own.as_slice() != given.as_slice() => {
+            return Ok(no("order_not_verified", ""));
+        }
+        (Some(own), _) => own.to_vec(),
+        (None, Some(given)) => given,
+        (None, None) => return Ok(no("order_not_verified", "")),
     };
     if !signed_call_holds(order, robot, &robot_key, &trust, &now) {
         return Ok(no("order_not_verified", ""));
@@ -2226,4 +2254,138 @@ fn allowed(request: &Value) -> Result<Value> {
         .filter_map(|a| a.as_str().map(String::from))
         .collect();
     Ok(json!({"decision": allowed_decision(tool, cid, &args, &approvers)}))
+}
+
+// ---------------------------------------------------------------------------
+// Issuing a robot's grant
+// ---------------------------------------------------------------------------
+
+/// A fresh `urn:uuid:` id (a version 4 UUID).
+fn fresh_urn_uuid() -> Result<String> {
+    let mut b = [0u8; 16];
+    crate::random::fill(&mut b).map_err(|_| bad("no random source"))?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h = to_hex(&b);
+    Ok(format!(
+        "urn:uuid:{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    ))
+}
+
+/// `issueGrant` `{operator: {did, seed}, robot, tools, area, validSeconds,
+/// limits?, rate?, resource?, grantId?, nowMs}` to a `RobotToolGrant`
+/// signed by the operator: `{"type", "toolGrant", "areaGrant"}`.
+///
+/// - `toolGrant`: a delegation grant naming the tools the robot may call
+///   (its actions), on `resource` (default `robot/<robot DID>`), with the
+///   call `rate` when given (for example `{"limit": 30, "window": "PT1M"}`);
+/// - `areaGrant`: a geoscoped grant with the work area `area` (a box,
+///   sphere or altitude band in meters) and the physical `limits` when given
+///   (`maxForceN`, `maxSpeedMps`, `maxSpeedNearHumansMps`, `allowedZones`,
+///   `shiftWindows`).
+///
+/// Both end `validSeconds` after `nowMs`. Any robot DID works, did:web
+/// included.
+fn issue_grant(request: &Value) -> Result<Value> {
+    let o = req_obj(request)?;
+    let operator = o
+        .get("operator")
+        .and_then(Value::as_object)
+        .ok_or_else(|| bad("operator must give the operator's did and seed"))?;
+    let operator_did = text_member(operator, "did")?;
+    let seed = Zeroizing::new(
+        STANDARD
+            .decode(text_member(operator, "seed")?)
+            .map_err(|_| bad("operator.seed must be standard base64"))?,
+    );
+    if seed.len() != 32 {
+        return Err(bad("operator.seed must be 32 bytes"));
+    }
+    let robot = text_member(o, "robot")?;
+    if robot.is_empty() {
+        return Err(bad("robot must be the robot's DID"));
+    }
+    let names: Vec<&str> = match o.get("tools").and_then(Value::as_array) {
+        Some(list) => list.iter().filter_map(Value::as_str).collect(),
+        None => Vec::new(),
+    };
+    let listed = o.get("tools").and_then(Value::as_array).map_or(0, Vec::len);
+    if names.is_empty() || names.len() != listed || names.iter().any(|n| n.is_empty()) {
+        return Err(bad("tools must name at least one tool"));
+    }
+    let seconds = match o.get("validSeconds") {
+        Some(Value::Number(n)) => n.as_i64().filter(|s| *s > 0),
+        _ => None,
+    }
+    .ok_or_else(|| bad("validSeconds must be a positive whole number of seconds"))?;
+    let ms = now_ms(o)?;
+    let resource = match o.get("resource") {
+        None | Some(Value::Null) => format!("robot/{robot}"),
+        Some(Value::String(r)) if !r.is_empty() => r.clone(),
+        Some(_) => return Err(bad("resource must be text")),
+    };
+    let action = if names.len() == 1 {
+        Value::from(names[0])
+    } else {
+        Value::from(names.clone())
+    };
+    let mut intent = json!({
+        "action": action,
+        "target": robot,
+        "resource": resource,
+        "delegatee": robot,
+    });
+    if let Some(rate) = o.get("rate").filter(|r| !r.is_null()) {
+        crate::call_rate::take_json(&json!({
+            "fn": "rate.take", "rate": rate, "usedMs": [], "atMs": 0,
+        }))
+        .map_err(|e| {
+            bad(format!(
+                "rate must look like {{\"limit\": 30, \"window\": \"PT1M\"}}: {e}"
+            ))
+        })?;
+        intent["rate"] = rate.clone();
+    }
+    let tool_grant = crate::issuance::issue_credential(
+        &crate::issuance::IssueRequest {
+            issuer_did: operator_did.into(),
+            intent,
+            now: iso_seconds(ms),
+            valid_seconds: Some(seconds),
+            ..Default::default()
+        },
+        &seed,
+    )?;
+    let grant_id = match o.get("grantId") {
+        None | Some(Value::Null) => fresh_urn_uuid()?,
+        Some(Value::String(g)) if !g.is_empty() => g.clone(),
+        Some(_) => return Err(bad("grantId must be text")),
+    };
+    let mut params = json!({
+        "issuerDid": operator_did,
+        "holderDid": robot,
+        "grantId": grant_id,
+        "region": member(o, "area")?,
+        "created": iso_seconds(ms),
+        "validSeconds": seconds,
+    });
+    if let Some(limits) = o.get("limits").filter(|l| !l.is_null()) {
+        params["physicalScope"] = limits.clone();
+    }
+    let seed_b64 = Zeroizing::new(STANDARD.encode(&*seed));
+    let area_grant = build(
+        "build_geoscoped_grant",
+        json!({"seed": &*seed_b64, "params": params}),
+        &iso_ms(ms),
+    )?;
+    Ok(json!({
+        "type": ROBOT_GRANT_TYPE,
+        "toolGrant": tool_grant,
+        "areaGrant": area_grant,
+    }))
 }
