@@ -37,19 +37,13 @@ import {
   IdentityNotFoundError,
   KeyStore,
   isMlDsaAlgorithm,
-  MLDSA_KEY_ID,
   openKeystore,
   SLHDSA128,
   StoredIdentity,
 } from './keystore';
-import {
-  generateMLDSAKeyPair,
-  MLDSA44_CRYPTOSUITE_ID,
-  mldsaLevelOfSuite,
-} from './data-integrity-hybrid';
+import { MLDSA44_CRYPTOSUITE_ID, mldsaLevelOfSuite } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantResourceProblem } from './grant-chain';
-import { encodeMLDSAPublic } from './multikey';
 import { POST_QUANTUM_DEFAULTS, signsPostQuantum } from './pq-defaults';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
 import { grantFor, signChecked } from './operator-grant';
@@ -157,8 +151,11 @@ export class AgentIdentity {
     }
 
     // The level is checked before anything is made.
-    const level = mldsaLevelOfSuite(opts?.postQuantumSuite ?? MLDSA44_CRYPTOSUITE_ID);
-    const gen = await generateIdentity(domain);
+    mldsaLevelOfSuite(opts?.postQuantumSuite ?? MLDSA44_CRYPTOSUITE_ID);
+    const gen = await generateIdentity(domain, {
+      postQuantum: POST_QUANTUM_DEFAULTS.newIdentity,
+      postQuantumSuite: opts?.postQuantumSuite,
+    });
     const did = gen.did ?? `did:key:${gen.publicKeyMultikey}`;
     // The identity holds its post-quantum key from the start, so it is saved with it.
     const identity: StoredIdentity = {
@@ -166,17 +163,7 @@ export class AgentIdentity {
       publicKeyJwk: gen.publicKeyJwk,
       did,
     };
-    if (POST_QUANTUM_DEFAULTS.newIdentity) {
-      const made = generateMLDSAKeyPair(level);
-      identity.additionalKeys = [
-        {
-          id: MLDSA_KEY_ID,
-          alg: `ML-DSA-${level}`,
-          publicKey: encodeMLDSAPublic(made.publicKey),
-          privateKey: made.secretKey,
-        },
-      ];
-    }
+    if (gen.additionalKeys.length > 0) identity.additionalKeys = gen.additionalKeys;
     const agent = new AgentIdentity(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
 
     if (persist && resolved) {

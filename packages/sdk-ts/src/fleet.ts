@@ -41,6 +41,7 @@ import {
 } from './verifier';
 import { refuseRenamed, TRUSTED_ROOT_RENAMED } from './renamed';
 import { requiresPostQuantum } from './pq-defaults';
+import { pinnedMldsaKeys, type MldsaKeyMap } from './mldsa-pins';
 
 type RootLike = Signer | { signer: Signer };
 
@@ -170,6 +171,14 @@ export interface VerifyDelegatedChainOptions {
    * ML-DSA key still asks for its proof.
    */
   requirePostQuantum?: boolean;
+  /**
+   * The ML-DSA public keys you pinned, by DID (raw bytes or a "u" Multikey).
+   * A did:key names only its Ed25519 key, so the ML-DSA proof of each
+   * credential in the chain is checked with its issuer's key from here. A
+   * pinned key always asks for its proof, even with
+   * `requirePostQuantum: false`.
+   */
+  mldsaKeys?: MldsaKeyMap;
 }
 
 /**
@@ -204,7 +213,8 @@ export interface VerifyDelegatedChainOptions {
  * Each credential's proofs are checked as `verify` checks them: the Ed25519
  * proof always, and the ML-DSA and SLH-DSA proofs too when the credential
  * carries them. Post-quantum by default: a credential with the Ed25519 proof
- * alone is refused unless `requirePostQuantum: false`.
+ * alone is refused unless `requirePostQuantum: false`. Each ML-DSA proof is
+ * checked with the key pinned for its issuer in `mldsaKeys`.
  *
  * @throws TypeError `trustedRoot` is not text, a list of text or a map (a
  *   number, true or false, or a list with an entry that is not text).
@@ -221,6 +231,11 @@ export async function verifyDelegatedChain(
   // TypeError.
   refuseRenamed(opts, TRUSTED_ROOT_RENAMED);
   const requirePostQuantum = requiresPostQuantum(opts.requirePostQuantum);
+  const mldsaKeys = pinnedMldsaKeys(opts.mldsaKeys);
+  const mldsaKeyResolver =
+    mldsaKeys === undefined
+      ? undefined
+      : (did: string) => (Object.prototype.hasOwnProperty.call(mldsaKeys, did) ? mldsaKeys[did] : null);
   let rootKeys: Record<string, PublicKeyInput>;
   const named: unknown = opts.trustedRoot;
   const pairs = named !== undefined && named !== null ? rootMapEntries(named) : undefined;
@@ -299,6 +314,7 @@ export async function verifyDelegatedChain(
       requirePinnedDidKey: false,
       asGrant: isGrant,
       requirePostQuantum,
+      mldsaKeyResolver,
     };
     const result: VerifyOutcome = await verifyOnClock(cred, key, skew, options, undefined, ends);
     if (!result.valid || !result.passport) {

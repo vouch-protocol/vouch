@@ -64,8 +64,9 @@ export async function issueReplicaIdentity(
   const parentDid = didOf(parent);
   let replica = options.replica;
   if (replica === undefined) {
+    // A new replica holds an ML-DSA key too, so it signs with both proofs by default.
     const identity = await generateIdentity();
-    replica = new Signer({ privateKey: identity.privateKeyJwk, did: `did:key:${identity.publicKeyMultikey}` });
+    replica = Signer.fromKeypair({ ...identity, did: `did:key:${identity.publicKeyMultikey}` });
   }
   const replicaDid = replica.getDid();
   if (replicaDid === parentDid) throw new Error('a replica needs a DID of its own');

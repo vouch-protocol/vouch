@@ -62,6 +62,7 @@ const FLAT = JSON.parse(fs.readFileSync(FILE, 'utf-8')) as {
     name: string;
     note: string;
     trustedRoots: Record<string, string>;
+    requirePostQuantum: boolean;
     credentials: Obj[];
     expected: string | null;
     index?: number;
@@ -342,6 +343,7 @@ describe('flat delegation-chain vectors', () => {
         const result = await verifyDelegatedChain(c.credentials, {
           trustedRoot: c.trustedRoots,
           replayStore: false,
+          requirePostQuantum: c.requirePostQuantum,
         });
         expect(result.ok, result.reason).toBe(expected === null);
         if (expected !== null) expect(result.reason).toBe(`credential ${c.index}: ${c.expected}`);

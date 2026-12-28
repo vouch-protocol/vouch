@@ -227,6 +227,14 @@ export function mldsaLevelOfSecret(secretKey: unknown): MlDsaLevel {
  * The ML-DSA suite a raw public key signs with, by its length.
  *
  * @throws Error the length is no level's.
+ *
+ * @example
+ * ```ts
+ * import { generateMLDSAKeyPair, mldsaSuiteOfPublic } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(mldsaSuiteOfPublic(generateMLDSAKeyPair(44).publicKey)); // mldsa44-jcs-2024
+ * console.log(mldsaSuiteOfPublic(generateMLDSAKeyPair(65).publicKey)); // mldsa65-jcs-2024
+ * ```
  */
 export function mldsaSuiteOfPublic(publicKey: unknown): string {
   const level = mldsaLevelOfPublic(publicKey);

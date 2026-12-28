@@ -40,14 +40,12 @@ This example uses top-level `await`, so save it as `try-vouch.mts`, or as `try-v
 ```typescript
 import { Signer, Verifier, generateIdentity } from '@vouch-protocol-official/sdk';
 
-// Generate a fresh agent identity
+// Generate a fresh agent identity: an Ed25519 key and an ML-DSA key
 const keys = await generateIdentity('agent.example.org');
 
-// Issue a Verifiable Credential bound to a specific intent
-const signer = new Signer({
-  privateKey: keys.privateKeyJwk,
-  did: keys.did!,
-});
+// Issue a Verifiable Credential bound to a specific intent. It carries two
+// proofs by default: Ed25519 and ML-DSA (post-quantum).
+const signer = Signer.fromKeypair(keys);
 
 const credential = await signer.sign({
   intent: {
@@ -57,8 +55,10 @@ const credential = await signer.sign({
   },
 });
 
-// Verify on the receiving side
-const result = await Verifier.verify(credential, keys.publicKeyJwk);
+// Verify on the receiving side, with both public keys of the agent
+const result = await Verifier.verify(credential, keys.publicKeyJwk, 30, {
+  mldsaPublicKey: signer.publicKeyMLDSA(),
+});
 if (result.valid) {
   console.log('Verified agent:', result.passport!.issuer);
   console.log('Authorized intent:', result.passport!.intent);
@@ -429,7 +429,7 @@ enableTelemetry({
   },
 } as never);
 const keys = await generateIdentity('agent.example.org');
-const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+const signer = Signer.fromKeypair(keys);
 await signer.sign({ intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' } }); // prints vouch.sign
 disableTelemetry();
 ```

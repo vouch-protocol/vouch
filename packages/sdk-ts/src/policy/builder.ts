@@ -145,6 +145,44 @@ export class Rules implements Policy {
   }
 
   /**
+   * New `Rules` that also pin an issuer's keys (the policy's `trust.keys`):
+   * its Ed25519 Multikey (`z...`), and its ML-DSA Multikey (`u...`) for its
+   * post-quantum proof. A did:key names only its Ed25519 key, so pin its
+   * ML-DSA key here: without it, its post-quantum credentials and grants are
+   * refused. Once pinned, its ML-DSA proof is always required.
+   *
+   * @throws PolicyError the keys of `did` are pinned already, or a key is not
+   *   one the policy file would load, with the file's message.
+   *
+   * @example
+   * ```ts
+   * import { Rules, encodeMLDSAPublic, generateDidKeyIdentity, generateMLDSAKeyPair } from '@vouch-protocol-official/sdk';
+   *
+   * const boss = await generateDidKeyIdentity();
+   * const mldsa = encodeMLDSAPublic(generateMLDSAKeyPair().publicKey); // the boss's ML-DSA key, "u..."
+   * const rules = new Rules({ target: 'crm', trustedRoot: boss.did })
+   *   .trustKey(boss.did, boss.publicKeyMultikey, mldsa)
+   *   .allow('read_customer', { resource: 'customers/**' });
+   * console.log(rules.trust.keys.get(boss.did)?.mldsa === mldsa); // true
+   * ```
+   */
+  trustKey(did: string, ed25519: string, mldsa?: string): Rules {
+    if (typeof did !== 'string' || !did) throw new TypeError('trustKey takes the DID as text');
+    const document = this.toJSON() as Obj;
+    const trust = (document.trust ?? {}) as Obj;
+    const keys = (trust.keys ?? {}) as Obj;
+    if (Object.prototype.hasOwnProperty.call(keys, did)) {
+      throw new PolicyError(`the keys of ${did} are pinned twice: pin them once`);
+    }
+    const pin: Obj = { ed25519 };
+    if (mldsa !== undefined) pin.mldsa = mldsa;
+    const pinned: Obj = { ...keys };
+    Object.defineProperty(pinned, did, { value: pin, enumerable: true, writable: true, configurable: true });
+    document.trust = { ...trust, keys: pinned };
+    return new Rules(new Finished(document) as RulesOptions);
+  }
+
+  /**
    * The policy document these rules are. `JSON.stringify(rules)` writes the
    * file: save it as `vouch-policy.json` when the rules outgrow the code.
    */

@@ -63,6 +63,7 @@ const FLEET = JSON.parse(readFileSync(join(FOLDER, 'fleet-codes.json'), 'utf8'))
   cases: Array<{
     name: string;
     trustedRoots: Record<string, string>;
+    requirePostQuantum: boolean;
     credentials: Obj[];
     revoked?: string[];
     code: string | null;
@@ -112,6 +113,7 @@ describe('the shared cases', () => {
         trustedRoot: c.trustedRoots,
         revoked: c.revoked,
         replayStore: false,
+        requirePostQuantum: c.requirePostQuantum,
       });
       expect(result.ok).toBe(false);
       expect(result.code ?? null, result.reason).toBe(c.code);

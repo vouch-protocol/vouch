@@ -296,9 +296,10 @@ describe('D32 grant proofs', () => {
     // Every proof on a grant verifies with a key the verifier knows, so an
     // ML-DSA member whose key is not known refuses the grant.
     expect((await verify(chain(root, leaf, badMl), undefined, opts)).reason).toBe('delegation_signature_invalid');
-    // Required (for the grants here): refused without the key, accepted with it.
+    // Required (for the grants here): refused without the key, as a missing
+    // ML-DSA key, and accepted with it.
     expect(await verifyDelegationChain(chain(root, leaf, dual), { ...opts, requirePostQuantum: true })).toBe(
-      'delegation_signature_invalid'
+      'missing_mldsa_key'
     );
     expect(await verifyDelegationChain(chain(root, leaf, dual), { ...known, requirePostQuantum: true })).toBeNull();
   });

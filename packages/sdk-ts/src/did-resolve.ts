@@ -253,6 +253,22 @@ export function ed25519KeyFromDocument(doc: Obj, did: string, vmRef: unknown): c
  *
  * @throws DidResolutionError the method is missing, not the DID's, not an
  *   assertion key, or not a usable ML-DSA key.
+ *
+ * @example
+ * ```ts
+ * import { encodeMLDSAPublic, generateMLDSAKeyPair, mldsaKeyFromDocument } from '@vouch-protocol-official/sdk';
+ *
+ * const did = 'did:web:agent.example.com';
+ * const { publicKey } = generateMLDSAKeyPair();
+ * const doc = {
+ *   id: did,
+ *   verificationMethod: [
+ *     { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: encodeMLDSAPublic(publicKey) },
+ *   ],
+ *   assertionMethod: [`${did}#key-2`],
+ * };
+ * console.log(mldsaKeyFromDocument(doc, did, `${did}#key-2`).length); // 1312, an ML-DSA-44 key
+ * ```
  */
 export function mldsaKeyFromDocument(doc: Obj, did: string, vmRef: unknown): Uint8Array {
   return assertionKey(doc, did, vmRef, 'ML-DSA');
@@ -267,6 +283,22 @@ export function mldsaKeyFromDocument(doc: Obj, did: string, vmRef: unknown): Uin
  * another type, or a key of the wrong length still counts (the credential then
  * fails for want of a usable post-quantum key, never passes without one). A
  * JWK never counts. Decided in the core.
+ *
+ * @example
+ * ```ts
+ * import { encodeMLDSAPublic, generateMLDSAKeyPair, publishesMlDsaKey } from '@vouch-protocol-official/sdk';
+ *
+ * const did = 'did:web:agent.example.com';
+ * const doc = {
+ *   id: did,
+ *   verificationMethod: [
+ *     { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: encodeMLDSAPublic(generateMLDSAKeyPair().publicKey) },
+ *   ],
+ *   assertionMethod: [`${did}#key-2`],
+ * };
+ * console.log(publishesMlDsaKey(doc, did)); // true: its credentials need the ML-DSA proof
+ * console.log(publishesMlDsaKey({ id: did }, did)); // false
+ * ```
  */
 export function publishesMlDsaKey(doc: Obj, did: string): boolean {
   if (typeof did !== 'string') return false;

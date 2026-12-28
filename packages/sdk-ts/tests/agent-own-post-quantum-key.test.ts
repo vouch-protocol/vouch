@@ -251,7 +251,8 @@ describe('an AgentIdentity signs post-quantum only with a key its identity holds
   });
 
   it('a Signer on its own never makes a key up: it signs with the one it is given', async () => {
-    const keys = await generateIdentity('agent.example');
+    // An identity made with the opt-out holds no ML-DSA key, and no Signer makes one up for it.
+    const keys = await generateIdentity('agent.example', { postQuantum: false });
     for (const signer of [new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! }), Signer.fromKeypair(keys)]) {
       await expect(signer.signPostQuantum({ intent: INTENT })).rejects.toThrow(NONE);
       await expect(signer.sign({ intent: INTENT })).rejects.toThrow(NONE);

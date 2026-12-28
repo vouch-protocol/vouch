@@ -24,6 +24,7 @@ import { core, coreMessage, toJsonText, WholeNumberError } from './core';
 import { buildProof, signerVerificationMethod } from './data-integrity';
 import {
   buildProofSet,
+  generateMLDSAKeyPair,
   hybridVerificationMethodPair,
   mldsaLevelOfPublic,
   mldsaLevelOfSuite,
@@ -37,7 +38,7 @@ import {
 } from './data-integrity-hybrid';
 import { PARENT_NOT_PLAIN_JSON } from './grant-chain';
 import { parseKeyJson } from './key-json';
-import { isMlDsaAlgorithm, SLHDSA128, type StoredKey } from './keystore';
+import { isMlDsaAlgorithm, MLDSA_KEY_ID, SLHDSA128, type StoredKey } from './keystore';
 import { grantFor } from './operator-grant';
 import { knownGrantKeys, sayUnchecked } from './parent-check';
 import {
@@ -47,7 +48,7 @@ import {
   encodeMLDSAPublic,
   encodeSLHDSA128Public,
 } from './multikey';
-import { signsPostQuantum } from './pq-defaults';
+import { POST_QUANTUM_DEFAULTS, signsPostQuantum } from './pq-defaults';
 import { MLDSA_RENAMED, refuseRenamed } from './renamed';
 import type {
   SignOptions,
@@ -795,10 +796,24 @@ export function delegationLinks(
 }
 
 /**
- * Generate a new Ed25519 keypair for Vouch signing.
+ * Generate a new identity: an Ed25519 key pair and, by default, an ML-DSA
+ * key for post-quantum signing.
+ *
+ * With a `domain` the identity is `did:web:<domain>`, whose DID document is
+ * then hosted at that domain. Without one, `did` is null: use
+ * {@link generateDidKeyIdentity} for a did:key.
+ *
+ * The identity also gets an ML-DSA key (ML-DSA-44 unless `postQuantumSuite`
+ * names `mldsa65-jcs-2024`), in `additionalKeys` as `#key-2`: its public key
+ * as a "u" Multikey and its secret key as raw bytes. {@link Signer.fromKeypair}
+ * and {@link sign} sign with both keys from the start. `postQuantum: false`
+ * makes an Ed25519-only identity, for the rare case that needs one: it then
+ * signs only with `postQuantum: false`.
  *
  * @param domain - Optional domain for did:web generation
- * @returns Object containing privateKey, publicKey, and optional did
+ * @returns The private key as a JWK JSON string, the public key as a JWK and
+ *   as a Multikey, the DID (or null), and the further keys (the ML-DSA key).
+ * @throws Error `postQuantumSuite` is not an ML-DSA suite that is switched on.
  *
  * @example
  * ```ts
@@ -806,14 +821,26 @@ export function delegationLinks(
  *
  * const keys = await generateIdentity('agent.example.com');
  * console.log(keys.did); // did:web:agent.example.com
+ * const classical = await generateIdentity('old.example.com', { postQuantum: false });
+ * console.log(classical.additionalKeys.length); // 0
  * ```
  */
-export async function generateIdentity(domain?: string): Promise<{
+export async function generateIdentity(
+  domain?: string,
+  opts?: { postQuantum?: boolean; postQuantumSuite?: string }
+): Promise<{
   privateKeyJwk: string;
   publicKeyJwk: string;
   publicKeyMultikey: string;
   did: string | null;
+  /** The identity's ML-DSA key (`#key-2`), unless made with `postQuantum: false`. */
+  additionalKeys: StoredKey[];
 }> {
+  const postQuantum =
+    opts?.postQuantum === undefined ? POST_QUANTUM_DEFAULTS.newIdentity : opts.postQuantum;
+  if (typeof postQuantum !== 'boolean') throw new TypeError('postQuantum must be true or false');
+  // The level is checked before anything is made.
+  const level = postQuantum ? mldsaLevelOfSuite(opts?.postQuantumSuite ?? MLDSA44_CRYPTOSUITE_ID) : undefined;
   const { publicKey, privateKey } = await jose.generateKeyPair('EdDSA', {
     crv: 'Ed25519',
   });
@@ -822,12 +849,23 @@ export async function generateIdentity(domain?: string): Promise<{
   const publicJwk = await jose.exportJWK(publicKey);
 
   const xRaw = base64UrlDecode(publicJwk.x as string);
+  const additionalKeys: StoredKey[] = [];
+  if (level !== undefined) {
+    const made = generateMLDSAKeyPair(level);
+    additionalKeys.push({
+      id: MLDSA_KEY_ID,
+      alg: `ML-DSA-${level}`,
+      publicKey: encodeMLDSAPublic(made.publicKey),
+      privateKey: made.secretKey,
+    });
+  }
 
   return {
     privateKeyJwk: JSON.stringify(privateJwk),
     publicKeyJwk: JSON.stringify(publicJwk),
     publicKeyMultikey: encodeEd25519Public(xRaw),
     did: domain ? `did:web:${domain}` : null,
+    additionalKeys,
   };
 }
 
@@ -843,16 +881,22 @@ export async function generateIdentity(domain?: string): Promise<{
  * const guarded = requireSigned(handler, { trustedDids: [me.did] });
  * ```
  *
+ * It holds an ML-DSA key too, as {@link generateIdentity} makes it, unless
+ * `postQuantum: false`.
+ *
  * @returns The DID (`did:key:` followed by the public Multikey), the private
- *   key as a JWK JSON string, and the public key as a JWK and as a Multikey.
+ *   key as a JWK JSON string, the public key as a JWK and as a Multikey, and
+ *   the further keys (the ML-DSA key).
  */
-export async function generateDidKeyIdentity(): Promise<{
+export async function generateDidKeyIdentity(opts?: { postQuantum?: boolean; postQuantumSuite?: string }): Promise<{
   did: string;
   privateKeyJwk: string;
   publicKeyJwk: string;
   publicKeyMultikey: string;
+  /** The identity's ML-DSA key (`#key-2`), unless made with `postQuantum: false`. */
+  additionalKeys: StoredKey[];
 }> {
-  const keys = await generateIdentity();
+  const keys = await generateIdentity(undefined, opts);
   return { ...keys, did: `did:key:${keys.publicKeyMultikey}` };
 }
 
@@ -880,7 +924,7 @@ export async function generateDidKeyIdentity(): Promise<{
  * ```
  */
 export async function sign(
-  keypair: { privateKeyJwk: string; did: string | null },
+  keypair: { privateKeyJwk: string; did: string | null; additionalKeys?: StoredKey[] },
   opts: SignOptions
 ): Promise<VouchCredential> {
   const signer = Signer.fromKeypair(keypair);

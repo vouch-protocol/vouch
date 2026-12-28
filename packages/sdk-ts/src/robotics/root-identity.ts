@@ -28,6 +28,7 @@ import { ed25519RawPublicKey } from '../data-integrity';
 import { ACTION_ISSUE_ROBOT_IDENTITY, buildTrustCredential, walkChain } from '../root-of-trust';
 import type { Signer } from '../signer';
 import { refuseRenamed } from '../renamed';
+import type { MldsaKeyMap } from '../mldsa-pins';
 
 export { ACTION_ISSUE_ROBOT_IDENTITY };
 
@@ -73,6 +74,11 @@ export interface BuildRobotIdentityCredentialOptions {
    * verifies but is never hardware-rooted.
    */
   hardwareRootKeyMultibase?: string;
+  /**
+   * Sign with the manufacturer's ML-DSA key too (default true): two proofs,
+   * Ed25519 and ML-DSA. `false` signs with the Ed25519 key alone.
+   */
+  postQuantum?: boolean;
 }
 
 export interface VerifyRobotIdentityChainOptions {
@@ -97,6 +103,19 @@ export interface VerifyRobotIdentityChainOptions {
   isRevoked?: (credential: Record<string, unknown>) => boolean;
   /** The instant the robot's own credential is checked at (default: now). */
   now?: Date | string;
+  /**
+   * The root's and the manufacturer's credentials must carry their ML-DSA
+   * proof (default true). `false` takes credentials signed with the Ed25519
+   * key alone, unless the issuer's ML-DSA key is pinned in `mldsaKeys`. The
+   * robot's own hardware credential is signed by its hardware key, Ed25519.
+   */
+  requirePostQuantum?: boolean;
+  /**
+   * The ML-DSA public keys you pinned, by DID (raw bytes or a "u" Multikey).
+   * A did:key names only its Ed25519 key, so each issuer's ML-DSA key comes
+   * from here.
+   */
+  mldsaKeys?: MldsaKeyMap;
 }
 
 /**
@@ -107,7 +126,9 @@ export interface VerifyRobotIdentityChainOptions {
  * The credential is an AgentIdentityCredential so the shared identity-chain
  * verification applies, with the hardware key and a robot marker carried in the
  * bound identity attributes. It is a different call from `mintRobotIdentity`,
- * where the robot signs for itself.
+ * where the robot signs for itself. By default it carries two proofs, the
+ * manufacturer's Ed25519 proof and its ML-DSA proof; `postQuantum: false`
+ * signs with the Ed25519 key alone.
  */
 export async function buildRobotIdentityCredential(
   issuerSigner: Signer,
@@ -126,6 +147,7 @@ export async function buildRobotIdentityCredential(
     created: opts.created,
     credentialStatus: opts.credentialStatus,
     credentialId: opts.credentialId,
+    postQuantum: opts.postQuantum,
   });
 }
 
@@ -146,6 +168,11 @@ export async function buildRobotIdentityCredential(
  * 4. The hardware root: when the manufacturer bound a `hardwareRootKey`, the
  *    attestation's hardware key must be exactly that key (else
  *    `hardware_root_mismatch`), and only then is `hardwareRooted` true.
+ *
+ * Post-quantum by default: the root's and the manufacturer's credentials
+ * need their ML-DSA proof, checked with the ML-DSA key pinned for the issuer
+ * in `mldsaKeys` (see `verifyIdentityChain`); `requirePostQuantum: false`
+ * takes Ed25519-only credentials from issuers with no pinned ML-DSA key.
  *
  * Every rule runs in the Rust core (`rootOfTrustRules` `verifyRobotChain`);
  * returns a {@link RobotIdentityChainResult} with a reason code on any failure.
@@ -176,7 +203,12 @@ export async function verifyRobotIdentityChain(
       now,
     },
     { recognized: recognizedIssuerCredential, identity: authorityIdentity },
-    { pinnedKeys, isRevoked: opts.isRevoked }
+    {
+      pinnedKeys,
+      isRevoked: opts.isRevoked,
+      requirePostQuantum: opts.requirePostQuantum,
+      mldsaKeys: opts.mldsaKeys,
+    }
   );
   if (!out.ok) {
     return { ok: false, reason: out.reason ?? undefined, rootDid: opts.trustedRoot, hardwareRooted: false };
