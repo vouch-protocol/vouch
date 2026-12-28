@@ -14,6 +14,30 @@ pub const DEFAULT_REPLAY_CAPACITY: usize = 1_000_000;
 ///
 /// Several servers that answer the same calls need one store between them. For
 /// Redis that is one command: `SET key 1 NX EX <seconds until expires_at>`.
+///
+/// ```
+/// use std::collections::HashSet;
+/// use std::sync::Mutex;
+/// use vouch_core::sdk::{AgentIdentity, BoxError, ReplayStore};
+///
+/// /// Yours would write to Redis or a database.
+/// #[derive(Default)]
+/// struct Used(Mutex<HashSet<String>>);
+///
+/// impl ReplayStore for Used {
+///     fn check_and_mark(&self, key: &str, _expires_at: f64, _now: f64) -> Result<bool, BoxError> {
+///         Ok(self.0.lock().map_err(|_| "poisoned")?.insert(key.into()))
+///     }
+/// }
+///
+/// # fn main() -> vouch_core::Result<()> {
+/// let agent = AgentIdentity::create()?.replay_store(Used::default());
+/// let credential = agent.sign("read", "crm", "customers/7")?;
+/// assert!(agent.verify(&credential).valid);
+/// assert!(!agent.verify(&credential).valid);
+/// # Ok(())
+/// # }
+/// ```
 pub trait ReplayStore: Send + Sync {
     /// Mark `key` as used until `expires_at`, in one step. `true` for the
     /// first use, `false` when it was used before, and an error when the store

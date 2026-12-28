@@ -68,7 +68,7 @@ def main() -> None:
         "def audit(event):\n"  # human adds
         "    log(event)\n"  # human adds
     )
-    # The human's edit did not come through the assistant. It is the residual.
+    # The human's edit did not come through the AI assistant. It is the residual.
 
     # Act 3: the AI adds one more function on top of the human's version.
     print(f"{BOLD}Act 3.{END} The AI adds a retry helper.")

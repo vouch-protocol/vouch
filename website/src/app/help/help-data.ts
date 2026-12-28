@@ -48,7 +48,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         body: `
 This guide gets you from nothing to a signed and checked credential in Python. Use it when you want to try Vouch Protocol on your laptop before you put anything online.
 
-With Vouch Protocol 4.5.0 or newer, there is also a notebook lesson you can run: start a guarded server, sign a call, see a wrong call refused, then share a smaller permission with a second agent. [Open the notebook lesson](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb).
+With Vouch Protocol 4.5.0 or newer, there is also a notebook lesson you can run: start a guarded MCP server (one with customer tools), sign a call, see a wrong call refused, then share a smaller permission with a second agent. [Open the notebook lesson](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb).
 
 ## Install
 
@@ -210,7 +210,7 @@ Where each one lives in code:
 
 \`AgentIdentity\` holds an identity and signs with it. \`Agent\` is the same class under its older name, so code that uses \`Agent\` keeps working. In TypeScript, import \`AgentIdentity\` from \`@vouch-protocol-official/sdk\`. (\`AgentIdentity\` is new in 4.5.0; on 4.4.1 use \`Agent\`. In TypeScript it is new in the next release; on 5.4.1 use \`Agent\`.)
 
-To call a tool on a guarded MCP server, use \`agent.call\` in Python and TypeScript, \`Call\` in Go, \`call\` in Rust, C++, Java and Swift, and \`CallAsync\` in .NET. To sign your own functions, use \`sign_tools\` (\`signTools\` or \`SignTools\`). For https, Rust (and Swift on Linux) needs a TLS function from you.
+To call a tool on a guarded MCP server (such as one for your files or GitHub), use \`agent.call\` in Python and TypeScript, \`Call\` in Go, \`call\` in Rust, C++, Java and Swift, and \`CallAsync\` in .NET. To sign your own functions, use \`sign_tools\` (\`signTools\` or \`SignTools\`). For https, Rust (and Swift on Linux) needs a TLS function from you.
 
 The framework packages you used to install on their own are now extras of the same names. The MCP signer is \`pip install vouch-mcp-signer\`, which is the same as \`pip install "vouch-protocol[mcp-signer]"\`.
 
@@ -3622,7 +3622,7 @@ tools = await load_mcp_tools(session, tool_interceptors=[signing])
 \`\`\`
 
 - \`target=\` is required. It's the target the server checks calls against: the \`target\` in its policy file (the server's name by default). It's never read from the server.
-- \`resource\` is a template filled in from each call's arguments. Copy it from the server: a protected server shows its own template in each tool's description. With \`use_published_resource=True\` it's taken from there for you, with the tool's defaults filled in. Turn that on for a server you trust to describe its own tools. A call your grant doesn't cover isn't sent, and the message names the template the server shows.
+- \`resource\` is a template filled in from each call's arguments. Copy it from the server: a protected MCP server (such as one for your files or GitHub) shows its own template in each tool's description. With \`use_published_resource=True\` it's taken from there for you, with the tool's defaults filled in. Turn that on for a server you trust to describe its own tools. A call your grant doesn't cover isn't sent, and the message names the template the server shows.
 - A fixed resource names none of a call's arguments. So it's signed for a tool called without arguments, and for any other call you pass \`resource=\` to say what it acts on.
 - With no \`resource=\`, the credential covers the call's exact arguments. That's what a protected server expects by default.
 
@@ -3801,7 +3801,7 @@ New in the next release: everything in this guide.
         summary:
           'Sign and send an MCP tool call in one line, and write the policy in code.',
         body: `
-This guide helps you call a protected MCP server from your own code. Use it when your agent should sign just what the server asks for.
+This guide helps you call a protected MCP server (such as one for your files or GitHub) from your own code. Use it when your agent should sign just what the server asks for.
 
 ## One line to call
 
@@ -3908,7 +3908,7 @@ New in the next release: the guard in Go, Rust, C++, .NET, Java and Swift, the T
         summary:
           'Change one import, and every tool on your MCP server needs a credential before it runs.',
         body: `
-This guide helps you protect the tools on an MCP server. Use it when agents call your server and you want to know who is calling and decide what each one may do.
+This guide helps you protect the tools on an MCP server (such as one for your files or GitHub). Use it when agents call your server and you want to know who is calling and decide what each one may do.
 
 An MCP server built this way won't run a tool unless the call comes with a Vouch Protocol credential that:
 
@@ -3917,7 +3917,7 @@ An MCP server built this way won't run a tool unless the call comes with a Vouch
 - allows that exact call
 - passes your rules
 
-New to this? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected server in about ten minutes, one small step at a time. It also runs as a notebook in Colab.
+New to this? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected MCP server with customer tools in about ten minutes, one small step at a time. It also runs as a notebook in Colab.
 
 ## Install
 
@@ -4027,7 +4027,7 @@ These are the policy settings a server reads:
 
 ## How the client gets a credential
 
-If your users call the server from Codex, Claude Code or another assistant, one command does all of this section for them: \`vouch connect https://your-server/mcp\`. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant).
+If your users call the server from Codex, Claude Code or another AI assistant, one command does all of this section for them: \`vouch connect https://your-server/mcp\`. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant).
 
 ## One line from Python {#call-from-python}
 
@@ -4145,11 +4145,11 @@ Working examples live in the repository. \`examples/mcp_server/\` guards a folde
         id: 'connect-an-assistant',
         title: 'Connect Codex or Claude Code to a protected server',
         summary:
-          'One command stands between your assistant and a protected MCP server, and signs every tool call for it.',
+          'One command stands between your AI assistant and a protected MCP server (such as one for your files or GitHub), and signs every tool call for it.',
         body: `
-Somebody runs a protected MCP server, and gave you a grant for it. This guide connects your assistant (Codex, Claude Code or any other MCP client) to that server.
+Somebody runs a protected MCP server, and gave you a grant for it. This guide connects your AI assistant (Codex, Claude Code or any other MCP client) to that server.
 
-You run one command, once. After that your assistant uses the server's tools like any other tools. It never sees a credential and has nothing to learn: each call is signed on its way out.
+You run one command, once. After that your AI assistant uses the server's tools like any other tools. It never sees a credential and has nothing to learn: each call is signed on its way out.
 
 ## Before you start
 
@@ -4182,37 +4182,37 @@ Connected to files (https://tools.example.org/mcp)
    read_report  signed for reports/{path}
    pay          signed for its arguments, and spends its amount  (not in your grant)
    Under the grant /home/you/grant.json. It ends 2027-01-20 17:00 UTC
-Saved as files. Add it to your assistant:
+Saved as files. Add it to your AI assistant:
    Codex: codex mcp add files -- /home/you/.local/bin/vouch connect files
    Claude Code: claude mcp add files --scope user -- /home/you/.local/bin/vouch connect files
    Another MCP client: the command /home/you/.local/bin/vouch with the arguments connect files
 \`\`\`
 
-Copy the line for your assistant and run it. That's all.
+Copy the line for your AI assistant and run it. That's all.
 
 If a tool fills in something when a call leaves it out, you see that too: \`signed for reports/{path}, with path = "index" when a call leaves it out\`. When your grant or your rules cover only some of a tool's calls, it says \`only what your grant covers\`.
 
 ## What happens at each call
 
-1. Your assistant calls \`read_report\` with \`q3\`.
+1. Your AI assistant calls \`read_report\` with \`q3\`.
 2. \`vouch connect\` signs that call as you saw it when you connected: here for \`reports/q3\`, under your grant, for the next 60 seconds.
 3. The server checks it and runs the tool.
 
-If your grant doesn't cover a call, it isn't sent. The assistant is told why, so it can tell you:
+If your grant doesn't cover a call, it isn't sent. The AI assistant is told why, so it can tell you:
 
 \`\`\`
 read_report was not sent: it cannot be signed under the grant VOUCH_GRANT names: ...
 \`\`\`
 
-A new grant in the same file counts from the next call on. So does what you change with \`vouch connect files\` in a terminal, or in your own rules (\`--policy\`). You don't restart anything. Only other certificate files (\`--cert\`, \`--cert-key\`, \`--ca\`) need a new start of the connection in your assistant, and it tells you so.
+A new grant in the same file counts from the next call on. So does what you change with \`vouch connect files\` in a terminal, or in your own rules (\`--policy\`). You don't restart anything. Only other certificate files (\`--cert\`, \`--cert-key\`, \`--ca\`) need a new start of the connection in your AI assistant, and it tells you so.
 
-If the connection to the server breaks during a call, the assistant gets the answer when the server still has it. If not, it gets an error that says whether the call may have run. So it can check before it tries again, for example before it pays twice. An answer of more than 64 MB ends in an error too.
+If the connection to the server breaks during a call, the AI assistant gets the answer when the server still has it. If not, it gets an error that says whether the call may have run. So it can check before it tries again, for example before it pays twice. An answer of more than 64 MB ends in an error too.
 
-If a server at a web address is started again, the next call goes on. If that server had just asked you something through your assistant, the question is closed, and your answer to it never counts for another one. A server that is a program belongs to your assistant: if it stops, start the connection again there.
+If a server at a web address is started again, the next call goes on. If that server had just asked you something through your AI assistant, the question is closed, and your answer to it never counts for another one. A server that is a program belongs to your AI assistant: if it stops, start the connection again there.
 
 ## A server that is a program
 
-Some MCP servers are a program your assistant starts. Put that program after \`--\`:
+Some MCP servers are a program your AI assistant starts. Put that program after \`--\`:
 
 \`\`\`bash
 VOUCH_GRANT=grant.json vouch connect -- python3 server.py
@@ -4234,10 +4234,10 @@ To sign for something else than the server says, name the tool: \`--resource 're
 
 - **No grant?** If the server trusts your own DID, leave \`VOUCH_GRANT\` out and give the target: \`vouch connect --target files https://tools.example.org/mcp\`.
 - **Rules of your own:** \`--policy my-rules.json\` signs only what that file allows too. If the file next to it, \`vouch-revoked.json\`, names your agent, nothing is signed.
-- **A server that asks for a certificate:** \`--cert alice.pem --cert-key alice.key\`, and \`--ca company-ca.pem\` if your company signs its own. The key file must open without a passphrase, because nobody can type one when an assistant starts this. See [the SPIFFE bridge](#spiffe-bridge).
+- **A server that asks for a certificate:** \`--cert alice.pem --cert-key alice.key\`, and \`--ca company-ca.pem\` if your company signs its own. The key file must open without a passphrase, because nobody can type one when an AI assistant starts this. See [the SPIFFE bridge](#spiffe-bridge).
 - **Addresses** start with \`https://\`. Only a server on your own computer may use \`http://\`. If a server sends you on to another address, the call is not sent there.
 - **Your connections:** \`vouch connect\` alone lists them. To take one out, delete its file in \`~/.vouch/connections\`. Your signing key and its passphrase are not in those files. What you typed in the address or in the command is.
-- **Behind a company proxy,** the lines it prints carry your proxy settings along, so the server is also reached when your assistant starts this. A setting with a password in it is only named: give that one to your assistant's settings yourself.
+- **Behind a company proxy,** the lines it prints carry your proxy settings along, so the server is also reached when your AI assistant starts this. A setting with a password in it is only named: give that one to your AI assistant's settings yourself.
 - **In a script,** add \`--save\`. Without a terminal, the command waits for an MCP client.
 - **A server that checks no signatures** gains nothing from this. When the server doesn't say that it checks them, the command tells you.
 - **A server that wants a login** (OAuth or an API key) doesn't work with this command yet.
@@ -4249,9 +4249,9 @@ To protect a server of your own, see [A protected MCP server](#protected-mcp-ser
         id: 'mcp-signer-setup',
         title: 'Set up the MCP signer',
         summary:
-          'Let your assistant sign, inside limits you choose.',
+          'Let your AI assistant sign, inside limits you choose.',
         body: `
-This guide helps you give an assistant such as Codex or Claude Code the ability to sign. Use it when the assistant itself should sign actions.
+This guide helps you give an AI assistant such as Codex or Claude Code the ability to sign. Use it when the AI assistant itself should sign actions.
 
 ## Write the policy
 
@@ -4268,7 +4268,7 @@ The line carries your own settings, such as the grant or the key file. It never 
 
 If someone gave this agent a grant, start the server with \`VOUCH_GRANT=grant.json\`. It then signs only what the grant covers, and a request that brings a grant of its own is refused.
 
-To let an assistant call a server that already guards its tools, use [Connect Codex or Claude Code](/help/#connect-an-assistant) instead.
+To let an AI assistant call a server that already guards its tools, use [Connect Codex or Claude Code](/help/#connect-an-assistant) instead.
 `,
       },
       {
@@ -8115,11 +8115,11 @@ They're saved as \`trust.roots\`, and the rest of the file stays as it was, comm
 
 ### vouch connect
 
-Let Codex, Claude Code or another assistant use a protected MCP server. It signs each call on the way. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant).
+Let Codex, Claude Code or another AI assistant use a protected MCP server (such as one for your files or GitHub). It signs each call on the way. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant).
 
-- \`vouch connect <ADDRESS>\` connects, shows what each tool's calls are signed for, saves it, and prints the line that adds it to your assistant. Put \`VOUCH_GRANT=grant.json\` in front to sign under a grant
+- \`vouch connect <ADDRESS>\` connects, shows what each tool's calls are signed for, saves it, and prints the line that adds it to your AI assistant. Put \`VOUCH_GRANT=grant.json\` in front to sign under a grant
 - \`vouch connect -- <PROGRAM>\` does the same for a server that is a program
-- \`vouch connect <NAME>\` is what your assistant starts. In a terminal, it looks at the server again and shows what changed
+- \`vouch connect <NAME>\` is what your AI assistant starts. In a terminal, it looks at the server again and shows what changed
 - \`vouch connect\` alone lists the saved ones
 - \`--target <NAME>\` names the server, when your grant doesn't
 - \`--resource <TOOL=TEMPLATE>\` says what to sign a tool's calls for
@@ -8363,12 +8363,12 @@ These are separate programs you run directly (not as vouch subcommands):
         body: `
 This guide helps you set up an AI assistant that already knows Vouch Protocol. Use it when you'd rather ask questions or get code written than read the docs.
 
-Four assistants already know Vouch Protocol. They share one knowledge base, so they give the same answers. Pick the one that lives where you already work:
+Four AI assistants already know Vouch Protocol. They share one knowledge base, so they give the same answers. Pick the one that lives where you already work:
 
 - **Claude skill**: for Claude Code. It reads your repo, edits files and runs commands, so it suits hands-on integration work.
 - **OpenAI custom GPT**: a configuration you paste into ChatGPT's GPT builder.
 - **Gemini Gem**: a configuration for Google Gemini, handy next to Docs, Sheets and Gmail.
-- **The Vouch Assistant**: the chat helper on this website. It signs real credentials as it works, and you can run your own copy.
+- **The Vouch Protocol AI Assistant**: the chat helper on this website. It signs real credentials as it works, and you can run your own copy.
 
 ## Installing the Claude skill {#claude-skill-install}
 
@@ -8445,9 +8445,9 @@ Skills are a Claude Code (CLI) feature. On Desktop or the web app, paste the con
 
 ## Let Codex or Claude Code sign what it does {#mcp-signer-install}
 
-To let your assistant use a protected MCP server, you need one command, \`vouch connect\`, and nothing from this section. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant). The steps here are for an assistant that signs other things, on request.
+To let your AI assistant use a protected MCP server (such as one for your files or GitHub), you need one command, \`vouch connect\`, and nothing from this section. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant). The steps here are for an AI assistant that signs other things, on request.
 
-The skill explains Vouch Protocol. The MCP signer lets the assistant sign: it holds a key on your machine, and signs only what you allow.
+The skill explains Vouch Protocol. The MCP signer lets the AI assistant sign: it holds a key on your machine, and signs only what you allow.
 
 \`\`\`bash
 pip install "vouch-protocol[mcp-signer]"
@@ -8465,7 +8465,7 @@ For Codex the line looks like this:
 codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
 \`\`\`
 
-Codex now has a \`sign\` tool. If somebody gave this agent a grant, put \`VOUCH_GRANT=grant.json\` in front of the third command, and the line it prints includes the grant. Every signature is then made under that grant, and the assistant can't step outside it.
+Codex now has a \`sign\` tool. If somebody gave this agent a grant, put \`VOUCH_GRANT=grant.json\` in front of the third command, and the line it prints includes the grant. Every signature is then made under that grant, and the AI assistant can't step outside it.
 
 ## Building the OpenAI custom GPT {#openai-gpt-build}
 
@@ -8482,7 +8482,7 @@ Build your own custom GPT from the configuration in \`openai-gpt/\` in the repo.
    - **Conversation starters** ← one line per starter from \`conversation-starters.md\`
 4. Upload all files in \`openai-gpt/knowledge/\` to the Knowledge section.
 5. Enable Web Browsing and Code Interpreter. Leave DALL-E off.
-6. Optionally add Actions: paste \`actions.yaml\`, configure auth per \`actions-auth.md\`. This lets the GPT call the hosted Vouch Assistant to sign for you.
+6. Optionally add Actions: paste \`actions.yaml\`, configure auth per \`actions-auth.md\`. This lets the GPT call the hosted Vouch Protocol AI Assistant to sign for you.
 7. Save as "Only me" first. Test in the preview pane. Promote to "Anyone with the link" or "Public" when you are satisfied.
 
 ### Why we publish the config instead of a shared GPT
@@ -8537,7 +8537,7 @@ For the Antigravity CLI, install the same folder as a plugin: \`agy plugin insta
 
 It brings an always-on rule and three skills: \`vouch-sign\`, \`vouch-identity\` and \`vouch-session\`. At install, both ask for \`VOUCH_KEY\` and \`VOUCH_KEY_PASSPHRASE\` (kept in the keychain), \`VOUCH_DID\`, \`VOUCH_POLICY\` and \`VOUCH_DIR\`.
 
-## Running the Vouch Assistant yourself {#assistant-local}
+## Running the Vouch Protocol AI Assistant yourself {#assistant-local}
 
 The chat helper on vouch-protocol.org is open source, under \`website-agent/\` in the repo. You can run your own copy.
 
@@ -8603,9 +8603,9 @@ $env:GEMINI_API_KEY = "..."
 
 Or set them in \`website-agent/.env\`, which the backend reads when it starts.
 
-### The hosted assistant's DID, A2A endpoint and agent card
+### The hosted Vouch Protocol AI Assistant's DID, A2A endpoint and agent card
 
-The hosted Vouch Protocol Assistant uses the DID \`did:web:agent.vouch-protocol.com\`. It resolves to \`https://agent.vouch-protocol.com/.well-known/did.json\`, which the assistant serves itself from its sidecar's key. Check a credential it signed with \`vouch.verify(credential)\`.
+The hosted Vouch Protocol AI Assistant uses the DID \`did:web:agent.vouch-protocol.com\`. It resolves to \`https://agent.vouch-protocol.com/.well-known/did.json\`, which it serves itself from its sidecar's key. Check a credential it signed with \`vouch.verify(credential)\`.
 
 Other agents can reach it over A2A (agent-to-agent messages):
 

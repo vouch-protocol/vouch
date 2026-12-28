@@ -227,6 +227,825 @@ if err != nil {
 _, err = trail.Append(signer.AuditEntry{Action: "pay", Actor: "did:web:agent.example", Resource: "invoice-7"})
 ```
 
+## Use each feature from Go
+
+Names marked (new in the next release) are not in `sidecar-v0.8.0`.
+
+### Install
+
+You need Go, Rust and a C compiler. Run these from an empty folder:
+
+```bash
+git clone https://github.com/vouch-protocol/vouch
+bash vouch/go-sidecar/build-native.sh
+mkdir myagent && cd myagent
+go mod init myagent
+go mod edit -require=github.com/vouch-protocol/vouch/go-sidecar@v0.0.0 -replace=github.com/vouch-protocol/vouch/go-sidecar=../vouch/go-sidecar
+```
+
+Save a program as `main.go` in `myagent`, then run `go mod tidy && go run .`.
+
+### Sign, verify, delegate and guard
+
+(`NewAgentIdentity`, `Delegate`, `policy.NewRules` and its options are new in the next release)
+
+```go
+package main
+
+import (
+    "fmt"
+    "log"
+
+    "github.com/vouch-protocol/vouch/go-sidecar/policy"
+    "github.com/vouch-protocol/vouch/go-sidecar/signer"
+)
+
+func check(err error) {
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+
+func main() {
+    // Sign and verify
+    boss, err := signer.NewAgentIdentity("") // a new did:key
+    check(err)
+    own, err := boss.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "reports/q1"})
+    check(err)
+    ok, _, err := signer.VerifyWith(own, signer.WithPublicKey(boss.PublicKey()))
+    check(err)
+    fmt.Println(ok) // true
+
+    // Delegate: the boss hands the helper a smaller permission
+    helper, err := signer.NewAgentIdentity("")
+    check(err)
+    grant, err := boss.Delegate(signer.DelegateOptions{
+        Action: "read", Target: "files", Resource: "reports", To: helper.DID()})
+    check(err)
+    cred, err := helper.Sign(signer.SignOptions{
+        Action: "read", Target: "files", Resource: "reports/q3", ParentChain: grant})
+    check(err)
+
+    // Guard: only calls that start from the boss and match a rule may run
+    g, err := policy.NewRules(policy.WithTarget("files"), policy.WithTrustedRoot(boss.DID())).
+        Allow("read", "reports/**").
+        Guard(signer.WithAudit(signer.Audit{Off: true})) // leave this out to keep a record
+    check(err)
+    d := g.Check(cred, signer.GuardCall{Action: "read", Resource: "reports/q3"})
+    fmt.Println(d.Allowed) // true
+}
+```
+
+### Why a check failed, grant limits and exceptions
+
+A failed check says which check it was. A policy can also cap how long a grant may last, and an `except` list leaves resources out of a rule. In code, `policy.WithSection("credential", map[string]any{"maxGrantLifetime": "1h"})` sets the same limit. Write an `except` list in the policy file.
+
+(`WindowTime`, `credential.maxGrantLifetime`, `except`, `NewAgentIdentity` and `Delegate` are new in the next release)
+
+```go
+package main
+
+import (
+    "fmt"
+    "log"
+    "os"
+    "time"
+
+    "github.com/vouch-protocol/vouch/go-sidecar/policy"
+    "github.com/vouch-protocol/vouch/go-sidecar/signer"
+)
+
+func check(err error) {
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+
+func main() {
+    boss, err := signer.NewAgentIdentity("")
+    check(err)
+    helper, err := signer.NewAgentIdentity("")
+    check(err)
+
+    // Why did a check fail? Verify as if an hour had passed.
+    cred, err := boss.Sign(signer.SignOptions{
+        Action: "read", Target: "files", Resource: "reports/q3", ValidSeconds: 60})
+    check(err)
+    later := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+    out, err := signer.VerifyWithOutcome(cred, signer.WithPublicKey(boss.PublicKey()), signer.WithNow(later))
+    check(err)
+    fmt.Println(out.Valid)        // false
+    fmt.Println(out.Reason)       // which check failed
+    fmt.Println(out.WindowTime)   // the signed end time
+    fmt.Println(out.Cause)        // more detail for your log, when there is any
+    fmt.Println(out.RevokedEntry) // set when your own revoked list refused it
+
+    // A limit on how long a grant may last, and an "except" rule
+    check(os.WriteFile("vouch-policy.json", []byte(`{
+  "version": 1, "target": "files", "audit": false,
+  "trust": {"roots": ["`+boss.DID()+`"]},
+  "credential": {"maxGrantLifetime": "1h"},
+  "rules": [{"did": "*", "allow": [
+    {"action": "read", "resource": "reports/**", "except": ["reports/private/**"]}
+  ]}]
+}`), 0o600))
+    p, err := policy.Load("vouch-policy.json")
+    check(err)
+    g, err := p.Guard()
+    check(err)
+
+    try := func(grantSeconds int, resource string) {
+        grant, err := boss.Delegate(signer.DelegateOptions{
+            Action: "read", Target: "files", Resource: "reports", To: helper.DID(), ValidSeconds: grantSeconds})
+        check(err)
+        cred, err := helper.Sign(signer.SignOptions{
+            Action: "read", Target: "files", Resource: resource, ParentChain: grant})
+        check(err)
+        d := g.Check(cred, signer.GuardCall{Action: "read", Resource: resource})
+        fmt.Println(resource, d.Allowed, d.Reason, d.Detail)
+    }
+    try(600, "reports/q3")          // allowed
+    try(600, "reports/private/pay") // refused: left out by "except"
+    try(7200, "reports/q3")         // refused: the grant lasts too long
+}
+```
+
+### The shorter blocks below
+
+Each block below goes inside `main` of this file. Its first line lists the imports to add. `signer`, `policy` and the other Vouch Protocol packages start with `github.com/vouch-protocol/vouch/go-sidecar/`.
+
+```go
+package main
+
+import "log"
+
+func check(err error) {
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+
+func must[T any](v T, err error) T { check(err); return v }
+
+func main() {
+    // paste a block here
+}
+```
+
+### Identity and keys
+
+(new in the next release: `NewAgentIdentity`, `LoadAgentIdentity`, `AgentIdentityFromBackend` and `Config.UseSaved`)
+
+```go
+// import: crypto/ed25519, fmt, os, signer
+me := must(signer.NewAgentIdentity("")) // "" gives a did:key, a domain gives a did:web
+must(me.Save("a long passphrase", ""))  // "" keeps it in ~/.vouch/keys
+
+os.Setenv("VOUCH_KEY_PASSPHRASE", "a long passphrase")
+saved := must(signer.LoadAgentIdentity(signer.Config{UseSaved: true, DID: me.DID()}))
+fmt.Println(saved.DID() == me.DID()) // true
+
+// VOUCH_KEY may hold a key file path or the private key itself
+_, secret, _ := ed25519.GenerateKey(nil)
+os.Setenv("VOUCH_KEY", must(signer.EncodeSecretMultikey("Ed25519", secret.Seed())))
+fmt.Println(must(signer.LoadAgentIdentity(signer.Config{UseSaved: true})).DID())
+
+// A key that stays in a key service: you give a sign function.
+// Here a local key stands in for the service.
+pub, priv, _ := ed25519.GenerateKey(nil)
+remote := must(signer.AgentIdentityFromBackend(
+    must(signer.DIDKeyFromEd25519(pub)), pub,
+    func(input []byte) []byte { return ed25519.Sign(priv, input) }))
+fmt.Println(remote.DID()) // signer.NewBackend does the same for a signer.Signer
+```
+
+### Sign and delegate
+
+(new in the next release: `NewAgentIdentity`, `Delegate`, `SignTools` and `McpSession`)
+
+Grant resources are plain paths: a grant for `reports` covers `reports/q3`.
+
+```go
+// import: context, crypto/ed25519, encoding/json, fmt, signer
+agent := must(signer.NewAgentIdentity(""))
+cred := must(agent.Sign(signer.SignOptions{ // signer.Signer.Sign takes the same options
+    Intent: map[string]any{"action": "pay", "target": "billing", "resource": "invoice/7", "amount": 40},
+}))
+
+// Hand another agent a smaller permission. It signs under that.
+helper := must(signer.NewAgentIdentity(""))
+limit := 100.0
+chain := must(agent.Delegate(signer.DelegateOptions{
+    Action: "read", Target: "files", Resource: "reports", To: helper.DID(), MaxSpend: &limit,
+})) // signer.GrantChain joins grants you already hold
+under := must(helper.Sign(signer.SignOptions{
+    Intent:      map[string]any{"action": "read", "target": "files", "resource": "reports/q3", "amount": 0},
+    ParentChain: chain,
+}))
+fmt.Println(cred["issuer"], under["issuer"])
+
+// Sign every call an agent's tools make
+tools := must(signer.SignTools(agent, map[string]signer.ToolFunc{
+    "read_file": func(ctx context.Context, args, credential map[string]any) (any, error) {
+        return "ok", nil
+    },
+}, signer.SignToolsOptions{Target: "files"}))
+fmt.Println(must(tools["read_file"](context.Background(), map[string]any{"path": "a.txt"})))
+
+// Sign and send one MCP tool call. McpSession wraps your own MCP connection.
+// The server says what to sign for each tool it guards.
+session := &signer.McpSession{
+    ListTools: func(ctx context.Context, cursor string) (json.RawMessage, error) {
+        return json.RawMessage(`{"tools":[{"name":"read_file","inputSchema":{"type":"object"},"_meta":{"com.vouch-protocol/intent":{"arguments":"all"}}}]}`), nil
+    },
+    CallTool: func(ctx context.Context, r signer.ToolRequest) (json.RawMessage, error) {
+        return json.RawMessage(`{"content":[]}`), nil // send r to the server here
+    },
+}
+fmt.Println(string(must(agent.Call(context.Background(), session, "read_file",
+    map[string]any{"path": "a.txt"}, signer.CallOptions{Target: "files"}))))
+
+// Put a signature on any JSON document, and check it
+pub, priv, _ := ed25519.GenerateKey(nil)
+doc := map[string]any{"note": "hello"}
+doc["proof"] = must(signer.BuildDataIntegrityProof(doc, signer.BuildProofOptions{
+    PrivateKey: priv, VerificationMethod: "did:web:example.com#key-1"}))
+fmt.Println(must(signer.VerifyDataIntegrityProof(doc, pub)))
+```
+
+### Verify
+
+(new in the next release: `NewAgentIdentity`, `Delegate`, `CheckStructureOnly` and `SafeFetchJSON`)
+
+```go
+// import: context, fmt, signer
+agent := must(signer.NewAgentIdentity(""))
+cred := must(agent.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "reports/q3"}))
+
+// Name the issuer you accept. Each credential is accepted once.
+store := signer.NewMemoryReplayStore(10000) // or your own signer.ReplayStore
+opts := []signer.VerifyOption{signer.WithPublicKey(agent.PublicKey()), signer.WithReplayStore(store)}
+ok, passport, err := signer.VerifyWith(cred, opts...)
+check(err)
+// The passport (*signer.CredentialPassport) says what the credential says
+fmt.Println(ok, passport.Action(), passport.Target(), passport.Resource(), passport.Issuer)
+again, _, _ := signer.VerifyWith(cred, opts...)
+fmt.Println(again) // false
+
+// Shape only. This does not mean you can trust it.
+shape := must(signer.CheckStructureOnly(cred, "reports/q3"))
+fmt.Println(shape.Valid, shape.Reason) // no passport: nothing is proven
+
+// Accept an agent whose permission starts from someone you trust
+owner := must(signer.NewAgentIdentity(""))
+helper := must(signer.NewAgentIdentity(""))
+chain := must(owner.Delegate(signer.DelegateOptions{
+    Action: "read", Target: "files", Resource: "reports", To: helper.DID()}))
+under := must(helper.Sign(signer.SignOptions{
+    Action: "read", Target: "files", Resource: "reports/q4", ParentChain: chain}))
+ok, _, err = signer.VerifyWith(under,
+    signer.WithPublicKey(helper.PublicKey()),
+    signer.WithTrustedRoots(owner.DID())) // also spelled WithTrustedRoot from 4.5.0
+fmt.Println(ok, err)
+
+// Get JSON from the web safely: HTTPS only, public hosts only, size limits
+_, err = signer.SafeFetchJSON(context.Background(), "http://127.0.0.1/list.json")
+fmt.Println("refused:", err)
+```
+
+### Guard
+
+(new in the next release: `NewAgentIdentity`, `policy.NewRules` and its options, `GuardFunction`, `CallResource`, the tool call and agent card checks, and the Hasura hook)
+
+A guard answers one question: may this call run?
+
+```go
+// import: context, fmt, net/http, signer, policy
+agent := must(signer.NewAgentIdentity(""))
+// The same file format as vouch-policy.json, here built in code
+g := must(policy.NewRules(
+    policy.WithTarget("billing"), policy.WithIssuers(agent.DID()),
+).Allow("pay", "invoice/**", policy.ForDID(agent.DID())).Guard(
+    signer.WithGuardLog(func(line string, d signer.GuardDecision) {}),
+))
+sign := func(action, resource string) map[string]any {
+    return must(agent.Sign(signer.SignOptions{Action: action, Target: "billing", Resource: resource}))
+}
+
+// Decide one call
+d := g.Check(sign("pay", "invoice/1"), signer.GuardCall{Action: "pay", Resource: "invoice/1"})
+fmt.Println(d.Allowed)
+d = g.Check(sign("pay", "payroll"), signer.GuardCall{Action: "pay", Resource: "payroll"})
+fmt.Println(d.Allowed, d.Reason) // the rules refuse it
+fmt.Println(g.Check(nil, signer.GuardCall{Action: "pay"}).Reason == signer.GuardReasonNoCredential)
+
+// A guard in front of a plain function
+type Pay struct {
+    Invoice string `json:"invoice"`
+}
+pay := must(signer.GuardFunction(g, signer.FunctionOptions{Action: "pay", Resource: "invoice/{invoice}"},
+    func(ctx context.Context, a Pay) (string, error) { return "paid " + a.Invoice, nil }))
+fmt.Println(pay(context.Background(), sign("pay", "invoice/2"), Pay{Invoice: "2"}))
+
+// What a call must name as its resource
+fmt.Println(must(signer.CallResource(map[string]any{"invoice": "3"}, "invoice/{invoice}")))
+
+// An MCP tools/call, with the credential in _meta
+mcp := g.CheckToolCall(map[string]any{
+    "name": "pay", "arguments": map[string]any{"invoice": "4"},
+    "_meta": map[string]any{"com.vouch-protocol/credential": sign("pay", "invoice/4")},
+}, signer.ToolCallOptions{Resource: "invoice/{invoice}"})
+fmt.Println(mcp.Allowed)
+
+// A tool call in the OpenAI API shape
+call := map[string]any{"type": "function", "function": map[string]any{
+    "name": "pay", "arguments": `{"invoice":"5"}`}}
+oa := g.CheckOpenAIToolCall(call, sign("pay", "invoice/5"), signer.OpenAIToolCallOptions{Resource: "invoice/{invoice}"})
+fmt.Println(oa.Allowed)
+
+// A signed A2A agent card (this one carries no credential, so it is refused)
+card := []byte(`{"name":"Helper","url":"https://helper.example.com/a2a"}`)
+fmt.Println(g.CheckAgentCard(card, false).Reason)
+
+// Hasura: give a role to a request whose credential passes the guard
+hook := must(signer.NewHasuraWebhook(g, signer.HasuraOptions{
+    Resource: "https://api.example.com/v1/graphql",
+    Roles:    signer.RoleMapping{DIDRoles: map[string]string{agent.DID(): "accountant"}},
+}))
+http.Handle("/hasura-auth", hook)
+```
+
+### More checks a guard can make
+
+(new in the next release: `NewAgentIdentity`, `policy.NewRules` and the revocation registry)
+
+A revocation registry, grant epochs, a SPIFFE workload check and a live session.
+
+```go
+// import: context, crypto/ed25519, fmt, time, signer, policy, spiffe
+agent := must(signer.NewAgentIdentity(""))
+ownerKey, ownerPriv, _ := ed25519.GenerateKey(nil)
+owner := must(signer.DIDKeyFromEd25519(ownerKey))
+
+// Refuse a DID that a revocation registry lists
+registry := signer.NewRevocationRegistry(signer.NewMemoryRevocationStore(), nil)
+must(registry.Revoke(context.Background(), agent.DID(), "key lost", owner, time.Time{}))
+
+// Cancel every permission given before a moment: the authority publishes
+// a signed AuthorityState with a higher epoch
+epochs := must(signer.NewAuthorityEpochs(map[string]ed25519.PublicKey{owner: ownerKey}))
+state := must(signer.BuildAuthorityState(signer.BuildAuthorityStateOptions{
+    IssuerDID: owner, AuthorityEpoch: 2, ValidSeconds: 300}))
+state["proof"] = must(signer.BuildDataIntegrityProof(state, signer.BuildProofOptions{
+    PrivateKey: ownerPriv, VerificationMethod: signer.SignerVerificationMethod(owner)}))
+must(epochs.Publish(state))
+
+// Tie a caller's workload (SPIFFE ID) to its credential
+bindings := must(spiffe.NewBindings(nil, spiffe.BindingsOptions{})) // load yours with spiffe.LoadBindings
+
+g := must(policy.NewRules(policy.WithTarget("billing"), policy.WithIssuers(agent.DID())).
+    Allow("pay", "invoice/**", policy.ForDID(agent.DID())).Guard(
+    signer.WithGuardRevocationRegistry(registry),
+    signer.WithGuardEpochs(epochs),
+    signer.WithGuardPeerCheck(bindings),
+    // for tiers that need a live session
+    signer.WithGuardLastPulse(func(issuer string) string { return "2026-01-01T00:00:00Z" }),
+)) // signer.NewGuard takes the same options
+cred := must(agent.Sign(signer.SignOptions{Action: "pay", Target: "billing", Resource: "invoice/1"}))
+d := g.Check(cred, signer.GuardCall{Action: "pay", Resource: "invoice/1"})
+fmt.Println(d.Allowed, d.Reason, d.Detail)
+```
+
+### Policy
+
+(new in the next release: `NewAgentIdentity`, the `help` package, and `Revoke` and `Unrevoke`)
+
+```go
+// import: fmt, os, signer, policy, help
+agent := must(signer.NewAgentIdentity(""))
+os.WriteFile("vouch-policy.json", []byte(`{
+  "version": 1, "target": "billing",
+  "trust": {"issuers": ["`+agent.DID()+`"]},
+  "rules": [{"did": "*", "allow": [{"action": "pay", "resource": "invoice/**"}]}]
+}`), 0o600)
+
+p, err := policy.Load("vouch-policy.json") // lists every mistake at once
+check(err)
+g := must(p.Guard())
+
+// Ask the rules alone, for a caller you have already verified
+rules := p.SignerRules(agent.DID(), true)
+fmt.Println(rules.Check(agent.DID(), "pay", "billing", "invoice/1"))
+
+// The revoked list next to the policy
+fmt.Println(p.RevokedList().Check())
+
+// Stop an agent from code, then let it in again (new in 4.5.0)
+must(g.Revoke(agent.DID()))
+cred := must(agent.Sign(signer.SignOptions{Action: "pay", Target: "billing", Resource: "invoice/1"}))
+d := g.Check(cred, signer.GuardCall{Action: "pay", Resource: "invoice/1"})
+
+// What to do next after a no
+advice, _ := help.For(d.Reason, d.Detail)
+code, _ := help.CodeFor(d.Reason, d.Detail) // "" when there is no fixed code
+fmt.Println(d.Reason, "|", code, "|", advice)
+must(g.Unrevoke(agent.DID()))
+```
+
+### Status lists, devices and chains
+
+(new in the next release: `NewAgentIdentity`)
+
+```go
+// import: fmt, time, signer, attenuation
+root := must(signer.NewAgentIdentity(""))
+device := must(signer.NewAgentIdentity(""))
+
+// A signed list of cancelled credentials
+list := must(signer.NewStatusList("https://example.com/status/1", "revocation", 131072))
+index := must(list.AllocateIndex())
+check(list.Revoke(index))
+listCred := must(signer.BuildStatusListCredential(signer.BuildStatusListCredentialOptions{
+    IssuerDID: root.DID(), StatusList: list}))
+listCred = must(root.Signer().AttachProof(listCred))
+
+cred := must(root.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "a",
+    CredentialStatus: must(signer.BuildStatusListEntry(signer.BuildStatusListEntryOptions{
+        StatusListCredential: list.StatusListID(), StatusListIndex: index}))}))
+res := signer.CheckCredentialStatus(cred, signer.StatusCheckOptions{
+    Fetch:     func(url string) (map[string]any, error) { return listCred, nil },
+    IssuerKey: root.PublicKey(),
+})
+fmt.Println(res.OK, res.Reason) // false: revoked
+
+// Devices: enroll, check offline, cancel one
+grant := must(signer.EnrollDevice(root.Signer(), signer.EnrollDeviceOptions{
+    DeviceDID: device.DID(), Action: "read", Target: "files", Resource: "cam/1"}))
+devices := signer.NewDeviceRegistry()
+devices.Enroll(device.DID(), grant)
+leaf := must(device.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "cam/1",
+    ParentChain: []map[string]any{grant}}))
+keys := map[string][]byte{root.DID(): root.PublicKey()}
+out := signer.VerifyDelegatedChain([]map[string]any{grant, leaf}, signer.VerifyDelegatedChainOptions{
+    TrustedRoots: keys, Revoked: devices.IsRevoked})
+fmt.Println(out.OK, out.Reason)
+devices.Revoke(device.DID())
+out = signer.VerifyDelegatedChain([]map[string]any{grant, leaf}, signer.VerifyDelegatedChainOptions{
+    TrustedRoots: keys, Revoked: devices.IsRevoked})
+fmt.Println(out.OK, out.Reason)
+
+// Each permission in a chain must be no wider than the one before
+links := leaf["credentialSubject"].(map[string]any)["delegationChain"].([]any)
+verdict := attenuation.ValidateChain(links, []string{root.DID()}, nil, nil,
+    time.Now().UTC().Format("2006-01-02T15:04:05Z"), 30)
+fmt.Println(verdict["valid"], verdict["code"])
+```
+
+### Live pass and authority
+
+(new in the next release: `VerifyLivePass` and `LivePassOptions`)
+
+This block reads two files you were sent: `live-pass.json` (a live pass from a vitals service you trust) and `proof.json` (a proof that one key signed two versions of a session).
+
+```go
+// import: crypto/ed25519, encoding/json, fmt, os, time, signer
+// Check a live pass you were handed. Name the vitals services you trust.
+var livePass map[string]any
+check(json.Unmarshal(must(os.ReadFile("live-pass.json")), &livePass))
+at := must(signer.ParseProtocolTime("2026-03-01T12:00:30Z"))            // use time.Now() in real code
+vitals := map[string]string{livePass["issuer"].([]any)[0].(string): ""} // "" for did:key
+verdict := must(signer.VerifyLivePass(livePass, vitals, signer.LivePassOptions{Now: at}))
+fmt.Println(verdict.OK, verdict.Reason)
+trust := must(signer.EvaluateTrust(livePass, 0.5, at))
+fmt.Println(trust.Trust, trust.Passed)
+
+// Prove that one key signed two versions of a session
+var proof map[string]any
+check(json.Unmarshal(must(os.ReadFile("proof.json")), &proof))
+agentKey := must(signer.Ed25519FromDIDKey(proof["agent"].(string)))
+fmt.Println(signer.VerifyEquivocationProof(proof, agentKey))
+
+// Sign and check a statement of whether an authority still stands
+pub, priv, _ := ed25519.GenerateKey(nil)
+boss := must(signer.DIDKeyFromEd25519(pub))
+state := must(signer.BuildAuthorityState(signer.BuildAuthorityStateOptions{
+    IssuerDID: boss, AuthorityEpoch: 1, ValidSeconds: 300}))
+state["proof"] = must(signer.BuildDataIntegrityProof(state, signer.BuildProofOptions{
+    PrivateKey: priv, VerificationMethod: signer.SignerVerificationMethod(boss)}))
+result := must(signer.VerifyAuthorityState(state, pub, time.Now().UTC().Format(time.RFC3339), 30))
+fmt.Println(result.IsValid(), must(signer.ReadAuthorityStatus(state)))
+```
+
+### Records and reasoning
+
+(new in the next release: the audit trail, commitments, capabilities and waiting actions in this block)
+
+The first part opens `audit.jsonl`. The package `rand` here is `crypto/rand`.
+
+```go
+// import: crypto/ed25519, crypto/rand, encoding/base64, encoding/json, fmt, time, signer
+// A log where a changed or missing line shows
+trail := must(signer.OpenAuditTrail("audit.jsonl", "", ""))
+must(trail.Append(signer.AuditEntry{Action: "pay", Actor: "did:web:agent.example", Resource: "invoice-7"}))
+fmt.Println(must(trail.Verify("", ""))["ok"])
+
+// These calls take and give maps, with the same names in every language.
+// A signer is a DID, a key id, a 32 byte seed and a time.
+seed := make([]byte, ed25519.SeedSize)
+rand.Read(seed)
+pub := base64.StdEncoding.EncodeToString(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
+did := "did:web:agent.example"
+me := map[string]any{"did": did, "verificationMethod": did + "#key-1",
+    "seed": base64.StdEncoding.EncodeToString(seed), "created": time.Now().UTC().Format(time.RFC3339)}
+now := me["created"].(string)
+text := func(r map[string]any) string { // the signed document as JSON text
+    if s, ok := r["document"].(string); ok {
+        return s
+    }
+    return string(must(json.Marshal(r["document"])))
+}
+
+// Say what you expect before an action, and sign what came of it after
+commit := must(signer.CommitOutcome(map[string]any{"signer": me, "claim": map[string]any{"price": 10},
+    "settlement": map[string]any{"method": "oracle", "resolutionCriteria": "close"}}))
+attested := must(signer.AttestOutcome(map[string]any{"signer": me, "commitment": text(commit),
+    "outcome": map[string]any{"price": 11}, "secret": commit["secret"]}))
+fmt.Println(must(signer.VerifyAttestation(map[string]any{"attestation": text(attested),
+    "publicKey": pub, "commitment": text(commit), "committerPublicKey": pub}))["ok"])
+
+// A permission with limits, checked against what is asked
+link := must(signer.BuildCapability(map[string]any{"signer": me, "to": "did:web:helper.example",
+    "attenuation": map[string]any{"action": []any{"pay"}},
+    "caveats": []any{map[string]any{"id": "c1", "type": "value_ceiling",
+        "params": map[string]any{"field": "amount", "max": 100}}},
+    "validFrom": now, "now": now}))
+multikey := must(signer.EncodeEd25519Public(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)))
+keyOf := func(string) (string, error) { return multikey, nil }
+revoked := func(string) (bool, error) { return false, nil }
+for _, amount := range []int{50, 500} {
+    got := must(signer.VerifyCapability(map[string]any{"chain": []any{text(link)},
+        "context":    map[string]any{"action": "pay", "amount": amount},
+        "rootIssuer": did, "now": now}, keyOf, revoked))
+    fmt.Println(amount, got["ok"])
+}
+
+// Make a big action wait, so a person can stop it
+intent := must(signer.CommitIntent(map[string]any{"signer": me,
+    "intent":             map[string]any{"action": "wire", "target": "bank"},
+    "reversibilityClass": "irreversible-financial", "minSeconds": 1,
+    "vetoAuthorities": []any{did}, "opensAt": now}))
+time.Sleep(2 * time.Second)
+later := time.Now().UTC().Format(time.RFC3339)
+done := must(signer.Execute(map[string]any{"signer": me, "intentCredential": text(intent),
+    "intentPublicKey": pub, "closedAt": later}))
+ask := map[string]any{"executeCredential": text(done), "intentCredential": text(intent),
+    "executorPublicKey": pub, "intentPublicKey": pub, "now": later,
+    "seenAt": now} // when you first saw the announcement, by your own clock
+fmt.Println(must(signer.CheckExecution(ask))["ok"])
+veto := must(signer.VetoIntent(map[string]any{"signer": me, "intentCredential": text(intent),
+    "intentPublicKey": pub, "validFrom": now}))
+ask["vetoes"], ask["vetoPublicKeys"] = []any{text(veto)}, map[string]any{did: pub}
+fmt.Println(must(signer.CheckExecution(ask)))
+```
+
+### Sealed reasons
+
+```go
+// import: crypto/ed25519, fmt, time, signer
+pub, priv, _ := ed25519.GenerateKey(nil)
+did := "did:web:agent.example"
+// Seal the reason for an action when you sign it, and check the seal later
+intent := map[string]any{"action": "pay", "target": "billing", "resource": "invoice/7"}
+anchor := must(signer.EvidenceAnchor("the invoice is due", "invoice-7", map[string]any{"due": true}, "", ""))
+why := must(signer.BuildJustification(intent, []map[string]any{anchor}, nil))
+cred := must(signer.SignReasonedAction(priv, did, did+"#key-1", intent, why,
+    time.Now().UTC().Format(time.RFC3339), "urn:uuid:1d4b9c1e-0000-4000-8000-000000000001",
+    signer.SignReasonedActionOptions{}))
+ok, subject := signer.VerifyReasonedAction(cred, pub, nil, false)
+fmt.Println(ok)
+fmt.Printf("%q\n", signer.VerifyJustification(why, subject, func(ref string) any {
+    return map[string]any{"due": true}
+})) // "" means the revealed reason matches
+```
+
+### Recovery and threshold signing
+
+```go
+// import: crypto/ed25519, encoding/base64, fmt, signer
+// Split an identity between 3 people. Any 2 bring it back.
+me := must(signer.GenerateIdentity("example.com"))
+shares := must(signer.SplitIdentity(me.Seed, 2, 3))
+back := must(signer.RecoverIdentity(shares[:2], me.DID))
+fmt.Println(back.DID == me.DID)
+
+// Sign as a group: 2 of 3 make one normal Ed25519 signature
+group := must(signer.ThresholdGenerateKey(2, 3))
+msg := []byte("release invoice 7")
+nonces, commits := map[string]string{}, map[string]string{}
+for _, k := range group.Shares[:2] {
+    r := must(signer.ThresholdCommit(k))
+    nonces[k.Identifier], commits[k.Identifier] = r.Nonces, r.Commitments
+}
+parts := map[string]string{}
+for _, k := range group.Shares[:2] {
+    parts[k.Identifier] = must(signer.ThresholdSignShare(msg, k, nonces[k.Identifier], commits))
+}
+sig := must(signer.ThresholdAggregate(msg, commits, parts, group.GroupPublicKey))
+pub := must(base64.StdEncoding.DecodeString(group.GroupPublicKey.VerifyingKey))
+fmt.Println(ed25519.Verify(pub, msg, sig))
+```
+
+### DIDs and the organization behind an agent
+
+(new in the next release: `NewAgentIdentity`)
+
+`did.jsonl` is the history file of a did:webvh identity, and `WEBVH_DID` holds its DID.
+
+```go
+// import: crypto/ed25519, fmt, os, time, signer
+// did:key: a public key as a DID, and back
+pub, _, _ := ed25519.GenerateKey(nil)
+did := must(signer.DIDKeyFromEd25519(pub))
+fmt.Println(signer.IsDIDKey(did), must(signer.Ed25519FromDIDKey(did)).Equal(pub))
+
+// A public key as one short text
+text := must(signer.EncodeEd25519Public(pub))
+alg, raw, err := signer.MultikeyDecode(text)
+check(err)
+fmt.Println(alg, len(raw))
+
+// Check the full history of a did:webvh identity
+history := must(os.ReadFile("did.jsonl"))
+res := must(signer.VerifyDIDWebVHLog(os.Getenv("WEBVH_DID"), history, time.Now(), signer.DIDWebVHOptions{}))
+fmt.Println(res.Metadata.VersionID)
+
+// Follow an agent back to the organization behind it
+org := must(signer.NewAgentIdentity(""))
+issuer := must(signer.NewAgentIdentity(""))
+agent := must(signer.NewAgentIdentity(""))
+recognized := must(signer.BuildRecognizedIssuer(org.Signer(), signer.RecognizedIssuerOptions{
+    IssuerDID: issuer.DID(), RecognizedActions: []string{signer.ActionIssueAgentIdentity}, ValidSeconds: 3600}))
+who := must(signer.BuildAgentIdentity(issuer.Signer(), signer.AgentIdentityOptions{
+    SubjectDID: agent.DID(), Attributes: map[string]any{"name": "billing bot"}, ValidSeconds: 3600}))
+chain := signer.VerifyIdentityChain(signer.VerifyIdentityChainOptions{
+    IdentityCredential: who, RecognizedIssuerCredential: recognized, TrustedRoot: org.DID(), RequiredAction: signer.ActionIssueAgentIdentity})
+fmt.Println(chain.Ok, chain.Reason, chain.RootDID == org.DID())
+```
+
+### Post-quantum, canonical JSON and time
+
+(new in the next release: `LoadAgentIdentity` and `SignPostQuantum`)
+
+`mldsa44` is `github.com/cloudflare/circl/sign/mldsa/mldsa44`. This block opens the identity saved on this computer.
+
+```go
+// import: crypto/ed25519, fmt, signer, mldsa44
+// Ed25519 and ML-DSA-44 proofs side by side
+s := must(signer.LoadAgentIdentity(signer.Config{UseSaved: true})).Signer()
+cred := must(s.SignPostQuantum(signer.SignOptions{Action: "read", Target: "files", Resource: "a"}))
+fmt.Println(signer.ProofSuites(cred))
+fmt.Println(must(signer.VerifyProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44())))
+
+// The same on any JSON document, with keys you hold
+edPub, edKey, _ := ed25519.GenerateKey(nil)
+mlPub, mlKey, _ := mldsa44.GenerateKey(nil)
+doc := must(signer.SignDual(map[string]any{"issuer": "did:web:example.com"}, signer.BuildDualProofOptions{
+    Ed25519PrivateKey: edKey, MLDSA44PrivateKey: mlKey,
+    Ed25519VerificationMethod: "did:web:example.com#key-1", MLDSA44VerificationMethod: "did:web:example.com#key-2"}))
+fmt.Println(must(signer.VerifyDualProof(doc, edPub, mlPub)))
+
+// SLH-DSA-SHA2-128s, a second post-quantum kind
+slhPub, slhKey, err := signer.GenerateSLHDSA128KeyPair()
+check(err)
+sig := must(signer.SLHDSA128Sign(slhKey, []byte("hello")))
+fmt.Println(signer.SLHDSA128Verify(slhPub, []byte("hello"), sig), len(sig))
+
+// JSON written one fixed way, so every language signs the same bytes
+fmt.Println(must(signer.CanonicalizeString(map[string]any{"b": 2, "a": 1})))
+
+// A time, read the one way every language reads it
+fmt.Println(must(signer.ParseProtocolTime("2026-01-02T03:04:05Z")).Unix())
+```
+
+### Robotics
+
+(new in the next release: `NewAgentIdentity` and `CheckSignedPhysicalAction`)
+
+```go
+// import: crypto/rand, fmt, time, signer, robotics
+robot := must(signer.NewAgentIdentity(""))
+seed := make([]byte, 32)
+rand.Read(seed)
+chip := must(robotics.NewSoftwareRoot(seed, "software")) // a real robot uses its hardware chip
+
+// Identity
+id := must(robotics.MintRobotIdentity(robot.Signer(), chip, robotics.MintOptions{
+    Make: "Acme", Model: "Arm-7", Serial: "A1", ValidSeconds: 3600}))
+ok, _ := robotics.VerifyRobotIdentity(id, robotics.PinnedDID(robot.DID()),
+    robotics.VerifyRobotIdentityOptions{HardwareRootKey: chip.PublicKeyRaw()})
+fmt.Println(ok)
+
+// Physical limits
+maxSpeed := 1.0
+limits := must(robotics.BuildPhysicalScopeCredential(robot.Signer(), robotics.BuildPhysicalScopeOptions{
+    SubjectDID: robot.DID(), MaxSpeedMps: &maxSpeed, AllowedZones: []string{"bay-1"}, ValidSeconds: 3600}))
+fast := 2.0
+res := robotics.CheckSignedPhysicalAction(limits, robotics.PhysicalAction{SpeedMps: &fast, Zone: "bay-1"},
+    robotics.KeyFor(robot.DID(), robot.PublicKey()), robot.DID(), time.Now())
+fmt.Println(res.OK, res.Reasons)
+
+// Black box: an encrypted log that shows tampering
+box := must(robotics.NewBlackBoxLog(seed, ""))
+must(box.Append("start", map[string]any{"mode": "auto"}, time.Now().UTC().Format(time.RFC3339)))
+fmt.Println(robotics.VerifyBlackboxChain(box.Entries(), "").OK)
+
+// Handshake between two robots
+peer := must(signer.NewAgentIdentity(""))
+trust := robotics.NewTrustPolicy(nil, true)
+hello := must(robotics.BuildHello(robot.Signer(), robotics.BuildHelloOptions{ProposedScope: []string{"lift"}}))
+accept := must(robotics.BuildAccept(peer.Signer(), robotics.BuildAcceptOptions{
+    Hello: hello, HelloKeys: robotics.PinnedDID(robot.DID()), Policy: trust, OfferedScope: []string{"lift"}}))
+ok, session := robotics.VerifyAccept(accept, robotics.PinnedDID(peer.DID()),
+    robotics.VerifyAcceptOptions{Hello: hello, Policy: trust})
+fmt.Println(ok, session != nil && session.IsCurrent(time.Now()))
+```
+
+### Media and transport
+
+(new in the next release: the `media` and `transport` packages)
+
+The type goes outside the function.
+
+```go
+// import: context, fmt, signer, media, transport
+// demoRoute is one way to reach a peer. Yours would send over the network.
+type demoRoute struct{}
+
+func (demoRoute) Name() string                                      { return "http" }
+func (demoRoute) CanRoute(context.Context, string) bool             { return true }
+func (demoRoute) Resolve(context.Context, string) (string, error)   { return "here", nil }
+func (demoRoute) Send(context.Context, string, string) (any, error) { return nil, nil }
+
+// Sign a picture or a sound file, and check who made it
+key := must(signer.GenerateIdentity("")) // a new did:key and its seed
+file := []byte("picture bytes")
+signed := must(media.SignImageNative(file, key.Seed, media.Members{"did": key.DID, "displayName": "Ana"}))
+got := must(media.VerifyImageNative(file, signed["record"].(string), nil, media.Host{}))
+fmt.Println(got["valid"])
+
+// Send a message to an agent by its DID, whatever the route
+env := must(transport.BuildEnvelope(transport.Members{
+    "from": "did:web:a.example", "to": "did:web:b.example", "payload": `{"note":"hi"}`}))
+manager := must(transport.NewTransportManager(demoRoute{}))
+sent := must(manager.Dispatch(context.Background(), env["wire"].(string)))
+fmt.Println(sent.Transport)
+```
+
+### Sidecar client
+
+(new in the next release: `NewSidecarClient` and `SidecarSignOptions`)
+
+```go
+// import: context, fmt, signer
+// The sidecar is running (see Run it above)
+client := signer.NewSidecarClient() // else VOUCH_SIDECAR_URL, VOUCH_SIDECAR_TOKEN
+ctx := context.Background()
+fmt.Println(must(client.Health(ctx))["did"])
+cred := must(client.Sign(ctx, map[string]any{"action": "transfer", "target": "payments", "resource": "invoice/42"},
+    signer.SidecarSignOptions{ValidSeconds: 120}))
+fmt.Println(cred.(map[string]any)["issuer"])
+```
+
+### Telemetry
+
+(new in the next release: `EnableTelemetry`, `DisableTelemetry` and `TelemetrySpan`)
+
+The types go outside the function.
+
+```go
+// import: fmt, signer
+type printTracer struct{}
+type printSpan struct{}
+
+func (printTracer) StartSpan(name string) signer.TelemetrySpan {
+    fmt.Println("span", name)
+    return printSpan{}
+}
+func (printSpan) SetAttribute(key, value string)     {}
+func (printSpan) AddEvent(string, map[string]string) {}
+func (printSpan) End()                               {}
+
+// Any tracer with StartSpan works, such as a small wrapper over OpenTelemetry
+check(signer.EnableTelemetry(printTracer{}))
+defer signer.DisableTelemetry()
+agent := must(signer.NewAgentIdentity(""))
+must(agent.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "a"}))
+```
+
+### More examples
+
+[`go-sidecar/examples`](examples) holds runnable programs: credential verification, a robotics evidence pack and a robotics accountability loop.
+
 ## Test
 
 ```bash

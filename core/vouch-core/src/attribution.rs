@@ -1,8 +1,8 @@
 //! Who wrote which line: the person or the AI.
 //!
 //! When an AI assistant and a person both edit a file, git gives every line
-//! to the person who commits. Here each edit the assistant makes is signed
-//! with the assistant's own session key, and the person signs the list of who
+//! to the person who commits. Here each edit the AI assistant makes is signed
+//! with the AI assistant's own session key, and the person signs the list of who
 //! wrote which lines when they commit. The reference is
 //! `vouch/profiles/media/attribution.py`.
 //!
@@ -228,7 +228,7 @@ fn file_mut<'a>(files: &'a mut Files, path: &str) -> Option<&'a mut FileState> {
 
 const STATE_UNSIGNED: &str = "the state is not signed (it is from an older version, or was \
                               written by hand). Start a new session";
-const STATE_CHANGED: &str = "the state was changed outside the assistant's edit channel: its \
+const STATE_CHANGED: &str = "the state was changed outside the AI assistant's edit channel: its \
                              AI-session signature does not verify";
 
 /// Read a state text, check that `key` signed it for `session`, and take
@@ -326,7 +326,7 @@ fn file_path<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a str>
     }
 }
 
-/// Take in a file as it stands, before the assistant runs a command. Lines
+/// Take in a file as it stands, before the AI assistant runs a command. Lines
 /// that changed since the last look are the person's. A file seen for the
 /// first time counts as there from the start.
 pub(crate) fn attribution_observe_json(request: &Value) -> Result<Value> {
@@ -386,7 +386,7 @@ pub(crate) fn attribution_record_json(request: &Value) -> Result<Value> {
         (None, Some((snapshot, _))) => snapshot.clone(),
         (None, None) => String::new(),
     };
-    // Lines that changed since the last look, and not through the assistant,
+    // Lines that changed since the last look, and not through the AI assistant,
     // are the person's.
     let interim = match prior {
         Some((snapshot, tags)) if snapshot != before => retag(&snapshot, &before, &tags, None),

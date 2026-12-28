@@ -1501,6 +1501,15 @@ one <code>suites</code> names. It is a ValueError.</li>
 <li><strong>ValueError:</strong>  <code>suites</code> names something else; the key is held
 elsewhere; or what <code><a href="#Agent.sign">sign()</a></code> refuses.</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>from vouch import AgentIdentity
+
+agent = AgentIdentity(persist=False)
+credential = agent.sign_post_quantum(action="read", target="crm", resource="customers/1")
+print(len(credential["proof"]))  # 2
+</code></pre>
 </div>
 
 
@@ -1544,6 +1553,15 @@ the key is held elsewhere.</li>
 cannot be read (locked, damaged).</li>
 <li><strong>OSError:</strong>  the store cannot be written.</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>from vouch import AgentIdentity
+
+agent = AgentIdentity(persist=False)
+public_multikey = agent.add_post_quantum_key("slhdsa128-jcs-2024")  # a second key, next to ML-DSA-44
+print(public_multikey)
+</code></pre>
 </div>
 
 
@@ -1781,6 +1799,15 @@ arguments do not fit it, or the call is outside the grant. Or a
 later round was not sent, because the server asked for more
 rounds than one call may take.</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>from vouch import AgentIdentity
+
+async def read_one(session):
+    agent = AgentIdentity(persist=False)
+    return await agent.call(session, "read_customer", id=1, target="crm")
+</code></pre>
 </div>
 
 
@@ -2963,6 +2990,22 @@ stay with the terminal command <code>vouch revoke</code> on that computer.</p>
 <li><strong>PolicyError:</strong>  the policy is in memory and names no list, or the list
 cannot be read or changed. It is left as it was.</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>import json
+from pathlib import Path
+from vouch import AgentIdentity
+from <a href="vouch/guard.html">vouch.guard</a> import Guard
+
+stopped = AgentIdentity(persist=False)<a href="vouch/did.html">vouch.did</a>
+Path("vouch-policy.json").write_text(json.dumps(
+    {"version": 1, "target": "crm", "trust": {"issuers": ["did:key:z6MkExample"]},
+     "rules": [{"did": "*", "allow": [{"action": "read", "resource": "customers/**"}]}]}))
+guard = Guard("vouch-policy.json")
+print(guard.revoke(stopped).message)
+guard.unrevoke(stopped)
+</code></pre>
 </div>
 
 
@@ -5866,6 +5909,18 @@ private key is refused.</li>
 64-byte Ed25519 signature.</li>
 <li><strong>default_expiry_seconds:</strong>  token validity period (default 5 minutes).</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from vouch import Signer
+from <a href="vouch/did/key.html">vouch.did.key</a> import did_key_from_ed25519_public
+
+key = Ed25519PrivateKey.generate()  # stands in for your key service
+public = key.public_key().public_bytes_raw()
+signer = <a href="#Signer.from_backend">Signer.from_backend</a>(did_key_from_ed25519_public(public), public, key.sign)
+credential = signer.sign(action="read", target="crm", resource="customers/1")
+</code></pre>
 </div>
 
 
@@ -7331,6 +7386,14 @@ plain sentences from the help table for <code><a href="#VerifyOutcome.reason">re
 <p>It is fixed text, so it never repeats anything from the credential.
 None when the credential was accepted, or when the table has no help
 for the reason.</p>
+
+<p>Example::</p>
+
+<pre><code>from <a href="vouch/verifier.html">vouch.verifier</a> import Verifier
+
+outcome = <a href="#Verifier.check_structure_only">Verifier.check_structure_only</a>("not a credential")
+print(outcome.help)
+</code></pre>
 </div>
 
 
@@ -7349,6 +7412,14 @@ same in every language, for example <code>scope_exceeds_parent</code>.</p>
 <p>It never holds anything from the credential. It is for showing,
 logging and testing: read <code><a href="#VerifyOutcome.valid">valid</a></code> to decide. None when the
 credential was accepted, or when the refusal has no code.</p>
+
+<p>Example::</p>
+
+<pre><code>from <a href="vouch/verifier.html">vouch.verifier</a> import Verifier
+
+outcome = <a href="#Verifier.check_structure_only">Verifier.check_structure_only</a>("not a credential")
+print(outcome.valid, outcome.code)  # False, and the code when there is one
+</code></pre>
 </div>
 
 
