@@ -352,7 +352,11 @@ def test_an_escrow_receipt_counts_once_in_any_form():
         {k: v for k, v in receipt.items() if k != "proof"},
         common_mod.raw_priv(escrow_signer),
         escrow_signer.verification_method_id(),
-        created=now + timedelta(seconds=1),
+        # One second after the receipt's own proof, which the clock set at
+        # signing time: `now + 1s` can be that very second, and then both
+        # signatures are the same.
+        created=datetime.fromisoformat(receipt["proof"]["created"].replace("Z", "+00:00"))
+        + timedelta(seconds=1),
     )
     assert resigned["proof"]["proofValue"] != receipt["proof"]["proofValue"]
     assert verify_escrow_receipt(resigned, escrow_key)[0]

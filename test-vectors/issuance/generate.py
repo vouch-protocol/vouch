@@ -288,6 +288,26 @@ def build_cases():
         parentCredential=grant,
         intent=dict(INTENT, resource="https://other.example/x"),
     )
+    # In a grant * is an ordinary character. A grant covers its resource and
+    # what is under it, so a * never widens it.
+    for granted, asked in (
+        ("reports/**", "reports/q3"),
+        ("reports/*", "reports/q3"),
+        ("**", "reports/q3"),
+        ("*", "reports/q3"),
+        ("reports/q3", "reports/**"),
+        ("reports/**", "reports/**"),
+        ("reports", "reports/**"),
+    ):
+        starred = grant_from(
+            root, dict(grant_intent, resource=granted), "2026-05-01T11:30:00Z", 3600
+        )
+        add(
+            f"grant for {granted}, signing for {asked}",
+            agent,
+            parentCredential=starred,
+            intent=dict(INTENT, resource=asked),
+        )
     add(
         "child action broader than the grant",
         agent,

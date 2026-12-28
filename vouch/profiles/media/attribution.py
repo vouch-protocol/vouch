@@ -9,11 +9,11 @@ whether a human or a machine wrote it.
 This module records authorship at the moment of editing, from the actual edit
 channel, and signs each party's regions with that party's own key:
 
-  * Lines produced by the AI assistant are captured as the assistant makes
+  * Lines produced by the AI assistant are captured as the AI assistant makes
     them (its Edit / Write operations) and attested with an AI-session key that
     the human's editor does not wield.
   * Lines the human typed are the residual: anything that changed on disk that
-    did not arrive through the assistant's edit channel.
+    did not arrive through the AI assistant's edit channel.
   * Lines untouched since the session began are marked preexisting.
 
 The result is a signed Attribution Manifest that binds, per file, exact line
@@ -42,7 +42,7 @@ How the AI-session key is held apart:
 What code cannot do: the hook runs as the same operating-system user as the
 human, so that user can read the key file. Keeping the key out of the human's
 reach entirely needs an OS boundary (another user, a keychain entry bound to
-the assistant's process, or a signer outside the machine).
+the AI assistant's process, or a signer outside the machine).
 """
 
 from __future__ import annotations
@@ -145,7 +145,7 @@ def _ai_line_digests(text: str, authorship: List[Dict[str, Optional[str]]]) -> L
 
 class AttributionStateError(ValueError):
     """The session's recorded state cannot be trusted (it was changed outside
-    the assistant's edit channel, or is from an older, unsigned format)."""
+    the AI assistant's edit channel, or is from an older, unsigned format)."""
 
 
 def key_store_dir() -> Path:
@@ -379,7 +379,7 @@ class AttributionSession:
             ok = False
         if not ok or data.get("session") != self.ai_did:
             raise AttributionStateError(
-                f"{path} was changed outside the assistant's edit channel: its AI-session "
+                f"{path} was changed outside the AI assistant's edit channel: its AI-session "
                 "signature does not verify"
             )
         for rel, st in data.get("files", {}).items():
@@ -414,7 +414,7 @@ class AttributionSession:
         """Bring the snapshot of ``path`` up to ``content`` without crediting
         the AI: lines that changed since the last snapshot are the human's.
         A file seen for the first time is taken as preexisting. Used before
-        an assistant command runs, so only the command's own changes are
+        an AI assistant command runs, so only the command's own changes are
         credited to the AI afterwards. Returns True when anything changed.
         """
         self._require_key()
@@ -444,7 +444,7 @@ class AttributionSession:
     ) -> Dict[str, Any]:
         """
         Record that the AI assistant produced `after_content` for `path`,
-        having started from `before_content` (the assistant's Edit old_string
+        having started from `before_content` (the AI assistant's Edit old_string
         context, or the prior session snapshot, or empty for a new file).
 
         Returns a signed authorship attestation for this edit. It names the
@@ -461,7 +461,7 @@ class AttributionSession:
             before_content = snapshot if snapshot is not None else ""
 
         # Step 1: reconcile any human drift. If the file changed between the
-        # last AI edit and this one without coming through the assistant, those
+        # last AI edit and this one without coming through the AI assistant, those
         # lines are the human's. This aligns authorship to `before_content`.
         if snapshot is not None and before_content != snapshot:
             interim = _retag(snapshot, before_content, snapshot_tags, None)
@@ -472,7 +472,7 @@ class AttributionSession:
                 {"source": SOURCE_PREEXISTING, "model": None} for _ in _split_lines(before_content)
             ]
 
-        # Step 2: tag the assistant's own change as AI.
+        # Step 2: tag the AI assistant's own change as AI.
         authorship = _retag(
             before_content,
             after_content,

@@ -1,9 +1,9 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "vouch",
-  "displayName": "Vouch Protocol",
+  "displayName": "Vouch Protocol for Gemini",
   "version": "4.4.0",
-  "description": "Sign each action your agent takes as a Verifiable Credential, check credentials other agents present, and hand out narrowed grants, with the key kept out of the model.",
+  "description": "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots.",
   "author": {
     "name": "Ramprasad Anandam Gaddam",
     "url": "https://vouch-protocol.org"
@@ -11,7 +11,17 @@
   "homepage": "https://vouch-protocol.org",
   "repository": "https://github.com/vouch-protocol/vouch",
   "license": "Apache-2.0",
-  "keywords": ["vouch-protocol", "verifiable-credentials", "mcp", "agent-identity", "did"],
+  "keywords": [
+    "vouch-protocol",
+    "ai-agents",
+    "agent-identity",
+    "mcp",
+    "verifiable-credentials",
+    "delegation",
+    "authorization",
+    "did",
+    "robotics"
+  ],
   "suggestedPrompts": [
     "What DID does my agent sign as?",
     "Sign my request to read the calendar before we call the API",

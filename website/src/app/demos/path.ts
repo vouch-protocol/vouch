@@ -32,7 +32,7 @@ export const PATH: Part[] = [
       },
       {
         title: 'Pass on part of your permission',
-        line: 'Alice grants an assistant a slice of what she may do. The assistant passes on a smaller slice, and every try to go further is refused.',
+        line: 'Alice grants an AI assistant a slice of what she may do. The AI assistant passes on a smaller slice, and every try to go further is refused.',
         href: '/demos/delegation/',
       },
       {
@@ -60,6 +60,11 @@ export const PATH: Part[] = [
         title: 'Stop an agent the moment its authority changes',
         line: 'Suspend an agent and its old live passes stop working at once.',
         href: '/demos/authority-freshness/',
+      },
+      {
+        title: 'Run one agent as many copies',
+        line: 'Give each copy an identity of its own, watch a copy refused when it reaches too far, and cut one off while the others keep working.',
+        href: '/demos/replicas/',
       },
       {
         title: 'Make every action say why',

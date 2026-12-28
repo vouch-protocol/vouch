@@ -140,7 +140,7 @@ fi
 def setup_logging(verbose: bool = False, connect: bool = False) -> None:
     """Configure logging based on verbosity.
 
-    ``vouch connect`` writes in the log of an assistant, so its lines say whose
+    ``vouch connect`` writes in the log of an AI assistant, so its lines say whose
     they are. With ``-v`` it tells more of its own, and nothing of the
     libraries': they write whole addresses, and one can hold a key.
     """
@@ -1529,6 +1529,8 @@ def _no_parent_hint(under: Under) -> str:
 def _grant_text_problem(actions: List[str], resource: str) -> Optional[str]:
     """Why a grant with these words would cover nothing, and what to type
     instead, or None. In a grant * is an ordinary character."""
+    from vouch.delegation.grants import GRANT_STAR
+
     if not actions:
         return "--action names no action"
     if not resource:
@@ -1539,13 +1541,12 @@ def _grant_text_problem(actions: List[str], resource: str) -> Optional[str]:
     plain = "/".join(s for s in segments[:before] if s not in (".", "..")).rstrip("/")
     if any("*" in action for action in actions) or not plain:
         return (
-            "a grant names what it allows; * does not mean everything in one. Name the "
-            "actions (--action read,write) and the resource. A resource covers everything "
-            "under it: --resource reports covers reports/q3"
+            f"{GRANT_STAR}. Name the actions (--action read,write) and the resource. A grant "
+            "covers everything under its resource: --resource reports covers reports/q3"
         )
     if "*" in resource:
         return (
-            "* means nothing special in a grant. This covers everything under "
+            f"{GRANT_STAR}. A grant covers everything under its resource, so grant "
             f"{_plain(plain)}: --resource {shlex.quote(plain)} (for less, name the exact one)"
         )
     if any(s in (".", "..") for s in segments):
@@ -7463,12 +7464,12 @@ def _run_command(argv: "list[str] | None") -> int:
 
     p_connect = subparsers.add_parser(
         "connect",
-        help="Sign an assistant's calls to a protected MCP server (vouch connect URL)",
+        help="Sign an AI assistant's calls to a protected MCP server (vouch connect URL)",
         description=(
-            "Stand between an assistant (Codex, Claude Code, any MCP client) and a protected MCP "
-            "server, and sign each tool call on the way. In a terminal it connects, shows what "
+            "Stand between an AI assistant (Codex, Claude Code, any MCP client) and a protected MCP "
+            "server (such as one for your files or GitHub), and sign each tool call on the way. In a terminal it connects, shows what "
             "each tool's calls are signed for, saves that, and prints the line that adds it to "
-            "your assistant. With VOUCH_GRANT set, it signs under that grant. Alone, it lists the "
+            "your AI assistant. With VOUCH_GRANT set, it signs under that grant. Alone, it lists the "
             "saved connections."
         ),
     )

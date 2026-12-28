@@ -60,12 +60,12 @@ check("end time edited to 2099", stretched, expect=False)
 
 ## Step 3: Pass on part of your permission
 
-Alice grants an assistant a slice of what she may do. The assistant passes on a smaller slice, and every try to go further is refused.
+Alice grants an AI assistant a slice of what she may do. The AI assistant passes on a smaller slice, and every try to go further is refused.
 
 Demo: https://vouch-protocol.org/demos/delegation/ . Example file: `examples/demos/delegation.sh`.
 
 ```bash
-# Alice lets her assistant read reports. The assistant can pass on part of
+# Alice lets her AI assistant read reports. The AI assistant can pass on part of
 # that, never more. Each party keeps its own key in its own folder.
 VOUCH_DIR=alice vouch init --yes > /dev/null
 VOUCH_DIR=assistant vouch init --yes > /dev/null
@@ -74,21 +74,21 @@ ALICE=$(VOUCH_DIR=alice vouch whoami)
 ASSISTANT=$(VOUCH_DIR=assistant vouch whoami)
 SUB=$(VOUCH_DIR=sub-agent vouch whoami)
 
-# 1. Alice grants her assistant "read" on reports, for one hour.
+# 1. Alice grants her AI assistant "read" on reports, for one hour.
 VOUCH_DIR=alice vouch delegate --to "$ASSISTANT" --action read --resource reports --valid-for 1h --out grant.json > /dev/null
 
-# 2. The assistant reads reports/q3 under that grant. The verifier trusts only Alice.
+# 2. The AI assistant reads reports/q3 under that grant. The verifier trusts only Alice.
 VOUCH_DIR=assistant vouch sign '{"action": "read", "target": "reports-api", "resource": "reports/q3"}' --json --parent grant.json > read.json
 vouch verify read.json --trust "$ALICE" > /dev/null
-echo "assistant reads reports/q3: accepted"
+echo "AI assistant reads reports/q3: accepted"
 
 # 3. Asking for more than the grant gives is refused before anything is signed.
 if VOUCH_DIR=assistant vouch sign '{"action": "delete", "target": "reports-api", "resource": "reports/q3"}' --json --parent grant.json > delete.json 2> /dev/null; then echo "should have failed"; exit 1; fi
-echo "assistant deletes reports/q3: refused (the action is broader than the grant)"
+echo "AI assistant deletes reports/q3: refused (the action is broader than the grant)"
 if VOUCH_DIR=assistant vouch sign '{"action": "read", "target": "reports-api", "resource": "payroll/q3"}' --json --parent grant.json > payroll.json 2> /dev/null; then echo "should have failed"; exit 1; fi
-echo "assistant reads payroll/q3: refused (the resource is outside the grant)"
+echo "AI assistant reads payroll/q3: refused (the resource is outside the grant)"
 
-# 4. The assistant passes a smaller piece on: read reports/q3 only, for 30 minutes.
+# 4. The AI assistant passes a smaller piece on: read reports/q3 only, for 30 minutes.
 VOUCH_DIR=assistant vouch delegate --to "$SUB" --action read --resource reports/q3 --valid-for 30m --parent grant.json --out chain.json > /dev/null
 VOUCH_DIR=sub-agent vouch sign '{"action": "read", "target": "reports-api", "resource": "reports/q3"}' --json --parent chain.json > sub-read.json
 vouch verify sub-read.json --trust "$ALICE" > /dev/null
@@ -367,7 +367,78 @@ check("sensitive transfer, after the fraud signal", "sensitive", suspended, expe
 check("critical transfer, after the fraud signal", "critical", suspended, expect=False)
 ```
 
-## Step 8: Make every action say why
+## Step 8: Run one agent as many copies
+
+Give each copy an identity of its own, watch a copy refused when it reaches too far, and cut one off while the others keep working.
+
+Demo: https://vouch-protocol.org/demos/replicas/ . Example file: `examples/demos/replicas.py`.
+
+```python
+"""One agent runs as three copies. Each copy gets an identity of its own, under
+a grant from the agent. A copy can't do more than the agent, can't pass its
+grant on, and can be stopped alone while the others keep working."""
+
+import json
+
+import vouch
+from vouch import Agent
+from vouch.delegation.replica import issue_replica_identity
+
+agent = Agent(persist=False)  # the agent you run three copies of
+copies = [
+    issue_replica_identity(agent, action="read", target="crm", resource="customers")
+    for _ in range(3)
+]
+assert len({copy.did for copy, _ in copies}) == 3  # three different identities
+
+
+def read(n, revoked=None):
+    """Copy n signs a call, and a verifier that trusts the agent checks it."""
+    copy, grant = copies[n - 1]
+    call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
+    return vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+
+
+for n in (1, 2, 3):
+    assert read(n).valid
+    print(f"copy {n} reads customers/42: allowed")
+
+# A copy can't do more than the agent gave it.
+copy, grant = copies[0]
+try:
+    copy.sign(action="delete", target="crm", resource="customers/42", parent_credential=grant)
+    raise AssertionError("a wider call was signed")
+except ValueError as no:
+    assert "non-expansion" in str(no)
+    print("copy 1 deletes: not signed")
+
+# A copy can't hand its grant on.
+helper = Agent(persist=False)
+try:
+    copy.sign(
+        intent={
+            "action": "read",
+            "target": "crm",
+            "resource": "customers",
+            "delegatee": helper.did,
+        },
+        parent_credential=grant,
+    )
+    raise AssertionError("a copy passed its grant on")
+except ValueError as no:
+    assert "replica_chain_too_long" in str(no)
+    print("copy 1 passes it on: not signed (replica_chain_too_long)")
+
+# Stop copy 3 alone, with the list `vouch revoke` keeps next to a server's policy.
+stop_copy_3 = json.dumps(
+    {"version": 1, "revoked": [{"did": copies[2][0].did, "at": "2026-12-27T10:00:00Z"}]}
+)
+assert read(1, stop_copy_3).valid and read(2, stop_copy_3).valid
+assert not read(3, stop_copy_3).valid
+print("after copy 3 is stopped: copies 1 and 2 allowed, copy 3 refused")
+```
+
+## Step 9: Make every action say why
 
 The agent states its reason before it acts, and can't change it afterwards.
 
@@ -441,7 +512,7 @@ assert not good
 print(f"rewritten after acting: refused ({why})")
 ```
 
-## Step 9: Make irreversible actions wait for a veto
+## Step 10: Make irreversible actions wait for a veto
 
 A risky action waits for a short window, and you can stop it.
 
@@ -510,7 +581,7 @@ veto = veto_intent(controller, intent_credential=intent, reason="over unattended
 try_execute("execute after the controller's veto", 20, [veto], expect_ok=False)
 ```
 
-## Step 10: Keep a rule binding two hops down
+## Step 11: Keep a rule binding two hops down
 
 A limit set at the top still holds for an agent two steps down the chain.
 
@@ -580,7 +651,7 @@ refund("$120 refund at 22:00", full, 120, 22, True, expect_ok=False)
 refund("agent hides the CEO's rule", [manager_grant], 120, 11, False, expect_ok=False)
 ```
 
-## Step 11: Recheck intent at the moment of action
+## Step 12: Recheck intent at the moment of action
 
 An agent can't seal its intent early and use that seal much later.
 
@@ -654,7 +725,7 @@ resealed = reseal_intent(agent, intent=intent, anchors=reasons, escrow=escrow, n
 check("resealed now", resealed, expect_ok=True)
 ```
 
-## Step 12: A log nobody can rewrite
+## Step 13: A log nobody can rewrite
 
 Every action goes on a log that can't be hidden or edited later.
 
@@ -719,7 +790,7 @@ assert why is not None
 print(f"log rewrote an old entry: caught ({why})")
 ```
 
-## Step 13: Prove where an output came from
+## Step 14: Prove where an output came from
 
 Show that an output came from this model, on this input.
 
@@ -776,7 +847,7 @@ assert why is not None
 print(f"swapped the model: mismatch ({why})")
 ```
 
-## Step 14: Mark AI-made content
+## Step 15: Mark AI-made content
 
 Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.
 
@@ -832,7 +903,7 @@ forged["credentialSubject"]["intent"]["resource"] = digest(edited)
 check("disclosure edited to cover the new text", edited, forged, False)
 ```
 
-## Step 15: Robots that check before they act
+## Step 16: Robots that check before they act
 
 A door that checks a robot's grant offline, a worn robot that slows itself down, consent from bystanders, and more.
 
@@ -896,7 +967,7 @@ ask("Robot B presents Robot A's grant", robot_b, "open", grant, False)
 ask("Robot A's open request sent a second time", robot_a, "open", grant, False, request=opened)
 ```
 
-## Step 16: A robot’s safety black box
+## Step 17: A robot’s safety black box
 
 Record a robot's safety events, seal them, and watch a tampered record get refused.
 

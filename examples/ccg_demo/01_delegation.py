@@ -2,8 +2,8 @@
 """
 Delegation that can only narrow.
 
-Alice grants her assistant read and update on her calendar, with a spend cap of
-$50. The assistant re-delegates to a sub-agent: read only, cap $20. Every case
+Alice grants her AI assistant read and update on her calendar, with a spend cap of
+$50. The AI assistant re-delegates to a sub-agent: read only, cap $20. Every case
 below is decided by the verifier from the credential alone: the signed grants
 travel inside the delegation chain, so no policy server is consulted. Under
 a spend cap every action states what it spends (``amount``), zero for a read.
@@ -108,7 +108,7 @@ root_grant = alice.sign(
     valid_from=T0,
     valid_seconds=3600,
 )
-print("  alice -> assistant   read + update, maxSpend $50")
+print("  alice -> AI assistant   read + update, maxSpend $50")
 sub_grant = assistant.sign(
     intent={
         "action": "read",
@@ -121,8 +121,8 @@ sub_grant = assistant.sign(
     valid_from=T0,
     valid_seconds=3600,
 )
-print("  assistant -> sub-agent   read only, maxSpend $20")
-# The sub-agent is handed the grant chain: Alice's grant, then the assistant's.
+print("  AI assistant -> sub-agent   read only, maxSpend $20")
+# The sub-agent is handed the grant chain: Alice's grant, then the AI assistant's.
 sub_chain = grant_chain(root_grant, sub_grant)
 chain = sub_agent.sign(
     intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0},

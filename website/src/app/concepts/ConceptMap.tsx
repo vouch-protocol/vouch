@@ -64,6 +64,7 @@ const PARTIES: Party[] = [
     ),
     chips: [
       { id: 'identity', label: 'Identity', line: 'its own DID' },
+      { id: 'replicas', label: 'Copies', line: 'one DID each' },
       { id: 'keys', label: 'Keys', line: 'never leave it' },
       { id: 'signing', label: 'Signing', line: 'every call' },
       { id: 'heartbeats', label: 'Heartbeats', line: '"still me"' },
@@ -124,7 +125,7 @@ const MOVES: Move[] = [
     label: 'signed call',
     detail: 'with its grant attached',
     phoneDetail: 'grant attached',
-    lit: ['identity', 'signing', 'trust', 'delegation', 'keys', 'policy', 'guards', 'connect', 'mcp-signer', 'sidecar', 'post-quantum'],
+    lit: ['identity', 'replicas', 'signing', 'trust', 'delegation', 'keys', 'policy', 'guards', 'connect', 'mcp-signer', 'sidecar', 'post-quantum'],
   },
   {
     from: 2,
@@ -141,7 +142,7 @@ const MOVES: Move[] = [
     label: 'heartbeat',
     detail: 'every minute: "still me"',
     phoneDetail: 'every minute',
-    lit: ['heartbeats'],
+    lit: ['heartbeats', 'replicas'],
   },
   { from: 0, to: 2, label: 'stop list', detail: 'agents it no longer trusts', lit: ['revocation'] },
 ];

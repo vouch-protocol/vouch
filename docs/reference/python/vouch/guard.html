@@ -602,6 +602,22 @@ stay with the terminal command <code>vouch revoke</code> on that computer.</p>
 <li><strong>PolicyError:</strong>  the policy is in memory and names no list, or the list
 cannot be read or changed. It is left as it was.</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>import json
+from pathlib import Path
+from vouch import AgentIdentity
+from <a href="">vouch.guard</a> import Guard
+
+stopped = AgentIdentity(persist=False).did
+Path("vouch-policy.json").write_text(json.dumps(
+    {"version": 1, "target": "crm", "trust": {"issuers": ["did:key:z6MkExample"]},
+     "rules": [{"did": "*", "allow": [{"action": "read", "resource": "customers/**"}]}]}))
+guard = Guard("vouch-policy.json")
+print(guard.revoke(stopped).message)
+guard.unrevoke(stopped)
+</code></pre>
 </div>
 
 

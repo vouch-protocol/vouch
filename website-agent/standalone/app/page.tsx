@@ -50,7 +50,7 @@ export default function Home() {
             <div className="page__chat">
                 <VouchChat
                     apiBase={API_BASE}
-                    initialPrompt="Hi. I am the Vouch Protocol assistant running on your local machine. Ask me about credentials, DIDs, hybrid PQ, the Heartbeat Protocol, or any verification error you are hitting."
+                    initialPrompt="Hi. I am the Vouch Protocol AI Assistant running on your local machine. Ask me about credentials, DIDs, hybrid PQ, the Heartbeat Protocol, or any verification error you are hitting."
                 />
             </div>
         </main>

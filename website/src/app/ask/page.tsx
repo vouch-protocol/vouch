@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * /ask: direct-link entry point to the Vouch Assistant.
+ * /ask: direct-link entry point to the Vouch Protocol AI Assistant.
  *
  * Linkable from anywhere as `vouch-protocol.org/ask` (no need to tell readers
  * to "click the bottom-right tab"). Renders a full-screen chat experience
@@ -28,7 +28,7 @@ const API_BASE = API_NOT_CONFIGURED ? '' : RAW_API_BASE;
 
 export default function AskPage() {
     useEffect(() => {
-        document.title = 'Ask the Vouch Assistant';
+        document.title = 'Ask the Vouch Protocol AI Assistant';
     }, []);
 
     return (
@@ -36,7 +36,7 @@ export default function AskPage() {
             <header className="px-6 py-5 border-b border-rule bg-parchment-warm flex items-baseline justify-between">
                 <div className="flex items-baseline gap-3">
                     <a href="/" className="font-serif font-semibold text-[1.15rem] tracking-tight text-ink no-underline hover:text-burgundy transition-colors">
-                        Vouch Assistant
+                        Vouch Protocol AI Assistant
                     </a>
                     <span className="hidden sm:inline font-mono uppercase text-[0.65rem] tracking-[0.18em] text-burgundy">
                         Signs every action
@@ -81,7 +81,7 @@ function ComingSoon() {
                     Coming online soon
                 </p>
                 <h1 className="font-serif text-[1.8rem] leading-tight mb-4">
-                    The Vouch Assistant is being deployed.
+                    The Vouch Protocol AI Assistant is being deployed.
                 </h1>
                 <p className="text-ink-soft mb-6 leading-relaxed">
                     In the meantime, try one of these working channels:

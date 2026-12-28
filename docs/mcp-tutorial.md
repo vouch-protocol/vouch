@@ -16,9 +16,9 @@ pip install "vouch-protocol[mcp]"
 
 `[mcp]` is an optional part of the package, called an extra. It also installs the MCP software a server needs. Keep the quotes.
 
-## Let your assistant sign
+## Let your AI assistant sign
 
-Your assistant (Codex, Claude Code, Claude Desktop, Cursor) signs each action it takes, with an identity on your machine. The built-in signer server does this:
+Your AI assistant (Codex, Claude Code, Claude Desktop, Cursor) signs each action it takes, with an identity on your machine. The built-in signer server does this:
 
 ```bash
 pip install "vouch-protocol[mcp-signer]"
@@ -28,7 +28,7 @@ vouch policy init --signer --action read,send_email
 
 The last command writes the rules: the signer signs those two actions and nothing else. It prints the line that adds the server to Codex and the line for Claude Code. The [MCP Quickstart](./mcp-quickstart.md) walks through it and lists every tool.
 
-To let your assistant call a server that is already protected, one command does it: `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp`.
+To let your AI assistant call an MCP server that is already protected (such as one for your files or GitHub), one command does it: `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp`.
 
 ## More
 

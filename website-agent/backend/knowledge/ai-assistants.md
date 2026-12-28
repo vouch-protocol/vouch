@@ -1,4 +1,4 @@
-# AI Assistants: Claude Skill, OpenAI GPT, Gemini Gem, Vouch Assistant
+# AI Assistants: Claude Skill, OpenAI GPT, Gemini Gem, Vouch Protocol AI Assistant
 
 Vouch Protocol has four AI assistants that help developers add the protocol
 to their code. Pick the one that lives where you already work.
@@ -10,8 +10,8 @@ All four read the same knowledge base, so they give the same answers.
 | Tool | Where it runs | Best for | Limitations |
 |---|---|---|---|
 | Claude Skill | Claude Code (CLI) | Hands-on integration: edits files, runs commands, audits your repo. | CLI-only today. |
-| Vouch Assistant | Vouch website + mobile app | Quick Q&A in the browser; signs real Vouch Protocol credentials live. | No access to your local code. |
-| OpenAI Custom GPT | ChatGPT (Plus / Team / Enterprise) | Familiar UI for ChatGPT users. Optional Actions integration calls the hosted assistant to sign. | Requires a paid ChatGPT plan. |
+| Vouch Protocol AI Assistant | Vouch website + mobile app | Quick Q&A in the browser; signs real Vouch Protocol credentials live. | No access to your local code. |
+| OpenAI Custom GPT | ChatGPT (Plus / Team / Enterprise) | Familiar UI for ChatGPT users. Optional Actions integration calls the hosted Vouch Protocol AI Assistant to sign. | Requires a paid ChatGPT plan. |
 | Gemini Gem | Gemini (Free / Advanced / Workspace) | Google Workspace tools (Docs, Sheets, Gmail, Search). | No programmatic Actions. |
 
 ## Claude Skill
@@ -50,7 +50,7 @@ In Codex, start your question with `$vouch-protocol` to use it.
 
 ### Connect Codex or Claude Code to a protected server
 
-To let the assistant use somebody's protected MCP server, run one command with
+To let the AI assistant use somebody's protected MCP server (such as one for their files or GitHub), run one command with
 the grant you were given:
 
 ```bash
@@ -66,11 +66,11 @@ prints one line for Codex and one for Claude Code:
 codex mcp add files -- /full/path/to/vouch connect files
 ```
 
-From then on `vouch connect` stands between the assistant and the server and
-signs each tool call on the way. The assistant sees ordinary tools: no
+From then on `vouch connect` stands between the AI assistant and the server and
+signs each tool call on the way. The AI assistant sees ordinary tools: no
 credential argument and no words about signing.
 
-- A call the grant does not cover is not sent. The assistant is told why.
+- A call the grant does not cover is not sent. The AI assistant is told why.
 - The screen says when the grant ends. In code a grant lasts 5 minutes unless
   you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give
   `--valid-for`.
@@ -84,31 +84,31 @@ credential argument and no words about signing.
   and it counts from the next call on.
 - The notes on the screen say what your grant or your policy covers: `not in
   your grant`, or `only what your grant covers` for a part of a tool's calls.
-- If the connection to the server breaks during a call, the assistant gets the
+- If the connection to the server breaks during a call, the AI assistant gets the
   answer when the server still has it, or an error that says whether the call
   may have run. If a server at a web address is started again, the next call
   goes on. A question it had asked the user is then closed, and the answer to it
   never counts for another one. A server that is a program belongs to the
-  assistant: if it stops, start the connection again there.
+  AI assistant: if it stops, start the connection again there.
 - The target comes from the grant, or from `--target`, never from the server.
 - `--resource 'read_report=reports/{path}'` signs a tool's calls for something
   else than the server says. That stays your choice when you look again, until
   `--resource 'read_report='` takes it back. `--policy FILE` adds rules of your own.
 - `--cert`, `--cert-key` and `--ca` are for a server that asks for a certificate.
   The key file must open without a passphrase.
-  Other files there count when the connection is started again in the assistant.
+  Other files there count when the connection is started again in the AI assistant.
 - An address starts with `https://`. `http://` is for a server on this computer.
 - `vouch connect` alone lists the saved connections. They are in
   `~/.vouch/connections`. The signing key and its passphrase are not in them. What
   the user typed in the address or in the command is.
 - Behind a company proxy, the printed lines carry the proxy settings along. One
-  with a password in it is only named, to be given to the assistant's settings.
+  with a password in it is only named, to be given to the AI assistant's settings.
 - In a script, add `--save`. A server that wants a login (OAuth or an API key)
   does not work with it yet.
 
 ### Let Codex or Claude Code sign
 
-The skill explains Vouch Protocol. To let the assistant sign other things, on
+The skill explains Vouch Protocol. To let the AI assistant sign other things, on
 request, add the MCP signer. This makes an identity and says what it may sign:
 
 ```bash
@@ -192,8 +192,7 @@ host a shared GPT, so anyone who needs one builds and owns their own.
 4. Upload all files in `openai-gpt/knowledge/` to the Knowledge section.
 5. Capabilities: enable Web Browsing and Code Interpreter.
 6. Optionally add Actions: paste `actions.yaml`, configure auth per
-   `actions-auth.md`. This lets the GPT call the hosted Vouch Protocol
-   Assistant's `/act` endpoint.
+   `actions-auth.md`. This lets the GPT call the hosted Vouch Protocol AI Assistant's `/act` endpoint.
 7. Save as Only me (private), Anyone with the link, or Public.
 
 ### Why publish the config instead of a shared GPT
@@ -271,9 +270,9 @@ It brings an always-on rule and three skills: `vouch-sign`, `vouch-identity` and
 
 At install, both ask for `VOUCH_KEY` and `VOUCH_KEY_PASSPHRASE` (kept in the keychain), `VOUCH_DID`, `VOUCH_POLICY` and `VOUCH_DIR`.
 
-## Vouch Assistant (the chat on the website)
+## Vouch Protocol AI Assistant (the chat on the website)
 
-The Vouch Assistant is the chat helper on vouch-protocol.org and in the mobile
+The Vouch Protocol AI Assistant is the chat helper on vouch-protocol.org and in the mobile
 app. Use it for quick questions in the browser. It answers questions about
 Vouch Protocol and signs real Vouch Protocol credentials when you ask it to.
 
@@ -300,9 +299,10 @@ It's open source, under `website-agent/` in the repo.
 
 ### Its DID and A2A endpoint
 
-The assistant's DID (its public identity) is `did:web:agent.vouch-protocol.com`.
-It resolves to `https://agent.vouch-protocol.com/.well-known/did.json`. The
-assistant serves that file itself, from the signing sidecar's key.
+The Vouch Protocol AI Assistant's DID (its public identity) is
+`did:web:agent.vouch-protocol.com`. It resolves to
+`https://agent.vouch-protocol.com/.well-known/did.json`, a file it serves
+itself, from the signing sidecar's key.
 
 To check a credential it signed, call `vouch.verify(credential)`. The issuer
 key resolves from that DID.
@@ -323,13 +323,13 @@ for 90 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
 
 ### Privacy and safety
 
-- The assistant only sees what you type in chat.
+- The Vouch Protocol AI Assistant only sees what you type in chat.
 - It refuses to operate on pasted private keys, JWKs, or mnemonics, and
   advises you to rotate the corresponding key.
 - The signing key never enters the LLM process. It lives in the sidecar.
   Say a prompt-injection attack talks the LLM into leaking the key. There's
   no key in the LLM process to leak.
-- The assistant only signs intents in a small allow-list, so the LLM
+- It only signs intents in a small allow-list, so the LLM
   cannot mint arbitrary credentials.
 
 ### Run it yourself locally
@@ -347,7 +347,7 @@ matching API key.
 ## Which one should I use?
 
 - You're integrating Vouch Protocol into your code right now -> **Claude Skill**
-- You want to try Vouch Protocol in your browser, fast -> **Vouch Assistant**
+- You want to try Vouch Protocol in your browser, fast -> **Vouch Protocol AI Assistant**
 - Your team lives in ChatGPT -> **OpenAI Custom GPT**
 - Your team lives in Google Workspace -> **Gemini Gem**
 

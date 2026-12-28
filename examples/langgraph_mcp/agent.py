@@ -20,7 +20,7 @@ from agent_signing import SignEachCall
 from vouch import Signer
 
 INSTRUCTIONS = (
-    "You are a calendar assistant. Use the calendar tools to answer. "
+    "You are a calendar AI assistant. Use the calendar tools to answer. "
     "If a tool call is refused, say so plainly, with the reason it gave."
 )
 

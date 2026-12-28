@@ -130,6 +130,26 @@ impl Guard {
     /// Errors when the policy was given in code and names no list, when
     /// `what` names no agent or grant, or when the list cannot be read or
     /// changed. The list is then as it was.
+    ///
+    /// ```
+    /// use vouch_core::sdk::{Guard, Policy};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let folder = std::env::temp_dir().join(format!("vouch-doc-revoke-{}", std::process::id()));
+    /// # std::fs::create_dir_all(&folder)?;
+    /// # let file = folder.join("vouch-policy.json");
+    /// # std::fs::write(&file, r#"{"version":1,"target":"crm",
+    /// #     "trust":{"roots":["did:web:boss.example"]},
+    /// #     "rules":[{"did":"*","allow":[{"action":"read","resource":"**"}]}]}"#)?;
+    /// let gate = Guard::new(Policy::load_file(&file)?)?;
+    /// let done = gate.revoke("did:web:rogue.example")?;
+    /// println!("{}", done.message);
+    /// assert_eq!(gate.revoked()?.len(), 1);
+    /// gate.unrevoke("did:web:rogue.example")?;
+    /// assert!(gate.revoked()?.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn revoke(&self, what: impl Into<Revokable>) -> Result<RevokeResult, PolicyError> {
         self.revoked_list_call("revoke", what.into())
     }

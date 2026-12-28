@@ -2,11 +2,14 @@
 
 ## Supported Versions
 
-| Version | Supported     |
-| ------- | ------------------ |
-| 1.3.x  | :white_check_mark: |
-| 1.2.x  | :white_check_mark: |
-| < 1.2  | :x:        |
+Each package in this repository has its own version number, such as `vouch-protocol` on PyPI, the npm SDK and the ROS 2 package `vouch_ros2`.
+
+| Version | Supported |
+| ------- | --------- |
+| The latest release of each package | :white_check_mark: |
+| Older releases | :x: |
+
+Fixes go into the latest release of the package. Please upgrade to it before reporting.
 
 ## Reporting a Vulnerability
 
@@ -69,6 +72,6 @@ Vouch Protocol is designed for "Agentic SOC" environments where the agent host i
 
 ## Security Updates
 
-Security updates are released as patch versions (e.g., 1.3.x). 
+Security updates are released as patch versions, which change the last of the three numbers (for example, 4.4.0 to 4.4.1).
 
 Subscribe to [GitHub releases](https://github.com/vouch-protocol/vouch/releases) for notifications.
