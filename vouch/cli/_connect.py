@@ -1,5 +1,5 @@
 """``vouch connect``: set up a connection to a protected MCP server, or stand
-between an assistant and that server (:mod:`vouch.servers.connect`)."""
+between an AI assistant and that server (:mod:`vouch.servers.connect`)."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def _which(args: argparse.Namespace) -> Tuple[Dict[str, Any], Optional[str]]:
     if len(words) == 1 and "://" in first:
         server: Dict[str, Any] = {"url": saved.server_url(first)}
     else:
-        # The assistant starts it from another folder, and with another PATH.
+        # The AI assistant starts it from another folder, and with another PATH.
         server = {"command": _full_paths(words), "cwd": os.getcwd()}
     name = saved.name_of(server)
     return (server, None) if name is None else (saved.read(name), name)
@@ -287,7 +287,7 @@ def _set_up(args: argparse.Namespace) -> int:
             "so it will refuse calls signed for another name. If that is the server you mean: "
             f"vouch connect {name} --target {shlex.quote(_plain(seen.target))}"
         )
-    print(f"Saved as {name}. Add it to your assistant:")
+    print(f"Saved as {name}. Add it to your AI assistant:")
     # The rest is in the saved file.
     own = {n: value for n, value in settings.items() if n == "VOUCH_DIR"}
     for setting, value in _way_out(connection).items():
@@ -305,14 +305,14 @@ def _set_up(args: argparse.Namespace) -> int:
     if secret:
         print(
             f"   It also needs {' and '.join(secret)}, which you have set here. These lines leave "
-            "out a secret: give it to the assistant's settings yourself"
+            "out a secret: give it to the AI assistant's settings yourself"
         )
     return 0
 
 
 def _way_out(connection: Mapping[str, Any]) -> Dict[str, str]:
     """The settings of this shell that a call to a web address goes by: a
-    company's proxy, and the certificates it trusts. An assistant hands few
+    company's proxy, and the certificates it trusts. An AI assistant hands few
     settings on to the programs it starts."""
     from urllib.parse import urlsplit
 
@@ -432,7 +432,7 @@ def _show(
         print(f"   No longer there: {', '.join(gone)}")
 
 
-# -- for the assistant ----------------------------------------------------------------
+# -- for the AI assistant ----------------------------------------------------------------
 
 
 def _serve(args: argparse.Namespace) -> int:
@@ -484,7 +484,7 @@ def _serve(args: argparse.Namespace) -> int:
     halfway = [False]  # what is held was not taken over to the end
 
     def renew(by: Any) -> None:
-        """Take over what the owner changed since, while the assistant runs:
+        """Take over what the owner changed since, while the AI assistant runs:
         with ``vouch connect`` in a terminal, or in the policy file."""
         try:
             now, its_name = _which(args)
@@ -497,7 +497,7 @@ def _serve(args: argparse.Namespace) -> int:
         ):
             if part(now) != part(connection):
                 raise ConnectError(
-                    f"{its_name} {what} now. Start this connection again in your assistant, so "
+                    f"{its_name} {what} now. Start this connection again in your AI assistant, so "
                     "that it uses the new one"
                 )
         if now != held[0] or halfway[0]:
@@ -519,7 +519,7 @@ def _serve(args: argparse.Namespace) -> int:
 
     # The words of one that is not saved may hold a secret, and the model reads
     # what a refusal says.
-    again = "the vouch connect command this assistant starts"
+    again = "the vouch connect command this AI assistant starts"
     if name is not None or ("url" in connection and "?" not in connection["url"]):
         again = f"vouch connect {name or shlex.quote(connection['url'])}"
     by = connect.CallSigner(
@@ -528,7 +528,7 @@ def _serve(args: argparse.Namespace) -> int:
     if connect.run(lambda: connect.serve(connection, by)):
         return 0
     print(
-        "No MCP client is at the other end. Your assistant starts this command itself. To set "
+        "No MCP client is at the other end. Your AI assistant starts this command itself. To set "
         "the connection up from a script, add --save to it",
         file=sys.stderr,
     )

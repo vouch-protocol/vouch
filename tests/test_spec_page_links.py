@@ -220,12 +220,16 @@ def test_a_fixed_version_opens_the_commit_that_published_it(version) -> None:
 def test_a_change_to_the_report_or_its_pages_alone_runs_these_tests() -> None:
     text = (REPO / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
     lists = re.findall(r"^    paths:\n((?:      - .+\n)+)", text, re.M)
-    assert len(lists) == 2  # pushes and pull requests
+    assert len(lists) == 1  # pushes to main; every pull request runs the workflow
     for block in lists:
         paths = [line.strip(" -'") for line in block.splitlines()]
         # The last pattern that fits a file decides, so these come after the exclusions.
         assert paths.index("docs/specs/**") > paths.index("!docs/**")
         assert paths.index("website/src/app/specs/**") > paths.index("!website/**")
+    # On a pull request the "changes" job decides, and a spec page change alone
+    # still builds the core and runs the tests.
+    assert "pages='^(docs/specs/|website/src/app/(help|onboard|reference/_data|specs)/)'" in text
+    assert "needs.changes.outputs.pages == 'true'" in text
     # The commits the dated pages point at are fetched, so the check above
     # runs in CI and is never skipped there.
     assert "website/src/app/specs/dated-versions.json" in text

@@ -1,8 +1,8 @@
-"""The Vouch Protocol Assistant's A2A agent card.
+"""The Vouch Protocol AI Assistant's A2A agent card.
 
-The signing sidecar builds this card for the assistant's A2A endpoint and
+The signing sidecar builds this card for the AI assistant's A2A endpoint and
 signs it with ``vouch.integrations.a2a.sign_agent_card``, so the card's
-vouchCredential binds the card's ``url`` to the assistant's DID.
+vouchCredential binds the card's ``url`` to the AI assistant's DID.
 """
 
 from __future__ import annotations
@@ -19,10 +19,10 @@ def build_card(url: str = DEFAULT_A2A_URL) -> dict[str, Any]:
     """The unsigned agent card for an A2A endpoint at ``url``."""
     return {
         "protocolVersion": A2A_PROTOCOL_VERSION,
-        "name": "Vouch Protocol Assistant",
+        "name": "Vouch Protocol AI Assistant",
         "description": (
             "Answers questions about Vouch Protocol from its published documentation. "
-            "Every reply carries a Vouch Credential signed by the assistant's DID."
+            "Every reply carries a Vouch Credential signed by the AI assistant's DID."
         ),
         "url": url,
         "preferredTransport": "JSONRPC",

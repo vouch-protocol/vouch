@@ -112,7 +112,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'xviii.',
     title: 'Any AI Assistant, Signed',
-    body: 'vouch connect sits between Codex, Claude Code or any MCP client and a protected server, and signs each tool call on its way out, under the grant VOUCH_GRANT names. The assistant never touches a credential. From your own code, agent.call signs and sends a guarded tool call in one line, in every SDK (new in the next release). It works with MCP 1.x and the newest MCP, 2.x.',
+    body: 'vouch connect sits between Codex, Claude Code or any MCP client and a protected MCP server (such as one for your files or GitHub), and signs each tool call on its way out, under the grant VOUCH_GRANT names. The AI assistant never touches a credential. From your own code, agent.call signs and sends a guarded tool call in one line, in every SDK (new in the next release). It works with MCP 1.x and the newest MCP, 2.x.',
     spec: 'vouch connect',
     href: '/concepts/connect/',
   },
