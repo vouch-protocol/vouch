@@ -47,6 +47,48 @@ fn text<'a>(value: &'a Value, name: &str) -> Result<&'a str> {
         .ok_or_else(|| bad(format!("the request has no \"{name}\"")))
 }
 
+/// The call digest of a filed request, worked out again from the action,
+/// target and arguments it shows. A request whose shown values are not the
+/// call it names is refused, so the owner never says yes to one call while
+/// reading another.
+fn shown_call_digest(request: &Value) -> Result<String> {
+    let resource = crate::job::call_resource(
+        text(request, "cardId")?,
+        request.get("arguments").unwrap_or(&Value::Null),
+    )?;
+    let digest = crate::job::call_digest(
+        text(request, "action")?,
+        text(request, "target")?,
+        &resource,
+    );
+    if digest != text(request, "callDigest")? {
+        return Err(bad(
+            "this request shows other values than the call it names, so it cannot be approved",
+        ));
+    }
+    Ok(digest)
+}
+
+/// What one approval must say: the owner, the card digest, the request id, the
+/// call digest and the agent that asked.
+pub struct Wanted<'a> {
+    pub owner: &'a str,
+    pub card_digest: &'a str,
+    pub request_id: &'a str,
+    pub call_digest: &'a str,
+    pub caller: &'a str,
+}
+
+fn wanted_subject(wanted: &Wanted<'_>) -> Value {
+    json!({
+        "id": wanted.caller,
+        "job": wanted.card_digest,
+        "request": wanted.request_id,
+        "approves": format!("call:{}", wanted.call_digest),
+        "decision": APPROVE,
+    })
+}
+
 /// The approval of a filed request, unsigned: what the owner signs.
 pub fn unsigned(card: &Value, request: &Value, now_iso: &str, seconds: i64) -> Result<Value> {
     if !(1..=MAX_APPROVAL_SECONDS).contains(&seconds) {
@@ -58,20 +100,22 @@ pub fn unsigned(card: &Value, request: &Value, now_iso: &str, seconds: i64) -> R
     if text(request, "cardDigest")? != digest {
         return Err(bad("this request is for another job card"));
     }
+    let call = shown_call_digest(request)?;
+    let owner = card_issuer(card)?;
     let from = iso_to_epoch_seconds(now_iso)?;
     Ok(json!({
         "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
         "type": ["VerifiableCredential", APPROVAL_TYPE],
-        "issuer": card_issuer(card)?,
+        "issuer": owner,
         "validFrom": epoch_seconds_to_iso(from),
         "validUntil": epoch_seconds_to_iso(from + seconds),
-        "credentialSubject": {
-            "id": text(request, "caller")?,
-            "job": digest,
-            "request": text(request, "requestId")?,
-            "approves": format!("call:{}", text(request, "callDigest")?),
-            "decision": APPROVE,
-        },
+        "credentialSubject": wanted_subject(&Wanted {
+            owner: &owner,
+            card_digest: &digest,
+            request_id: text(request, "requestId")?,
+            call_digest: &call,
+            caller: text(request, "caller")?,
+        }),
     }))
 }
 
@@ -80,7 +124,34 @@ pub fn unsigned(card: &Value, request: &Value, now_iso: &str, seconds: i64) -> R
 pub fn verify(approval: &Value, card: &Value, request: &Value, now_iso: &str) -> Result<()> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); approval, card, request);
     let owner = card_issuer(card)?;
-    let wanted = unsigned(card, request, now_iso, 1)?;
+    let digest = crate::job::card_digest(card)?;
+    if text(request, "cardDigest")? != digest {
+        return Err(bad("this request is for another job card"));
+    }
+    let call = shown_call_digest(request)?;
+    verify_parts(
+        approval,
+        &Wanted {
+            owner: &owner,
+            card_digest: &digest,
+            request_id: text(request, "requestId")?,
+            call_digest: &call,
+            caller: text(request, "caller")?,
+        },
+        now_iso,
+    )
+}
+
+/// Check an approval against what it must say, at `now`: signed by the owner's
+/// key, for exactly this card, request, call and agent, and valid now. The
+/// counter runs this each time an approval is used, so a file that only looks
+/// like an approval, one for another agent or one that ran out is never a yes.
+pub fn verify_parts(approval: &Value, wanted: &Wanted<'_>, now_iso: &str) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); approval);
+    let owner = wanted.owner.to_string();
+    if owner.is_empty() {
+        return Err(bad("the job card names no issuer"));
+    }
     let issuer = crate::decision::issuer_did(approval).unwrap_or_default();
     if issuer != owner {
         return Err(bad(
@@ -98,7 +169,7 @@ pub fn verify(approval: &Value, card: &Value, request: &Value, now_iso: &str) ->
         .get("credentialSubject")
         .and_then(Value::as_object)
         .ok_or_else(|| bad("the approval has no subject"))?;
-    let expected = wanted["credentialSubject"]
+    let expected = wanted_subject(wanted)
         .as_object()
         .cloned()
         .unwrap_or_default();

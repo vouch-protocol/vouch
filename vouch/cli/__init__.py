@@ -3094,6 +3094,19 @@ def cmd_revoke(args: argparse.Namespace) -> int:
 
     path = None
     broken: List[str] = []  # records of published lists that cannot be read
+    # A job card's file stops its job on this computer first: every call under
+    # the card is refused at its counter from the next one on. The card's grant
+    # then goes on this server's revoked list, when there is one.
+    stopped_job = None
+    if args.what is not None and not args.undo and args.list is None and not args.refresh:
+        from vouch.cli._job import stop_job_of
+
+        stopped_job = stop_job_of(args.what)
+        if stopped_job is not None:
+            print(
+                f"Stopped the job {stopped_job}: every call under its card, by the agent and "
+                "every helper it made, is refused from now on."
+            )
     try:
         if args.list is not None and (args.what or args.undo or args.refresh):
             print("Error: --list stands alone: vouch revoke --list FILE", file=sys.stderr)
@@ -3113,6 +3126,8 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         path, personal = policy_in_use(args.policy)
         _reach(path)
         if not personal and not os.path.lexists(path):
+            if stopped_job is not None:
+                return 0  # no server here: the job's own counter is what refuses
             print(f"Error: there is no file {path}", file=sys.stderr)
             return _no_server_policy()
         # The policy of this computer's own signer counts when it is named.
@@ -3165,6 +3180,8 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         if path is None and not slots:
             if broken:
                 return _say_broken(broken)
+            if stopped_job is not None:
+                return 0  # no server here: the job's own counter is what refuses
             print("Error: there is no server policy here", file=sys.stderr)
             return _no_server_policy(args.what)
         ended = ended_note(entry, args.undo)
@@ -7828,7 +7845,16 @@ def _run_command(argv: "list[str] | None") -> int:
     from vouch.cli import _examples
 
     _examples.attach(parser)
+    job_command = None
+    if raw_args and raw_args[0] == "job":
+        from vouch.cli._job import split_command
+
+        argv, job_command = split_command(raw_args)
     args, rest = parser.parse_known_args(argv)
+    if args.command == "job":
+        from vouch.cli._job import take_words
+
+        rest = take_words(args, rest, job_command)
     if rest:
         problem = f"unrecognized arguments: {' '.join(rest)}"
         if args.command == "connect" and "--" not in raw_args:

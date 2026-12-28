@@ -15,7 +15,8 @@ import pytest
 
 from vouch import AgentIdentity, Call, Guard
 from vouch.delegation.grants import grant_chain
-from vouch.job import FileJobStore, MemoryJobStore, call_resource, issue_card, rule
+from vouch.job import FileJobStore, MemoryJobStore
+from vouch.job._rules import call_resource, issue_card, rule
 from vouch.policy import Rules
 
 TARGET = "acme-dev"
@@ -156,3 +157,105 @@ def test_a_hundred_helpers_in_a_hundred_processes_on_a_file_store(tmp_path):
         w.join(timeout=60)
     _tally([(_Seen(a, c, d), t) for a, c, d, t in results], "file store, 100 processes")
     assert store.read()["lines"][0]["n"] == 20
+
+
+def _lead_calls(
+    store_id: str, body: Dict[str, Any], action: str, arguments: List[Dict[str, Any]]
+) -> Tuple[str, List[Tuple[Dict[str, Any], Dict[str, Any]]]]:
+    """The owner's DID, and one call by the lead for each set of arguments."""
+    owner = AgentIdentity(persist=False)
+    lead = AgentIdentity(persist=False)
+    card = issue_card(owner, lead.did, body, store_id=store_id, target=TARGET)
+    card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
+    calls = []
+    for args in arguments:
+        credential = lead.sign(
+            action=action,
+            target=TARGET,
+            resource=call_resource(card_id, args),
+            parent_credential=[card],
+        )
+        calls.append((credential, args))
+    return owner.did, calls
+
+
+def _run_all(
+    store: Any, owner: str, action: str, calls: List[Tuple[Dict[str, Any], Dict[str, Any]]]
+) -> List[Any]:
+    rules = Rules(target=TARGET, roots=[owner]).allow(action, resource="job:*/*")
+    guard = Guard(rules, job_store=store)
+    barrier = threading.Barrier(len(calls))
+    out: List[Any] = [None] * len(calls)
+
+    def run(i: int) -> None:
+        credential, arguments = calls[i]
+        barrier.wait()
+        resource = credential["credentialSubject"]["intent"]["resource"]
+        out[i] = guard.check(credential, Call(action, resource, arguments=arguments))
+
+    workers = [threading.Thread(target=run, args=(i,)) for i in range(len(calls))]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    assert [d.code for d in out if not d.allowed and d.code != "job_full"] == []
+    return out
+
+
+def _stores(tmp_path: Any) -> List[Any]:
+    file_store = FileJobStore(
+        rule("job.newIds")["storeId"], folder=str(tmp_path / "s"), create=True
+    )
+    return [MemoryJobStore(), file_store]
+
+
+def test_fifty_calls_for_one_customer_at_once_take_one_slot(tmp_path):
+    for store in _stores(tmp_path):
+        owner, calls = _lead_calls(store.store_id, BODY, "crm_lookup", [{"customer_id": "C1"}] * 50)
+        decided = _run_all(store, owner, "crm_lookup", calls)
+        assert all(d.allowed for d in decided), type(store).__name__
+        assert [line["n"] for line in store.read()["lines"]] == [1]
+
+
+def test_a_calls_line_and_a_total_line_hold_under_a_hundred_at_once(tmp_path):
+    calls_body = {
+        "title": "Send updates",
+        "endsIn": 3600,
+        "lines": [{"action": "send_update", "max": 20}],
+    }
+    total_body = {
+        "title": "Pay invoices",
+        "endsIn": 3600,
+        "lines": [{"action": "pay", "total": {"argument": "cents", "max": 50000}}],
+    }
+    for store in _stores(tmp_path):
+        owner, calls = _lead_calls(
+            store.store_id, calls_body, "send_update", [{"n": i} for i in range(100)]
+        )
+        decided = _run_all(store, owner, "send_update", calls)
+        assert sum(d.allowed for d in decided) == 20
+    for store in _stores(tmp_path / "t"):
+        owner, calls = _lead_calls(
+            store.store_id, total_body, "pay", [{"cents": 2500, "n": i} for i in range(100)]
+        )
+        decided = _run_all(store, owner, "pay", calls)
+        assert sum(d.allowed for d in decided) == 20
+        assert [line["total"] for line in store.read()["lines"]] == [50000]
+
+
+def test_one_call_that_takes_two_lines_at_once_counts_on_both(tmp_path):
+    body = {
+        "title": "Look up customers",
+        "endsIn": 3600,
+        "lines": [
+            {"action": "crm_lookup", "different": "customer_id", "max": 20},
+            {"action": "crm_lookup", "max": 30},
+        ],
+    }
+    for store in _stores(tmp_path):
+        owner, calls = _lead_calls(
+            store.store_id, body, "crm_lookup", [{"customer_id": f"C{i}"} for i in range(100)]
+        )
+        decided = _run_all(store, owner, "crm_lookup", calls)
+        assert sum(d.allowed for d in decided) == 20
+        assert sorted(line["n"] for line in store.read()["lines"]) == [20, 20]

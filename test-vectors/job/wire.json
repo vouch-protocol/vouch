@@ -299,8 +299,10 @@
         "kind": "limited",
         "cardDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg",
         "cardId": "UhKB2P64ne7n9NTLwCnodp",
+        "cardIssuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
         "cardStore": "st_SYjgm9eTNd96B9jJnGdzTJ",
         "callDigest": "9b47e1356383cde11767d2041818084ff452cf4c75ca3e8585dd5275f770004b",
+        "requestKey": "fc5e49774a1c0ee7891a5614a6745d83862e6976847a6aff7d13ad00e6868581",
         "credentialKey": "a15b93b9b5fe697a89f90101845f1ec6eb91096671f50a7fc0f69850df50cd38",
         "caller": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
         "family": [
@@ -524,8 +526,10 @@
         "kind": "limited",
         "cardDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg",
         "cardId": "UhKB2P64ne7n9NTLwCnodp",
+        "cardIssuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
         "cardStore": "st_SYjgm9eTNd96B9jJnGdzTJ",
         "callDigest": "58343672d1be51f94224ed062697b2112f573769704ade2e3ab7f85fff19685f",
+        "requestKey": "eeb849c42f4a901924bfac53488e2461d7758d74b5051f7af7f69710f77dcdbd",
         "credentialKey": "af71a438de246f2ae4cbcc8a0361dbc83566dc04996fe4dadefe9adb27408f24",
         "caller": "did:key:z6MkpKCN2QkUSzs2JhXsZGPx7AfZ5Kfx73EKJ9wukqH5oFzM",
         "family": [
@@ -699,8 +703,10 @@
         "kind": "limited",
         "cardDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg",
         "cardId": "UhKB2P64ne7n9NTLwCnodp",
+        "cardIssuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
         "cardStore": "st_SYjgm9eTNd96B9jJnGdzTJ",
         "callDigest": "c4d4cf3f5d544842dd87fd983cdc053ca22d810d72e5d1d768a848d201569a5d",
+        "requestKey": "f14ef8a673154026550ba9f9645e9910750feca83367969ca8cabc14d7fdb687",
         "credentialKey": "bffb563e125af6637a1983a4e8ebed716354e38b1d52ba63928eb47f0c34c7c3",
         "caller": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
         "family": [
@@ -869,8 +875,10 @@
         "kind": "free",
         "cardDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg",
         "cardId": "UhKB2P64ne7n9NTLwCnodp",
+        "cardIssuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
         "cardStore": "st_SYjgm9eTNd96B9jJnGdzTJ",
         "callDigest": "80af74246cd0954a441db6cf03b5417f6d2e245f76694018861da4a3d7edf94e",
+        "requestKey": "37520c78637af2642ea72321b8f99b4cc8e7b4260c858353bcdfe5da97e542a0",
         "credentialKey": "1fe892ae02d3adf584f7c534651797a820a1ac035be50f6f0d8721e705f70f20",
         "caller": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
         "family": [
@@ -1179,8 +1187,10 @@
         "kind": "ask",
         "cardDigest": "uEiBwf1XX2TuLEZoO62I7d5eKAnMI7SSqsc-IsiCGUWoqIg",
         "cardId": "UhKB2P64ne7n9NTLwCnodp",
+        "cardIssuer": "did:key:z6MkfHt1VAvpdXRTU6r5gRj7sMfDEAJP3FRLRPyVdWESqAba",
         "cardStore": "st_SYjgm9eTNd96B9jJnGdzTJ",
         "callDigest": "2d7345b9e58e7869a01935d33e263261d549921b75297224b0cebd0fbaad9090",
+        "requestKey": "453b320ec8f7574ab04687d3b1ec18b4f23cea886ad1b7f1ee0218a83d420b29",
         "credentialKey": "f07fe17ea141f2716defa939cf319f11add42f1a2cb5a584a977285466ebac23",
         "caller": "did:key:z6Mkswb1BtEMiQQigVBi3npzWnoVqKF4Q7t48JDrF16SoMeo",
         "family": [
@@ -1201,6 +1211,308 @@
             "noun": "calls to deploy"
           }
         ]
+      }
+    },
+    {
+      "what": "a path that leaves its folder behind a ? is refused",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:28dc09a5-9867-470a-a543-29514922bb62",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+        "validFrom": "2026-12-28T21:40:26Z",
+        "validUntil": "2026-12-28T21:45:26Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read_file",
+            "target": "acme-dev",
+            "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:7d452cf6da70e9029bc8ecf93dd1fb55b2719dacbfa31ff3212567caf6b5eeef"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+              "subject": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+              "intent": {
+                "action": "read_file",
+                "target": "acme-dev",
+                "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:7d452cf6da70e9029bc8ecf93dd1fb55b2719dacbfa31ff3212567caf6b5eeef"
+              },
+              "validFrom": "2026-12-28T21:40:26Z",
+              "validUntil": "2026-12-28T22:40:26Z",
+              "parentProofValue": "z362FNdL94YSX796y6GKG8DUHPwykcsPPBQYj2jEn37ZjGui6gSMmMjRVwvyJWXK",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:75a6efe5-66d7-4b89-8b77-c507f073487d",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                "validFrom": "2026-12-28T21:40:26Z",
+                "validUntil": "2026-12-28T22:40:26Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "read_file",
+                      "send_email"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:JhjwqMuh9uorVQ2tnn1APX",
+                    "delegatee": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Fix the login bug and email Asha when done",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "read_file",
+                            "where": {
+                              "path": {
+                                "within": "acme-app/"
+                              }
+                            }
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20
+                          },
+                          {
+                            "id": "l2",
+                            "action": "send_email",
+                            "where": {
+                              "to": {
+                                "value": "asha@acme.com"
+                              }
+                            },
+                            "max": 1
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_7MVMhKDpa7GpktK8d87WUu"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T21:40:26Z",
+                  "verificationMethod": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9#z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z362FNdL94YSX796y6GKG8DUHPwykcsPPBQYj2jEn37ZjGui6gSMmMjRVwvyJWXKfksp7JWkt7Rzs1BZtAoChpGKR"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T21:40:26Z",
+          "verificationMethod": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ#z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3VE8keXuXQxZvB9sGWsyvjRqvLZ789gP64Y79WqrRsDiYewaaTZCLuDJr9eemyyPV5jTQsYj6pCcLfKt12LX4FjH"
+        }
+      },
+      "call": {
+        "action": "read_file",
+        "target": "acme-dev",
+        "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:7d452cf6da70e9029bc8ecf93dd1fb55b2719dacbfa31ff3212567caf6b5eeef",
+        "arguments": {
+          "path": "acme-app/x?/../../etc/passwd"
+        }
+      },
+      "storeId": "st_7MVMhKDpa7GpktK8d87WUu",
+      "check": {
+        "kind": "refused",
+        "refusal": {
+          "code": "job_outside",
+          "reason": "outside the job card",
+          "detail": "'path' is outside 'acme-app/' on the job card"
+        }
+      }
+    },
+    {
+      "what": "a path that leaves its folder behind a # is refused",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:2416f66c-a4c8-482e-b047-1a10b62797a9",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+        "validFrom": "2026-12-28T21:40:26Z",
+        "validUntil": "2026-12-28T21:45:26Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read_file",
+            "target": "acme-dev",
+            "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:1ca665d01d409c8fe132ad428f814276af808dde5f7e47f5530365d774439649"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+              "subject": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+              "intent": {
+                "action": "read_file",
+                "target": "acme-dev",
+                "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:1ca665d01d409c8fe132ad428f814276af808dde5f7e47f5530365d774439649"
+              },
+              "validFrom": "2026-12-28T21:40:26Z",
+              "validUntil": "2026-12-28T22:40:26Z",
+              "parentProofValue": "z362FNdL94YSX796y6GKG8DUHPwykcsPPBQYj2jEn37ZjGui6gSMmMjRVwvyJWXK",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:75a6efe5-66d7-4b89-8b77-c507f073487d",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                "validFrom": "2026-12-28T21:40:26Z",
+                "validUntil": "2026-12-28T22:40:26Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "read_file",
+                      "send_email"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:JhjwqMuh9uorVQ2tnn1APX",
+                    "delegatee": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Fix the login bug and email Asha when done",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "read_file",
+                            "where": {
+                              "path": {
+                                "within": "acme-app/"
+                              }
+                            }
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20
+                          },
+                          {
+                            "id": "l2",
+                            "action": "send_email",
+                            "where": {
+                              "to": {
+                                "value": "asha@acme.com"
+                              }
+                            },
+                            "max": 1
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_7MVMhKDpa7GpktK8d87WUu"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T21:40:26Z",
+                  "verificationMethod": "did:key:z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9#z6MknXmvbGB7DvXwahTsmwxyHRhqjtXDMswmk5s7MeVmcxx9",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z362FNdL94YSX796y6GKG8DUHPwykcsPPBQYj2jEn37ZjGui6gSMmMjRVwvyJWXKfksp7JWkt7Rzs1BZtAoChpGKR"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T21:40:26Z",
+          "verificationMethod": "did:key:z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ#z6MkmpXQ7nk7YZ3jrXq8XankBCA4ZMLB4aQgioPFu99ZwGKJ",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5HxwDwVPT8CgV4HvUFUqxTvwXT4jhjMfvVgLubTsMCp8LUFDTC5yAxKhwbzphqqRH41GaB4KT9Qw7yC5bF52ZirQ"
+        }
+      },
+      "call": {
+        "action": "read_file",
+        "target": "acme-dev",
+        "resource": "job:JhjwqMuh9uorVQ2tnn1APX/sha256:1ca665d01d409c8fe132ad428f814276af808dde5f7e47f5530365d774439649",
+        "arguments": {
+          "path": "acme-app/x#/../../etc/passwd"
+        }
+      },
+      "storeId": "st_7MVMhKDpa7GpktK8d87WUu",
+      "check": {
+        "kind": "refused",
+        "refusal": {
+          "code": "job_outside",
+          "reason": "outside the job card",
+          "detail": "'path' is outside 'acme-app/' on the job card"
+        }
       }
     }
   ]

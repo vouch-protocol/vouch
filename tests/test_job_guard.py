@@ -14,14 +14,8 @@ import pytest
 
 from vouch import AgentIdentity, Guard
 from vouch.guard import Refused, require
-from vouch.job import (
-    FileJobStore,
-    MemoryJobStore,
-    approve_request,
-    call_resource,
-    issue_card,
-    rule,
-)
+from vouch.job import FileJobStore, MemoryJobStore, approve_request
+from vouch.job._rules import call_resource, issue_card, rule
 from vouch.policy import Rules
 
 TARGET = "acme-dev"
@@ -556,3 +550,56 @@ def test_a_replica_works_under_the_card_and_cannot_hand_it_on():
             },
             parent_credential=chain,
         )
+
+
+def test_a_refusal_after_the_other_checks_leaves_the_owners_yes_unused():
+    """The counter is the last step: a call that something else refuses at
+    the end takes no slot and does not use up the owner's single yes."""
+    job = Job()
+    job.refused(job.lead, job.card, "deploy", env="prod")
+    _approve(job, 1)
+    guard = job.guard
+    marked = []
+    mark, ended = guard._mark, guard._ended
+
+    def marking(*args: Any, **kwargs: Any) -> Any:
+        marked.append(True)
+        return mark(*args, **kwargs)
+
+    def ending(credential: Any) -> Any:
+        if marked:
+            from vouch.guard import Decision
+
+            return Decision(False, reason="credential expired", detail="ended meanwhile")
+        return ended(credential)
+
+    guard._mark, guard._ended = marking, ending
+    refused = job.refused(job.lead, job.card, "deploy", env="prod")
+    assert refused.decision.reason == "credential expired"
+    assert job.store.read()["requests"][0]["used"] is False
+    guard._mark, guard._ended = mark, ended
+    assert job.call(job.lead, job.card, "deploy", env="prod") == "prod"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "acme-app/x?/../../etc/passwd",
+        "acme-app/x#/../../etc/passwd",
+        "acme-app/./x",
+        "acme-app/%2e%2e/etc/passwd",
+        "acme-app/../etc/passwd",
+    ],
+)
+def test_a_path_cannot_leave_its_folder_with_a_url_trick(path):
+    job = Job()
+    refused = job.refused(job.lead, job.card, "read_file", path=path)
+    assert refused.decision.code == "job_outside"
+    assert job.ran == []
+
+
+def test_a_misplaced_card_has_its_own_words():
+    assert rule("job.reasons")["reasons"] and any(
+        r == {"code": "job_card_misplaced", "reason": "job card in the wrong place"}
+        for r in rule("job.reasons")["reasons"]
+    )

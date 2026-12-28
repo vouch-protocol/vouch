@@ -268,8 +268,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--rx PATH`: Use it on Linux when the agent's interpreter or tools live outside the system folders, such as a virtual environment.
 - `--rw PATH`: Use it on Linux when the agent must change files outside its workspace. Keep it rare: the fence only protects what you leave out.
 - `--target TARGET`: Give the name your guard uses as its target. A call signed for one target is not taken at another.
-- `--store ID`: Use it with approve or the view when more than one job runs on this computer. Leave it out and every job is looked at; a request number open in two jobs asks you to name one.
-- `--yes`: Use it in a script, once you have read a card like this one before. It signs without asking.
+- `--job ID`: Use it with approve or the view when more than one job runs on this computer. Leave it out and every job is looked at; a request number open in two jobs asks you to name one.
 - `--unlocked-owner-key`: Use it only where the agent cannot be fenced (not Linux, or no Landlock), your key has no passphrase, and you accept the risk: the agent runs as you and could read that key. The card then says so.
 
 ## vouch connect

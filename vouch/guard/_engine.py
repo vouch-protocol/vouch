@@ -1211,12 +1211,14 @@ class Guard:
                 return refusal
 
         # 9. Mark it used, last. A store keeps a key until its credential
-        # ends, so its answer counts only up to then.
+        # ends, so its answer counts only up to then. The job counter comes
+        # after every other check: a slot or an owner's single-use yes is
+        # taken only for a call that nothing else refuses.
         refusal = self._mark(credential, self._now()) if spend else None
-        if refusal is None and job is not None:
-            refusal = self._job_take(job, call)
         if refusal is None:
             refusal = late()
+        if refusal is None and job is not None:
+            refusal = self._job_take(job, call)
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
 
@@ -1272,7 +1274,8 @@ class Guard:
             if checked.get("kind") == "free":
                 taken = store.free(checked)
             else:
-                taken = store.take(checked, dict(call.arguments or {}))
+                now = job_rules.now_text(self._now())
+                taken = store.take(checked, dict(call.arguments or {}), now)
         except Exception as e:  # noqa: BLE001 - a store that cannot say: refused
             taken = {"answer": "unavailable", "why": type(e).__name__}
         decided = job_rules.answer(checked, taken)

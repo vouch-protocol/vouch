@@ -27,7 +27,8 @@ sys.path.insert(0, str(ROOT))
 
 from vouch import AgentIdentity  # noqa: E402
 from vouch.delegation.grants import grant_chain  # noqa: E402
-from vouch.job import MemoryJobStore, call_resource, issue_card, rule  # noqa: E402
+from vouch.job import MemoryJobStore  # noqa: E402
+from vouch.job._rules import call_resource, issue_card, rule  # noqa: E402
 
 TARGET = "acme-dev"
 NOW = "2026-12-28T12:05:00Z"
@@ -42,6 +43,9 @@ BODY = {
 }
 
 
+LATER = "2026-12-28T12:07:00Z"
+
+
 def _taken(answer: Dict[str, Any]) -> Dict[str, Any]:
     """The store's answer as every language must give it (the request id is
     random, so it is left out)."""
@@ -53,6 +57,7 @@ def main() -> None:
     lead = AgentIdentity(persist=False)
     helper = AgentIdentity(persist=False)
     grandchild = AgentIdentity(persist=False)
+    deployer = AgentIdentity(persist=False)
     store = MemoryJobStore()
     card = issue_card(owner, lead.did, BODY, store_id=store.store_id, target=TARGET)
     card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
@@ -62,13 +67,29 @@ def main() -> None:
         to=grandchild.did, action=["crm_lookup"], parent_credential=helper_chain
     )
     grandchild_chain = grant_chain(helper_chain, to_grandchild)
-    chains = {"lead": [card], "helper": helper_chain, "grandchild": grandchild_chain}
-    agents = {"lead": lead, "helper": helper, "grandchild": grandchild}
+    to_deployer = lead.delegate(to=deployer.did, action=["deploy"], parent_credential=[card])
+    deployer_chain = grant_chain([card], to_deployer)
+    chains = {
+        "lead": [card],
+        "helper": helper_chain,
+        "grandchild": grandchild_chain,
+        "deployer": deployer_chain,
+    }
+    agents = {"lead": lead, "helper": helper, "grandchild": grandchild, "deployer": deployer}
+    seed = owner._signer._raw_priv.private_bytes_raw().hex()
 
     steps: List[Dict[str, Any]] = []
+    events: List[Dict[str, Any]] = []
     signed: List[Dict[str, Any]] = []
 
-    def call(who: str, action: str, arguments: Dict[str, Any], what: str, again: int = -1) -> None:
+    def call(
+        who: str,
+        action: str,
+        arguments: Dict[str, Any],
+        what: str,
+        again: int = -1,
+        now: str = NOW,
+    ) -> None:
         if again >= 0:
             credential = signed[again]
         else:
@@ -89,14 +110,32 @@ def main() -> None:
         if checked["kind"] == "free":
             taken = store.free(checked)
         else:
-            taken = store.take(checked, arguments)
+            taken = store.take(checked, arguments, now)
         steps.append(
             {
                 "what": what,
+                "now": now,
                 "check": checked,
                 "arguments": arguments,
                 "taken": _taken(taken),
                 "answer": rule("job.answer", check=checked, taken=taken),
+            }
+        )
+
+    def approve(n: int, seconds: int) -> None:
+        request = store.read()["requests"][n - 1]
+        approval = rule(
+            "approval.build", card=card, request=request, now=NOW, seconds=seconds, seed=seed
+        )["approval"]
+        store.approve(n, approval, card, now=NOW)
+        events.append(
+            {
+                "after": len(steps),
+                "kind": "approve",
+                "n": n,
+                "seed": seed,
+                "seconds": seconds,
+                "now": NOW,
             }
         )
 
@@ -105,25 +144,33 @@ def main() -> None:
     call("helper", "crm_lookup", {"customer_id": "c1"}, "a helper: c1 is not C1, the 20th")
     call("grandchild", "crm_lookup", {"customer_id": "C20"}, "the 21st customer: full")
     call("lead", "crm_lookup", {"customer_id": "C5"}, "C5 again takes no slot")
-    call("helper", "crm_lookup", {"customer_id": "C20"}, "C20 again: the same open request")
+    call("grandchild", "crm_lookup", {"customer_id": "C20"}, "C20 again: the same open request")
     call("lead", "crm_lookup", {"customer_id": "C21"}, "another new customer: a new request")
     call("lead", "crm_lookup", {"customer_id": "C5"}, "one signed call shown twice", again=21)
     call("lead", "send_email", {"to": "asha@acme.com"}, "the one email")
     call("lead", "send_email", {"to": "asha@acme.com"}, "a second email: full")
     call("lead", "deploy", {"env": "prod"}, "deploy waits for the owner")
-
-    requests = store.read()["requests"]
-    deploy = next(r for r in requests if r["action"] == "deploy")
-    seed = owner._signer._raw_priv.private_bytes_raw().hex()
-    approval = rule("approval.build", card=card, request=deploy, now=NOW, seconds=300, seed=seed)[
-        "approval"
-    ]
-    store.approve(deploy["n"], approval, card, now=NOW)
-    approve = {"n": deploy["n"], "seed": seed, "seconds": 300, "now": NOW, "after": len(steps)}
+    deploy = next(r for r in store.read()["requests"] if r["action"] == "deploy")
+    approve(deploy["n"], 300)
+    call(
+        "deployer",
+        "deploy",
+        {"env": "prod"},
+        "another helper asks for the same deploy: the lead's yes is not its own",
+    )
     call("lead", "deploy", {"env": "prod"}, "the owner said yes: deploy goes once")
     call("lead", "deploy", {"env": "prod"}, "a second deploy asks again")
-    stop_after = len(steps)
+    again = store.read()["requests"][-1]
+    approve(again["n"], 60)
+    call(
+        "lead",
+        "deploy",
+        {"env": "prod"},
+        "a yes that ran out is no yes when it is used: asked again",
+        now=LATER,
+    )
     store.stop()
+    events.append({"after": len(steps), "kind": "stop"})
     call("lead", "crm_lookup", {"customer_id": "C1"}, "stopped: even a counted customer")
 
     held = store.read()
@@ -135,22 +182,24 @@ def main() -> None:
     }
     out = {
         "about": [
-            "The job counter, played step by step. One card, a lead, a helper and the "
-            "helper's own helper.",
-            "Each step: the core's job check of the call, its arguments, what a memory "
-            "counter answers (taken; the random request id left out), and job.answer.",
-            "approve: after that many steps, the owner signs a yes to request n with "
-            "approval.build (the test owner's seed, at 'now'; the request id is each "
-            "counter's own) and the counter keeps it. stopAfter: after that many steps, the "
-            "job is stopped.",
+            "The job counter, played step by step. One card, a lead, a helper, the helper's "
+            "own helper and a second helper that may deploy.",
+            "Each step: the time, the core's job check of the call, its arguments, what a "
+            "memory counter answers at that time (taken; the random request id left out), "
+            "and job.answer.",
+            "events: after that many steps, 'approve' has the owner sign a yes to request n "
+            "with approval.build (the test owner's seed, at 'now', lasting 'seconds'; the "
+            "request id is each counter's own) and the counter keeps it; 'stop' stops the job.",
+            "A yes counts only for the agent that asked, and only while it lasts: the counter "
+            "checks it again each time it would use it.",
             "end: what the counter holds at the end (request ids left out), and job.family "
             "of its members.",
         ],
         "storeId": store.store_id,
+        "owner": {"seed": seed, "now": NOW},
         "card": card,
         "steps": steps,
-        "approve": approve,
-        "stopAfter": stop_after,
+        "events": events,
         "end": end,
     }
     path = ROOT / "test-vectors" / "job" / "counter.json"

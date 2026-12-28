@@ -8702,9 +8702,10 @@
     {
       "id": "spec-job-793-1",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A card is read strictly: an unknown member, a line in two groups, a count past 100,000, or a path with a `.` or `..` segment, a backslash or `%2F` is refused.",
+      "text": "A card is read strictly: an unknown member, a line in two groups, a count of calls or values past 100,000, a total past 2^53 - 1, or a `within` path with a `.` or `..` segment, or a `?`, `#`, `%`, backslash or control character anywhere, is refused.",
       "tests": [
-        "core/vouch-core/src/job_tests.rs::a_card_that_is_not_well_formed_is_refused"
+        "core/vouch-core/src/job_tests.rs::a_card_that_is_not_well_formed_is_refused",
+        "core/vouch-core/src/job_tests.rs::total_lines_add_up_exactly"
       ],
       "languages": [
         "rust"
@@ -8938,6 +8939,19 @@
         "python",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-793-9",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A file tool reads every character of a path as it is, so nothing in a path ends at `?` or `#` as it would in a URL: a call's value for a `within` rule is refused by the same test before it is compared.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::off_card_calls_are_refused_naming_the_part_that_failed",
+        "tests/test_job_guard.py::test_a_path_cannot_leave_its_folder_with_a_url_trick"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -10370,6 +10384,17 @@
       ]
     },
     {
+      "id": "spec-job-801-10",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Before an approval is signed, the call digest MUST be worked out again from the action, target and arguments the request shows, and a request whose shown values do not give its digest is refused.",
+      "tests": [
+        "core/vouch-core/src/job_store_tests.rs::the_values_shown_to_the_owner_are_the_call_that_runs"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "spec-711-before-any-signature-is-checked-refuses-a-chain",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB; Section 9.4 says which of them apply it to fleet chains), requires the relying party's trusted starting points (trusted roots; with none, the chain is refused with \"the chain's starting point is not trusted\", code `untrusted_principal`), and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation`.",
@@ -10504,6 +10529,22 @@
       ],
       "languages": [
         "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-job-801-11",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Each time a counter would use an approval, it MUST check it again at that time: signed by the card's issuer, for this card, request, call and caller, and valid now.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::take_step_uses_only_an_approval_that_checks_out_now",
+        "core/vouch-core/src/job_tests.rs::a_helper_cannot_use_the_yes_its_lead_was_given",
+        "core/vouch-core/src/job_store_tests.rs::a_file_that_only_looks_like_an_approval_is_no_yes",
+        "core/vouch-core/src/job_store_tests.rs::an_approval_runs_out_and_a_helper_cannot_use_the_leads",
+        "packages/sdk-ts/tests/job-vectors.test.ts::is no yes once it ran out, and is no yes when it is only a stored file"
+      ],
+      "languages": [
         "rust",
         "typescript"
       ]

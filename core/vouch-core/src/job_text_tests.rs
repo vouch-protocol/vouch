@@ -89,8 +89,13 @@ fn the_screen_names_every_line_and_flags_look_alikes() {
     assert!(text.contains("20 different customers"), "{text}");
     assert!(text.contains("ASK ME FIRST"), "{text}");
     assert!(text.contains("Everything else is refused."), "{text}");
-    assert!(text.contains("Your key is not locked"), "{text}");
+    // Fenced, the agent cannot reach the key: no warning about it.
+    assert!(!text.contains("Your key is not locked"), "{text}");
     assert!(text.contains("only starts like a familiar one"), "{text}");
+    let unfenced = show(&json!({"fn": "job.show", "body": body, "agentDid": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "fence": "off", "keyLocked": false}))
+    .unwrap();
+    assert!(unfenced["text"].as_str().unwrap().contains("Your key is not locked"));
     assert!(look_alike("аsha@acme.com").is_some());
     assert!(look_alike("asha@acme.com").is_none());
 }

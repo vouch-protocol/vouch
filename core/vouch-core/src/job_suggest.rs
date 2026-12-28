@@ -32,8 +32,9 @@ use alloc::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
-use crate::attenuation::{resource_is_unsafe, resource_within};
+use crate::attenuation::resource_within;
 use crate::error::{CoreError, Result};
+use crate::job::path_unsafe;
 use crate::job::{read_body, Kind, Line, Rule, MAX_COUNT, MAX_LINES, MAX_SECONDS, MAX_TITLE};
 use crate::rule_request::object;
 
@@ -473,9 +474,7 @@ fn read_contacts(value: Option<&Value>) -> Result<Vec<Contact>> {
 fn read_workspace(value: Option<&Value>) -> Result<Option<String>> {
     match value {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(w))
-            if !w.is_empty() && w.chars().count() <= 1024 && !resource_is_unsafe(w) =>
-        {
+        Some(Value::String(w)) if !w.is_empty() && w.chars().count() <= 1024 && !path_unsafe(w) => {
             let w = w.trim_start_matches("./");
             Ok(Some(if w.ends_with('/') {
                 w.to_string()

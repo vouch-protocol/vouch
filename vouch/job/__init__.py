@@ -8,22 +8,24 @@ it against the card and counts it in one place, so the whole family shares
 one set of limits.
 
 The rules are the Rust core's (``job_rules``), so every language decides the
-same way. This package holds the Python side: the counters
-(:class:`FileJobStore`, :class:`MemoryJobStore`) and thin calls into the core.
+same way. This package holds the Python side: :func:`job_card` for owners who
+run a service, :func:`approve_request` for the owner's yes, and the counters
+(:class:`FileJobStore`, :class:`MemoryJobStore`). From a terminal, ``vouch job``
+does all of it.
 
 Example::
 
     from vouch import AgentIdentity, Guard
-    from vouch.job import MemoryJobStore, issue_card
+    from vouch.job import MemoryJobStore
     from vouch.policy import Rules
 
     owner = AgentIdentity(persist=False)
     agent = AgentIdentity(persist=False)
     store = MemoryJobStore()
-    card = issue_card(owner, agent.did, {
-        "title": "Look up customers", "endsIn": 3600,
-        "lines": [{"action": "crm_lookup", "different": "customer_id", "max": 20}],
-    }, store_id=store.store_id, target="acme-dev")
+    card = owner.job_card(
+        "Look up 20 customers", to=agent.did, tools=["crm_lookup"], target="acme-dev",
+        approve=lambda screen, body: True, store=store,
+    )
     guard = Guard(Rules(target="acme-dev", roots=[owner.did]).allow("crm_lookup", "job:**"),
                   job_store=store)
 """
@@ -32,58 +34,12 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
-from vouch.job._rules import (
-    RESERVED_ARGUMENT,
-    RESOURCE_PREFIX,
-    answer,
-    call_resource,
-    card_id_of,
-    check,
-    issue,
-    job_of,
-    jobs_folder,
-    new_ids,
-    now_text,
-    rule,
-)
-from vouch.job.store import FileJobStore, JobStore, MemoryJobStore, store_for
-
-
-def issue_card(
-    owner: Any,
-    agent_did: str,
-    body: Mapping[str, Any],
-    *,
-    store_id: str,
-    target: str,
-    card_id: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Sign a job card for ``agent_did`` with ``owner`` (an ``AgentIdentity``
-    or a ``Signer``). ``body`` is ``{title, endsIn, lines}``; the core numbers
-    the lines and sorts the actions, so the same body gives the same card.
-
-    The owner signs the card as a root grant: never sign one under a grant
-    you hold. The signer refuses a card below the first grant of a chain.
-
-    Raises:
-      ValueError: the body is not a card the core reads, or the owner and the
-        agent are one identity.
-    """
-    signer = getattr(owner, "_signer", owner)
-    owner_did = signer.get_did()
-    issued = issue(
-        body,
-        card_id=card_id or new_ids()["cardId"],
-        store_id=store_id,
-        now=now_text(),
-        owner_did=owner_did,
-        agent_did=agent_did,
-        target=target,
-    )
-    from vouch._operator_grant import NO_GRANT
-
-    made = NO_GRANT.grant(signer, issued["intent"], valid_seconds=issued["validSeconds"])
-    return made if isinstance(made, dict) else made[-1]
+from vouch.job._rules import RESERVED_ARGUMENT as _RESERVED_ARGUMENT
+from vouch.job._rules import issue_card as _issue_card
+from vouch.job._rules import new_ids as _new_ids
+from vouch.job._rules import now_text as _now_text
+from vouch.job._rules import rule as _rule
+from vouch.job.store import FileJobStore, JobStore, MemoryJobStore
 
 
 def _tool_entry(tool: Any) -> Dict[str, Any]:
@@ -106,7 +62,7 @@ def _tool_entry(tool: Any) -> Dict[str, Any]:
         arguments = [
             n
             for n, p in parameters.items()
-            if n != RESERVED_ARGUMENT
+            if n != _RESERVED_ARGUMENT
             and p.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
         ]
         return {"name": name, "arguments": arguments}
@@ -138,7 +94,7 @@ def job_card(
     ends_in: Optional[int] = None,
     workspace: Optional[str] = None,
     store: Optional[JobStore] = None,
-    key_locked: bool = True,
+    key_locked: bool = False,
 ) -> Dict[str, Any]:
     """Make and sign a job card for the agent ``to``, for a service owner.
 
@@ -158,7 +114,10 @@ def job_card(
       target: the guard's target.
       ends_in: seconds the card lasts (60 to 86400), instead of the prompt's.
       workspace: the folder file tools stay inside.
-      store: the counter. Default: a new one on this computer.
+      store: the counter. Default: a new one on this computer, which keeps
+        the signed card beside its counts, so ``vouch job`` can show it.
+      key_locked: True only when the owner's key is locked with a passphrase.
+        Otherwise the card's screen says the key is not locked.
 
     Raises:
       ValueError: the request, the proposal or the card is not one the core
@@ -171,20 +130,23 @@ def job_card(
     if workspace:
         request["workspace"] = workspace
     if suggest is None:
-        body = rule("job.suggest", **request)["body"]
+        body = _rule("job.suggest", **request)["body"]
     else:
         proposal = suggest(prompt=prompt, tools=entries, contacts=request.get("contacts"))
-        body = rule("job.review", proposal=dict(proposal), **request)["body"]
+        body = _rule("job.review", proposal=dict(proposal), **request)["body"]
     if ends_in is not None:
         body["endsIn"] = ends_in
     labels = {e["name"]: e["label"] for e in entries if e.get("label")}
-    screen = rule(
+    screen = _rule(
         "job.show", body=body, agentDid=to, labels=labels, fence="off", keyLocked=key_locked
     )["text"]
     if not (approve or _ask_at_terminal)(screen, body):
         raise ValueError("the owner said no, so no job card was signed")
-    counter = store if store is not None else FileJobStore(new_ids()["storeId"], create=True)
-    return issue_card(owner, to, body, store_id=counter.store_id, target=target)
+    counter = store if store is not None else FileJobStore(_new_ids()["storeId"], create=True)
+    card = _issue_card(owner, to, body, store_id=counter.store_id, target=target)
+    if isinstance(counter, FileJobStore):
+        counter.keep_card(card)
+    return card
 
 
 def approve_request(
@@ -212,11 +174,11 @@ def approve_request(
     if key is None:
         raise ValueError("this identity holds no Ed25519 key it can sign an approval with")
     seed = key.private_bytes_raw()
-    approval = rule(
+    approval = _rule(
         "approval.build",
         card=dict(card),
         request=request,
-        now=now_text(),
+        now=_now_text(),
         seconds=seconds,
         seed=seed.hex(),
     )["approval"]
@@ -225,22 +187,9 @@ def approve_request(
 
 
 __all__ = [
-    "approve_request",
     "FileJobStore",
     "JobStore",
     "MemoryJobStore",
-    "RESOURCE_PREFIX",
-    "answer",
-    "call_resource",
-    "card_id_of",
-    "check",
-    "issue",
-    "issue_card",
+    "approve_request",
     "job_card",
-    "job_of",
-    "jobs_folder",
-    "new_ids",
-    "now_text",
-    "rule",
-    "store_for",
 ]

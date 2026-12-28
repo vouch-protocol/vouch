@@ -341,7 +341,10 @@ EXAMPLES: Dict[str, List[Example]] = {
         ),
         Example("vouch job", "Show the jobs on this computer, their counts and waiting requests."),
         Example("vouch job approve 7", "Say yes to request 7, once, for that exact call."),
-        Example("vouch job stop st_...", "Stop a job: every call under its card is refused."),
+        Example(
+            "vouch revoke ~/.vouch/jobs/st_.../card.json",
+            "Stop a job: every call under its card is refused.",
+        ),
     ],
     "run": [
         Example(

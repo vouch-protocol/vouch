@@ -42,7 +42,7 @@ use alloc::collections::BTreeSet;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::attenuation::{resource_is_unsafe, resource_within};
+use crate::attenuation::resource_within;
 use crate::error::{CoreError, Result};
 use crate::jcs;
 use crate::rule_request::{object, rule_name, unknown_rule, with_secrets};
@@ -51,8 +51,12 @@ use crate::rule_request::{object, rule_name, unknown_rule, with_secrets};
 pub const FORMAT: u64 = 1;
 /// The most lines one card may hold.
 pub const MAX_LINES: usize = 200;
-/// The largest `max` a line may set, for calls, different values or a total.
+/// The largest `max` a line may set for calls or different values.
 pub const MAX_COUNT: u64 = 100_000;
+/// The largest `max` of a total: amounts such as cents add up far past
+/// [`MAX_COUNT`], so a total may go up to the largest whole number every
+/// language reads exactly.
+pub const MAX_TOTAL: u64 = crate::attenuation::MAX_SAFE_INTEGER as u64;
 /// The longest title, in characters.
 pub const MAX_TITLE: usize = 200;
 /// The shortest and longest a card may last, in seconds.
@@ -107,7 +111,7 @@ pub fn reason_for(code: &str) -> &'static str {
         CODE_ASK => "needs the owner's approval",
         CODE_ARGUMENTS => "arguments do not match the credential",
         CODE_NO_CARD => "no job card",
-        CODE_MISPLACED => "credential did not verify",
+        CODE_MISPLACED => "job card in the wrong place",
         CODE_WRONG_STORE => "job counted elsewhere",
         CODE_UNAVAILABLE => "job counter unavailable",
         CODE_STOPPED => "job stopped",
@@ -229,6 +233,20 @@ pub fn store_id_ok(text: &str) -> bool {
     text.strip_prefix("st_").is_some_and(id16_ok)
 }
 
+/// True for a path a `within` rule cannot hold, or a call cannot use under
+/// one. A file tool reads every character of a path as it is, so unlike a URL
+/// nothing ends at `?` or `#`: those, `%`, a backslash and control characters
+/// are refused anywhere, and so is a `.` or `..` segment anywhere in the text.
+pub fn path_unsafe(path: &str) -> bool {
+    path.is_empty()
+        || path
+            .chars()
+            .any(|c| matches!(c, '?' | '#' | '%' | '\\') || c.is_control())
+        || path
+            .split('/')
+            .any(|segment| segment == "." || segment == "..")
+}
+
 fn read_rule(name: &str, value: &Value) -> Result<Rule> {
     let wrong = || {
         bad(format!(
@@ -245,10 +263,10 @@ fn read_rule(name: &str, value: &Value) -> Result<Rule> {
     match kind.as_str() {
         "within" => {
             let path = inner.as_str().ok_or_else(wrong)?;
-            if path.is_empty() || path.chars().count() > MAX_PATH || resource_is_unsafe(path) {
+            if path.chars().count() > MAX_PATH || path_unsafe(path) {
                 return Err(bad(format!(
-                    "the path for argument \"{name}\" must be a plain path with no \"..\", \
-                     \"%2F\" or backslash"
+                    "the path for argument \"{name}\" must be a plain path with no \".\" or \
+                     \"..\" part, and no ?, #, %, backslash or control character"
                 )));
             }
             Ok(Rule::Within(path.into()))
@@ -303,13 +321,11 @@ fn read_kind(members: &Map<String, Value>) -> Result<Kind> {
     let max = members.get("max");
     let different = members.get("different");
     let total = members.get("total");
-    let count = |v: &Value| {
-        whole(v, 1, MAX_COUNT).ok_or_else(|| {
-            bad(format!(
-                "\"max\" must be a whole number from 1 to {MAX_COUNT}"
-            ))
-        })
+    let count_to = |v: &Value, high: u64| {
+        whole(v, 1, high)
+            .ok_or_else(|| bad(format!("\"max\" must be a whole number from 1 to {high}")))
     };
+    let count = |v: &Value| count_to(v, MAX_COUNT);
     if let Some(ask) = members.get("ask") {
         if ask != &Value::Bool(true) {
             return Err(bad("\"ask\" must be true, or left out"));
@@ -333,7 +349,7 @@ fn read_kind(members: &Map<String, Value>) -> Result<Kind> {
             parts.get("argument").unwrap_or(&Value::Null),
             "total.argument",
         )?;
-        let max = count(parts.get("max").unwrap_or(&Value::Null))?;
+        let max = count_to(parts.get("max").unwrap_or(&Value::Null), MAX_TOTAL)?;
         return Ok(Kind::Total { argument, max });
     }
     match (max, different) {
@@ -697,6 +713,13 @@ pub fn call_digest(action: &str, target: &str, resource: &str) -> String {
     ))
 }
 
+/// What a counter files an owner's request under: SHA-256 (hex) of the JCS of
+/// `[call digest, caller]`. Two agents asking for the same call ask apart, so
+/// one agent never uses the yes another was given.
+pub fn request_key(call_digest: &str, caller: &str) -> String {
+    sha256_hex(&jcs::canonicalize(&json!([call_digest, caller])))
+}
+
 /// The counter's key for one line: `job:<card digest>:<line id>`.
 pub fn count_key(card_digest: &str, line_id: &str) -> String {
     format!("job:{card_digest}:{line_id}")
@@ -786,7 +809,9 @@ fn line_miss(line: &Line, action: &str, arguments: &Map<String, Value>) -> Optio
         let same = |v: &Value| jcs::canonicalize(v) == jcs::canonicalize(value);
         match rule {
             Rule::Within(path) => {
-                let inside = value.as_str().is_some_and(|v| resource_within(v, path));
+                let inside = value
+                    .as_str()
+                    .is_some_and(|v| !path_unsafe(v) && resource_within(v, path));
                 if !inside {
                     return Some(format!("'{name}' is outside '{path}' on the job card"));
                 }
@@ -975,7 +1000,9 @@ pub fn check(
     }
     let digest = card_digest(root)?;
     let caller = issuer_of(credential).unwrap_or_default();
-    let family: Vec<Value> = grants
+    // Who called under the card, each with the agent that made it: the
+    // delegatee of every grant, then the caller when no grant names it.
+    let mut family: Vec<Value> = grants
         .iter()
         .filter_map(|g| {
             let who = g
@@ -986,13 +1013,23 @@ pub fn check(
             Some(json!({"did": who, "parent": issuer_of(g)}))
         })
         .collect();
+    if !caller.is_empty() && !family.iter().any(|m| m["did"] == caller.as_str()) {
+        let parent = family
+            .last()
+            .map(|m| m["did"].clone())
+            .unwrap_or(Value::Null);
+        family.push(json!({"did": caller, "parent": parent}));
+    }
+    let owner = issuer_of(root).unwrap_or_default();
     let base = |kind: &str| {
         json!({
             "kind": kind,
             "cardDigest": digest,
             "cardId": card_id,
+            "cardIssuer": owner,
             "cardStore": card.store,
             "callDigest": call_digest(action, target, resource),
+            "requestKey": request_key(&call_digest(action, target, resource), &caller),
             "credentialKey": credential_key(credential),
             "caller": caller,
             "family": family,
@@ -1071,46 +1108,74 @@ fn stored_u64(stored: &Value, key: &str, name: &str) -> Result<u64> {
     }
 }
 
-/// One take, decided. The pure part of every store: `takes` from [`check`],
-/// `stored` what the store holds for each key hex (`{n, total, valueSeen}`),
-/// `credentialSeen`, `approval` (`{requestId}` of an unused approval of this
-/// call, or null) and `stopped`.
+/// One take, decided. The pure part of every store, so every store decides
+/// the same way. The request (`job.takeStep`):
+///
+/// - `check`: what [`check`] said about the call ("limited" or "ask");
+/// - `arguments`: the call's arguments;
+/// - `stored`: what the store holds for each key hex (`{n, total, valueSeen}`);
+/// - `credentialSeen`, `stopped`: flags;
+/// - `request`: the open request the store keeps under the check's
+///   `requestKey`, or null;
+/// - `approval`: the approval the store keeps for that request, or null;
+/// - `now`: the time, to check the approval at.
 ///
 /// Answers `{answer: "allowed" | "full" | "need_approval" | "already_used" |
-/// "stopped", writes: [{keyHex, n, total, value?}], useApproval?, fileRequest,
-/// full?: {lineId, used, limit, noun, kind, amount?}}`. The store writes
-/// `writes` (and marks the credential and the approval used) only when the
-/// answer is "allowed", and files a request when `fileRequest` is true.
+/// "stopped", writes: [{keyHex, n, total, value?}], useApproval?, full?:
+/// {lineId, used, limit, noun, kind, amount?}, request?: n, newRequest?}`.
+///
+/// The store writes `writes`, marks the credential used and marks
+/// `useApproval` used (once, whoever comes first) only when the answer is
+/// "allowed". `request` is the number of the open request this call waits on.
+/// `newRequest` is a request to file: the store gives it a number and a random
+/// `requestId`, and keeps it under the check's `requestKey` in place of any
+/// request there.
+///
+/// An approval counts only when it checks out now ([`crate::job_approval`]):
+/// signed by the card's owner, for this card, this request, this exact call
+/// and this caller, and not run out. Anything else in the store's approval
+/// slot is not a yes, and the call is asked about again as a new request.
 pub fn take_step(request: &Value) -> Result<Value> {
     let members = object(
         request,
         &[
             "fn",
-            "takes",
+            "check",
+            "arguments",
             "stored",
             "credentialSeen",
-            "approval",
             "stopped",
+            "request",
+            "approval",
+            "now",
         ],
     )?;
-    let takes = members
+    let check = members
+        .get("check")
+        .filter(|c| c.is_object())
+        .ok_or_else(|| bad("\"check\" must be what job.check said"))?;
+    let takes = check
         .get("takes")
         .and_then(Value::as_array)
         .filter(|t| !t.is_empty())
-        .ok_or_else(|| bad("\"takes\" must be a list of one take or more"))?;
+        .ok_or_else(|| bad("\"check.takes\" must be a list of one take or more"))?;
     let empty = Value::Object(Map::new());
     let stored = members.get("stored").unwrap_or(&empty);
     let flag = |name: &str| members.get(name).and_then(Value::as_bool).unwrap_or(false);
-    let approval = members
-        .get("approval")
-        .filter(|a| !a.is_null())
-        .and_then(|a| a.get("requestId"))
-        .and_then(Value::as_str);
+    let now = members
+        .get("now")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("\"now\" must be a protocol time"))?;
+    crate::time::parse_protocol_time_ns(now)?;
+    let arguments = members
+        .get("arguments")
+        .filter(|a| a.is_object())
+        .ok_or_else(|| bad("\"arguments\" must be the call's arguments, as an object"))?;
     if flag("stopped") {
-        return Ok(json!({"answer": "stopped", "writes": [], "fileRequest": false}));
+        return Ok(json!({"answer": "stopped", "writes": []}));
     }
     if flag("credentialSeen") {
-        return Ok(json!({"answer": "already_used", "writes": [], "fileRequest": false}));
+        return Ok(json!({"answer": "already_used", "writes": []}));
     }
     let mut writes = Vec::new();
     let mut full: Option<Value> = None;
@@ -1185,25 +1250,66 @@ pub fn take_step(request: &Value) -> Result<Value> {
             _ => return Err(bad("a take's \"kind\" is calls, different, total or ask")),
         }
     }
-    let blocked = needs_yes || full.is_some();
-    if blocked {
-        if let Some(request_id) = approval {
-            return Ok(json!({
-                "answer": "allowed", "writes": writes, "useApproval": request_id,
-                "fileRequest": false,
-            }));
-        }
-        let mut out = json!({
-            "answer": if needs_yes { "need_approval" } else { "full" },
-            "writes": [],
-            "fileRequest": true,
-        });
-        if let Some(f) = full {
-            out["full"] = f;
-        }
-        return Ok(out);
+    if !needs_yes && full.is_none() {
+        return Ok(json!({"answer": "allowed", "writes": writes}));
     }
-    Ok(json!({"answer": "allowed", "writes": writes, "fileRequest": false}))
+    // Blocked: an approval of this very call by this caller lets it go once.
+    let field = |name: &str| check.get(name).and_then(Value::as_str).unwrap_or_default();
+    let open = members
+        .get("request")
+        .filter(|r| r.is_object())
+        .filter(|r| {
+            r.get("callDigest").and_then(Value::as_str) == Some(field("callDigest"))
+                && r.get("caller").and_then(Value::as_str) == Some(field("caller"))
+                && r.get("cardDigest").and_then(Value::as_str) == Some(field("cardDigest"))
+                && r.get("requestId")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| !id.is_empty())
+                && r.get("n").and_then(Value::as_u64).is_some()
+        });
+    let approval = members.get("approval").filter(|a| !a.is_null());
+    let mut out = json!({
+        "answer": if needs_yes { "need_approval" } else { "full" },
+        "writes": [],
+    });
+    if let Some(f) = full.clone() {
+        out["full"] = f;
+    }
+    if let Some(open) = open {
+        let request_id = open["requestId"].as_str().unwrap_or_default();
+        let Some(approval) = approval else {
+            out["request"] = open["n"].clone();
+            return Ok(out);
+        };
+        let wanted = crate::job_approval::Wanted {
+            owner: field("cardIssuer"),
+            card_digest: field("cardDigest"),
+            request_id,
+            call_digest: field("callDigest"),
+            caller: field("caller"),
+        };
+        if crate::job_approval::verify_parts(approval, &wanted, now).is_ok() {
+            return Ok(json!({"answer": "allowed", "writes": writes, "useApproval": request_id}));
+        }
+        // Not a yes, or no longer one: ask again, as a new request.
+    }
+    let line = full
+        .as_ref()
+        .and_then(|f| f.get("lineId").cloned())
+        .unwrap_or_else(|| takes[0].get("lineId").cloned().unwrap_or(Value::Null));
+    out["newRequest"] = json!({
+        "kind": if needs_yes { "ask" } else { "full" },
+        "lineId": line,
+        "callDigest": field("callDigest"),
+        "cardDigest": field("cardDigest"),
+        "cardId": field("cardId"),
+        "action": field("action"),
+        "target": field("target"),
+        "arguments": arguments,
+        "caller": field("caller"),
+        "title": field("title"),
+    });
+    Ok(out)
 }
 
 /// The guard's decision from the check and what the counter said:
@@ -1241,6 +1347,10 @@ pub fn answer(check: &Value, taken: &Value) -> Result<Value> {
             json!({"allowed": true})
         }
         "stopped" => refuse(CODE_STOPPED, "Stopped: the owner stopped this job.".into()),
+        "wrong_store" => refuse(
+            CODE_WRONG_STORE,
+            "This guard counts in another store than the one the job card names.".into(),
+        ),
         "already_used" => refuse(
             CODE_ALREADY_USED,
             "This signed call was counted once already. Sign the call again to make a new one."

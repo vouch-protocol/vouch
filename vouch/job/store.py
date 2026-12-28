@@ -20,9 +20,12 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Any, Dict, List, Mapping, Optional, Set
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from vouch.job._rules import jobs_folder, new_ids, now_text, rule
+
+#: The file in a job's store folder that holds its signed card.
+CARD_FILE = "card.json"
 
 
 class JobStore:
@@ -31,9 +34,16 @@ class JobStore:
 
     store_id: str
 
-    def take(self, checked: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, Any]:
+    def take(
+        self,
+        checked: Mapping[str, Any],
+        arguments: Mapping[str, Any],
+        now: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Take the counts one limited or ask-first call needs, in one locked
-        step: ``{answer, full?, request?}``."""
+        step, at ``now`` (a protocol time; default: the clock):
+        ``{answer, full?, request?}``. An owner's approval counts only when
+        it checks out at that time."""
         raise NotImplementedError
 
     def free(self, checked: Mapping[str, Any]) -> Dict[str, Any]:
@@ -77,7 +87,12 @@ class FileJobStore(JobStore):
             os.makedirs(os.path.dirname(self.folder), mode=0o700, exist_ok=True)
             rule("job.storeOpen", folder=self.folder, storeId=store_id, create=True)
 
-    def take(self, checked: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, Any]:
+    def take(
+        self,
+        checked: Mapping[str, Any],
+        arguments: Mapping[str, Any],
+        now: Optional[str] = None,
+    ) -> Dict[str, Any]:
         from vouch.guard._resource import json_ready
 
         try:
@@ -86,6 +101,7 @@ class FileJobStore(JobStore):
                 folder=self.folder,
                 check=dict(checked),
                 arguments=json_ready(dict(arguments)),
+                now=now or now_text(),
             )
         except ValueError as e:
             return {"answer": "unavailable", "why": str(e)}
@@ -98,6 +114,16 @@ class FileJobStore(JobStore):
 
     def stop(self) -> None:
         rule("job.storeStop", folder=self.folder, storeId=self.store_id)
+
+    def keep_card(self, card: Mapping[str, Any]) -> str:
+        """Keep the signed card beside its counts, for ``vouch job`` to show
+        and for ``vouch job approve``. Returns its path."""
+        import json
+
+        path = os.path.join(self.folder, CARD_FILE)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(card, f, indent=2)
+        return path
 
     def read(self) -> Dict[str, Any]:
         return rule("job.storeRead", folder=self.folder, storeId=self.store_id)
@@ -123,6 +149,10 @@ class FileJobStore(JobStore):
 class MemoryJobStore(JobStore):
     """The counter in this process: one lock around the core's decision.
 
+    Every decision is the core's (``job.takeStep``): this class only keeps
+    what the core says to keep, so it counts, files requests and checks
+    approvals exactly as the file store and every other language do.
+
     Args:
       store_id: the id a card's ``countedAt.store`` names. Default: a new one.
     """
@@ -139,48 +169,52 @@ class MemoryJobStore(JobStore):
         self._members: Dict[str, Dict[str, Any]] = {}
         self._stopped = False
 
-    def _open_request(self, call: str) -> Optional[Dict[str, Any]]:
-        n = self._calls.get(call)
+    def _open(self, key: str) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        """The open request kept under a request key, and its approval."""
+        n = self._calls.get(key)
         if n is None:
-            return None
+            return None, None
         request = self._requests[n - 1]
-        return None if request["requestId"] in self._used else request
+        if request["requestId"] in self._used:
+            return None, None
+        return request, self._approvals.get(request["requestId"])
 
     def _record_members(self, checked: Mapping[str, Any]) -> None:
-        family = list(checked.get("family") or [])
-        caller = checked.get("caller")
-        if caller and not any(m.get("did") == caller for m in family):
-            parent = family[-1].get("did") if family else None
-            family.append({"did": caller, "parent": parent})
-        for member in family:
+        for member in checked.get("family") or []:
             did = member.get("did")
             if isinstance(did, str):
                 self._members.setdefault(did, dict(member))
 
-    def take(self, checked: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, Any]:
+    def take(
+        self,
+        checked: Mapping[str, Any],
+        arguments: Mapping[str, Any],
+        now: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        from vouch.guard._resource import json_ready
+
         if checked.get("cardStore") != self.store_id:
             return {"answer": "wrong_store"}
-        takes = list(checked.get("takes") or [])
-        call = str(checked.get("callDigest"))
+        key = str(checked.get("requestKey"))
         with self._lock:
             stored: Dict[str, Any] = {}
-            for take in takes:
+            for take in checked.get("takes") or []:
                 line = self._lines.get(take["keyHex"], {"n": 0, "total": 0, "values": set()})
                 entry: Dict[str, Any] = {"n": line["n"], "total": line["total"]}
                 if take.get("valueDigest") is not None:
                     entry["valueSeen"] = take["valueDigest"] in line["values"]
                 stored[take["keyHex"]] = entry
-            open_request = self._open_request(call)
-            approval = None
-            if open_request is not None and open_request["requestId"] in self._approvals:
-                approval = {"requestId": open_request["requestId"]}
+            request, approval = self._open(key)
             step = rule(
                 "job.takeStep",
-                takes=takes,
+                check=dict(checked),
+                arguments=json_ready(dict(arguments)),
                 stored=stored,
                 credentialSeen=checked.get("credentialKey") in self._creds,
+                request=request,
                 approval=approval,
                 stopped=self._stopped,
+                now=now or now_text(),
             )
             out: Dict[str, Any] = {"answer": step["answer"]}
             if "full" in step:
@@ -189,7 +223,7 @@ class MemoryJobStore(JobStore):
                 used = step.get("useApproval")
                 if used is not None:
                     self._used.add(used)
-                    self._calls.pop(call, None)
+                    self._calls.pop(key, None)
                     out["usedApproval"] = used
                 for write in step["writes"]:
                     line = self._lines.setdefault(
@@ -199,40 +233,17 @@ class MemoryJobStore(JobStore):
                     if write.get("value") is not None:
                         line["values"].add(write["value"])
                 self._creds.add(str(checked.get("credentialKey")))
-            elif step.get("fileRequest"):
-                out["request"] = self._file_request(checked, arguments, step)
+            elif "newRequest" in step:
+                n = len(self._requests) + 1
+                self._requests.append(
+                    {**step["newRequest"], "n": n, "requestId": new_ids()["cardId"]}
+                )
+                self._calls[key] = n
+                out["request"] = n
+            elif "request" in step:
+                out["request"] = step["request"]
             self._record_members(checked)
             return out
-
-    def _file_request(
-        self, checked: Mapping[str, Any], arguments: Mapping[str, Any], step: Mapping[str, Any]
-    ) -> int:
-        call = str(checked.get("callDigest"))
-        found = self._open_request(call)
-        if found is not None:
-            return int(found["n"])
-        n = len(self._requests) + 1
-        line = (step.get("full") or {}).get("lineId") or (checked.get("takes") or [{}])[0].get(
-            "lineId"
-        )
-        self._requests.append(
-            {
-                "n": n,
-                "requestId": new_ids()["cardId"],
-                "kind": "ask" if step["answer"] == "need_approval" else "full",
-                "lineId": line,
-                "callDigest": call,
-                "cardDigest": checked.get("cardDigest"),
-                "cardId": checked.get("cardId"),
-                "action": checked.get("action"),
-                "target": checked.get("target"),
-                "arguments": dict(arguments),
-                "caller": checked.get("caller"),
-                "title": checked.get("title"),
-            }
-        )
-        self._calls[call] = n
-        return n
 
     def free(self, checked: Mapping[str, Any]) -> Dict[str, Any]:
         if checked.get("cardStore") != self.store_id:
@@ -273,6 +284,7 @@ class MemoryJobStore(JobStore):
         card: Mapping[str, Any],
         now: Optional[str] = None,
     ) -> None:
+        when = now or now_text()
         with self._lock:
             if not 1 <= n <= len(self._requests):
                 raise ValueError(f"there is no request {n}")
@@ -284,19 +296,22 @@ class MemoryJobStore(JobStore):
                 approval=dict(approval),
                 card=dict(card),
                 request=request,
-                now=now or now_text(),
+                now=when,
             )
             rid = request["requestId"]
             if rid in self._used:
                 raise ValueError(f"request {n} was approved and used already")
-            if rid in self._approvals:
-                raise ValueError(f"request {n} is approved already")
+            kept = self._approvals.get(rid)
+            if kept is not None:
+                try:
+                    rule(
+                        "approval.verify", approval=kept, card=dict(card), request=request, now=when
+                    )
+                except ValueError:
+                    pass  # it ran out: the new yes takes its place
+                else:
+                    raise ValueError(f"request {n} is approved already")
             self._approvals[rid] = dict(approval)
 
 
-def store_for(store_id: str) -> FileJobStore:
-    """The file store this computer keeps for ``store_id``."""
-    return FileJobStore(store_id)
-
-
-__all__ = ["FileJobStore", "JobStore", "MemoryJobStore", "store_for"]
+__all__ = ["CARD_FILE", "FileJobStore", "JobStore", "MemoryJobStore"]

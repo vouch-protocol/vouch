@@ -135,27 +135,35 @@ describe('the card on the wire (shared vector)', () => {
   });
 });
 
-/** Play counter.json on a store: every step's answer, the yes, the stop and the end. */
+/** Play counter.json on a store: every step's answer at its time, the yes, the stop and the end. */
 function playCounter(store: MemoryJobStore): void {
-  COUNTER.steps.forEach((step: { what: string; check: JobCheck; arguments: Record<string, unknown>; taken: unknown; answer: unknown }, i: number) => {
-    if (i === COUNTER.approve.after) {
-      const a = COUNTER.approve;
-      const request = store.read().requests[a.n - 1];
-      const { approval } = jobRule<{ approval: Record<string, unknown> }>('approval.build', {
-        card: COUNTER.card,
-        request: stripState(request),
-        now: a.now,
-        seconds: a.seconds,
-        seed: a.seed,
-      });
-      store.approve(a.n, approval, COUNTER.card, a.now);
-    }
-    if (i === COUNTER.stopAfter) store.stop();
-    const taken = step.check.kind === 'free' ? store.free(step.check) : store.take(step.check, step.arguments);
-    const { usedApproval: _used, ...said } = taken;
-    expect(said, step.what).toEqual(step.taken);
-    expect(jobAnswer(step.check, taken), step.what).toEqual(step.answer);
-  });
+  COUNTER.steps.forEach(
+    (
+      step: { what: string; now: string; check: JobCheck; arguments: Record<string, unknown>; taken: unknown; answer: unknown },
+      i: number,
+    ) => {
+      for (const event of COUNTER.events as { after: number; kind: string; n: number; seed: string; seconds: number; now: string }[]) {
+        if (event.after !== i) continue;
+        if (event.kind === 'stop') {
+          store.stop();
+          continue;
+        }
+        const request = store.read().requests[event.n - 1];
+        const { approval } = jobRule<{ approval: Record<string, unknown> }>('approval.build', {
+          card: COUNTER.card,
+          request: stripState(request),
+          now: event.now,
+          seconds: event.seconds,
+          seed: event.seed,
+        });
+        store.approve(event.n, approval, COUNTER.card, event.now);
+      }
+      const taken = step.check.kind === 'free' ? store.free(step.check) : store.take(step.check, step.arguments, step.now);
+      const { usedApproval: _used, ...said } = taken;
+      expect(said, step.what).toEqual(step.taken);
+      expect(jobAnswer(step.check, taken), step.what).toEqual(step.answer);
+    },
+  );
   const held = store.read();
   expect(held.lines).toEqual(COUNTER.end.lines);
   expect(held.requests.map(({ requestId: _id, ...rest }) => rest)).toEqual(COUNTER.end.requests);
@@ -179,32 +187,98 @@ describe('the family counter (shared vector)', () => {
     const store = new MemoryJobStore();
     const step = COUNTER.steps[0];
     expect(store.take(step.check, step.arguments)).toEqual({ answer: 'wrong_store' });
-    expect(jobAnswer(step.check, { answer: 'wrong_store' }).allowed).toBe(false);
+    expect(jobAnswer(step.check, { answer: 'wrong_store' }).code).toBe('job_wrong_store');
   });
 
   it("refuses a yes that is not the card owner's, or not for this request", () => {
     const store = new MemoryJobStore(COUNTER.storeId);
     const ask = COUNTER.steps.find((s: { check: JobCheck }) => s.check.kind === 'ask');
-    store.take(ask.check, ask.arguments);
+    store.take(ask.check, ask.arguments, COUNTER.owner.now);
     const request = stripState(store.read().requests[0]);
     const build = (seed: string, asked = request) =>
       jobRule<{ approval: Record<string, unknown> }>('approval.build', {
         card: COUNTER.card,
         request: asked,
-        now: COUNTER.approve.now,
+        now: COUNTER.owner.now,
         seconds: 300,
         seed,
       }).approval;
     // Another key cannot even make one.
     expect(() => build('11'.repeat(32))).toThrow(/does not verify/);
     // The owner's yes to another request is not a yes to this one.
-    const other = build(COUNTER.approve.seed, { ...request, requestId: 'AAAAAAAAAAAAAAAAAAAAAA' });
-    expect(() => store.approve(1, other, COUNTER.card, COUNTER.approve.now)).toThrow();
+    const other = build(COUNTER.owner.seed, { ...request, requestId: 'AAAAAAAAAAAAAAAAAAAAAA' });
+    expect(() => store.approve(1, other, COUNTER.card, COUNTER.owner.now)).toThrow();
     expect(store.read().requests[0].approved).toBe(false);
-    store.approve(1, build(COUNTER.approve.seed), COUNTER.card, COUNTER.approve.now);
+    store.approve(1, build(COUNTER.owner.seed), COUNTER.card, COUNTER.owner.now);
     expect(store.read().requests[0].approved).toBe(true);
-    expect(() => store.approve(1, build(COUNTER.approve.seed), COUNTER.card, COUNTER.approve.now)).toThrow(
+    expect(() => store.approve(1, build(COUNTER.owner.seed), COUNTER.card, COUNTER.owner.now)).toThrow(
       /approved already/,
     );
+  });
+});
+
+describe('a yes counts only when it checks out at use', () => {
+  it('is no yes once it ran out, and is no yes when it is only a stored file', () => {
+    const store = new MemoryJobStore(COUNTER.storeId);
+    const ask = COUNTER.steps.find((s: { check: JobCheck }) => s.check.kind === 'ask');
+    expect(store.take(ask.check, ask.arguments, COUNTER.owner.now).request).toBe(1);
+    const request = stripState(store.read().requests[0]);
+    const { approval } = jobRule<{ approval: Record<string, unknown> }>('approval.build', {
+      card: COUNTER.card,
+      request,
+      now: COUNTER.owner.now,
+      seconds: 60,
+      seed: COUNTER.owner.seed,
+    });
+    store.approve(1, approval, COUNTER.card, COUNTER.owner.now);
+    // Two minutes on, the yes ran out: the call is asked about again.
+    const late = store.take(ask.check, ask.arguments, '2026-12-28T12:07:00Z');
+    expect(late.answer).toBe('need_approval');
+    expect(late.request).toBe(2);
+    expect(store.read().requests[0].used).toBe(false);
+  });
+
+  it('cannot be used by another agent asking for the same call', () => {
+    const store = new MemoryJobStore(COUNTER.storeId);
+    const asks = COUNTER.steps.filter((s: { check: JobCheck }) => s.check.kind === 'ask');
+    const lead = asks[0];
+    const other = asks.find((s: { check: JobCheck }) => s.check.caller !== lead.check.caller);
+    expect(other.check.callDigest).toBe(lead.check.callDigest);
+    store.take(lead.check, lead.arguments, COUNTER.owner.now);
+    const { approval } = jobRule<{ approval: Record<string, unknown> }>('approval.build', {
+      card: COUNTER.card,
+      request: stripState(store.read().requests[0]),
+      now: COUNTER.owner.now,
+      seconds: 300,
+      seed: COUNTER.owner.seed,
+    });
+    store.approve(1, approval, COUNTER.card, COUNTER.owner.now);
+    expect(store.take(other.check, other.arguments, COUNTER.owner.now).answer).toBe('need_approval');
+    expect(store.take(lead.check, lead.arguments, COUNTER.owner.now).answer).toBe('allowed');
+  });
+});
+
+describe('AgentIdentity.jobCard', () => {
+  it('signs only on a yes, and never waits for someone to type', async () => {
+    const owner = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    const store = new MemoryJobStore();
+    const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }, { name: 'deploy' }];
+    const base = { to: agent.did, tools, target: 'acme-dev', store };
+    await expect(owner.jobCard('Look up 20 customers', base)).rejects.toThrow(/run: vouch job/);
+    await expect(owner.jobCard('Look up 20 customers', { ...base, approve: () => false })).rejects.toThrow(
+      /said no/,
+    );
+    let shown = '';
+    const card = await owner.jobCard('Look up 20 customers', {
+      ...base,
+      approve: (screen) => {
+        shown = screen;
+        return true;
+      },
+    });
+    expect(shown).toContain('Your key is not locked');
+    expect(jobOf(card)?.countedAt).toEqual({ store: store.storeId });
+    expect((await owner.verify(card)).isValid).toBe(true);
   });
 });

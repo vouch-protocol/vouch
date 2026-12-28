@@ -20,7 +20,7 @@ def serve(owner_did: str) -> ThreadingHTTPServer:
     rules = Rules(target="acme-dev", roots=[owner_did])
     for action in ("crm_lookup", "send_email", "deploy"):
         rules = rules.allow(action, resource="job:*/*")
-    guard = Guard(rules)
+    guard = Guard(rules, audit=False)  # the test leaves nothing in the repo
 
     @require(guard, action="crm_lookup")
     def crm_lookup(customer_id: str) -> str:

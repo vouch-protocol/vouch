@@ -11,8 +11,10 @@
 //! lines/<key hex>/.vouch-job.lock
 //! creds/<hex>                one empty file per credential counted
 //! requests/<n>.json          a request filed for the owner
-//! calls/<call digest>        the number of the open request for that call
-//! approvals/<request id>.json  the owner's approval of one request
+//! calls/<request key>        the number of the open request for that call by
+//!                            that caller
+//! approvals/<request id>.json  the owner's approval of one request, checked
+//!                            again each time a take would use it
 //! used/<request id>          the approval was used
 //! members/<did hex>.json     {"did", "parent"}: who called under the card
 //! ```
@@ -21,8 +23,10 @@
 //! the order of their key hex (so two takes never wait on each other), then
 //! [`crate::job::take_step`] decides, then the writes. A line's lock is the
 //! operating system's lock on its folder plus a lock file in it, the same
-//! pair the revoked list uses, so Node (which has no `flock`) can join. There
-//! is no retry loop and no "busy": a take waits for the lock, up to 10 s.
+//! pair the revoked list uses, so Node (which has no `flock`) can join. On
+//! Windows a folder cannot be opened as a file, so the lock file alone is the
+//! lock there, as for the revoked list. There is no retry loop and no "busy":
+//! a take waits for the lock, up to 10 s.
 //!
 //! Writes go in the order that errs toward counting more: the count first,
 //! then the value, then the credential. A crash between two of them leaves a
@@ -160,7 +164,7 @@ fn read_json_file(path: &Path) -> core::result::Result<Option<Value>, String> {
 /// The locks on one line's folder, let go when dropped.
 struct LineLock {
     #[allow(dead_code)]
-    folder: File,
+    folder: Option<File>,
     file: PathBuf,
     ours: String,
 }
@@ -175,7 +179,6 @@ impl Drop for LineLock {
 
 fn lock_line(folder: &Path, until: Instant) -> core::result::Result<LineLock, String> {
     let busy = || format!("the job counter at {} stayed locked", folder.display());
-    let opened = File::open(folder).map_err(|e| io("open", folder, &e))?;
     let mut pause = Duration::from_micros(200);
     let wait = |pause: &mut Duration| -> core::result::Result<(), String> {
         if Instant::now() >= until {
@@ -185,12 +188,19 @@ fn lock_line(folder: &Path, until: Instant) -> core::result::Result<LineLock, St
         *pause = (*pause * 2).min(Duration::from_millis(8));
         Ok(())
     };
-    loop {
-        match opened.try_lock() {
-            Ok(()) => break,
-            Err(std::fs::TryLockError::WouldBlock) => wait(&mut pause)?,
-            Err(std::fs::TryLockError::Error(e)) => return Err(io("lock", folder, &e)),
+    // The operating system's lock on the folder, where a folder opens as a
+    // file (Unix). Elsewhere the lock file below is the whole lock.
+    let mut opened = None;
+    if cfg!(unix) {
+        let handle = File::open(folder).map_err(|e| io("open", folder, &e))?;
+        loop {
+            match handle.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) => wait(&mut pause)?,
+                Err(std::fs::TryLockError::Error(e)) => return Err(io("lock", folder, &e)),
+            }
         }
+        opened = Some(handle);
     }
     let file = folder.join(LOCK_NAME);
     let ours = crate::revoked_file::lock_text();
@@ -263,24 +273,14 @@ impl Store {
         there(&self.root.join("stopped"))
     }
 
+    /// Keep each member of the check's family (the core lists the caller too)
+    /// the first time it is seen.
     fn record_members(&self, check: &Value) -> core::result::Result<(), String> {
-        let mut members = check
+        let members = check
             .get("family")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        // The caller's parent is the last grant's issuer, which is the caller's
-        // own delegatee entry already; the caller itself is that delegatee.
-        let caller = check.get("caller").and_then(Value::as_str);
-        if let Some(caller) = caller {
-            if !members.iter().any(|m| m["did"] == caller) {
-                let parent = members
-                    .last()
-                    .map(|m| m["did"].clone())
-                    .unwrap_or(Value::Null);
-                members.push(json!({"did": caller, "parent": parent}));
-            }
-        }
         for member in members {
             let Some(did) = member.get("did").and_then(Value::as_str) else {
                 continue;
@@ -298,39 +298,35 @@ impl Store {
         Ok(())
     }
 
-    /// The number of the open request for a call, and its request id.
-    fn open_request(&self, call_hex: &str) -> core::result::Result<Option<(u64, String)>, String> {
-        let pointer = self.root.join("calls").join(call_hex);
+    /// The open request kept under a request key, and the approval kept for
+    /// it: both as they are on disk, for [`job::take_step`] to judge.
+    fn open_request(&self, request_key: &str) -> core::result::Result<(Value, Value), String> {
+        let pointer = self.root.join("calls").join(request_key);
         let n = match fs::read_to_string(&pointer) {
             Ok(text) => text.trim().parse::<u64>().ok(),
             Err(e) if e.kind() == ErrorKind::NotFound => None,
             Err(e) => return Err(io("read", &pointer, &e)),
         };
-        let Some(n) = n else { return Ok(None) };
-        let request = read_json_file(&self.root.join("requests").join(format!("{n}.json")))?;
-        let id = request
-            .as_ref()
-            .and_then(|r| r.get("requestId"))
-            .and_then(Value::as_str)
-            .map(String::from);
-        let Some(id) = id else { return Ok(None) };
-        if there(&self.root.join("used").join(&id))? {
-            return Ok(None);
+        let Some(n) = n else {
+            return Ok((Value::Null, Value::Null));
+        };
+        let Some(request) = read_json_file(&self.root.join("requests").join(format!("{n}.json")))?
+        else {
+            return Ok((Value::Null, Value::Null));
+        };
+        let id = request["requestId"].as_str().unwrap_or_default();
+        if !job::card_id_ok(id) || there(&self.root.join("used").join(id))? {
+            return Ok((Value::Null, Value::Null));
         }
-        Ok(Some((n, id)))
+        // A file that is not JSON is no approval.
+        let approval = read_json_file(&self.root.join("approvals").join(format!("{id}.json")))
+            .unwrap_or(None)
+            .unwrap_or(Value::Null);
+        Ok((request, approval))
     }
 
-    fn file_request(
-        &self,
-        check: &Value,
-        arguments: &Value,
-        kind: &str,
-        line: &Value,
-    ) -> core::result::Result<u64, String> {
-        let call_hex = check["callDigest"].as_str().unwrap_or_default().to_string();
-        if let Some((n, _)) = self.open_request(&call_hex)? {
-            return Ok(n);
-        }
+    /// File the request [`job::take_step`] made, under its request key.
+    fn file_request(&self, request_key: &str, made: &Value) -> core::result::Result<u64, String> {
         let mut random = [0u8; 16];
         crate::random::fill(&mut random).map_err(|_| "no random numbers on this computer")?;
         let request_id = bs58::encode(random).into_string();
@@ -340,20 +336,10 @@ impl Store {
             .count() as u64
             + 1;
         let record = |n: u64| {
-            json!({
-                "n": n,
-                "requestId": request_id,
-                "kind": kind,
-                "lineId": line,
-                "callDigest": call_hex,
-                "cardDigest": check["cardDigest"],
-                "cardId": check["cardId"],
-                "action": check["action"],
-                "target": check["target"],
-                "arguments": arguments,
-                "caller": check["caller"],
-                "title": check["title"],
-            })
+            let mut r = made.clone();
+            r["n"] = json!(n);
+            r["requestId"] = json!(request_id);
+            r
         };
         loop {
             if n > MAX_REQUESTS {
@@ -366,14 +352,19 @@ impl Store {
             n += 1;
         }
         replace(
-            &self.root.join("calls").join(&call_hex),
+            &self.root.join("calls").join(request_key),
             n.to_string().as_bytes(),
         )?;
         Ok(n)
     }
 
-    /// One take, under the locks of every line it touches.
-    pub fn take(&self, check: &Value, arguments: &Value) -> core::result::Result<Value, String> {
+    /// One take, under the locks of every line it touches, at `now`.
+    pub fn take(
+        &self,
+        check: &Value,
+        arguments: &Value,
+        now: &str,
+    ) -> core::result::Result<Value, String> {
         if check.get("cardStore").and_then(Value::as_str) != Some(self.id.as_str()) {
             return Ok(json!({"answer": "wrong_store"}));
         }
@@ -429,22 +420,20 @@ impl Store {
             return Err("the credential key is not 64 hex digits".into());
         }
         let cred_path = self.root.join("creds").join(&cred);
-        let call_hex = check["callDigest"].as_str().unwrap_or_default().to_string();
-        if call_hex.len() != 64 || !call_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("the call digest is not 64 hex digits".into());
+        let request_key = check["requestKey"].as_str().unwrap_or_default().to_string();
+        if request_key.len() != 64 || !request_key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("the request key is not 64 hex digits".into());
         }
-        let approval = match self.open_request(&call_hex)? {
-            Some((_, id)) if there(&self.root.join("approvals").join(format!("{id}.json")))? => {
-                json!({"requestId": id})
-            }
-            _ => Value::Null,
-        };
+        let (request, approval) = self.open_request(&request_key)?;
         let step = job::take_step(&json!({
-            "takes": takes,
+            "check": check,
+            "arguments": arguments,
             "stored": stored,
             "credentialSeen": there(&cred_path)?,
+            "request": request,
             "approval": approval,
             "stopped": self.stopped()?,
+            "now": now,
         }))
         .map_err(|e| e.to_string())?;
         let answer = step["answer"].as_str().unwrap_or_default().to_string();
@@ -458,7 +447,7 @@ impl Store {
                 if !make_new(&self.root.join("used").join(id), b"")? {
                     return Ok(json!({"answer": "need_approval"}));
                 }
-                let _ = fs::remove_file(self.root.join("calls").join(&call_hex));
+                let _ = fs::remove_file(self.root.join("calls").join(&request_key));
                 out["usedApproval"] = json!(id);
             }
             for write in step["writes"].as_array().into_iter().flatten() {
@@ -474,17 +463,10 @@ impl Store {
                 // Cannot happen under the locks; counted already, so refuse.
                 return Ok(json!({"answer": "already_used"}));
             }
-        } else if step["fileRequest"] == json!(true) {
-            let kind = if answer == "need_approval" {
-                "ask"
-            } else {
-                "full"
-            };
-            let line = step
-                .pointer("/full/lineId")
-                .cloned()
-                .unwrap_or_else(|| takes[0]["lineId"].clone());
-            out["request"] = json!(self.file_request(check, arguments, kind, &line)?);
+        } else if let Some(made) = step.get("newRequest") {
+            out["request"] = json!(self.file_request(&request_key, made)?);
+        } else if let Some(n) = step.get("request") {
+            out["request"] = n.clone();
         }
         drop(held);
         self.record_members(check)?;
@@ -523,11 +505,15 @@ fn unavailable(why: String) -> Value {
     json!({"answer": "unavailable", "why": why})
 }
 
-/// `{folder, check, arguments}` to the take's answer: `{answer, full?,
+/// `{folder, check, arguments, now}` to the take's answer: `{answer, full?,
 /// request?}`, ready for `job.answer`. A store that cannot be read or written
 /// answers "unavailable", which refuses.
 fn take_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "folder", "check", "arguments"])?;
+    let m = object(request, &["fn", "folder", "check", "arguments", "now"])?;
+    let now = m
+        .get("now")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("\"now\" must be a protocol time"))?;
     let folder = folder_member(m)?;
     let check = m.get("check").unwrap_or(&Value::Null);
     let store = check
@@ -537,7 +523,7 @@ fn take_json(request: &Value) -> Result<Value> {
     let empty = json!({});
     let arguments = m.get("arguments").unwrap_or(&empty);
     Ok(Store::open(&folder, store, false)
-        .and_then(|s| s.take(check, arguments))
+        .and_then(|s| s.take(check, arguments, now))
         .unwrap_or_else(unavailable))
 }
 
@@ -589,7 +575,11 @@ fn read_json(request: &Value) -> Result<Value> {
     let result = (|| -> core::result::Result<Value, String> {
         let mut lines = Vec::new();
         for folder in files_in(&store.root.join("lines"))? {
-            let count = read_json_file(&folder.join("count"))?.unwrap_or(json!({}));
+            // A line a take only looked at (refused, nothing written) has no
+            // count yet, and is not listed, as in every other store.
+            let Some(count) = read_json_file(&folder.join("count"))? else {
+                continue;
+            };
             let values = files_in(&folder.join("v")).map(|v| v.len()).unwrap_or(0);
             lines.push(json!({
                 "keyHex": folder.file_name().map(|n| n.to_string_lossy().into_owned()),
@@ -659,13 +649,15 @@ fn approve_json(request: &Value) -> Result<Value> {
         return Err(bad(format!("request {n} was approved and used already")));
     }
     let text = serde_json::to_vec(approval).map_err(|e| bad(e.to_string()))?;
-    if !make_new(
-        &store.root.join("approvals").join(format!("{id}.json")),
-        &text,
-    )
-    .map_err(bad)?
-    {
-        return Err(bad(format!("request {n} is approved already")));
+    let path = store.root.join("approvals").join(format!("{id}.json"));
+    if !make_new(&path, &text).map_err(bad)? {
+        // One that still checks out stays. Anything else there (a file that
+        // only looks like an approval, or one that ran out) is replaced.
+        let kept = read_json_file(&path).unwrap_or(None).unwrap_or(Value::Null);
+        if crate::job_approval::verify(&kept, card, &filed, now).is_ok() {
+            return Err(bad(format!("request {n} is approved already")));
+        }
+        replace(&path, &text).map_err(bad)?;
     }
     Ok(json!({"approved": n}))
 }

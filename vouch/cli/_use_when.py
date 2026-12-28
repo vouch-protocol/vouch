@@ -342,14 +342,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Give the name your guard uses as its target. A call signed for one target is not "
             "taken at another."
         ),
-        "--store ID": (
+        "--job ID": (
             "Use it with approve or the view when more than one job runs on this computer. "
             "Leave it out and every job is looked at; a request number open in two jobs asks "
             "you to name one."
-        ),
-        "--yes": (
-            "Use it in a script, once you have read a card like this one before. It signs "
-            "without asking."
         ),
         "--unlocked-owner-key": (
             "Use it only where the agent cannot be fenced (not Linux, or no Landlock), your key "

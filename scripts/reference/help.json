@@ -2218,6 +2218,11 @@
       "area": "guard",
       "code": "job_stopped"
     },
+    "job card in the wrong place": {
+      "help": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
+      "area": "guard",
+      "code": "job_card_misplaced"
+    },
     "job_card_misplaced": {
       "help": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
       "area": "delegation",

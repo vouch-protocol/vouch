@@ -12,22 +12,8 @@
  * the same bytes every time), the card's text form and screen, the call
  * resource, the guard's job step, the counter's take and the family view.
  * This file only turns TypeScript values into the core's requests, and keeps
- * a counter in memory.
- *
- * @example
- * ```ts
- * import { AgentIdentity, suggestJobCard, showJobCard, issueJobCard, MemoryJobStore } from '@vouch-protocol-official/sdk';
- *
- * const owner = await AgentIdentity.create(undefined, { persist: false });
- * const agent = await AgentIdentity.create(undefined, { persist: false });
- * const { body } = suggestJobCard({
- *   prompt: 'Look up 20 customers and email Asha',
- *   tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }, { name: 'send_email', arguments: ['to'] }],
- * });
- * console.log(showJobCard({ body, agentDid: agent.did }));
- * const store = new MemoryJobStore();
- * const card = await issueJobCard(owner, agent.did, body, { storeId: store.storeId, target: 'acme-dev' });
- * ```
+ * a counter in memory. An owner signs a card with `AgentIdentity.jobCard`;
+ * the SDK uses the other functions here itself.
  */
 
 import type { Agent } from './agent';
@@ -100,40 +86,17 @@ export interface JobDecision {
  * Run the core's job rule `fn` (such as `job.check`) on `request`.
  *
  * @throws Error the core refused the request; the message says why.
- *
- * @example
- * ```ts
- * import { jobRule } from '@vouch-protocol-official/sdk';
- *
- * const { reasons } = jobRule<{ reasons: { code: string }[] }>('job.reasons');
- * console.log(reasons.map((r) => r.code).includes('job_full')); // true
- * ```
  */
 export function jobRule<T = Record<string, unknown>>(fn: string, request: Record<string, unknown> = {}): T {
   return ruleCall<T>('jobRules', { fn, ...request });
 }
 
-/** A protocol time (`YYYY-MM-DDTHH:MM:SSZ`) for now or `moment`. *
- * @example
- * ```ts
- * import { jobTime } from '@vouch-protocol-official/sdk';
- *
- * console.log(jobTime(new Date(Date.UTC(2026, 11, 28, 12)))); // 2026-12-28T12:00:00Z
- * ```
- */
+/** A protocol time (`YYYY-MM-DDTHH:MM:SSZ`) for now or `moment`. */
 export function jobTime(moment: Date = new Date()): string {
   return moment.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-/** A fresh `cardId` and `storeId`, 16 random bytes each. *
- * @example
- * ```ts
- * import { newJobIds } from '@vouch-protocol-official/sdk';
- *
- * const { storeId } = newJobIds();
- * console.log(storeId.startsWith('st_')); // true
- * ```
- */
+/** A fresh `cardId` and `storeId`, 16 random bytes each. */
 export function newJobIds(): { cardId: string; storeId: string } {
   return jobRule('job.newIds');
 }
@@ -142,17 +105,6 @@ export function newJobIds(): { cardId: string; storeId: string } {
  * The suggested card for a prompt and a tool list, with one plain line of
  * why for each placement. No model and no randomness: the same input gives
  * the same bytes, in any tool order.
- *
- * @example
- * ```ts
- * import { suggestJobCard } from '@vouch-protocol-official/sdk';
- *
- * const { body, why } = suggestJobCard({
- *   prompt: 'Look up 20 customers and email Asha',
- *   tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }, { name: 'deploy' }],
- * });
- * console.log(body.lines, why);
- * ```
  */
 export function suggestJobCard(request: JobSuggestRequest): { body: JobCardBody; why: string[] } {
   return jobRule('job.suggest', { ...request });
@@ -162,15 +114,6 @@ export function suggestJobCard(request: JobSuggestRequest): { body: JobCardBody;
  * A card body your own model proposed, put through the suggester's floor:
  * anything it loosens (a pinned value not in your text, a risky tool made
  * free) is put back, and `why` says so.
- *
- * @example
- * ```ts
- * import { reviewJobCard } from '@vouch-protocol-official/sdk';
- *
- * const request = { prompt: 'Ship the fix', tools: [{ name: 'deploy' }] };
- * const { body } = reviewJobCard({ title: 'Ship the fix', endsIn: 3600, lines: [{ action: 'deploy' }] }, request);
- * console.log(body.lines[0].ask); // true: deploy stays ask-first
- * ```
  */
 export function reviewJobCard(
   proposal: JobCardBody,
@@ -179,14 +122,7 @@ export function reviewJobCard(
   return jobRule('job.review', { proposal, ...request });
 }
 
-/** The card's YAML, as the owner reads and edits it. *
- * @example
- * ```ts
- * import { jobCardText } from '@vouch-protocol-official/sdk';
- *
- * console.log(jobCardText({ title: 'Look up customers', endsIn: 3600, lines: [{ action: 'crm_lookup', max: 5 }] }, 'acme-dev'));
- * ```
- */
+/** The card's YAML, as the owner reads and edits it. */
 export function jobCardText(body: JobCardBody, target?: string): string {
   return jobRule<{ text: string }>('job.toText', target === undefined ? { body } : { body, target }).text;
 }
@@ -195,14 +131,6 @@ export function jobCardText(body: JobCardBody, target?: string): string {
  * A card body read back from its YAML.
  *
  * @throws Error the text is not a card; the message names the line.
- *
- * @example
- * ```ts
- * import { jobCardFromText, jobCardText } from '@vouch-protocol-official/sdk';
- *
- * const text = jobCardText({ title: 'Look up customers', endsIn: 3600, lines: [{ action: 'crm_lookup', max: 5 }] });
- * console.log(jobCardFromText(text).body.lines); // [{ action: 'crm_lookup', max: 5 }]
- * ```
  */
 export function jobCardFromText(text: string): { body: JobCardBody; target?: string } {
   return jobRule('job.fromText', { text });
@@ -212,14 +140,6 @@ export function jobCardFromText(text: string): { body: JobCardBody; target?: str
  * The card's screen, as plain text: what is free, limited and ask-first,
  * where it is counted, whether the fence is on, and a warning when the
  * owner's key is not locked.
- *
- * @example
- * ```ts
- * import { showJobCard } from '@vouch-protocol-official/sdk';
- *
- * const body = { title: 'Look up customers', endsIn: 3600, lines: [{ action: 'crm_lookup', max: 5 }] };
- * console.log(showJobCard({ body, agentDid: 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK', fence: 'on' }));
- * ```
  */
 export function showJobCard(opts: {
   body: JobCardBody;
@@ -233,19 +153,11 @@ export function showJobCard(opts: {
     agentDid: opts.agentDid,
     labels: opts.labels ?? {},
     fence: opts.fence ?? 'off',
-    keyLocked: opts.keyLocked ?? true,
+    keyLocked: opts.keyLocked ?? false,
   }).text;
 }
 
-/** A warning when a value has look-alike characters, mixed scripts or a look-alike domain, else null. *
- * @example
- * ```ts
- * import { jobLookAlike } from '@vouch-protocol-official/sdk';
- *
- * console.log(jobLookAlike('asha@acme.com')); // null
- * console.log(jobLookAlike('asha@acme.com.evil.io')); // a warning
- * ```
- */
+/** A warning when a value has look-alike characters, mixed scripts or a look-alike domain, else null. */
 export function jobLookAlike(text: string): string | null {
   return jobRule<{ warning: string | null }>('job.lookAlike', { text }).warning;
 }
@@ -253,22 +165,6 @@ export function jobLookAlike(text: string): string | null {
 /**
  * The intent the owner signs for a card body, and its window. The core
  * numbers the lines and sorts the actions, so one body gives one card.
- *
- * @example
- * ```ts
- * import { jobCardIntent } from '@vouch-protocol-official/sdk';
- *
- * const { intent, validUntil } = jobCardIntent({
- *   body: { title: 'Look up customers', endsIn: 3600, lines: [{ action: 'crm_lookup', max: 5 }] },
- *   cardId: 'CsFXbjXghw9E3bxgTZwZkQ',
- *   storeId: 'st_SYjgm9eTNd96B9jJnGdzTJ',
- *   now: '2026-12-28T12:00:00Z',
- *   ownerDid: 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK',
- *   agentDid: 'did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG',
- *   target: 'acme-dev',
- * });
- * console.log(intent.resource, validUntil); // job:CsFXbjXghw9E3bxgTZwZkQ 2026-12-28T13:00:00Z
- * ```
  */
 export function jobCardIntent(opts: {
   body: JobCardBody;
@@ -296,18 +192,6 @@ export function jobCardIntent(opts: {
  * grant: never sign one under a grant you hold.
  *
  * @throws Error the body is not a card the core reads.
- *
- * @example
- * ```ts
- * import { AgentIdentity, MemoryJobStore, issueJobCard } from '@vouch-protocol-official/sdk';
- *
- * const owner = await AgentIdentity.create(undefined, { persist: false });
- * const agent = await AgentIdentity.create(undefined, { persist: false });
- * const store = new MemoryJobStore();
- * const body = { title: 'Look up customers', endsIn: 3600, lines: [{ action: 'crm_lookup', max: 5 }] };
- * const card = await issueJobCard(owner, agent.did, body, { storeId: store.storeId, target: 'acme-dev' });
- * console.log((await owner.verify(card)).isValid); // true
- * ```
  */
 export async function issueJobCard(
   owner: Agent | Signer,
@@ -333,16 +217,7 @@ export async function issueJobCard(
   });
 }
 
-/** `policy.job` of a grant, when it is a card, else null. *
- * @example
- * ```ts
- * import { jobOf } from '@vouch-protocol-official/sdk';
- *
- * const grant = { credentialSubject: { intent: { policy: { job: { format: 1, title: 'Look up customers' } } } } };
- * console.log(jobOf(grant)?.title); // Look up customers
- * console.log(jobOf({})); // null
- * ```
- */
+/** `policy.job` of a grant, when it is a card, else null. */
 export function jobOf(grant: unknown): Record<string, unknown> | null {
   const subject = (grant as { credentialSubject?: { intent?: { policy?: { job?: unknown } } } } | null)
     ?.credentialSubject;
@@ -356,27 +231,12 @@ export function jobOf(grant: unknown): Record<string, unknown> | null {
  *
  * @throws Error the arguments hold the reserved name `credential`, or a
  *   number JSON cannot carry exactly.
- *
- * @example
- * ```ts
- * import { jobCallResource } from '@vouch-protocol-official/sdk';
- *
- * console.log(jobCallResource('CsFXbjXghw9E3bxgTZwZkQ', { customer_id: 'C1' })); // job:CsFXbjXghw9E3bxgTZwZkQ/sha256:...
- * ```
  */
 export function jobCallResource(cardId: string, args: Record<string, unknown>): string {
   return jobRule<{ resource: string }>('job.callResource', { cardId, arguments: args }).resource;
 }
 
-/** What an owner's approval approves: SHA-256 of the JCS of `{action, target, resource}`. *
- * @example
- * ```ts
- * import { jobCallDigest, jobCallResource } from '@vouch-protocol-official/sdk';
- *
- * const resource = jobCallResource('CsFXbjXghw9E3bxgTZwZkQ', { env: 'prod' });
- * console.log(jobCallDigest('deploy', 'acme-dev', resource)); // 64 hex characters
- * ```
- */
+/** What an owner's approval approves: SHA-256 of the JCS of `{action, target, resource}`. */
 export function jobCallDigest(action: string, target: string, resource: string): string {
   return jobRule<{ callDigest: string }>('job.callDigest', { action, target, resource }).callDigest;
 }
@@ -385,23 +245,6 @@ export function jobCallDigest(action: string, target: string, resource: string):
  * The guard's job step for a verified credential: what the call needs from
  * the counter (`free`, `limited`, `ask`), `not_a_job`, or `refused` with the
  * reason.
- *
- * @example
- * ```ts
- * import { AgentIdentity, MemoryJobStore, checkJobCall, issueJobCard, jobCallResource } from '@vouch-protocol-official/sdk';
- *
- * const owner = await AgentIdentity.create(undefined, { persist: false });
- * const agent = await AgentIdentity.create(undefined, { persist: false });
- * const store = new MemoryJobStore();
- * const body = { title: 'Look up customers', endsIn: 3600, lines: [{ action: 'crm_lookup', max: 5 }] };
- * const card = await issueJobCard(owner, agent.did, body, { storeId: store.storeId, target: 'acme-dev' });
- * const cardId = String(card.credentialSubject.intent.resource).slice('job:'.length);
- * const args = { customer_id: 'C1' };
- * const resource = jobCallResource(cardId, args);
- * const credential = await agent.sign({ action: 'crm_lookup', target: 'acme-dev', resource, parentCredential: card });
- * const check = checkJobCall({ credential, call: { action: 'crm_lookup', target: 'acme-dev', resource, arguments: args }, storeId: store.storeId });
- * console.log(check.kind); // limited
- * ```
  */
 export function checkJobCall(opts: {
   credential: VouchCredential | Record<string, unknown>;
@@ -411,15 +254,7 @@ export function checkJobCall(opts: {
   return jobRule<JobCheck>('job.check', { credential: opts.credential, call: opts.call, storeId: opts.storeId });
 }
 
-/** The decision, and its words, from the job step and the counter's answer. *
- * @example
- * ```ts
- * import { jobAnswer } from '@vouch-protocol-official/sdk';
- *
- * const check = { kind: 'limited', action: 'crm_lookup', takes: [] };
- * console.log(jobAnswer(check, { answer: 'unavailable' }).allowed); // false: nothing is spent on a guess
- * ```
- */
+/** The decision, and its words, from the job step and the counter's answer. */
 export function jobAnswer(check: JobCheck, taken: JobTaken | null): JobDecision {
   return jobRule<JobDecision>('job.answer', { check, taken });
 }
@@ -428,17 +263,6 @@ export function jobAnswer(check: JobCheck, taken: JobTaken | null): JobDecision 
  * The family a counter has seen, as a tree: each member's depth and its
  * number of helpers. `note` is set when the helper count has doubled since
  * `last`, at most once in ten minutes (`lastAt` and `now` in seconds).
- *
- * @example
- * ```ts
- * import { jobFamily } from '@vouch-protocol-official/sdk';
- *
- * const family = jobFamily([
- *   { did: 'did:key:z6Mklead', parent: 'did:key:z6Mkowner' },
- *   { did: 'did:key:z6Mkhelper', parent: 'did:key:z6Mklead' },
- * ]);
- * console.log(family.helpers, family.depth); // 1 1
- * ```
  */
 export function jobFamily(
   members: { did: string; parent?: string | null }[],
@@ -456,8 +280,12 @@ export function jobFamily(
 /** What a guard needs from a job counter. `storeId` is the id a card's `countedAt.store` names. */
 export interface JobStore {
   readonly storeId: string;
-  /** Take what one limited or ask-first call needs, in one step. */
-  take(check: JobCheck, args: Record<string, unknown>): JobTaken;
+  /**
+   * Take what one limited or ask-first call needs, in one step, at `now` (a
+   * protocol time; default: the clock). An owner's approval counts only when
+   * it checks out at that time.
+   */
+  take(check: JobCheck, args: Record<string, unknown>, now?: string): JobTaken;
   /** For a free call: allowed, or stopped. */
   free(check: JobCheck): JobTaken;
   /** Stop every card counted here, free lines too. */
@@ -503,8 +331,10 @@ interface Line {
 
 /**
  * The job counter in this process. Each take is one synchronous step around
- * the core's `job.takeStep`, so it decides exactly as every other language's
- * counter does, and nothing runs in between two takes.
+ * the core's `job.takeStep`, which makes every decision (the counts, which
+ * request a call waits on, and whether an owner's approval still checks
+ * out), so it decides exactly as every other language's counter does. This
+ * class only keeps what the core says to keep.
  *
  * @example
  * ```ts
@@ -532,31 +362,27 @@ export class MemoryJobStore implements JobStore {
     this.storeId = storeId ?? newJobIds().storeId;
   }
 
-  private openRequest(call: string): JobRequest | undefined {
-    const n = this.calls.get(call);
-    if (n === undefined) return undefined;
+  /** The open request kept under a request key, and its approval. */
+  private open(key: string): { request: JobRequest | null; approval: Record<string, unknown> | null } {
+    const n = this.calls.get(key);
+    if (n === undefined) return { request: null, approval: null };
     const request = this.requests[n - 1];
-    return this.used.has(request.requestId) ? undefined : request;
+    if (this.used.has(request.requestId)) return { request: null, approval: null };
+    return { request, approval: this.approvals.get(request.requestId) ?? null };
   }
 
   private recordMembers(check: JobCheck): void {
-    const family = [...(((check.family as { did?: unknown; parent?: unknown }[]) ?? []))];
-    const caller = check.caller;
-    if (typeof caller === 'string' && caller && !family.some((m) => m.did === caller)) {
-      const parent = family.length > 0 ? family[family.length - 1].did : null;
-      family.push({ did: caller, parent });
-    }
-    for (const member of family) {
+    for (const member of (check.family as { did?: unknown; parent?: unknown }[]) ?? []) {
       if (typeof member.did === 'string' && !this.members.has(member.did)) {
         this.members.set(member.did, { ...(member as { did: string; parent?: string | null }) });
       }
     }
   }
 
-  take(check: JobCheck, args: Record<string, unknown>): JobTaken {
+  take(check: JobCheck, args: Record<string, unknown>, now?: string): JobTaken {
     if (check.cardStore !== this.storeId) return { answer: 'wrong_store' };
-    const takes = (check.takes as { keyHex: string; valueDigest?: string; lineId?: unknown }[]) ?? [];
-    const call = String(check.callDigest);
+    const takes = (check.takes as { keyHex: string; valueDigest?: string }[]) ?? [];
+    const key = String(check.requestKey);
     const stored: Record<string, Record<string, unknown>> = {};
     for (const t of takes) {
       const line = this.lines.get(t.keyHex) ?? { n: 0, total: 0, values: new Set<string>() };
@@ -564,27 +390,30 @@ export class MemoryJobStore implements JobStore {
       if (t.valueDigest !== undefined && t.valueDigest !== null) entry.valueSeen = line.values.has(t.valueDigest);
       stored[t.keyHex] = entry;
     }
-    const open = this.openRequest(call);
-    const approval = open !== undefined && this.approvals.has(open.requestId) ? { requestId: open.requestId } : null;
+    const { request, approval } = this.open(key);
     const step = jobRule<{
       answer: string;
       full?: unknown;
       writes: { keyHex: string; n: number; total: number; value?: string | null }[];
       useApproval?: string;
-      fileRequest?: boolean;
+      request?: number;
+      newRequest?: Omit<JobRequest, 'n' | 'requestId'>;
     }>('job.takeStep', {
-      takes,
+      check,
+      arguments: args,
       stored,
       credentialSeen: this.creds.has(String(check.credentialKey)),
+      request,
       approval,
       stopped: this.stopped,
+      now: now ?? jobTime(),
     });
     const out: JobTaken = { answer: step.answer };
     if (step.full !== undefined) out.full = step.full;
     if (step.answer === 'allowed') {
       if (step.useApproval !== undefined && step.useApproval !== null) {
         this.used.add(step.useApproval);
-        this.calls.delete(call);
+        this.calls.delete(key);
         out.usedApproval = step.useApproval;
       }
       for (const write of step.writes) {
@@ -598,36 +427,16 @@ export class MemoryJobStore implements JobStore {
         if (write.value !== undefined && write.value !== null) line.values.add(write.value);
       }
       this.creds.add(String(check.credentialKey));
-    } else if (step.fileRequest) {
-      out.request = this.fileRequest(check, args, step.answer, step.full);
+    } else if (step.newRequest !== undefined) {
+      const n = this.requests.length + 1;
+      this.requests.push({ ...step.newRequest, n, requestId: newJobIds().cardId } as JobRequest);
+      this.calls.set(key, n);
+      out.request = n;
+    } else if (step.request !== undefined) {
+      out.request = step.request;
     }
     this.recordMembers(check);
     return out;
-  }
-
-  private fileRequest(check: JobCheck, args: Record<string, unknown>, answer: string, full: unknown): number {
-    const call = String(check.callDigest);
-    const found = this.openRequest(call);
-    if (found !== undefined) return found.n;
-    const n = this.requests.length + 1;
-    const takes = (check.takes as { lineId?: unknown }[]) ?? [];
-    const lineId = (full as { lineId?: unknown } | undefined)?.lineId ?? takes[0]?.lineId;
-    this.requests.push({
-      n,
-      requestId: newJobIds().cardId,
-      kind: answer === 'need_approval' ? 'ask' : 'full',
-      lineId,
-      callDigest: call,
-      cardDigest: check.cardDigest,
-      cardId: check.cardId,
-      action: check.action,
-      target: check.target,
-      arguments: { ...args },
-      caller: check.caller,
-      title: check.title,
-    });
-    this.calls.set(call, n);
-    return n;
   }
 
   free(check: JobCheck): JobTaken {
@@ -661,9 +470,19 @@ export class MemoryJobStore implements JobStore {
     if (!Number.isInteger(n) || n < 1 || n > this.requests.length) throw new Error(`there is no request ${n}`);
     if (this.stopped) throw new Error('this job was stopped, so nothing can be approved');
     const request = this.requests[n - 1];
-    jobRule('approval.verify', { approval, card, request, now: now ?? jobTime() });
+    const when = now ?? jobTime();
+    jobRule('approval.verify', { approval, card, request, now: when });
     if (this.used.has(request.requestId)) throw new Error(`request ${n} was approved and used already`);
-    if (this.approvals.has(request.requestId)) throw new Error(`request ${n} is approved already`);
+    const kept = this.approvals.get(request.requestId);
+    if (kept !== undefined) {
+      let stillGood = true;
+      try {
+        jobRule('approval.verify', { approval: kept, card, request, now: when });
+      } catch {
+        stillGood = false; // it ran out: the new yes takes its place
+      }
+      if (stillGood) throw new Error(`request ${n} is approved already`);
+    }
     this.approvals.set(request.requestId, { ...approval });
   }
 }

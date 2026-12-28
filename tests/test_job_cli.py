@@ -86,11 +86,18 @@ def _start(home: Path, *extra: str) -> subprocess.CompletedProcess:
     )
 
 
-def _unfenced(monkeypatch, home: Path) -> None:
-    """Run ``vouch job`` in this process, as on a computer with no fence."""
+def _unfenced(monkeypatch, home: Path, *answers: str) -> list:
+    """Run ``vouch job`` in this process, as on a computer with no fence. The
+    passphrase is typed (never read from the environment there), and each
+    question is answered from ``answers``. Returns the passphrase prompts."""
     monkeypatch.setattr(_job, "_can_fence", lambda: False)
     monkeypatch.chdir(DATA)
     monkeypatch.setenv("PYTHONPATH", str(REPO))
+    asked: list = []
+    monkeypatch.setattr(_job.getpass, "getpass", lambda prompt="": asked.append(prompt) or PASS)
+    replies = iter(answers)
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(replies))
+    return asked
 
 
 ARGS = [
@@ -108,11 +115,14 @@ ARGS = [
 def test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
     assert cli.main(["init", "--yes"]) == 0
-    _unfenced(monkeypatch, home)
+    asked = _unfenced(monkeypatch, home, "y", "y")
     capfd.readouterr()
-    assert cli.main([*ARGS, "--yes", "--", sys.executable, "agent.py"]) == 0
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
+    # Unfenced, the passphrase in the environment is not used: it is asked for.
+    assert len(asked) == 1
     out = capfd.readouterr().out
     assert "Fence: off. Your agent's own code could reach anything you can." in out
+    assert "only the fence makes them hold" in out
     assert "2 different customers" in out and "1, only to asha@acme.com" in out
     assert "found C1" in out and "found C2" in out
     assert "Stopped: 2 of 2 customers used. Ask the owner for more." in out
@@ -124,9 +134,12 @@ def test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go(home, monkey
     assert "request 3 (waiting): deploy" in shown.stdout, shown.stdout
     assert "crm_lookup: 2 of 2 customers used" in shown.stdout, shown.stdout
     assert "family: the agent and 0 helpers, 0 levels deep" in shown.stdout, shown.stdout
-    approved = _vouch(home, "job", "approve", "3", stdin="y\n")
-    assert approved.returncode == 0, approved.stderr
-    assert '"env": "prod"' in approved.stdout and "Approved request 3, once." in approved.stdout
+    capfd.readouterr()
+    assert cli.main(["job", "approve", "3"]) == 0
+    approved = capfd.readouterr().out
+    assert len(asked) == 2
+    assert '"env": "prod"' in approved and "Approved request 3, once." in approved
+    assert "deploy at acme-dev" in approved
     assert "request 3 (approved): deploy" in _vouch(home, "job").stdout
 
 
@@ -134,12 +147,11 @@ def test_without_the_fence_a_plain_owner_key_needs_the_flag_and_no_signs_nothing
     home, monkeypatch, capfd
 ):
     assert cli.main(["init", "--yes", "--no-passphrase"]) == 0
-    _unfenced(monkeypatch, home)
+    _unfenced(monkeypatch, home, "n")
     with pytest.raises(SystemExit) as refused:
-        cli.main([*ARGS, "--yes", "--", sys.executable, "agent.py"])
+        cli.main([*ARGS, "--", sys.executable, "agent.py"])
     assert "is not locked with a passphrase" in str(refused.value)
     assert "cannot fence the agent" in str(refused.value)
-    monkeypatch.setattr("builtins.input", lambda _prompt="": "n")
     capfd.readouterr()
     said_no = cli.main(
         ["job", "Look up 2 customers", "--tools", "tools.json", "--unlocked-owner-key", "--"]
@@ -155,7 +167,6 @@ def test_without_the_fence_a_plain_owner_key_needs_the_flag_and_no_signs_nothing
 def test_change_opens_the_card_text_and_shows_the_screen_again(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
     assert cli.main(["init", "--yes"]) == 0
-    _unfenced(monkeypatch, home)
     editor = home / "editor.py"
     editor.write_text(
         "import sys\n"
@@ -165,8 +176,7 @@ def test_change_opens_the_card_text_and_shows_the_screen_again(home, monkeypatch
         encoding="utf-8",
     )
     monkeypatch.setenv("EDITOR", f"{sys.executable} {editor}")
-    answers = iter(["c", "n"])
-    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    _unfenced(monkeypatch, home, "c", "n")
     capfd.readouterr()
     assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 1
     out = capfd.readouterr().out
@@ -174,15 +184,97 @@ def test_change_opens_the_card_text_and_shows_the_screen_again(home, monkeypatch
     assert "2 different customers" in out and "1 different customer" in out
 
 
-def test_stop_refuses_every_call_under_the_card(home, monkeypatch, capfd):
+def test_revoking_the_card_file_stops_every_call_under_the_card(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
     assert cli.main(["init", "--yes"]) == 0
-    _unfenced(monkeypatch, home)
-    assert cli.main([*ARGS, "--yes", "--", sys.executable, "agent.py"]) == 0
-    store = next((home / ".vouch" / "jobs").iterdir()).name
-    stopped = _vouch(home, "job", "stop", store)
-    assert stopped.returncode == 0 and "Stopped" in stopped.stdout
+    _unfenced(monkeypatch, home, "y")
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
+    assert "vouch revoke " in capfd.readouterr().err
+    folder = next((home / ".vouch" / "jobs").iterdir())
+    stopped = _vouch(home, "revoke", str(folder / "card.json"))
+    assert stopped.returncode == 0, stopped.stderr
+    assert f"Stopped the job {folder.name}" in stopped.stdout
     assert "(stopped)" in _vouch(home, "job").stdout
+    # There is no separate stop word, and no --yes.
+    assert _vouch(home, "job", "stop", folder.name).returncode != 0
+    assert "unrecognized arguments: --yes" in _vouch(home, *ARGS, "--yes").stderr
+
+
+def test_the_agent_gets_none_of_your_secret_settings(home, monkeypatch, capfd):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    assert cli.main(["init", "--yes"]) == 0
+    _unfenced(monkeypatch, home, "y")
+    monkeypatch.setenv("VOUCH_REPLAY_STORE", "redis://user:secret@db")
+    monkeypatch.setenv("VOUCH_API_TOKEN", "tok")
+    monkeypatch.setenv("VOUCH_DEMO_SEED", "seed")
+    probe = home / "env_agent.py"
+    probe.write_text(
+        "import os\n"
+        "for n in ('VOUCH_KEY_PASSPHRASE', 'VOUCH_REPLAY_STORE', 'VOUCH_API_TOKEN',"
+        " 'VOUCH_DEMO_SEED', 'VOUCH_KEY', 'VOUCH_GRANT'):\n"
+        "    print(n, 'SET' if os.environ.get(n) else 'UNSET')\n",
+        encoding="utf-8",
+    )
+    capfd.readouterr()
+    assert cli.main([*ARGS, "--", sys.executable, str(probe)]) == 0
+    out = capfd.readouterr().out
+    for name in (
+        "VOUCH_KEY_PASSPHRASE",
+        "VOUCH_REPLAY_STORE",
+        "VOUCH_API_TOKEN",
+        "VOUCH_DEMO_SEED",
+    ):
+        assert f"{name} UNSET" in out, out
+    assert "VOUCH_KEY SET" in out and "VOUCH_GRANT SET" in out
+
+
+def test_the_owner_key_is_let_go_before_the_agent_starts(home, monkeypatch):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    assert cli.main(["init", "--yes"]) == 0
+    _unfenced(monkeypatch, home, "y")
+    order = []
+    forget, run = _job._forget, _job._run_agent
+
+    def forgetting(signer):
+        forget(signer)
+        order.append(("forgot", getattr(signer, "_raw_priv", "gone")))
+
+    monkeypatch.setattr(_job, "_forget", forgetting)
+    monkeypatch.setattr(_job, "_run_agent", lambda *a: order.append(("ran", None)) or run(*a))
+    assert cli.main([*ARGS, "--", sys.executable, "-c", "pass"]) == 0
+    assert order == [("forgot", None), ("ran", None)]
+
+
+def test_approve_takes_its_words_after_an_option_on_every_python(home, monkeypatch):
+    """Before Python 3.12, argparse left a word after an option unread."""
+    seen = {}
+    monkeypatch.setattr(
+        _job, "cmd_job_approve", lambda args: seen.update(n=args.n, job=args.job) or 0
+    )
+    assert cli.main(["job", "approve", "--job", "st_x", "7"]) == 0
+    assert seen == {"n": 7, "job": "st_x"}
+    started = {}
+    monkeypatch.setattr(
+        _job, "cmd_job_start", lambda args: started.update(p=args.prompt, c=args.agent_command) or 0
+    )
+    assert cli.main(["job", "Fix the bug", "--tools", "t.json", "--", "python", "a.py", "--x"]) == 0
+    assert started == {"p": "Fix the bug", "c": ["python", "a.py", "--x"]}
+
+
+def test_a_card_file_the_agent_swapped_is_not_shown(home, monkeypatch, capfd):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    assert cli.main(["init", "--yes"]) == 0
+    _unfenced(monkeypatch, home, "y")
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
+    folder = next((home / ".vouch" / "jobs").iterdir())
+    assert "crm_lookup: 2 of 2" in _vouch(home, "job").stdout
+    import json as _json
+
+    card = _json.loads((folder / "card.json").read_text("utf-8"))
+    card["credentialSubject"]["intent"]["policy"]["job"]["lines"][0]["max"] = 999
+    (folder / "card.json").write_text(_json.dumps(card), "utf-8")
+    shown = _vouch(home, "job").stdout
+    assert "its card cannot be checked" in shown and "of 999" not in shown
 
 
 def _fence_paths() -> list:
@@ -216,7 +308,6 @@ def test_under_the_fence_the_agent_works_and_cannot_reach_your_key(home, tmp_pat
         run = _vouch(
             home,
             *ARGS,
-            "--yes",
             "--workspace",
             str(work),
             *_fence_paths(),
@@ -225,6 +316,7 @@ def test_under_the_fence_the_agent_works_and_cannot_reach_your_key(home, tmp_pat
             "agent.py",
             str(server.server_address[1]),
             str(home),
+            stdin="y\n",
         )
     finally:
         server.shutdown()
@@ -232,6 +324,7 @@ def test_under_the_fence_the_agent_works_and_cannot_reach_your_key(home, tmp_pat
     assert run.returncode == 0, run.stderr + out
     # A plain key is fine here: the agent cannot reach it.
     assert "Fence: on (Linux)" in out
+    assert "Your key is not locked" not in out
     assert "found C1" in out and "found C2" in out
     assert "Stopped: 2 of 2 customers used" in out
     assert "sent to asha@acme.com" in out and "NOT SIGNED" in out
@@ -248,15 +341,16 @@ def test_under_the_fence_the_agent_works_and_cannot_reach_your_key(home, tmp_pat
 def test_the_family_view_shows_each_helper_under_the_agent_that_made_it():
     import json
 
-    from vouch.job import rule
+    from vouch.job._rules import rule
 
     vector = json.loads((REPO / "test-vectors" / "job" / "counter.json").read_text("utf-8"))
     family = rule("job.family", members=vector["end"]["members"])
     lines = _job._family_lines(family)
-    assert lines[0] == "family: the agent and 2 helpers, 2 levels deep"
+    assert lines[0] == "family: the agent and 3 helpers, 2 levels deep"
     assert lines[1].startswith("  agent  did:key:")
     assert lines[2].startswith("    helper did:key:")
     assert lines[3].startswith("      helper did:key:")
+    assert lines[4].startswith("    helper did:key:")
     many = [{"did": f"did:key:z{i:04d}", "parent": "did:key:zlead"} for i in range(60)]
     shown = _job._family_lines(rule("job.family", members=[{"did": "did:key:zlead"}, *many]))
     assert shown[0] == "family: the agent and 60 helpers, 1 level deep"

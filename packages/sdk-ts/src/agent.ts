@@ -54,6 +54,17 @@ import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
 import type { CredentialVerificationResult, SignOptions } from './types';
 import type { VouchCredential } from './vc';
 import { Verifier, verify, type VerifyOptions } from './verifier';
+import {
+  issueJobCard,
+  reviewJobCard,
+  showJobCard,
+  suggestJobCard,
+  type JobCardBody,
+  type JobContact,
+  type JobStore,
+  type JobSuggestRequest,
+  type JobTool,
+} from './job';
 
 export interface AgentCreateOptions {
   defaultExpirySeconds?: number;
@@ -397,6 +408,75 @@ export class Agent {
    */
   async sign(opts: SignOptions): Promise<VouchCredential> {
     return (await grantFor(this.signerInstance, opts?.parentCredential)).sign(this.signerInstance, opts);
+  }
+
+  /**
+   * Sign a job card for the agent `to`, with this identity as the owner: one
+   * grant for a whole job, which the agent and every helper it makes work
+   * under, with one set of limits counted at `store`. For owners who run a
+   * service; from a terminal, `vouch job` does this.
+   *
+   * The prompt and the tools become the card with no model (the core's
+   * suggester). With `suggest`, your own model proposes the body instead,
+   * and the core puts it through the same floor. The card's screen goes to
+   * `approve(screen, body)`, and only `true` signs. With no `approve` nothing
+   * is signed: a library never waits for someone to type.
+   *
+   * @throws Error there is no `approve`, the owner said no, or the card is
+   *   not one the core takes.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity, MemoryJobStore } from '@vouch-protocol-official/sdk';
+   *
+   * const owner = await AgentIdentity.create(undefined, { persist: false });
+   * const agent = await AgentIdentity.create(undefined, { persist: false });
+   * const store = new MemoryJobStore();
+   * const card = await owner.jobCard('Look up 20 customers', {
+   *   to: agent.did,
+   *   tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }],
+   *   target: 'acme-dev',
+   *   store,
+   *   approve: (screen) => { console.log(screen); return true; },
+   * });
+   * ```
+   */
+  async jobCard(
+    prompt: string,
+    opts: {
+      to: string;
+      tools: JobTool[];
+      target: string;
+      store: JobStore;
+      approve?: (screen: string, body: JobCardBody) => boolean | Promise<boolean>;
+      suggest?: (request: JobSuggestRequest) => JobCardBody | Promise<JobCardBody>;
+      contacts?: JobContact[];
+      endsIn?: number;
+      workspace?: string;
+      keyLocked?: boolean;
+    }
+  ): Promise<VouchCredential> {
+    if (opts.approve === undefined) {
+      throw new Error(
+        'nobody can say yes to this job card here. Pass approve (a function that shows the card and ' +
+          'returns true on yes), or run: vouch job'
+      );
+    }
+    const request: JobSuggestRequest = { prompt, tools: opts.tools };
+    if (opts.contacts !== undefined) request.contacts = opts.contacts;
+    if (opts.workspace !== undefined) request.workspace = opts.workspace;
+    const body =
+      opts.suggest === undefined
+        ? suggestJobCard(request).body
+        : reviewJobCard(await opts.suggest(request), request).body;
+    if (opts.endsIn !== undefined) body.endsIn = opts.endsIn;
+    const labels: Record<string, string> = {};
+    for (const tool of opts.tools) if (tool.label) labels[tool.name] = tool.label;
+    const screen = showJobCard({ body, agentDid: opts.to, labels, fence: 'off', keyLocked: opts.keyLocked ?? false });
+    if ((await opts.approve(screen, body)) !== true) {
+      throw new Error('the owner said no, so no job card was signed');
+    }
+    return issueJobCard(this, opts.to, body, { storeId: opts.store.storeId, target: opts.target });
   }
 
   /**

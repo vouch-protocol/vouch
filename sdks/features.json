@@ -1601,8 +1601,8 @@
       "id": "job.card",
       "what": "Give an agent one signed job card for a whole job: what it and every helper it makes may do freely, only so many times, or only after asking the owner, counted in one place.",
       "names": {
-        "python": "vouch.job.issue_card",
-        "typescript": "issueJobCard",
+        "python": "vouch.agent.AgentIdentity.job_card",
+        "typescript": "AgentIdentity.jobCard",
         "go": {"missing": "planned"},
         "rust": "job::issue",
         "cpp": {"missing": "planned"},
@@ -1612,10 +1612,7 @@
       },
       "also": [
         "vouch.job.*", "vouch.job.store.*", "job::*", "job_rules", "job::rules_json",
-        "job::rules_json_text", "Agent.job_card", "AgentIdentity.job_card", "jobRules", "jobRule",
-        "suggestJobCard", "reviewJobCard", "showJobCard", "jobCardText", "jobCardFromText",
-        "jobCardIntent", "jobCallResource", "jobCallDigest", "checkJobCall", "jobAnswer",
-        "jobFamily", "jobLookAlike", "jobOf", "jobTime", "newJobIds", "MemoryJobStore",
+        "job::rules_json_text", "jobRules", "Agent.jobCard", "MemoryJobStore",
         "MemoryJobStore.approve", "MemoryJobStore.free", "MemoryJobStore.read",
         "MemoryJobStore.stop", "MemoryJobStore.take"
       ]

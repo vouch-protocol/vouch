@@ -193,6 +193,24 @@ fn a_card_that_is_not_well_formed_is_refused() {
         with(&|b| b["lines"][0]["where"]["path"]["within"] = json!("acme-app/../etc")).is_err()
     );
     assert!(with(&|b| b["lines"][0]["where"]["path"]["within"] = json!("a%2F..")).is_err());
+    // A file tool reads ? and # as they are: no part of a path is cut off.
+    for path in [
+        "acme-app/x?/..",
+        "acme-app/x#/..",
+        "acme-app/./x",
+        "a%2e%2e",
+        "acme\u{7}",
+    ] {
+        assert!(
+            with(&|b| b["lines"][0]["where"]["path"]["within"] = json!(path)).is_err(),
+            "{path}"
+        );
+    }
+    // A total adds up amounts such as cents, far past the cap on counts.
+    assert!(with(&|b| b["lines"][6]["total"]["max"] = json!(5_000_000_000_u64)).is_ok());
+    assert!(with(&|b| b["lines"][6]["total"]["max"] = json!(9_007_199_254_740_991_u64)).is_ok());
+    assert!(with(&|b| b["lines"][6]["total"]["max"] = json!(9_007_199_254_740_992_u64)).is_err());
+    assert!(with(&|b| b["lines"][3]["max"] = json!(100_001)).is_err());
     assert!(with(&|b| b["lines"][0]["where"]["credential"] = json!({"value": 1})).is_err());
     assert!(with(&|b| b["lines"][3]["different"] = json!("credential")).is_err());
     assert!(with(&|b| b["endsIn"] = json!(86_401)).is_err());
@@ -485,6 +503,12 @@ fn off_card_calls_are_refused_naming_the_part_that_failed() {
         "acme-app%2F..%2Fetc",
         "acme-app\\x",
         "acme-appx/y",
+        // Not a URL: nothing ends at ? or #, so these would reach etc/passwd.
+        "acme-app/x?/../../etc/passwd",
+        "acme-app/x#/../../etc/passwd",
+        "acme-app/./x",
+        "acme-app/%2e%2e/etc",
+        "acme-app/x\u{0}y",
     ] {
         let out = run("read_file", json!({ "path": path }));
         assert_eq!(code(&out), CODE_OUTSIDE, "{path}");
@@ -647,14 +671,50 @@ fn takes_for(action: &str, args: &Value) -> Value {
     check(&cred, None, &call_of(action, args), Some(STORE_ID)).unwrap()
 }
 
+/// The owner's signed yes to `request`, made the way `vouch job approve` makes
+/// it, at `now` for `seconds`.
+pub(crate) fn owner_yes(
+    owner: &Who,
+    card: &Value,
+    request: &Value,
+    now: &str,
+    seconds: i64,
+) -> Value {
+    let seed: String = owner.seed.iter().map(|b| format!("{b:02x}")).collect();
+    crate::job_approval::build_json(&json!({
+        "card": card, "request": request, "now": now, "seed": seed, "seconds": seconds,
+    }))
+    .unwrap()["approval"]
+        .clone()
+}
+
+/// The arguments a check was made for (every test call uses these).
+fn checked_args(checked: &Value) -> Value {
+    match checked["action"].as_str().unwrap() {
+        "crm_lookup" => json!({"customer_id": "C1"}),
+        "pay" => json!({"amount": 300}),
+        "deploy" => json!({"env": "prod"}),
+        _ => json!({}),
+    }
+}
+
+/// A filed request for a check, as a store keeps it.
+fn filed(checked: &Value, made: &Value, n: u64, id: &str) -> Value {
+    let mut r = made.clone();
+    r["n"] = json!(n);
+    r["requestId"] = json!(id);
+    assert_eq!(r["callDigest"], checked["callDigest"]);
+    r
+}
+
 #[test]
 fn take_step_counts_repeats_free_and_stops_at_the_limit() {
     let checked = takes_for("crm_lookup", &json!({"customer_id": "C1"}));
-    let takes = checked["takes"].clone();
-    let key = takes[0]["keyHex"].as_str().unwrap().to_string();
+    let key = checked["takes"][0]["keyHex"].as_str().unwrap().to_string();
     let step = |n: u64, seen: bool| {
-        take_step(&json!({"takes": takes, "stored": {key.clone(): {"n": n, "valueSeen": seen}}}))
-            .unwrap()
+        take_step(&json!({"check": checked, "arguments": checked_args(&checked), "stored": {key.clone(): {"n": n, "valueSeen": seen}},
+                          "now": NOW}))
+        .unwrap()
     };
     assert_eq!(step(0, false)["answer"], "allowed");
     assert_eq!(step(19, false)["writes"][0]["n"], 20);
@@ -662,7 +722,8 @@ fn take_step_counts_repeats_free_and_stops_at_the_limit() {
     assert_eq!(step(20, true)["writes"], json!([]));
     let full = step(20, false);
     assert_eq!(full["answer"], "full");
-    assert_eq!(full["fileRequest"], true);
+    assert_eq!(full["newRequest"]["kind"], "full");
+    assert_eq!(full["newRequest"]["caller"], checked["caller"]);
     let words = answer(
         &checked,
         &json!({"answer": "full", "full": full["full"], "request": 7}),
@@ -675,27 +736,129 @@ fn take_step_counts_repeats_free_and_stops_at_the_limit() {
         "{text}"
     );
     assert!(text.contains("Request 7 is waiting"), "{text}");
-    // With the owner's yes, one more.
-    let yes = take_step(&json!({"takes": takes, "stored": {key.clone(): {"n": 20}},
-                                "approval": {"requestId": "r1"}}))
-    .unwrap();
-    assert_eq!(yes["answer"], "allowed");
-    assert_eq!(yes["useApproval"], "r1");
     // Stopped and a credential seen win over everything.
-    let stopped =
-        take_step(&json!({"takes": takes, "stopped": true, "credentialSeen": true})).unwrap();
+    let stopped = take_step(&json!({"check": checked, "arguments": checked_args(&checked), "stopped": true, "credentialSeen": true,
+                                    "now": NOW}))
+    .unwrap();
     assert_eq!(stopped["answer"], "stopped");
-    let seen = take_step(&json!({"takes": takes, "credentialSeen": true})).unwrap();
+    let seen = take_step(&json!({"check": checked, "arguments": checked_args(&checked), "credentialSeen": true, "now": NOW})).unwrap();
     assert_eq!(seen["answer"], "already_used");
+    // No time, no take.
+    assert!(take_step(&json!({"check": checked})).is_err());
+}
+
+#[test]
+fn take_step_uses_only_an_approval_that_checks_out_now() {
+    let (owner, lead, card) = family();
+    let args = json!({"customer_id": "C1"});
+    let checked = check(
+        &call_cred(&lead, core::slice::from_ref(&card), "crm_lookup", &args),
+        None,
+        &call_of("crm_lookup", &args),
+        Some(STORE_ID),
+    )
+    .unwrap();
+    let key = checked["takes"][0]["keyHex"].as_str().unwrap().to_string();
+    let stored = json!({key.clone(): {"n": 20}});
+    let full = take_step(&json!({"check": checked, "arguments": checked_args(&checked), "stored": stored, "now": NOW})).unwrap();
+    let request = filed(&checked, &full["newRequest"], 1, "4Ld6nMnFzTpTqYz8uY1yLK");
+    let at = |approval: &Value, now: &str| {
+        take_step(&json!({"check": checked, "arguments": checked_args(&checked), "stored": stored, "request": request,
+                          "approval": approval, "now": now}))
+        .unwrap()
+    };
+    // Waiting: the open request is named, and no new one is made.
+    let waiting = at(&Value::Null, NOW);
+    assert_eq!(waiting["request"], 1);
+    assert!(waiting.get("newRequest").is_none());
+    // The owner's yes: one more.
+    let yes = owner_yes(&owner, &card, &request, NOW, 300);
+    let one_more = at(&yes, NOW);
+    assert_eq!(one_more["answer"], "allowed");
+    assert_eq!(one_more["useApproval"], request["requestId"]);
+    // A file that only looks like an approval is no yes: asked again.
+    for forged in [json!({}), json!({"requestId": request["requestId"]})] {
+        let refused = at(&forged, NOW);
+        assert_eq!(refused["answer"], "full", "{forged}");
+        assert_eq!(refused["newRequest"]["callDigest"], checked["callDigest"]);
+    }
+    // A yes signed by the agent itself is no yes.
+    let mut by_lead = crate::job_approval::unsigned(&card, &request, NOW, 300).unwrap();
+    by_lead["issuer"] = json!(lead.did);
+    let opts = BuildProofOptions::new(crate::verification_method::ed25519_method(&lead.did), NOW);
+    let by_lead = crate::data_integrity::sign(&by_lead, &lead.seed, &opts).unwrap();
+    assert_eq!(at(&by_lead, NOW)["answer"], "full");
+    // A yes that ran out is no yes when it is used.
+    assert_eq!(at(&yes, "2026-12-28T10:05:01Z")["answer"], "full");
+    assert_eq!(at(&yes, "2026-12-28T10:04:59Z")["answer"], "allowed");
+    // A request for another caller, or another call, is not this one's.
+    let mut theirs = request.clone();
+    theirs["caller"] = json!(who(9).did);
+    let other = take_step(&json!({"check": checked, "arguments": checked_args(&checked), "stored": stored, "request": theirs,
+                                  "approval": yes, "now": NOW}))
+    .unwrap();
+    assert_eq!(other["answer"], "full");
+    assert!(other.get("newRequest").is_some());
+}
+
+#[test]
+fn a_helper_cannot_use_the_yes_its_lead_was_given() {
+    let (owner, lead, card) = family();
+    let helper = who(5);
+    let to_helper = helper_grant(
+        &lead,
+        &helper,
+        core::slice::from_ref(&card),
+        json!(["deploy"]),
+    );
+    let chain = crate::grant_chain::grant_chain(&card, &to_helper).unwrap();
+    let args = json!({"env": "prod"});
+    let lead_check = check(
+        &call_cred(&lead, core::slice::from_ref(&card), "deploy", &args),
+        None,
+        &call_of("deploy", &args),
+        Some(STORE_ID),
+    )
+    .unwrap();
+    let helper_check = check(
+        &call_cred(&helper, &chain, "deploy", &args),
+        None,
+        &call_of("deploy", &args),
+        Some(STORE_ID),
+    )
+    .unwrap();
+    // The same call, asked for by two agents, is filed apart.
+    assert_eq!(lead_check["callDigest"], helper_check["callDigest"]);
+    assert_ne!(lead_check["requestKey"], helper_check["requestKey"]);
+    let asked = take_step(&json!({"check": lead_check, "arguments": args, "now": NOW})).unwrap();
+    let request = filed(
+        &lead_check,
+        &asked["newRequest"],
+        1,
+        "4Ld6nMnFzTpTqYz8uY1yLK",
+    );
+    let yes = owner_yes(&owner, &card, &request, NOW, 300);
+    let by_helper = take_step(
+        &json!({"check": helper_check, "arguments": args, "request": request,
+                                      "approval": yes, "now": NOW}),
+    )
+    .unwrap();
+    assert_eq!(by_helper["answer"], "need_approval");
+    let by_lead = take_step(
+        &json!({"check": lead_check, "arguments": args, "request": request,
+                                    "approval": yes, "now": NOW}),
+    )
+    .unwrap();
+    assert_eq!(by_lead["answer"], "allowed");
 }
 
 #[test]
 fn total_lines_add_up_exactly() {
     let checked = takes_for("pay", &json!({"amount": 300}));
-    let takes = checked["takes"].clone();
-    let key = takes[0]["keyHex"].as_str().unwrap().to_string();
+    let key = checked["takes"][0]["keyHex"].as_str().unwrap().to_string();
     let at = |total: u64| {
-        take_step(&json!({"takes": takes, "stored": {key.clone(): {"total": total}}})).unwrap()
+        take_step(&json!({"check": checked, "arguments": checked_args(&checked), "stored": {key.clone(): {"total": total}}, "now": NOW}))
+            .unwrap()
     };
     assert_eq!(at(200)["answer"], "allowed");
     assert_eq!(at(200)["writes"][0]["total"], 500);
@@ -716,7 +879,8 @@ fn every_answer_has_its_words() {
         ("stopped", CODE_STOPPED),
         ("already_used", CODE_ALREADY_USED),
         ("unavailable", CODE_UNAVAILABLE),
-        ("wrong_store", CODE_UNAVAILABLE),
+        ("wrong_store", CODE_WRONG_STORE),
+        ("anything else", CODE_UNAVAILABLE),
     ] {
         let out = answer(&checked, &json!({ "answer": said })).unwrap();
         assert_eq!(out["allowed"], false);

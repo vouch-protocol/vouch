@@ -3,7 +3,9 @@
 //! stop.
 
 use super::*;
-use crate::job::tests::{call_cred, call_of, card, helper_grant, who, Who, NOW, STORE_ID};
+use crate::job::tests::{
+    call_cred, call_of, card, helper_grant, owner_yes, who, Who, NOW, STORE_ID,
+};
 use crate::job::{answer, check};
 use std::sync::{Arc, Barrier, Mutex};
 
@@ -24,7 +26,7 @@ fn opened(root: &Path) -> Store {
 fn decide(store: &Store, cred: &Value, action: &str, args: &Value) -> Value {
     let checked = check(cred, None, &call_of(action, args), Some(STORE_ID)).unwrap();
     let taken = match checked["kind"].as_str().unwrap() {
-        "limited" | "ask" => store.take(&checked, args).unwrap(),
+        "limited" | "ask" => store.take(&checked, args, NOW).unwrap(),
         _ => Value::Null,
     };
     answer(&checked, &taken).unwrap()
@@ -183,9 +185,10 @@ fn a_hundred_helpers_at_once_on_a_memory_store_take_exactly_twenty() {
                         .is_some_and(|v| line["values"].get(v).is_some());
                     view.insert(key.into(), json!({"n": line["n"], "valueSeen": seen}));
                 }
-                let step =
-                    crate::job::take_step(&json!({"takes": checked["takes"], "stored": view}))
-                        .unwrap();
+                let step = crate::job::take_step(
+                    &json!({"check": checked, "arguments": args, "stored": view, "now": NOW}),
+                )
+                .unwrap();
                 if step["answer"] == "allowed" {
                     for w in step["writes"].as_array().unwrap() {
                         let key = w["keyHex"].as_str().unwrap().to_string();
@@ -243,8 +246,11 @@ fn a_store_with_another_id_refuses() {
     let checked = check(&cred, None, &call_of("crm_lookup", &args), Some(STORE_ID)).unwrap();
     let mut wrong = checked.clone();
     wrong["cardStore"] = json!(other);
-    let taken = take_json(&json!({"fn": "job.storeTake", "folder": root.to_str(), "check": wrong}))
-        .unwrap();
+    let taken = take_json(
+        &json!({"fn": "job.storeTake", "folder": root.to_str(), "check": wrong, "now": NOW}),
+    )
+    .unwrap();
+    assert_eq!(answer(&wrong, &taken).unwrap()["code"], "job_wrong_store");
     assert_eq!(answer(&wrong, &taken).unwrap()["allowed"], false);
 }
 
@@ -256,9 +262,10 @@ fn a_store_that_cannot_be_read_refuses() {
     let cred = call_cred(&lead, &[card], "crm_lookup", &args);
     let checked = check(&cred, None, &call_of("crm_lookup", &args), Some(STORE_ID)).unwrap();
     // Never made.
-    let taken =
-        take_json(&json!({"fn": "job.storeTake", "folder": root.to_str(), "check": checked}))
-            .unwrap();
+    let taken = take_json(
+        &json!({"fn": "job.storeTake", "folder": root.to_str(), "check": checked, "now": NOW}),
+    )
+    .unwrap();
     let out = answer(&checked, &taken).unwrap();
     assert_eq!(out["code"], "job_store_unavailable");
     // A free call refuses too: nobody can say whether the job was stopped.
@@ -380,19 +387,41 @@ fn an_approval_lets_one_exact_call_go_once_and_a_stop_ends_everything() {
     );
 }
 
+/// A filed request for `action` by `by`, as the store keeps it.
+fn asked(
+    store: &Store,
+    root: &Path,
+    by: &Who,
+    chain: &[Value],
+    action: &str,
+    args: &Value,
+) -> Value {
+    let cred = call_cred(by, chain, action, args);
+    let out = decide(store, &cred, action, args);
+    assert!(
+        out["code"] == "job_ask" || out["code"] == "job_full",
+        "{out}"
+    );
+    let read =
+        read_json(&json!({"fn": "job.storeRead", "folder": root.to_str(), "storeId": STORE_ID}))
+            .unwrap();
+    read["requests"].as_array().unwrap().last().unwrap().clone()
+}
+
 #[test]
 fn an_approval_for_another_card_request_or_time_is_refused() {
+    let root = folder("others");
+    let store = opened(&root);
     let (owner, lead, card) = lead_family();
-    let request = json!({
-        "requestId": "r1", "callDigest": "a".repeat(64), "caller": lead.did,
-        "cardDigest": crate::job::card_digest(&card).unwrap(),
-    });
-    let seed: String = owner.seed.iter().map(|b| format!("{b:02x}")).collect();
-    let yes = crate::job_approval::build_json(&json!({
-        "card": card, "request": request, "now": NOW, "seed": seed, "seconds": 300,
-    }))
-    .unwrap()["approval"]
-        .clone();
+    let request = asked(
+        &store,
+        &root,
+        &lead,
+        core::slice::from_ref(&card),
+        "deploy",
+        &json!({"env": "prod"}),
+    );
+    let yes = owner_yes(&owner, &card, &request, NOW, 300);
     let verify =
         |request: &Value, now: &str| crate::job_approval::verify(&yes, &card, request, now);
     verify(&request, NOW).unwrap();
@@ -400,7 +429,7 @@ fn an_approval_for_another_card_request_or_time_is_refused() {
     other["callDigest"] = json!("b".repeat(64));
     assert!(verify(&other, NOW).is_err());
     let mut other = request.clone();
-    other["requestId"] = json!("r2");
+    other["requestId"] = json!("4Ld6nMnFzTpTqYz8uY1yLM");
     assert!(verify(&other, NOW).is_err());
     assert!(verify(&request, "2026-12-28T10:05:01Z").is_err());
     assert!(verify(&request, "2026-12-28T09:59:59Z").is_err());
@@ -408,8 +437,221 @@ fn an_approval_for_another_card_request_or_time_is_refused() {
     tampered["credentialSubject"]["decision"] = json!("reject");
     assert!(crate::job_approval::verify(&tampered, &card, &request, NOW).is_err());
     // Longer than 15 minutes is refused when built.
+    let seed: String = owner.seed.iter().map(|b| format!("{b:02x}")).collect();
     assert!(crate::job_approval::build_json(&json!({
         "card": card, "request": request, "now": NOW, "seed": seed, "seconds": 901,
     }))
     .is_err());
+}
+
+#[test]
+fn the_values_shown_to_the_owner_are_the_call_that_runs() {
+    // An agent that can write the request file shows the owner "staging"
+    // for a call to prod. The owner's yes cannot be made for it.
+    let root = folder("shown");
+    let store = opened(&root);
+    let (owner, lead, card) = lead_family();
+    let mut request = asked(
+        &store,
+        &root,
+        &lead,
+        core::slice::from_ref(&card),
+        "deploy",
+        &json!({"env": "prod"}),
+    );
+    request["arguments"] = json!({"env": "staging"});
+    let seed: String = owner.seed.iter().map(|b| format!("{b:02x}")).collect();
+    let built = crate::job_approval::build_json(&json!({
+        "card": card, "request": request, "now": NOW, "seed": seed,
+    }));
+    assert!(built
+        .unwrap_err()
+        .to_string()
+        .contains("shows other values"));
+    request["action"] = json!("read_file");
+    request["arguments"] = json!({"env": "prod"});
+    assert!(crate::job_approval::unsigned(&card, &request, NOW, 300).is_err());
+}
+
+#[test]
+fn a_file_that_only_looks_like_an_approval_is_no_yes() {
+    let root = folder("forged");
+    let store = opened(&root);
+    let (owner, lead, card) = lead_family();
+    let args = json!({"env": "prod"});
+    let request = asked(
+        &store,
+        &root,
+        &lead,
+        core::slice::from_ref(&card),
+        "deploy",
+        &args,
+    );
+    let id = request["requestId"].as_str().unwrap();
+    // An agent running as the owner writes its own "approval".
+    let slot = root.join("approvals").join(format!("{id}.json"));
+    for forged in [json!({}), json!({"requestId": id}), json!(null)] {
+        fs::write(&slot, forged.to_string()).unwrap();
+        let again = call_cred(&lead, core::slice::from_ref(&card), "deploy", &args);
+        let out = decide(&store, &again, "deploy", &args);
+        assert_eq!(out["code"], "job_ask", "{forged}: {out}");
+    }
+    fs::write(&slot, "not json").unwrap();
+    let again = call_cred(&lead, core::slice::from_ref(&card), "deploy", &args);
+    assert_eq!(decide(&store, &again, "deploy", &args)["code"], "job_ask");
+    // The owner's own yes to the request still goes through, in place of
+    // the forged one, and lets the call go once.
+    let read =
+        read_json(&json!({"fn": "job.storeRead", "folder": root.to_str(), "storeId": STORE_ID}))
+            .unwrap();
+    let open = read["requests"].as_array().unwrap().last().unwrap().clone();
+    let yes = owner_yes(&owner, &card, &open, NOW, 300);
+    approve_json(&json!({"fn": "job.storeApprove", "folder": root.to_str(),
+        "storeId": STORE_ID, "n": open["n"], "approval": yes, "card": card, "now": NOW}))
+    .unwrap();
+    let go = call_cred(&lead, core::slice::from_ref(&card), "deploy", &args);
+    assert_eq!(decide(&store, &go, "deploy", &args)["allowed"], true);
+}
+
+#[test]
+fn an_approval_runs_out_and_a_helper_cannot_use_the_leads() {
+    let root = folder("expired");
+    let store = opened(&root);
+    let (owner, lead, card) = lead_family();
+    let helper = who(5);
+    let to_helper = helper_grant(
+        &lead,
+        &helper,
+        core::slice::from_ref(&card),
+        json!(["deploy"]),
+    );
+    let chain = crate::grant_chain::grant_chain(&card, &to_helper).unwrap();
+    let args = json!({"env": "prod"});
+    let request = asked(
+        &store,
+        &root,
+        &lead,
+        core::slice::from_ref(&card),
+        "deploy",
+        &args,
+    );
+    let yes = owner_yes(&owner, &card, &request, NOW, 60);
+    approve_json(&json!({"fn": "job.storeApprove", "folder": root.to_str(),
+        "storeId": STORE_ID, "n": request["n"], "approval": yes, "card": card, "now": NOW}))
+    .unwrap();
+    // The helper asks for the same call: its own request, and no yes.
+    let by_helper = call_cred(&helper, &chain, "deploy", &args);
+    let out = decide(&store, &by_helper, "deploy", &args);
+    assert_eq!(out["code"], "job_ask", "{out}");
+    // Used after it ran out, the lead's yes is no yes, and it is not used up.
+    let late = call_cred(&lead, core::slice::from_ref(&card), "deploy", &args);
+    let checked = check(&late, None, &call_of("deploy", &args), Some(STORE_ID)).unwrap();
+    let taken = store.take(&checked, &args, "2026-12-28T10:01:01Z").unwrap();
+    assert_eq!(taken["answer"], "need_approval");
+    assert!(!root
+        .join("used")
+        .join(request["requestId"].as_str().unwrap())
+        .exists());
+    // In time, it goes once.
+    let in_time = call_cred(&lead, core::slice::from_ref(&card), "deploy", &args);
+    let checked = check(&in_time, None, &call_of("deploy", &args), Some(STORE_ID)).unwrap();
+    // The late take filed a new request in place of the old one.
+    let taken = store.take(&checked, &args, "2026-12-28T10:00:30Z").unwrap();
+    assert_eq!(taken["answer"], "need_approval");
+}
+
+#[test]
+fn a_line_that_was_only_refused_is_not_listed() {
+    let root = folder("listed");
+    let store = opened(&root);
+    let (_, lead, card) = lead_family();
+    asked(
+        &store,
+        &root,
+        &lead,
+        core::slice::from_ref(&card),
+        "deploy",
+        &json!({"env": "prod"}),
+    );
+    let read =
+        read_json(&json!({"fn": "job.storeRead", "folder": root.to_str(), "storeId": STORE_ID}))
+            .unwrap();
+    assert_eq!(read["lines"], json!([]));
+    assert_eq!(read["requests"].as_array().unwrap().len(), 1);
+}
+
+/// counter.json, played on the file store: the same answers and the same
+/// end as every language's memory store.
+#[test]
+fn the_counter_vector_plays_the_same_on_the_file_store() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-vectors/job/counter.json");
+    let v: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let store_id = v["storeId"].as_str().unwrap();
+    let root = folder("vector");
+    let store = Store::open(&root, store_id, true).unwrap();
+    let folder_text = root.to_str().unwrap().to_string();
+    let read = || {
+        read_json(&json!({"fn": "job.storeRead", "folder": folder_text, "storeId": store_id}))
+            .unwrap()
+    };
+    for (i, step) in v["steps"].as_array().unwrap().iter().enumerate() {
+        for event in v["events"].as_array().unwrap() {
+            if event["after"] != json!(i) {
+                continue;
+            }
+            match event["kind"].as_str().unwrap() {
+                "approve" => {
+                    let request =
+                        read()["requests"][event["n"].as_u64().unwrap() as usize - 1].clone();
+                    let approval = crate::job_approval::build_json(&json!({
+                        "card": v["card"], "request": request, "now": event["now"],
+                        "seconds": event["seconds"], "seed": event["seed"],
+                    }))
+                    .unwrap()["approval"]
+                        .clone();
+                    approve_json(&json!({"fn": "job.storeApprove", "folder": folder_text,
+                        "storeId": store_id, "n": event["n"], "approval": approval,
+                        "card": v["card"], "now": event["now"]}))
+                    .unwrap();
+                }
+                "stop" => {
+                    stop_json(&json!({"fn": "job.storeStop", "folder": folder_text,
+                        "storeId": store_id}))
+                    .unwrap();
+                }
+                other => panic!("unknown event {other}"),
+            }
+        }
+        let checked = &step["check"];
+        let taken = if checked["kind"] == "free" {
+            free_json(&json!({"fn": "job.storeFree", "folder": folder_text, "check": checked}))
+                .unwrap()
+        } else {
+            let mut t = store
+                .take(checked, &step["arguments"], step["now"].as_str().unwrap())
+                .unwrap();
+            t.as_object_mut().unwrap().remove("usedApproval");
+            t
+        };
+        assert_eq!(taken, step["taken"], "step {i}: {}", step["what"]);
+        assert_eq!(answer(checked, &taken).unwrap(), step["answer"], "step {i}");
+    }
+    let end = read();
+    assert_eq!(end["lines"], v["end"]["lines"]);
+    assert_eq!(
+        end["members"].as_array().unwrap().len(),
+        v["end"]["members"].as_array().unwrap().len()
+    );
+    let requests: Vec<Value> = end["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let mut r = r.clone();
+            r.as_object_mut().unwrap().remove("requestId");
+            r
+        })
+        .collect();
+    assert_eq!(Value::Array(requests), v["end"]["requests"]);
 }

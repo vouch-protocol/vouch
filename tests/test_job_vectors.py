@@ -12,7 +12,7 @@ from typing import Any, Dict
 
 import pytest
 
-from vouch.job import rule
+from vouch.job._rules import rule
 from vouch.crypto.jcs import canonicalize
 
 VECTORS = Path(__file__).resolve().parent.parent / "test-vectors" / "job"
@@ -90,28 +90,30 @@ COUNTER = _load("counter.json")
 
 
 def _play_counter(store: Any) -> None:
-    """Play counter.json on ``store``: every step's answer, the approval, the
-    stop, and what the store holds at the end."""
+    """Play counter.json on ``store``: every step's answer at its time, the
+    owner's approvals, the stop, and what the store holds at the end."""
     for i, step in enumerate(COUNTER["steps"]):
-        if i == COUNTER["approve"]["after"]:
-            a = COUNTER["approve"]
-            request = store.read()["requests"][a["n"] - 1]
+        for event in COUNTER["events"]:
+            if event["after"] != i:
+                continue
+            if event["kind"] == "stop":
+                store.stop()
+                continue
+            request = store.read()["requests"][event["n"] - 1]
             approval = rule(
                 "approval.build",
                 card=COUNTER["card"],
-                request=request,
-                now=a["now"],
-                seconds=a["seconds"],
-                seed=a["seed"],
+                request={k: v for k, v in request.items() if k not in ("approved", "used")},
+                now=event["now"],
+                seconds=event["seconds"],
+                seed=event["seed"],
             )["approval"]
-            store.approve(a["n"], approval, COUNTER["card"], now=a["now"])
-        if i == COUNTER["stopAfter"]:
-            store.stop()
+            store.approve(event["n"], approval, COUNTER["card"], now=event["now"])
         checked = step["check"]
         if checked["kind"] == "free":
             taken = store.free(checked)
         else:
-            taken = store.take(checked, step["arguments"])
+            taken = store.take(checked, step["arguments"], step["now"])
         assert {k: v for k, v in taken.items() if k != "usedApproval"} == step["taken"], step[
             "what"
         ]

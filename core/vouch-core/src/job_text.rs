@@ -915,6 +915,10 @@ pub fn show(request: &Value) -> Result<Value> {
         out.push_str("Fence: on (Linux)\n");
     } else {
         out.push_str("Fence: off. Your agent's own code could reach anything you can.\n");
+        out.push_str(
+            "That includes the counts on this computer: the limits hold for an agent that \
+             plays fair, and only the fence makes them hold for one that does not.\n",
+        );
     }
     if runs_code {
         out.push_str(
@@ -922,7 +926,9 @@ pub fn show(request: &Value) -> Result<Value> {
              calls, not that code.\n",
         );
     }
-    if !key_locked {
+    // Inside the fence the agent cannot reach the key, so a plain key is
+    // fine there (Q5). Outside it, an unlocked key is the agent's to use.
+    if !key_locked && fence != "on" {
         out.push_str("Your key is not locked. An agent that reads it can sign as you.\n");
     }
     for w in &warnings {

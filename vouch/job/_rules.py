@@ -138,6 +138,43 @@ def job_of(grant: Any) -> Optional[Dict[str, Any]]:
     return job if isinstance(job, dict) else None
 
 
+def issue_card(
+    owner: Any,
+    agent_did: str,
+    body: Mapping[str, Any],
+    *,
+    store_id: str,
+    target: str,
+    card_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Sign a job card for ``agent_did`` with ``owner`` (an ``AgentIdentity``
+    or a ``Signer``). ``body`` is ``{title, endsIn, lines}``; the core numbers
+    the lines and sorts the actions, so the same body gives the same card.
+
+    The owner signs the card as a root grant: never sign one under a grant
+    you hold. The signer refuses a card below the first grant of a chain.
+
+    Raises:
+      ValueError: the body is not a card the core reads, or the owner and the
+        agent are one identity.
+    """
+    signer = getattr(owner, "_signer", owner)
+    owner_did = signer.get_did()
+    issued = issue(
+        body,
+        card_id=card_id or new_ids()["cardId"],
+        store_id=store_id,
+        now=now_text(),
+        owner_did=owner_did,
+        agent_did=agent_did,
+        target=target,
+    )
+    from vouch._operator_grant import NO_GRANT
+
+    made = NO_GRANT.grant(signer, issued["intent"], valid_seconds=issued["validSeconds"])
+    return made if isinstance(made, dict) else made[-1]
+
+
 def jobs_folder() -> str:
     """Where job counters live: ``$VOUCH_DIR/jobs`` (default ``~/.vouch/jobs``),
     read each time, so a test's ``VOUCH_DIR`` counts."""
@@ -147,6 +184,7 @@ def jobs_folder() -> str:
 
 __all__: List[str] = [
     "RESOURCE_PREFIX",
+    "issue_card",
     "answer",
     "call_resource",
     "card_id_of",

@@ -2844,8 +2844,8 @@
     {
       "path": "job",
       "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
-      "description": "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the agent under it. With no prompt, show the jobs on this computer.",
-      "usage": "vouch job [-h] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--store ID] [--yes] [--unlocked-owner-key] [prompt] [command ...]",
+      "description": "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the agent under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. To stop a job: vouch revoke <its card file>.",
+      "usage": "vouch job [-h] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--unlocked-owner-key] [prompt ...]",
       "group": false,
       "source": "python",
       "options": [
@@ -2853,7 +2853,7 @@
           "name": "prompt",
           "flags": [],
           "positional": true,
-          "help": "What the agent is to do, in your words",
+          "help": "What the agent is to do, in your words; or: approve N",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -2944,28 +2944,16 @@
           "useWhen": "Give the name your guard uses as its target. A call signed for one target is not taken at another."
         },
         {
-          "name": "--store ID",
+          "name": "--job ID",
           "flags": [
-            "--store"
+            "--job"
           ],
           "positional": false,
-          "help": "The job, for approve, stop and the view",
+          "help": "The job (st_...), for approve and the view",
           "required": false,
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it with approve or the view when more than one job runs on this computer. Leave it out and every job is looked at; a request number open in two jobs asks you to name one."
-        },
-        {
-          "name": "--yes",
-          "flags": [
-            "--yes"
-          ],
-          "positional": false,
-          "help": "Sign without asking (the card is still shown)",
-          "required": false,
-          "repeatable": false,
-          "takesValue": false,
-          "useWhen": "Use it in a script, once you have read a card like this one before. It signs without asking."
         },
         {
           "name": "--unlocked-owner-key",
@@ -2978,15 +2966,6 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Use it only where the agent cannot be fenced (not Linux, or no Landlock), your key has no passphrase, and you accept the risk: the agent runs as you and could read that key. The card then says so."
-        },
-        {
-          "name": "command",
-          "flags": [],
-          "positional": true,
-          "help": "After --: the agent's command",
-          "required": false,
-          "repeatable": false,
-          "takesValue": true
         }
       ],
       "examples": [
@@ -3006,7 +2985,7 @@
           "runs": false
         },
         {
-          "command": "vouch job stop st_...",
+          "command": "vouch revoke ~/.vouch/jobs/st_.../card.json",
           "says": "Stop a job: every call under its card is refused.",
           "runs": false
         }
