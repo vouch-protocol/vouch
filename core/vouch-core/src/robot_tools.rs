@@ -148,7 +148,7 @@ fn sha256_jcs(value: &Value) -> String {
     sha256_hex(&crate::jcs::canonicalize(value))
 }
 
-fn obj<'a>(v: &'a Value) -> Option<&'a Map<String, Value>> {
+fn obj(v: &Value) -> Option<&Map<String, Value>> {
     v.as_object()
 }
 
@@ -156,7 +156,7 @@ fn text(v: Option<&Value>) -> Option<&str> {
     v.and_then(Value::as_str)
 }
 
-fn req_obj<'a>(request: &'a Value) -> Result<&'a Map<String, Value>> {
+fn req_obj(request: &Value) -> Result<&Map<String, Value>> {
     request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))
