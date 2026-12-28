@@ -1,5 +1,7 @@
 """Every security claim in CHANGELOG.md and the specification has a test."""
 
+import json
+
 import check_claims
 
 
@@ -157,3 +159,82 @@ def test_java_dotnet_and_cpp_references_name_a_real_test(tmp_path):
     assert not exists("a_test.cpp::only in a comment")
     assert not exists("a_test.cpp::not a check")
     assert not exists("a_test.cpp::x)")
+
+
+def _small_project(tmp_path, entries):
+    """A CHANGELOG with two claims, an empty spec, one test and an index."""
+    (tmp_path / "docs" / "specs").mkdir(parents=True)
+    (tmp_path / "docs" / "specs" / "w3c-cg-report.md").write_text("# Spec\n")
+    (tmp_path / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n"
+        "- A stale key is refused.\n- A reused nonce is rejected.\n"
+    )
+    (tmp_path / "a_test.py").write_text("def test_it():\n    pass\n")
+    index = tmp_path / "claims.json"
+    index.write_text(json.dumps({"description": "", "claims": entries}))
+    return index
+
+
+def _entry(id_, text, **extra):
+    return dict(
+        {"id": id_, "source": "CHANGELOG.md", "text": text, "tests": ["a_test.py::test_it"]},
+        **extra,
+    )
+
+
+def test_a_claim_is_found_by_its_text_with_no_line_number(tmp_path):
+    index = _small_project(
+        tmp_path,
+        [
+            _entry("a-nonce", "A reused nonce is rejected."),
+            _entry("b-key", "A stale key is refused."),
+        ],
+    )
+    assert check_claims.check(index_path=index, root=tmp_path) == []
+
+
+def test_a_missing_or_reworded_claim_is_still_an_error_and_names_its_line(tmp_path):
+    index = _small_project(
+        tmp_path,
+        [
+            _entry("a-nonce", "A reused nonce is refused."),
+            _entry("b-key", "A stale key is refused."),
+        ],
+    )
+    problems = check_claims.check(index_path=index, root=tmp_path)
+    assert any(
+        p.startswith("CHANGELOG.md:8: claim has no entry") and "nonce is rejected" in p
+        for p in problems
+    )
+    assert any(p.startswith("a-nonce: the claim is no longer in CHANGELOG.md") for p in problems)
+
+
+def test_a_missing_test_names_the_claims_line(tmp_path):
+    index = _small_project(
+        tmp_path,
+        [
+            _entry("a-nonce", "A reused nonce is rejected.", tests=["a_test.py::test_gone"]),
+            _entry("b-key", "A stale key is refused.", tests=[]),
+        ],
+    )
+    problems = check_claims.check(index_path=index, root=tmp_path)
+    assert "a-nonce (CHANGELOG.md:8): test not found: a_test.py::test_gone" in problems
+    assert "b-key (CHANGELOG.md:7): names no test" in problems
+
+
+def test_a_stored_line_number_or_an_unsorted_index_is_refused_and_write_fixes_both(tmp_path):
+    index = _small_project(
+        tmp_path,
+        [
+            _entry("b-key", "A stale key is refused.", line=7),
+            _entry("a-nonce", "A reused nonce is rejected."),
+        ],
+    )
+    problems = check_claims.check(index_path=index, root=tmp_path)
+    assert any(p.startswith("b-key: holds a line number") for p in problems)
+    assert any("not in order of text" in p for p in problems)
+    assert check_claims.check(write=True, index_path=index, root=tmp_path) == []
+    entries = json.loads(index.read_text())["claims"]
+    assert [e["id"] for e in entries] == ["a-nonce", "b-key"]
+    assert all("line" not in e for e in entries)
+    assert check_claims.check(index_path=index, root=tmp_path) == []

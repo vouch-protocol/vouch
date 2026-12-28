@@ -242,7 +242,7 @@ fn whole_json(i: i128) -> Option<Value> {
 /// reader. JSON readers keep such a number as a float, where Python keeps
 /// the whole number, so the rules refuse rather than guess.
 fn maybe_large_whole(f: f64) -> bool {
-    f == f.trunc() && f.abs() >= 9.223_372_036_854_776e18
+    f == f.trunc() && f.abs() >= 9_223_372_036_854_775_808.0
 }
 
 /// A whole number, as Python's `isinstance(x, int)` (not a bool).
