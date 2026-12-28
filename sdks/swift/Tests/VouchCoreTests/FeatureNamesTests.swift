@@ -24,6 +24,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Audit.self
         _ = AuditTrail.self
         _ = AuthorityEpochs.self
+        _ = BudgetVerifier.self
         _ = DidKey.didKeyFromEd25519Public(_:)
         _ = DidWebvh.createLog(seed:domain:path:now:)
         _ = Guard.self
@@ -38,12 +39,14 @@ final class FeatureNamesTests: XCTestCase {
         _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = MemoryReplayStore.self
         _ = Multikey.encodeEd25519Public(_:)
+        _ = Pacing.paceEpoch(epoch:paceLambda:effectiveFrom:scope:classOverrides:statement:)
         _ = Policy.checkRules(did:action:target:resource:chain:)
         _ = Policy.load(_:)
         _ = ProtocolTime.parseProtocolTime(_:)
         _ = Reasoning.commitIntent(_:)
         _ = Reasoning.signReasonedAction(_:)
         _ = Reasoning.verifyCapability(_:keyOf:revoked:)
+        _ = ReputationEngine.self
         _ = RevocationRegistry.self
         _ = Revoking.self
         _ = RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)
@@ -68,6 +71,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = VouchMedia.signImageNative(_:seed:members:)
         _ = VouchRobotics.mintRobotIdentity(robotSeed:paramsJson:)
         _ = VouchTools.signTools(_:_:options:)
+        _ = compileTask(_:assignment:standing:workerDid:target:validSeconds:workerEpoch:now:compiler:)
         _ = signDual(credentialJson:ed25519Seed:mldsaSecret:mldsaPublic:ed25519Vm:mldsaVm:created:)
         _ = verifyEquivocationProof(proofJson:publicKey:)
     }

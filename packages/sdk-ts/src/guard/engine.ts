@@ -506,7 +506,7 @@ export interface CheckExtras {
   /** Mark a `consume: false` call's credential used once `then` passed, and hold it to the single-use lifetime cap. */
   singleUse?: boolean;
   /** Runs on the would-be allow, before the credential is marked used: a decision it returns is the answer. */
-  then?: (decision: Decision) => Decision | undefined;
+  then?: (decision: Decision) => Decision | undefined | Promise<Decision | undefined>;
 }
 
 /** Receives the guard's one line per decision (see `GuardOptions.log`). */
@@ -1178,7 +1178,9 @@ export class Guard {
     if (refusal) return refusal;
 
     const allowed: Decision = { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
-    const other = extras.then?.(allowed);
+    let other = extras.then?.(allowed);
+    // Awaited only when it must be, so a check that answers at once stays one step.
+    if (other instanceof Promise) other = await other;
     if (other) return other;
 
     // 9. Mark it used, last. A store keeps a key until its credential ends, so

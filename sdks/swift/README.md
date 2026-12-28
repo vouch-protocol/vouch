@@ -814,3 +814,11 @@ print(decision.allowed, decision.detail ?? "")
 
 Output is verified byte-for-byte against the shared cross-language vectors in
 `test-vectors/`. A proof built here verifies in every other Vouch SDK.
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+
+Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
+
+`FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.

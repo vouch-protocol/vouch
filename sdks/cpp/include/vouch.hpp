@@ -1183,6 +1183,7 @@ class AgentIdentity {
  private:
   friend struct detail::CallAccess;
   friend struct detail::MediaAccess;
+  friend class RecordSigner;  // signs what a limit makes (vouch_limits.hpp)
 
   AgentIdentity(std::string did, std::string seed_b64, std::string public_b64, int64_t default_expiry)
       : did_(std::move(did)),

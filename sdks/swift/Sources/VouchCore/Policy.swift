@@ -127,7 +127,7 @@ public struct Policy: PolicySource, Sendable {
     }
 
     /// A length of time as a policy writes it, such as `20s` or `1h`.
-    private static func seconds(_ text: String) -> TimeInterval? {
+    static func seconds(_ text: String) -> TimeInterval? {
         guard let count = Int(text.dropLast()), let unit = text.last else { return nil }
         return ["s": 1, "m": 60, "h": 3600, "d": 86400][unit].map { Double(count) * $0 }
     }

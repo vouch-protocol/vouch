@@ -153,6 +153,9 @@ type Answer = Result<(Decision, Option<String>), String>;
 /// What the tool says it spends, when it is asked.
 type Amount<'a> = &'a dyn Fn() -> Option<f64>;
 type SpanHook = Box<dyn Fn(&Value) + Send + Sync>;
+/// A check of this program's own that runs after every other check passed and
+/// before the credential is marked used. `Some` refuses.
+type LastCheck<'a> = &'a dyn Fn(&Decision) -> Option<Decision>;
 
 /// A credential is used up unless the call says `"consume": false`.
 fn true_unless_false(call: &Value) -> bool {
@@ -186,6 +189,33 @@ impl Decision {
             Some((decision, text("log")?))
         };
         read().ok_or_else(|| "the core gave no decision".into())
+    }
+
+    /// A refusal this program makes itself, with the help the core has for it.
+    pub(super) fn denied(reason: &str, detail: Option<&str>, note: Option<String>) -> Self {
+        Decision {
+            reason: Some(reason.into()),
+            detail: detail.map(Into::into),
+            help: help_for(reason, detail).map(Into::into),
+            code: crate::help::code_for(reason, detail).map(Into::into),
+            note,
+            ..Decision::refused("")
+        }
+    }
+
+    fn log_line(&self) -> String {
+        let text = |value: &Option<String>| {
+            // One line in the log stays one line.
+            let value = value.as_deref().unwrap_or("-");
+            value.replace(char::is_control, " ")
+        };
+        format!(
+            "DENY   {}  -  -  {} ({}) [{}]",
+            text(&self.issuer),
+            text(&self.reason),
+            text(&self.detail),
+            text(&self.note),
+        )
     }
 
     /// The refusal when there is no answer. `note` says why.
@@ -768,25 +798,28 @@ impl Guard {
     /// Write the decision to the trail, before it goes back. When the policy
     /// requires an entry and it could not be written, the answer is the
     /// refusal, and the line to log for it.
+    #[allow(clippy::result_large_err)]
     fn recorded(&self, call: &Value, decision: Decision) -> Result<Decision, (Decision, String)> {
         let Some(recording) = self.recording.as_ref().filter(|r| r.on || r.required) else {
             return Ok(decision);
         };
-        let request = || json!({
-            "fn": "record",
-            "path": recording.path,
-            "now": protocol_time(self.now()),
-            "policyId": recording.policy_id,
-            "call": call,
-            "decision": {
-                "allowed": decision.allowed,
-                "reason": decision.reason,
-                "code": decision.code,
-                "issuer": decision.issuer,
-                "ruleId": decision.rule_id,
-                "passport": decision.passport,
-            },
-        });
+        let request = || {
+            json!({
+                "fn": "record",
+                "path": recording.path,
+                "now": protocol_time(self.now()),
+                "policyId": recording.policy_id,
+                "call": call,
+                "decision": {
+                    "allowed": decision.allowed,
+                    "reason": decision.reason,
+                    "code": decision.code,
+                    "issuer": decision.issuer,
+                    "ruleId": decision.rule_id,
+                    "passport": decision.passport,
+                },
+            })
+        };
         // A clock or a writer that fails is an entry not written.
         let answer = guarded(|| crate::guard_audit::rules_json(&request()).ok()).flatten();
         let written = answer.as_ref().is_some_and(|a| a["written"] == true);
@@ -874,6 +907,39 @@ impl Guard {
     /// `input` is what says which call this is: `credential` and `call`, or
     /// `card` and `singleUse`. `consume`: the credential is used up.
     fn decide_input(&self, input: Value, consume: bool, amount: Option<Amount>) -> Answer {
+        self.decide_with(input, consume, amount, None)
+    }
+
+    /// [`Self::check`] with one more check, run after every other one passed
+    /// and before the credential is marked used. It can refuse and never
+    /// allow.
+    pub(super) fn check_hooked(&self, credential: &str, call: &Call, last: LastCheck) -> Decision {
+        let call = call.to_json();
+        self.spanned("function", &call, || {
+            let input = json!({"credential": credential, "call": call});
+            self.decide_with(input, true, None, Some(last))
+        })
+    }
+
+    /// Record and log a call that was refused before it could be checked.
+    pub(super) fn refuse_call(&self, call: &Call, refusal: Decision) -> Decision {
+        let line = refusal.log_line();
+        self.spanned("function", &call.to_json(), || Ok((refusal, Some(line))))
+    }
+
+    /// The guard's clock, clock skew in seconds and replay store.
+    pub(super) fn timing(&self) -> (SystemTime, u64, &dyn ReplayStore) {
+        let skew = self.policy.read.credential.clock_skew;
+        (self.now(), skew, &*self.store)
+    }
+
+    fn decide_with(
+        &self,
+        input: Value,
+        consume: bool,
+        amount: Option<Amount>,
+        last: Option<LastCheck>,
+    ) -> Answer {
         // Read once, so that the whole call is decided on one list. The empty
         // text is a list that cannot be read, which refuses every call.
         let revoked = match self.revoked_list() {
@@ -916,6 +982,14 @@ impl Guard {
                 Some("fetch") => self.fetch(&step["fetch"], &mut answers, started, amount)?,
                 Some("mark") => {
                     self.keep_seen(&step)?;
+                    if let Some(last) = last {
+                        let (first, _) = Decision::read(step.get("ifFirst"))?;
+                        if let Some(mut refusal) = last(&first) {
+                            refusal.allowed = false;
+                            let line = refusal.log_line();
+                            return Ok((refusal, Some(line)));
+                        }
+                    }
                     return self.mark(&step);
                 }
                 Some("done") => {
@@ -1093,7 +1167,9 @@ fn start_recording(
 ) -> Result<Option<Recording>, PolicyError> {
     // The current folder counts only with no policy file. It is unknown
     // when it was removed, and the core then refuses only where it is needed.
-    let folder = std::env::current_dir().ok().map(|f| f.display().to_string());
+    let folder = std::env::current_dir()
+        .ok()
+        .map(|f| f.display().to_string());
     let given = options.audit.as_ref().map_or(Value::Null, Audit::given);
     let answer = crate::guard_audit::rules_json(&json!({
         "fn": "start",

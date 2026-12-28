@@ -964,11 +964,11 @@ pub fn verify_delegation_chain_noting(
         // The verifier's requireSuites setting holds for every grant too:
         // the grants are where the authority comes from.
         let carried = hybrid::proof_suites(grant);
-        if !opts.require_suites.is_empty() {
-            if opts.require_suites.iter().any(|s| !carried.contains(s)) {
-                *cause = Some(hybrid::CAUSE_PROOF_MISSING);
-                return Some("delegation_signature_invalid".into());
-            }
+        if !opts.require_suites.is_empty()
+            && opts.require_suites.iter().any(|s| !carried.contains(s))
+        {
+            *cause = Some(hybrid::CAUSE_PROOF_MISSING);
+            return Some("delegation_signature_invalid".into());
         }
         let Some(keys) = grant_issuer_keys(link_issuer, grant, grant_keys, opts) else {
             *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
@@ -1331,7 +1331,7 @@ mod tests {
             ..Default::default()
         };
         let chain_of =
-            |grant: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &grant));
+            |grant: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, grant));
         assert_eq!(
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &pq),
             None
@@ -1468,7 +1468,7 @@ mod tests {
             mldsa_keys: Some(&keys),
             ..Default::default()
         };
-        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &g));
+        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, g));
         assert_eq!(
             verify_delegation_chain_with(&link(&dual), NOW, 30, &known),
             None
@@ -1522,7 +1522,7 @@ mod tests {
         let roots = vec![root.did.clone()];
         let ml_keys = BTreeMap::from([(root.did.clone(), ml.public_key().to_vec())]);
         let slh_keys = BTreeMap::from([(root.did.clone(), slh.public_key().to_vec())]);
-        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &g));
+        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, g));
         let all = ChainOptions {
             trusted_roots: Some(&roots),
             mldsa_keys: Some(&ml_keys),

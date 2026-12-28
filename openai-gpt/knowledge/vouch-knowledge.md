@@ -8551,6 +8551,11 @@ stays out even if it reaches the ledger after the resolution.
 `apply_resolution` returns True only when it matched a receipt the ledger
 already held.
 
+A dispute also names what the receipt says: its issuer, its agent, its type
+and the interaction it rates. So a copy the issuer signs again under a new id
+or date stays out too, even in a ledger that never held the first one.
+Another issuer's receipt about the same interaction still counts.
+
 ### When a proof or a snapshot counts
 
 A signed threshold proof or snapshot counts only between its dates, `validFrom`
@@ -12100,7 +12105,7 @@ on signed records and checks anyone can run.
 Picture two labs that agree to slow down together. Each wants proof the other
 really did. The Pacing Profile is a set of verification tools for that.
 
-- It lives in `vouch.profiles.pacing` (Python only).
+- It lives in `vouch.profiles.pacing`. Pace records and load permission are in every language from the next release.
 - The design document is `docs/pacing-profile.md` in the repository.
 - The disclosures are PAD-125 to PAD-135.
 
@@ -12627,8 +12632,9 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
 
 ### Notes for answering
 
-- It's Python only (`vouch.profiles.pacing`). There is no TypeScript, Go or WASM
-  surface for it.
+- Pace records and load permission (`paceEpoch`, `PaceKeeper`, `checkLoad` and
+  the rest) are in every language from the next release. The other checks are
+  used from Python (`vouch.profiles.pacing`).
 - These are verification tools. The checks run wherever a verifier chooses to run
   them.
 - Ordering checks need a trusted log with the verifier's own head, or the explicit
@@ -16424,3 +16430,57 @@ check("one event edited", tampered, False, "its hash no longer fits the chain")
 check("last event dropped", entries[:-1], False, "the length and head no longer match the seal")
 ```
 <!-- demo-examples:end -->
+
+## Budgets, pacing, reputation and task limits in every language
+
+New in the next release. These four began in Python. Now TypeScript, Go, Rust,
+C++, .NET, Java and Swift have them too, with the same names (in each
+language's own style) and the same refusal words.
+
+| What you want | The names |
+|---|---|
+| A spending budget | `BudgetVerifier` (`checkAndRecord`, `checkPayment`, `recordPayment`, `resetTotals`), `buildBudgetCredential`, `verifyMandateWithinBudget` |
+| A training pace | `paceEpoch`, `verifyEpoch`, `selectEpoch`, `permits`, `PaceKeeper`, `loadAuthorization`, `checkLoad` |
+| A score from signed receipts | `ReputationEngine`, `ReputationLedger`, `evaluateReputation` |
+| Limits on each tool call of a task | `compileTask`, `TaskGrantGuard`, `IssuingEpochs` |
+
+```ts
+import {
+  BudgetVerifier,
+  FileLimitStore,
+  Signer,
+  buildBudgetCredential,
+  generateDidKeyIdentity,
+} from '@vouch-protocol-official/sdk';
+
+const owner = await generateDidKeyIdentity();
+const boss = new Signer({ privateKey: owner.privateKeyJwk, did: owner.did });
+const agentDid = (await generateDidKeyIdentity()).did;
+
+const credential = await buildBudgetCredential(boss, { subjectDid: agentDid, currency: 'USD', daily: '120' });
+const budget = new BudgetVerifier(credential, {
+  publicKey: await boss.getPublicKeyMultikey(),
+  agentDid,
+  store: new FileLimitStore('/var/lib/myapp/limits.json'),
+});
+
+await budget.checkAndRecord('80', { currency: 'USD' }); // allowed
+await budget.checkAndRecord('80', { currency: 'USD' }); // over_daily
+```
+
+What to know:
+
+- **Refusal words are codes**, such as `over_daily` or `counterparty_required`.
+  The figures behind a limit are in `numbers`.
+- **Totals that survive a restart.** Give the verifier a `FileLimitStore` with
+  the file's full path, in a folder only you can change (a file straight in
+  /tmp is refused). Programs on one computer, in any of these seven
+  languages, can share it. Python keeps its own database file, so give Python
+  and the others different files. For several computers, write a store over
+  your own database: two methods, `read` and `swap`.
+- **Money is exact.** Pass amounts as text, such as `"40.25"`.
+- **A refusal from a pace keeper never means "use your default rate".** Keep
+  the last pace.
+- **The other pacing checks** (ordering, device census, disclosure, dissent,
+  prediction records, safety lines, custody and oversight) and the domain grade
+  are used from Python.

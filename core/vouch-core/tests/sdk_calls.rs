@@ -252,7 +252,7 @@ fn serve(answer: impl Fn(&str) -> String + Send + 'static) -> (u16, Arc<Mutex<Ve
                     .split("content-length: ")
                     .nth(1)
                     .and_then(|rest| rest.split("\r\n").next()?.parse::<usize>().ok());
-                if length.map_or(true, |length| text.len() - head - 4 >= length) {
+                if length.is_none_or(|length| text.len() - head - 4 >= length) {
                     break;
                 }
             }

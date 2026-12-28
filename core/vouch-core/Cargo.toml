@@ -62,7 +62,7 @@ identity-store = ["std"]
 trail-file = ["std"]
 # Changing a server's revoked list on disk, as `vouch revoke` does
 # (src/revoked_file.rs). For native builds. The browser build leaves it off.
-revoked-file = ["std"]
+revoked-file = ["std", "trail-file"]
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }

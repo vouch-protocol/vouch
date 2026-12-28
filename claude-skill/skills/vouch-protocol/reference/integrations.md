@@ -1080,7 +1080,9 @@ A practical checklist:
 
 The cost is small: single-digit milliseconds for signing, about 3 ms for the post-quantum profile. The audit trail is worth a lot.
 
-## Tool-call governor profile (Python)
+## Tool-call governor profile
+
+The governor is in every language from the next release (`compileTask`, `TaskGrantGuard`, `IssuingEpochs`). The examples below are Python.
 
 A governor sits between an agent and its tools. It reads the owner's request, gives the agent short grants for this one task, and the tools check every call against them.
 

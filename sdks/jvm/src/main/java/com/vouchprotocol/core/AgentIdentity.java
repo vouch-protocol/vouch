@@ -1191,6 +1191,11 @@ public final class AgentIdentity {
     }
 
     /** Thrown when the ergonomic layer cannot parse or build a value. */
+    // The Ed25519 signature of input, with the key or the function that holds it.
+    final byte[] signBytes(byte[] input) {
+        return backend != null ? backend.apply(input.clone()) : LimitRules.ed25519(seedB64, input);
+    }
+
     public static final class AgentIdentityException extends RuntimeException {
         public AgentIdentityException(String message) {
             super(message);

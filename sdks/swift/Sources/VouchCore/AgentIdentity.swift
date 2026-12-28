@@ -800,6 +800,16 @@ public struct AgentIdentity {
     }
 }
 
+/// An agent signs the records a limit makes.
+extension AgentIdentity: RecordSigner {
+    /// The 64-byte Ed25519 signature of `input`.
+    public func signBytes(_ input: Data) throws -> Data {
+        if let refusal = refusal { throw refusal }
+        if let backend = backend { return try backend(input) }
+        return try Vouch.sign(seed: try seedData, message: input)
+    }
+}
+
 /// What ``AgentIdentity/sign(action:target:resource:options:)`` can also say.
 public struct SignOptions {
     /// What the action spends. Needed under a grant that caps spending.

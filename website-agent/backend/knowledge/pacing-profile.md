@@ -7,7 +7,7 @@ on signed records and checks anyone can run.
 Picture two labs that agree to slow down together. Each wants proof the other
 really did. The Pacing Profile is a set of verification tools for that.
 
-- It lives in `vouch.profiles.pacing` (Python only).
+- It lives in `vouch.profiles.pacing`. Pace records and load permission are in every language from the next release.
 - The design document is `docs/pacing-profile.md` in the repository.
 - The disclosures are PAD-125 to PAD-135.
 
@@ -534,8 +534,9 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
 
 ## Notes for answering
 
-- It's Python only (`vouch.profiles.pacing`). There is no TypeScript, Go or WASM
-  surface for it.
+- Pace records and load permission (`paceEpoch`, `PaceKeeper`, `checkLoad` and
+  the rest) are in every language from the next release. The other checks are
+  used from Python (`vouch.profiles.pacing`).
 - These are verification tools. The checks run wherever a verifier chooses to run
   them.
 - Ordering checks need a trusted log with the verifier's own head, or the explicit
