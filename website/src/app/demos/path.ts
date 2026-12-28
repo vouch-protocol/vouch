@@ -107,6 +107,11 @@ export const PATH: Part[] = [
         line: 'Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.',
         href: '/demos/transparency/',
       },
+      {
+        title: 'Prove you kept to an agreed pace',
+        line: 'Wait before a step up in capability, fix the safety lines before testing, and show enough people reviewed each step.',
+        href: '/demos/pacing/',
+      },
     ],
   },
   {

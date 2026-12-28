@@ -1,0 +1,18 @@
+/*
+ * Styles of the pacing demos that the shared demo styles do not have: a
+ * slider, and a row of cards that wraps on a narrow screen. Colors come from
+ * the shared theme variables, so they read well on light and dark themes.
+ */
+
+.slider {
+  width: 100%;
+  max-width: 22rem;
+  accent-color: rgb(var(--color-burgundy));
+  margin: 0.25rem 0 0.4rem;
+}
+
+.lines {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.6rem;
+}

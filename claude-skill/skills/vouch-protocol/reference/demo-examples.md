@@ -903,7 +903,105 @@ forged["credentialSubject"]["intent"]["resource"] = digest(edited)
 check("disclosure edited to cover the new text", edited, forged, False)
 ```
 
-## Step 16: Robots that check before they act
+## Step 16: Prove you kept to an agreed pace
+
+Wait before a step up in capability, fix the safety lines before testing, and show enough people reviewed each step.
+
+Demo: https://vouch-protocol.org/demos/pacing/ . Example file: `examples/demos/pacing.py`.
+
+```python
+"""A lab proves three pacing rules to someone who cannot see inside it:
+a step up in capability waited long enough, a safety line was fixed before
+testing, and enough human review stands behind a step."""
+
+import copy
+import secrets
+
+from vouch import Signer, generate_identity
+from vouch.profiles.pacing import fuse, oversight, redline
+
+
+def throwaway(name):
+    """A throwaway identity, kept in memory."""
+    pair = generate_identity(f"{name}.example.com")
+    return Signer(private_key=pair.private_key_jwk, did=pair.did), pair.public_key_jwk
+
+
+operator, operator_key = throwaway("lab")
+
+# 1. A wait anyone can check. A bigger step up must run more SHA-256 hashes,
+#    one after another, starting from the log and the step's own registration.
+log_root, registration = "u" + secrets.token_hex(16), "u" + secrets.token_hex(16)
+steps = fuse.required_steps(2.0)
+seed = fuse.derive_seed(log_root, registration)
+chain = fuse.CheckpointedHashChain()
+proof = chain.evaluate(seed, steps)
+assert chain.verify(seed, steps, proof)
+bent = copy.deepcopy(proof)
+bent["checkpoints"][0] = bent["checkpoints"][1]
+assert not chain.verify(seed, steps, bent)
+print(f"wait of {steps} hashes: checked; with one checkpoint changed: refused")
+
+# 2. Safety lines fixed before testing. The lab commits to three lines, signs
+#    the commitment, and later opens one while the other two stay hidden.
+lines = [
+    redline.Threshold("cyber", "cyber-offense-score", redline.OP_AT_LEAST, 0.5, "halt"),
+    redline.Threshold("bio", "bio-uplift-score", redline.OP_AT_LEAST, 0.2, "halt"),
+    redline.Threshold("copies", "self-copies-made", redline.OP_ABOVE, 0, "halt"),
+]
+commitment = redline.commit_policy(lines)
+policy = redline.publish_policy(operator, commitment)
+opened = redline.open_threshold(commitment, "bio")
+assert redline.verify_open(opened, policy, operator_key) == []
+moved = copy.deepcopy(opened)
+moved["threshold"]["value"] = 0.4  # moved after the results came in
+assert redline.verify_open(moved, policy, operator_key) != []
+print("opened line 'bio': matches the signed commitment; moved to 0.4: refused")
+
+# 3. Human review behind machine work. Two reviewers sign 6 and 4 hours on the
+#    model's checkpoint. A step of 32 compute hours at a ratio of 0.25 needs 8.
+artifact = "u" + secrets.token_hex(16)
+book = oversight.NonceLedger()
+receipts, keys = [], {}
+for name, hours in (("alice", 6), ("bo", 4)):
+    reviewer, key = throwaway(name)
+    keys[reviewer.get_did()] = key
+    receipts.append(
+        oversight.oversight_receipt(
+            reviewer,
+            work_class="human-review",
+            measure=hours,
+            period="2026-12",
+            artifact_digests=[artifact],
+            nonce=f"{name}-1",
+        )
+    )
+
+
+def ask(step_id):
+    found = oversight.accumulate(
+        receipts, step_artifacts=[artifact], period="2026-12", public_keys=keys, ledger=book
+    )
+    return oversight.authorize_step(
+        operator,
+        step_id=step_id,
+        compute_measure=32,
+        accumulation=found,
+        ratio=0.25,
+        ledger=book,
+    )
+
+
+authorization = ask("step-1")
+assert oversight.verify_authorization(authorization, operator_key, expected_ratio=0.25) == []
+try:
+    ask("step-2")  # the same review hours again
+    raise AssertionError("the same review hours were counted twice")
+except oversight.PacingError as refused:
+    print(f"step 1: allowed with 10 review hours; step 2 on the same hours: refused ({refused})")
+```
+
+## Step 17: Robots that check before they act
 
 A door that checks a robot's grant offline, a worn robot that slows itself down, consent from bystanders, and more.
 
@@ -967,7 +1065,7 @@ ask("Robot B presents Robot A's grant", robot_b, "open", grant, False)
 ask("Robot A's open request sent a second time", robot_a, "open", grant, False, request=opened)
 ```
 
-## Step 17: A robot’s safety black box
+## Step 18: A robot’s safety black box
 
 Record a robot's safety events, seal them, and watch a tampered record get refused.
 

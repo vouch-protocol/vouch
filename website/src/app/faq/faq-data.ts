@@ -1107,7 +1107,10 @@ For example: did anyone go over a compute limit? Were safety thresholds fixed be
 Every record is an ordinary signed credential, so it checks like any other.
 
 All of them are in every language from the next release.`,
-        helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
+        helpLinks: [
+          { label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' },
+          { label: 'See it: three pacing rules', href: '/demos/pacing/' },
+        ],
       },
       {
         q: 'Does a signed tool keep its grant if I sign it again?',
