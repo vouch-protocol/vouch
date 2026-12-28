@@ -8700,6 +8700,17 @@
       ]
     },
     {
+      "id": "spec-job-793-1",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card is read strictly: an unknown member, a line in two groups, a count past 100,000, or a path with a `.` or `..` segment, a backslash or `%2F` is refused.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::a_card_that_is_not_well_formed_is_refused"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "spec-agent-card-another-host",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A card signed by `did:web:agents.example.com` speaks for addresses on `agents.example.com`, and an address on another host is refused unless the relying party's policy lists the signer in `trust.issuers`, `trust.keys` or `trust.roots`, or the card is signed under a grant from one of `trust.roots` whose `target` names that address.",
@@ -8761,6 +8772,17 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-job-799-5",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A counter that cannot answer refuses the call, and nothing is spent on a guess.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_job_call_with_no_store_anywhere_is_refused"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -9024,6 +9046,19 @@
         "python",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-799-6",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard that has no counter for the card refuses every call under it (`job_store_unavailable`).",
+      "tests": [
+        "tests/test_job_guard.py::test_a_job_call_with_no_store_anywhere_is_refused",
+        "core/vouch-core/src/job_tests.rs::the_core_guard_loop_refuses_a_call_under_a_card_it_cannot_count"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -9391,6 +9426,20 @@
       "languages": [
         "python",
         "go",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-job-795-2",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A signer MUST NOT sign a grant below the first that adds a `job` member or carries a different one, and a verifier MUST refuse such a chain with `job_card_misplaced`.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::a_job_added_at_link_three_is_refused_by_the_signer",
+        "core/vouch-core/src/job_tests.rs::a_hand_built_chain_with_a_job_below_the_root_is_refused_by_the_verifier",
+        "tests/test_job_guard.py::test_a_self_made_card_under_an_ordinary_grant_is_refused"
+      ],
+      "languages": [
+        "python",
         "rust"
       ]
     },
@@ -10138,6 +10187,17 @@
       ]
     },
     {
+      "id": "spec-job-1537-8",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "An owner key kept where the agent can read it lets the agent sign as the owner, approvals included: the reference command line refuses an owner key that is not locked with a passphrase unless the owner says otherwise, and marks such a card.",
+      "tests": [
+        "tests/test_job_cli.py::test_a_plain_owner_key_needs_the_flag_and_no_says_nothing_is_signed"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-732-any-failure-to-fetch-or-check-refuses-it-as-well",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "Any failure to fetch or check refuses it as well (the reference implementations report `status_unavailable`); a failure is never cached.",
@@ -10513,6 +10573,19 @@
       ]
     },
     {
+      "id": "spec-job-1537-7",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Guards on other computers cannot share it, so a card counted there is refused by them, and a family spread over several servers needs a counting service that this revision does not define.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_guard_counting_in_another_store_refuses_limited_and_ask_lines",
+        "core/vouch-core/src/job_tests.rs::a_guard_that_counts_elsewhere_refuses_limited_and_ask_lines"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-449-ip-addresses-in-any-form-and-localhost-are-refus",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "IP addresses in any form and `localhost` are refused.",
@@ -10718,6 +10791,20 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-797-3",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "It then finds the lines the call matches: an ask line makes it ask; else every limited line it matches is counted; else a free line allows it; else it is refused, naming the part that did not match.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::free_limited_and_ask_lines",
+        "tests/test_job_guard.py::test_limited_lines_count_and_ask_lines_wait_for_the_owner",
+        "tests/test_job_guard.py::test_off_card_calls_are_refused_naming_the_part"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -11232,6 +11319,17 @@
       ]
     },
     {
+      "id": "spec-job-797-4",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The guard's own rules stay the ceiling: a card never allows what the guard's policy refuses.",
+      "tests": [
+        "tests/test_job_guard.py::test_the_guards_own_rules_stay_the_ceiling"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-606-the-host-must-consist-of-letter-digit-hyphen-or",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "The host MUST consist of letter-digit-hyphen or punycode labels: no IP literal, no userinfo.",
@@ -11686,6 +11784,18 @@
         "typescript",
         "rust",
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-655-0",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When a chain of grants is the problem, a credential was already used, or a job card refuses the call, it can also give a `code`: one fixed word, spelled the same in every implementation, so a program can match on it.",
+      "tests": [
+        "tests/test_job_guard.py::test_off_card_calls_are_refused_naming_the_part",
+        "tests/test_report_codes_and_action_tree.py::test_the_table_is_the_list_every_language_uses"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

@@ -259,6 +259,16 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--badge FILE`: Use it when you want to show the grade on your site or README. It writes an SVG badge you can embed.
 - `--timeout TIMEOUT`: Use it when the domain is slow or far away and the default five seconds is too short. Raise it to 15 or 30.
 
+## vouch job
+
+- `--tools FILE`: Use it so the card names your agent's real tools. The file is a JSON list of tool names, or of objects with name, arguments and an optional label.
+- `--contacts FILE`: Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with name and email.
+- `--workspace DIR`: Use it for a coding job, so file tools stay inside this folder.
+- `--target TARGET`: Give the name your guard uses as its target. A call signed for one target is not taken at another.
+- `--store ID`: Use it with approve or the view when more than one job runs on this computer. Leave it out and the newest job is used.
+- `--yes`: Use it in a script, once you have read a card like this one before. It signs without asking.
+- `--unlocked-owner-key`: Use it only when your key has no passphrase and you accept the risk: the agent runs as you and could read that key. The card then says so.
+
 ## vouch connect
 
 - `--target NAME`: Leave it out when you have a grant for one server: the grant names it. Otherwise give the name the server's owner uses. It is what keeps a call you sign for this server from being used at another.

@@ -313,6 +313,33 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "affected too, and you want that. It prints the exact command to run."
         ),
     },
+    "job": {
+        "--tools FILE": (
+            "Use it so the card names your agent's real tools. The file is a JSON list of tool "
+            "names, or of objects with name, arguments and an optional label."
+        ),
+        "--contacts FILE": (
+            "Use it when the job mentions people by name, so a send tool is pinned to their "
+            "exact address. The file is a JSON list of objects with name and email."
+        ),
+        "--workspace DIR": ("Use it for a coding job, so file tools stay inside this folder."),
+        "--target TARGET": (
+            "Give the name your guard uses as its target. A call signed for one target is not "
+            "taken at another."
+        ),
+        "--store ID": (
+            "Use it with approve or the view when more than one job runs on this computer. "
+            "Leave it out and the newest job is used."
+        ),
+        "--yes": (
+            "Use it in a script, once you have read a card like this one before. It signs "
+            "without asking."
+        ),
+        "--unlocked-owner-key": (
+            "Use it only when your key has no passphrase and you accept the risk: the agent "
+            "runs as you and could read that key. The card then says so."
+        ),
+    },
     "connect": {
         "--target NAME": (
             "Leave it out when you have a grant for one server: the grant names it. Otherwise give "

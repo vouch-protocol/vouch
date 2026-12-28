@@ -2867,7 +2867,8 @@
           "help": "The agent's tools, as a JSON list",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it so the card names your agent's real tools. The file is a JSON list of tool names, or of objects with name, arguments and an optional label."
         },
         {
           "name": "--contacts FILE",
@@ -2878,7 +2879,8 @@
           "help": "Your contacts, as a JSON list of {name, values}",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with name and email."
         },
         {
           "name": "--workspace DIR",
@@ -2889,7 +2891,8 @@
           "help": "The folder file tools stay inside",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it for a coding job, so file tools stay inside this folder."
         },
         {
           "name": "--target TARGET",
@@ -2901,7 +2904,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "default"
+          "default": "default",
+          "useWhen": "Give the name your guard uses as its target. A call signed for one target is not taken at another."
         },
         {
           "name": "--store ID",
@@ -2912,7 +2916,8 @@
           "help": "The job, for approve, stop and the view",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it with approve or the view when more than one job runs on this computer. Leave it out and the newest job is used."
         },
         {
           "name": "--yes",
@@ -2923,7 +2928,8 @@
           "help": "Sign without asking (the card is still shown)",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it in a script, once you have read a card like this one before. It signs without asking."
         },
         {
           "name": "--unlocked-owner-key",
@@ -2934,7 +2940,8 @@
           "help": "Sign with your key even though it is not locked with a passphrase",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it only when your key has no passphrase and you accept the risk: the agent runs as you and could read that key. The card then says so."
         },
         {
           "name": "command",

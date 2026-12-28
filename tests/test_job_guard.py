@@ -489,3 +489,20 @@ def test_a_model_proposal_goes_through_the_same_floor():
     )
     lines = card["credentialSubject"]["intent"]["policy"]["job"]["lines"]
     assert lines == [{"id": "a1", "action": "deploy", "ask": True}]
+
+
+def test_the_guards_own_rules_stay_the_ceiling():
+    # The card has run_tests as a free line, but this guard's rules do not
+    # allow run_tests at all: the card never lets a call past the rules.
+    job = Job()
+    rules = Rules(target=TARGET, roots=[job.owner.did]).allow("read_file", resource="job:*/*")
+    strict = Guard(rules, job_store=job.store)
+
+    @require(strict)
+    def run_tests() -> str:
+        return "ok"
+
+    credential = job.sign(job.lead, job.card, "run_tests")
+    with pytest.raises(Refused):
+        run_tests(credential=credential)
+    assert job.store.read()["lines"] == []
