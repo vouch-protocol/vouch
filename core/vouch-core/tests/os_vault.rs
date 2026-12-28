@@ -25,7 +25,15 @@ impl Home {
         std::fs::create_dir_all(&tools).unwrap();
         let fakes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/fake-vault");
         for tool in ["secret-tool", "systemd-creds"] {
-            std::fs::copy(fakes.join(tool), tools.join(tool)).unwrap();
+            // The copy is made runnable here: a checkout may not keep the
+            // file's mode. A stand-in that cannot run would let the real
+            // tool later on PATH be found, so that is checked too.
+            use std::os::unix::fs::PermissionsExt;
+            let to = tools.join(tool);
+            std::fs::copy(fakes.join(tool), &to).unwrap();
+            std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let mode = std::fs::metadata(&to).unwrap().permissions().mode();
+            assert_eq!(mode & 0o111, 0o111, "the stand-in {tool} cannot run");
         }
         Home { root, tools }
     }

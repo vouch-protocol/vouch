@@ -445,13 +445,25 @@ fn run(tool: &Path, args: &[&str], input: &[u8], setting: &Setting) -> Said<Zero
     for (name, value) in &setting.passed {
         command.env(name, value);
     }
-    let mut child = command
+    command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("{shown} could not be started ({e})"))?;
+        .stderr(Stdio::piped());
+    // A tool that was written a moment ago can be "busy" for a moment while
+    // another thread of this program starts a process (Linux ETXTBSY), so
+    // that one error is tried again a few times.
+    let mut tries = 0;
+    let mut child = loop {
+        match command.spawn() {
+            Ok(child) => break child,
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => return Err(format!("{shown} could not be started ({e})")),
+        }
+    };
     let feed = {
         let mut stdin = child.stdin.take();
         let input = Zeroizing::new(input.to_vec());
