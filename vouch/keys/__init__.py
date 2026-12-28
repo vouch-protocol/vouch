@@ -1154,7 +1154,9 @@ class KeyManager:
         The lock, in this order: ``password`` when one is given; none at all
         with ``plain`` (``vouch init --no-passphrase``); a random lock kept in
         the OS vault (see :mod:`vouch.keys.vault`); ``VOUCH_KEY_PASSPHRASE``.
-        A file already locked by the vault keeps its lock. With none of these
+        Saving again makes a new lock, and the old one is taken out of the
+        vault once the new file is in place, as the Rust core does. With none
+        of these
         the save is refused with :class:`vouch.keys.vault.NoVaultError`, whose
         message says how to go on.
 
@@ -1178,15 +1180,13 @@ class KeyManager:
         from vouch.keys import vault
 
         filename = self._get_filename(identity.did)
-        # The lock of the file there now, kept when this save uses the vault.
-        lock, old_params = self._lock_kept_for(identity.did, filename)
-        new_lock = False
-        if password or plain:
-            lock = None
-        elif lock is None:
+        # The vault lock of the file there now, taken out once the new file
+        # is in place.
+        old_params = self._old_vault_params(identity.did, filename)
+        lock = None
+        if not password and not plain:
             try:
                 lock = vault.put(identity.did)
-                new_lock = True
             except vault.NoVaultError:
                 password = passphrase_from_env()
                 if not password:
@@ -1267,11 +1267,11 @@ class KeyManager:
         try:
             self._write_owner_only(filename, json.dumps(data, indent=2))
         except BaseException:
-            if new_lock and lock is not None:
+            if lock is not None:
                 # A new lock the file never got: take it out again.
                 vault.forget(lock.params)
             raise
-        if old_params is not None and old_params != (lock.params if lock else None):
+        if old_params is not None:
             vault.forget(old_params)
         if lock is not None:
             return f"locked by {lock.words}"
@@ -1323,24 +1323,20 @@ class KeyManager:
             },
         }
 
-    def _lock_kept_for(self, did: str, filename: str) -> Tuple[Optional[Any], Any]:
-        """The lock of the file saved for ``did`` now, when the OS vault keeps
-        it and still gives it back, so saving again keeps the same lock; and
-        the params of that file's vault lock (None when it has none)."""
+    def _old_vault_params(self, did: str, filename: str) -> Any:
+        """The params of the vault lock of the file saved for ``did`` now, or
+        None. Only a file that is this user's alone and names this very
+        identity counts: a file planted there, naming the lock of another
+        identity, must not make a save forget that lock."""
         from vouch.keys import vault
 
         try:
             data = _read_json_file(filename, owner_only=True)
         except (OSError, IdentityError):
-            return None, None
+            return None
         if data.get("id") != did or not vault.is_vault_locked(data):
-            return None, None
-        params = data["kdf"].get("params")
-        try:
-            key = vault.get(did, params)
-        except vault.VaultError:
-            return None, params
-        return vault.Lock(key=key, params=params, words=vault.words_of(params)), params
+            return None
+        return data["kdf"].get("params")
 
     @staticmethod
     def _sweep_temporary_files(filename: str) -> None:

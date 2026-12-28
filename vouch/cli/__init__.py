@@ -580,13 +580,24 @@ def _locked_save(args: argparse.Namespace, did: str, save: Any, out=None) -> Opt
     return save(passphrase, False)
 
 
+def _print_vault_note(vault: str, file=None) -> None:
+    """Say that a new identity's lock is in the OS vault, and that the file
+    alone is no backup."""
+    print(
+        f"🔒 Its lock is kept in {vault}: it opens on this computer, for you, with no "
+        "passphrase to type.\n"
+        "   It has no backup: a copy of the file opens nowhere else, and it is lost with this "
+        "computer or your user account. To keep a copy, export it once with\n"
+        "   `vouch keys convert --from-keystore <did> --out <file>` and store that file "
+        "somewhere safe.",
+        file=file or sys.stdout,
+    )
+
+
 def _print_how_locked(how: str, what: str = "Key") -> None:
     """Say how a new identity was locked."""
     if how.startswith("locked by "):
-        print(
-            f"🔒 Its lock is kept in {how[len('locked by ') :]}: it opens on this computer, for "
-            "you, with no passphrase to type."
-        )
+        _print_vault_note(how[len("locked by ") :])
     elif how == "plaintext":
         print(f"⚠️  Warning: {what} saved in PLAIN TEXT. Use a passphrase for security.")
 
@@ -606,36 +617,21 @@ def _save_new_identity(
     Raises:
       IdentityExistsError: another program saved this identity a moment ago.
     """
-    from vouch.keys.vault import NoVaultError
-
-    plain = bool(getattr(args, "no_passphrase", False))
     try:
-        try:
-            made = make_identity(None, km, keys, key_file=key_file, plain=plain)
-        except NoVaultError as no_vault:
-            if not _asks_for_passphrase(args):
-                print(f"❌ Error: {no_vault}", file=sys.stderr)
-                return None
-            print(
-                "\nThis computer has no OS vault to keep the identity's lock in, so it is "
-                "locked with a passphrase.",
-                file=out,
-            )
-            answered, passphrase = ask_new_passphrase(keys.did, out)
-            if not answered:
-                return None
-            if not passphrase:
-                print(
-                    "❌ Error: no passphrase was given, so nothing was saved. To save it with "
-                    "no lock at all, run `vouch init --no-passphrase`",
-                    file=sys.stderr,
-                )
-                return None
-            made = make_identity(passphrase, km, keys, key_file=key_file)
+        made = _locked_save(
+            args,
+            keys.did,
+            lambda passphrase, plain: make_identity(
+                passphrase, km, keys, key_file=key_file, plain=plain
+            ),
+            out,
+        )
     except IdentityExistsError:
         raise
     except Exception as e:
         print(f"❌ Error saving identity: {e}", file=sys.stderr)
+        return None
+    if made is None:
         return None
     if made.key_file_problem is not None:
         print(f"Warning: the key file was not written ({made.key_file_problem})", file=sys.stderr)
@@ -1103,10 +1099,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         print(f"DID: {keys.did}")
         print(f"✅ Identity saved to: {path}")
         if made.vault:
-            print(
-                f"🔒 Its lock is kept in {made.vault}: it opens on this computer, for you, "
-                "with no passphrase to type."
-            )
+            _print_vault_note(made.vault)
         elif not locked:
             print("⚠️  Warning: Key saved in PLAIN TEXT. Use a passphrase for security.")
         _print_key_file_note(key_file, locked)

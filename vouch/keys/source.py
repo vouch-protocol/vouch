@@ -22,7 +22,7 @@ identity ``vouch init`` saved in ``$VOUCH_DIR/keys`` is used (the one
 The old names (``VOUCH_PRIVATE_KEY``, ``VOUCH_ED25519_SEED``,
 ``VOUCH_PRIVATE_SEED``, ``VOUCH_KEYSTORE``, ``VOUCH_SIDECAR_KMS``,
 ``VOUCH_AUTO_IDENTITY``, ``VOUCH_KEY_PASSWORD``) are gone in release 4.0.
-``keyring:<did>`` is gone in release 5.0: a saved identity stays in the
+``keyring:<did>`` is gone: a saved identity stays in the
 keystore folder, and its lock is kept in the OS vault (see
 :mod:`vouch.keys.vault`).
 """
@@ -59,7 +59,7 @@ REMOVED_KEY_ENVS = {
 
 #: What VOUCH_KEY=keyring:<did> says now. The words are the Rust core's.
 KEYRING_REMOVED = (
-    "VOUCH_KEY=keyring:<did> was removed in release 5.0: a saved identity now stays in "
+    "VOUCH_KEY=keyring:<did> was removed: a saved identity now stays in "
     "~/.vouch/keys, and its lock is kept in the OS vault (the macOS Keychain, Windows DPAPI, "
     "or the TPM or Secret Service on Linux). Unset VOUCH_KEY to use the identity `vouch init` "
     "saved, or run `vouch init` to make one"

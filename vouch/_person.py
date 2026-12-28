@@ -772,7 +772,8 @@ def make_identity_now(out: Any) -> Optional[Any]:
     else:
         kept = "Only you can read it, and it has no passphrase."
     backup = (
-        f"A copy of {named} opens only here, for you."
+        f"A copy of {named} opens only here, for you. To keep a backup, export it once with "
+        f"`vouch keys convert --from-keystore {keys.did} --out <file>`."
         if made.vault
         else f"Back up {named}: {'they hold' if both else 'it holds'} this key."
     )

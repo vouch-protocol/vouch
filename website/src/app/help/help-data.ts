@@ -413,7 +413,7 @@ VOUCH_KEY=ephemeral ./vouch-sidecar --did did:web:localhost --port 8877
 Optional flags:
 
 - \`--policy\` - the policy file, when it is not \`./vouch-policy.json\` (or set \`VOUCH_POLICY\`)
-- \`--key\` - where the signing key is, in place of the saved identity: a key file, \`keyring:<did>\`, \`kms:aws:<key>\`, \`kms:gcp:<key version>\`, or \`ephemeral\`
+- \`--key\` - where the signing key is, in place of the saved identity: a key file, \`kms:aws:<key>\`, \`kms:gcp:<key version>\`, or \`ephemeral\`
 - \`--verbose\` - detailed startup logs
 
 Other settings live in the policy file's \`signing\` section:
@@ -866,9 +866,29 @@ Each proof also carries a copy of the credential's \`@context\`, as the eddsa-jc
 
 ## Key storage
 
-\`vouch init\` saves the identity as a file in \`~/.vouch/keys\`. If you give a passphrase, the file is locked with it. The \`vouch\` commands, \`vouch.sign_tools\` and the sidecar all read that folder.
+\`vouch init\` saves the identity as a sealed file in \`~/.vouch/keys\`. The \`vouch\` commands, \`vouch.sign_tools\` and the sidecar all read that folder.
 
-In Python, \`AgentIdentity()\` (new in 4.5.0; on 4.4.1 use \`Agent\`) makes an identity and saves it to the most secure store available: the OS keyring when the \`keyring\` package is installed, or a locked file when \`VOUCH_KEY_PASSPHRASE\` is set. With neither, it keeps the identity in memory and says so. \`AgentIdentity(persist=False)\` keeps it in memory. \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it. \`agent.save(password=...)\` locks it.
+The key that opens the file is a small random lock, and your computer's own vault keeps it:
+
+- **macOS:** the Keychain.
+- **Windows:** DPAPI, the encryption Windows ties to your user account. The file also gets an access list that lets only you in.
+- **Linux:** the TPM chip through \`systemd-creds\` (systemd 256 or newer), else your desktop keyring (GNOME Keyring, KWallet) through \`secret-tool\`.
+
+So there is no passphrase to type, and the file opens for you, on this computer only. A copy on a stolen disk or in a backup opens nowhere else. Every SDK saves the same way, in this order: the passphrase you pass; no lock at all with \`--no-passphrase\` (or \`plain\`); the OS vault; \`VOUCH_KEY_PASSPHRASE\`. With none of these, nothing is saved and the message says what to do.
+
+**Keep a backup.** A vault-locked file is lost with this computer or your user account. Export it once and keep that file somewhere safe:
+
+\`\`\`bash
+vouch keys convert --from-keystore did:key:z6Mk... --out my-key.json
+\`\`\`
+
+**No vault?** CI, containers and servers with no desktop session usually have none. Set \`VOUCH_KEY_PASSPHRASE\`, or better, give the service its key through \`VOUCH_KEY\` from the platform's secret store. \`VOUCH_VAULT\` picks one vault by name (\`keychain\`, \`dpapi\`, \`systemd-creds\`, \`secret-service\`), or \`none\` for no vault. A vault you name that says no is an error: the save never falls back to another one.
+
+**On a Mac,** the Keychain trusts the program that saved the lock. The first time another program opens it (Go or .NET after Python saved it, say), macOS asks you once to allow it. Over SSH there is no one to ask, so the call fails with a message, and it gives up after a minute.
+
+Files saved before this change, plain or with a passphrase, still open as they are.
+
+In Python, \`AgentIdentity()\` (new in 4.5.0; on 4.4.1 use \`Agent\`) makes an identity and saves it the same way. With no vault and no \`VOUCH_KEY_PASSPHRASE\`, it keeps the identity in memory and says so. \`AgentIdentity(persist=False)\` keeps it in memory. \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it. \`agent.save(password=...)\` locks it with a passphrase. In TypeScript the vault is reached through the \`vouch-sidecar\` binary (\`npx vouch-sidecar-ts\` gets it).
 
 For servers, use the cloud key helpers in \`vouch/keys/kms.py\`:
 
@@ -882,6 +902,7 @@ Azure Key Vault doesn't offer Ed25519 keys, so it can't sign these credentials. 
 
 - **One saved identity:** every \`vouch\` command, \`vouch.sign_tools\` and the sidecar use it.
 - **Several:** name the one to use with \`--did\` or \`VOUCH_DID\`. If you name none, the command refuses and lists them.
+- **Locked by the OS vault:** nothing to set. If the vault is locked (a locked keyring, say), unlock it and try again.
 - **Locked with a passphrase:** set \`VOUCH_KEY_PASSPHRASE\` to open it.
 
 ## Pointing a service at a key: VOUCH_KEY
@@ -889,12 +910,11 @@ Azure Key Vault doesn't offer Ed25519 keys, so it can't sign these credentials. 
 \`VOUCH_KEY\` is the one environment variable that names a signing key. Use it when a service should sign with a key from somewhere other than the keystore folder. It takes one of these forms:
 
 - a path to a key file
-- \`keyring:<did>\`, an entry in the operating system's keyring (service \`vouch-protocol\`, account the DID)
 - \`kms:aws:<key>\` or \`kms:gcp:<key version>\`, a key held in a cloud KMS
 - the key itself, written inline: a private Multikey, a private JWK, or the text of a key file
 - \`ephemeral\` or \`ephemeral:<domain>\`, a throwaway key for this run. It's used only when you ask for it, never as a quiet fallback.
 
-With \`VOUCH_KEY\` unset, the keystore folder is used. That's \`$VOUCH_DIR/keys\`, which is \`~/.vouch/keys\` unless you set \`VOUCH_DIR\`. \`VOUCH_DID\` says which identity in it.
+With \`VOUCH_KEY\` unset, the keystore folder is used. That's \`$VOUCH_DIR/keys\`, which is \`~/.vouch/keys\` unless you set \`VOUCH_DIR\`. \`VOUCH_DID\` says which identity in it. \`keyring:<did>\` is gone: the identity stays in the keystore folder and only its lock goes to the vault.
 
 \`VOUCH_DIR\`, \`VOUCH_KEY\` and \`VOUCH_GRANT\` can start with \`~\`. \`~/vouch\` is the folder \`vouch\` in your home folder. \`~name/vouch\` is the folder \`vouch\` in the home folder of the user \`name\`, in Python and Go. The TypeScript SDK can look up only the user it runs as, so for another user give the full path, such as \`/home/name/vouch\`.
 
@@ -904,7 +924,7 @@ There is one key file format: JSON with an \`id\` and a \`verificationMethod\` l
 
 \`\`\`bash
 vouch keys convert old-key.jwk --did did:web:agent.example.com --out agent-key.json
-vouch keys convert --from-keystore did:web:agent.example.com --to-keyring
+vouch keys convert --from-keyring did:web:agent.example.com --out agent-key.json
 \`\`\`
 
 The old key stays where it was. Delete it once the new file works.
@@ -990,7 +1010,7 @@ const signer = signerFromVouchKey();   // null when VOUCH_KEY is not set
 
 ## In other languages
 
-Go \`signer.LoadAgentIdentity\`, Rust \`sdk::AgentIdentity::load_saved\`, C++ \`vouch::AgentIdentity::load\`, .NET \`AgentIdentity.Load\`, Java \`AgentIdentity.load\`, Swift \`AgentIdentity.load()\`. They follow \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`, and ask you to choose when several are saved. They do not read a key kept in the OS keyring.
+Go \`signer.LoadAgentIdentity\`, Rust \`sdk::AgentIdentity::load_saved\`, C++ \`vouch::AgentIdentity::load\`, .NET \`AgentIdentity.Load\`, Java \`AgentIdentity.load\`, Swift \`AgentIdentity.load()\`. They follow \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`, and ask you to choose when several are saved. An identity whose lock is in the OS vault opens in each of them with nothing to type, and \`Save()\` with no passphrase puts a new lock there.
 
 New in the next release: \`AgentIdentity\` in Python, these names in Go, Rust, C++, .NET, Java and Swift, and \`AgentIdentity.from_backend\`.
 
@@ -4849,7 +4869,7 @@ To build the image yourself, run \`docker build -t vouch-sidecar .\` inside the 
 Three ways to give the sidecar its key, best first:
 
 1. **Cloud KMS:** mount AWS or Google credentials and start the sidecar with \`--key kms:aws:alias/vouch-agent\` or \`--key kms:gcp:projects/.../cryptoKeyVersions/1\` (or set \`VOUCH_KEY=kms:aws:alias/vouch-agent\`). The private key never leaves the cloud service. A cloud key can't be used with \`signing.hybrid\`.
-2. **Init container:** fetch a key file from Vault or AWS Secrets Manager, write it to an in-memory (tmpfs) volume, and point \`VOUCH_KEY\` at the file (or at \`keyring:<did>\`).
+2. **Init container:** fetch a key file from Vault or AWS Secrets Manager, write it to an in-memory (tmpfs) volume, and point \`VOUCH_KEY\` at the file.
 3. **The key written straight into \`VOUCH_KEY\`:** fine for development only.
 
 A key file uses the one Multikey format (see "Pointing a service at a key" in [Managing DIDs and Keys](#did-management)). \`vouch keys convert\` turns an older key into one.
@@ -4915,7 +4935,7 @@ Turning \`signing.hybrid\` on doesn't add a post-quantum key to an older identit
 
 ### Keys
 
-The sidecar signs as the identity \`vouch init\` saved, or as the key \`VOUCH_KEY\` (or \`--key\`) names: a key file, \`keyring:<did>\`, \`kms:aws:<key>\`, \`kms:gcp:<key version>\`, the key inline, or \`ephemeral\`. See Managing DIDs and Keys. Each sidecar process signs as one DID.
+The sidecar signs as the identity \`vouch init\` saved, or as the key \`VOUCH_KEY\` (or \`--key\`) names: a key file, \`kms:aws:<key>\`, \`kms:gcp:<key version>\`, the key inline, or \`ephemeral\`. See Managing DIDs and Keys. Each sidecar process signs as one DID.
 
 ### The media server
 
@@ -8011,7 +8031,7 @@ To sign an action, pass \`--json\` with an \`action\`, a \`target\` and a \`reso
 
 - \`<message>\` the message to sign (positional)
 - \`--json\` parse the message as a JSON payload instead of wrapping it as a string
-- \`--key <WHERE>\` where the key is, in the \`VOUCH_KEY\` forms: a key file path, \`keyring:<did>\` or \`ephemeral\`. A key typed on the command line is refused, because it would stay in your shell history; put it in \`VOUCH_KEY\` instead
+- \`--key <WHERE>\` where the key is, in the \`VOUCH_KEY\` forms: a key file path or \`ephemeral\`. A key typed on the command line is refused, because it would stay in your shell history; put it in \`VOUCH_KEY\` instead
 - \`--did <DID>\` agent DID
 - \`--header\` prefix the output with \`Vouch-Credential: \`
 - \`--valid-for <DURATION>\` how long the credential stays valid, such as 30s, 10m or 2h (default 5m)
@@ -8106,18 +8126,18 @@ The policy file, \`vouch-policy.json\`, is the one file that every guard, the MC
 
 ### vouch keys convert
 
-Turn an older key into the current key file format, once. The old key is left where it was, so delete it once the new file works.
+Turn an older key into the current key file format, once. The old key is left where it was, so delete it once the new file works. It is also how you back up an identity whose lock is in the OS vault: the key file opens anywhere.
 
 \`\`\`bash
 vouch keys convert old-key.jwk --did did:web:agent.example.com --out agent-key.json
-vouch keys convert --from-keystore did:web:agent.example.com --to-keyring
+vouch keys convert --from-keystore did:web:agent.example.com --out agent-key.json
 \`\`\`
 
 - \`FILE\` an older key file: a private Ed25519 JWK or an identity file
 - \`--from-keystore <DID>\` the identity \`vouch init\` saved for this DID
 - \`--from-keyring <DID>\` an identity an older release kept in the operating system's keyring
 - \`--did <DID>\` the DID the key belongs to (needed for a bare JWK)
-- \`--out <PATH>\` write the key file here (never overwrites), or \`--to-keyring\` to save it in the operating system's keyring under its DID
+- \`--out <PATH>\` write the key file here (never overwrites). It holds the key with no lock, so keep it somewhere safe
 
 ### vouch sidecar
 
@@ -8129,7 +8149,7 @@ It needs a policy file. With no flags, it signs as the identity \`vouch init\` s
 
 - \`--policy <FILE>\` the policy file (or \`VOUCH_POLICY\`, or \`./vouch-policy.json\` in the folder it starts in; it never reads \`~/.vouch/policy.json\` unless named). At start it logs which file it read and how it found it. Its \`rules\` say what the sidecar signs, and its \`signing\` section sets the validity window (\`defaultValidity\`, \`maxValidity\`), the post-quantum proof set (\`hybrid\`) and consent (\`consent\`)
 - \`--did <DID>\` which identity to sign as, when the keystore holds more than one
-- \`--key <FILE>\` where the key is, in place of the keystore: a key file, \`keyring:<did>\`, \`kms:aws:<key>\`, \`kms:gcp:<key version>\` (an Ed25519 key in AWS KMS or Google Cloud KMS, which cannot be combined with \`signing.hybrid\`), or \`ephemeral\` for a throwaway key for local testing (the same forms as \`VOUCH_KEY\`)
+- \`--key <FILE>\` where the key is, in place of the keystore: a key file, \`kms:aws:<key>\`, \`kms:gcp:<key version>\` (an Ed25519 key in AWS KMS or Google Cloud KMS, which cannot be combined with \`signing.hybrid\`), or \`ephemeral\` for a throwaway key for local testing (the same forms as \`VOUCH_KEY\`)
 - \`--host <ADDRESS>\` and \`--port <PORT>\` where to listen (default 127.0.0.1:8877). Listening beyond this machine needs \`VOUCH_SIDECAR_TOKEN\`
 - \`--otel-endpoint <URL>\` send traces to an OpenTelemetry collector
 - \`-s\` or \`--sensitive\` stops the start in this release

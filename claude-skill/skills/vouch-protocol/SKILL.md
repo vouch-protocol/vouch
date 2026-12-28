@@ -63,7 +63,7 @@ deterministic path, then show lower-level APIs only if they ask:
   afterward, no env plumbing in agent code). It is a did:key, which needs
   nothing hosted; `vouch whoami` prints its DID. `--domain` makes a did:web,
   whose DID document `vouch did-document` prints for hosting. A service that
-  keeps its key elsewhere sets `VOUCH_KEY` (a key file, `keyring:<did>`,
+  keeps its key elsewhere sets `VOUCH_KEY` (a key file,
   `kms:aws:<key>` or `kms:gcp:<key version>`, the key itself, or `ephemeral`
   for a throwaway key) and `VOUCH_DID`. `vouch init --env` prints both.
 - `import vouch` then `agent.tools = vouch.sign_tools([tool_a, tool_b])` so

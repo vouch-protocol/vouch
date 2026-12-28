@@ -15,8 +15,8 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--add-post-quantum-key`: Use it when an identity you already made should also sign with a post-quantum key, for example before you serve its DID document with --post-quantum. It adds that key and changes nothing else.
 - `--slh-dsa`: Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA-44 one. Credentials signed with post-quantum proofs then carry three proofs and are about 10 KB larger; ordinary signing is unchanged.
 - `--did DID`: Use it when you have saved more than one identity and need to say which one: to add the post-quantum key to it, or to print it with --env.
-- `--yes, -y`: Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it the key is saved in plain text, readable only by you.
-- `--no-passphrase`: Use it on a throwaway machine, such as a test container, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set.
+- `--yes, -y`: Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved.
+- `--no-passphrase`: Use it on a throwaway machine, such as a test container, with no OS vault, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set.
 
 ## vouch whoami
 
@@ -166,7 +166,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--domain DOMAIN`: Use it when the root should be tied to your own domain, as a did:web, so people can fetch its DID document from your site. Without it the root is a did:key.
 - `--out OUT`: Use it to choose where the Root of Trust credential is written. The default is root-of-trust.json in the current folder.
 - `--reference`: Use it when you set up a root for testing and want that said on screen. It prints a notice that this is a self-hosted reference root, and that verifiers must pin its DID out of band.
-- `--yes, -y`: Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it the key is saved in plain text, readable only by you.
+- `--yes, -y`: Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved.
 - `--no-passphrase`: Use it on a throwaway machine, such as a test container. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set.
 
 ## vouch root recognize
@@ -200,7 +200,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--recognition RECOGNITION`: Use it to include the credential that shows a root recognizes your issuer. It travels in the bundle, so a verifier needs nothing more.
 - `--action ACTION`: Use it when the bundle should also carry an action credential, for example the agent's first signed task. Give its file.
 - `--out OUT`: Use it to choose where the identity bundle is written. The default is identity-bundle.json.
-- `--yes, -y`: Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and a newly generated agent key is saved encrypted; without it the key is saved in plain text, readable only by you.
+- `--yes, -y`: Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved.
 - `--no-passphrase`: Use it when a newly generated agent key should be saved without a passphrase on purpose, for example in a throwaway test, at a terminal too. The key is saved in plain text, readable only by you.
 
 ## vouch agent verify

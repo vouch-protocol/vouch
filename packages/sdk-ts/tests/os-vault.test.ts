@@ -187,6 +187,46 @@ describe('the OS vault keeps the lock', () => {
     expect(vault.kept.size).toBe(0);
   });
 
+  test('VOUCH_KEY_PASSPHRASE locks only when there is no vault, and opens files saved with it', async () => {
+    const before = process.env.VOUCH_KEY_PASSPHRASE;
+    process.env.VOUCH_KEY_PASSPHRASE = 'from the environment';
+    try {
+      const vault = new FakeVault();
+      const dir = folder();
+      const first = await identity();
+      // A vault here: the lock goes to it, as in every SDK.
+      expect(await new EncryptedFileKeyStore({ keyDir: dir, vault }).save(first)).toMatch(/locked by the Secret Service/);
+      // No vault: the passphrase locks it, and it opens with it.
+      const none = new FakeVault();
+      none.none = true;
+      const second = await identity();
+      const noVault = new EncryptedFileKeyStore({ keyDir: dir, vault: none });
+      expect(await noVault.save(second)).toMatch(/\(encrypted\)/);
+      expect(data(noVault, second.did).kdf.algo).toBe('scrypt');
+      expect((await new EncryptedFileKeyStore({ keyDir: dir, vault }).load(second.did)).did).toBe(second.did);
+      // A vault named that refuses is an error, never passed over.
+      const refusing = new FakeVault();
+      refusing.put = () => {
+        throw new VaultError('VOUCH_VAULT is secret-service, but the Secret Service said no');
+      };
+      const third = await identity();
+      await expect(new EncryptedFileKeyStore({ keyDir: dir, vault: refusing }).save(third)).rejects.toThrow(
+        /VOUCH_VAULT is secret-service/
+      );
+    } finally {
+      if (before === undefined) delete process.env.VOUCH_KEY_PASSPHRASE;
+      else process.env.VOUCH_KEY_PASSPHRASE = before;
+    }
+  });
+
+  test('an Agent with no vault and no passphrase is kept in memory, with a warning', async () => {
+    const none = new FakeVault();
+    none.none = true;
+    const store = new EncryptedFileKeyStore({ keyDir: folder(), vault: none });
+    // A store given by the caller: its refusal reaches the caller.
+    await expect(Agent.create(undefined, { store })).rejects.toThrow(NoVaultError);
+  });
+
   test('an Agent saved with the vault signs as the same identity after a restart', async () => {
     const vault = new FakeVault();
     const store = new EncryptedFileKeyStore({ keyDir: folder(), vault });

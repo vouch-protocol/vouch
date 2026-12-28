@@ -331,9 +331,9 @@ pub use serde_json;
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
-/// Who may read or change a file on Windows (the owner-only identity file).
-/// Built on Windows, and in tests on any system, as judging a list is plain
-/// reading of its bytes.
-#[cfg(all(feature = "identity-store", any(windows, test)))]
-#[allow(dead_code, unused_imports)]
+/// Who may read or change a key file on Windows (the owner-only identity
+/// file). Judging a list is plain reading of its bytes, so it is built and
+/// tested on every system; only Windows calls it.
+#[cfg(feature = "identity-store")]
+#[cfg_attr(not(windows), allow(dead_code))]
 mod windows_acl;

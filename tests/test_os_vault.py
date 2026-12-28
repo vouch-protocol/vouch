@@ -102,6 +102,8 @@ def test_init_uses_the_vault_and_writes_no_key_file(capsys):
     assert cli.main(["init", "--yes"]) == 0
     out = capsys.readouterr().out
     assert "Its lock is kept in the Secret Service" in out
+    # The file alone is no backup, and the output says how to export it.
+    assert "It has no backup" in out and "vouch keys convert --from-keystore" in out
     assert "PLAIN TEXT" not in out
     km = KeyManager()
     (only,) = km.list_identities()
@@ -212,7 +214,8 @@ def test_files_saved_before_still_open(monkeypatch):
     assert load_identity_file(km._get_filename(plain.did)).did == plain.did
 
 
-def test_saving_again_keeps_the_lock_and_deleting_takes_it_out():
+def test_saving_again_makes_a_new_lock_and_deleting_takes_it_out():
+    """As in the Rust core: a new lock, and the old one taken out."""
     from vouch.keys.store import EncryptedFileKeyStore
 
     km = KeyManager()
@@ -220,7 +223,7 @@ def test_saving_again_keeps_the_lock_and_deleting_takes_it_out():
     km.save_identity(pair)
     before = _kept()
     km.ensure_post_quantum_key(pair.did)
-    assert _kept() == before
+    assert len(_kept()) == 1 and _kept() != before
     assert km.load_identity(pair.did).mldsa44_keypair() is not None
     # A passphrase save drops the vault lock it no longer uses.
     km.save_identity(pair, PASSPHRASE)
@@ -261,7 +264,7 @@ def test_the_os_keyring_store_is_gone():
     from vouch.keys import store
 
     assert not hasattr(store, "KeyringKeyStore")
-    with pytest.raises(IdentityError, match="removed in release 5.0"):
+    with pytest.raises(IdentityError, match="was removed:"):
         os.environ["VOUCH_KEY"] = "keyring:did:web:a.example"
         try:
             vouch.AgentIdentity.load()
@@ -272,3 +275,46 @@ def test_the_os_keyring_store_is_gone():
 def test_a_new_agent_identity_is_kept_with_the_vault():
     agent = vouch.AgentIdentity()
     assert KeyManager().load_identity(agent.did).did == agent.did
+
+
+def test_every_sdk_saves_in_one_order(monkeypatch):
+    """VOUCH_KEY_PASSPHRASE locks a new identity only when there is no vault,
+    as in the Rust core, Go, TypeScript and the rest. A file saved before
+    with a passphrase still opens with it."""
+    from vouch.keys.store import open_keystore
+
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASSPHRASE)
+    store = open_keystore()
+    pair = generate_identity()
+    assert store.save(pair).endswith("(locked by the Secret Service (your desktop keyring))")
+    agent = vouch.AgentIdentity()
+    assert vault.is_vault_locked(_data(KeyManager(), agent.did))
+    km = KeyManager()
+    older = generate_identity()
+    km.save_identity(older, PASSPHRASE)
+    assert open_keystore().load(older.did).did == older.did
+    # With no vault, the passphrase locks it.
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    third = generate_identity()
+    assert open_keystore().save(third).endswith("(encrypted)")
+
+
+def test_a_planted_file_does_not_make_a_save_forget_another_lock():
+    km = KeyManager()
+    one, two = generate_identity(), generate_identity()
+    km.save_identity(one)
+    shutil.copy(km._get_filename(one.did), km._get_filename(two.did))
+    km.save_identity(two)
+    assert len(_kept()) == 2
+    assert km.load_identity(one.did).did == one.did
+
+
+def test_a_vault_locked_identity_exports_to_a_key_file(tmp_path, capsys):
+    """The backup the `vouch init` output points to."""
+    km = KeyManager()
+    pair = generate_identity()
+    km.save_identity(pair)
+    out = tmp_path / "key.json"
+    assert cli.main(["keys", "convert", "--from-keystore", pair.did, "--out", str(out)]) == 0
+    data = json.loads(out.read_text())
+    assert data["id"] == pair.did and data["verificationMethod"]

@@ -703,7 +703,7 @@ func TestStartupReadsVouchKey(t *testing.T) {
 	}
 	for value, want := range map[string]string{
 		"ephemeral:":   "VOUCH_KEY=ephemeral: needs a domain after the colon",
-		"keyring:nope": "VOUCH_KEY=keyring:<did> was removed in release 5.0",
+		"keyring:nope": "VOUCH_KEY=keyring:<did> was removed",
 		"kms:azure:k":  "VOUCH_KEY=kms: needs kms:aws:<key-arn> or kms:gcp:<resource>",
 	} {
 		out, err := runMainWithEnv(t, home, []string{keyEnv + "=" + value}, "--port", "0")

@@ -65,7 +65,7 @@ const REMOVED: [(&str, &str); 8] = [
     ("VOUCH_KEY_PASSWORD", "VOUCH_KEY_PASSPHRASE"),
 ];
 
-const KEYRING_REMOVED: &str = "VOUCH_KEY=keyring:<did> was removed in release 5.0: a saved \
+const KEYRING_REMOVED: &str = "VOUCH_KEY=keyring:<did> was removed: a saved \
      identity now stays in ~/.vouch/keys, and its lock is kept in the OS vault (the macOS \
      Keychain, Windows DPAPI, or the TPM or Secret Service on Linux). Unset VOUCH_KEY to use \
      the identity `vouch init` saved, or run `vouch init` to make one";
@@ -113,11 +113,16 @@ impl Env {
             || self
                 .set("XDG_RUNTIME_DIR")
                 .is_some_and(|run| Path::new(&join(&run, "bus")).exists());
+        let passed = ["HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]
+            .into_iter()
+            .filter_map(|name| self.set(name).map(|value| (name.to_string(), value)))
+            .collect();
         crate::os_vault::Setting {
             choice: self.get("VOUCH_VAULT"),
             path: self.get("PATH"),
             bus,
             wait: std::time::Duration::from_secs(60),
+            passed,
         }
     }
 
@@ -247,19 +252,36 @@ fn owner_rule(_: &std::fs::Metadata) -> Said<()> {
 }
 
 /// On Windows the opened file must belong to this user (or to the system
-/// or the Administrators, who can take any file anyway).
+/// or the Administrators, who can take any file anyway), and its access list
+/// must let no one else read or change it: the rule `chmod 600` sets on Unix.
 #[cfg(windows)]
-fn windows_owner(file: &std::fs::File) -> Said<()> {
-    let (owner, _) = crate::windows_acl::owner_and_list(file)
+fn windows_owner(file: &std::fs::File, path: &str) -> Said<()> {
+    let (owner, list) = crate::windows_acl::owner_and_list(file)
         .map_err(|e| format!("the owner of the key file cannot be read ({})", words(&e)))?;
     let me = crate::windows_acl::current_user()
         .map_err(|e| format!("the user this program runs as cannot be read ({})", words(&e)))?;
-    owner_is_trusted(&owner, &me)
+    owner_is_trusted(&owner, &me)?;
+    windows_list_rule(path, &owner, list.as_deref(), &me)
 }
 
 #[cfg(not(windows))]
-fn windows_owner(_: &std::fs::File) -> Said<()> {
+fn windows_owner(_: &std::fs::File, _: &str) -> Said<()> {
     Ok(())
+}
+
+/// Refuse a key file whose access list lets someone besides `me`, the
+/// system and the Administrators read or change it, with the command that
+/// makes it private.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_list_rule(path: &str, owner: &str, list: Option<&[u8]>, me: &str) -> Said<()> {
+    match crate::windows_acl::judge(owner, list, me) {
+        None => Ok(()),
+        Some(why) => Err(format!(
+            "the key file can be read or changed by other users ({why}), so it is not used; \
+             make it private with: {}",
+            crate::windows_acl::fix(path, me, owner, list)
+        )),
+    }
 }
 
 /// Whether a file owned by `owner` may hold the key of `me` (both SIDs).
@@ -351,7 +373,7 @@ fn read_identity(
         return Err(damaged("it is not a regular file"));
     }
     if owner_only {
-        if let Err(said) = owner_rule(&meta).and_then(|()| windows_owner(&file)) {
+        if let Err(said) = owner_rule(&meta).and_then(|()| windows_owner(&file, path)) {
             let said = said
                 .replacen("the key file", &format!("the identity file {path}"), 1)
                 .replace(
@@ -927,7 +949,7 @@ fn load_env_key(spec: &Spec) -> Said<EnvKey> {
                 return Err("VOUCH_KEY: the key file is not a regular file".into());
             }
             owner_rule(&meta)
-                .and_then(|()| windows_owner(&file))
+                .and_then(|()| windows_owner(&file, path))
                 .map_err(|e| format!("VOUCH_KEY: {e}"))?;
             let raw = read_up_to(file, MAX_FILE).map_err(cannot)?;
             let text = core::str::from_utf8(&raw[..raw.len().min(MAX_FILE)]).map_err(|_| {
@@ -1092,9 +1114,12 @@ fn save(
         },
     };
     // The lock the file there now is opened with, to take out of the vault
-    // once the new file is in place.
-    let old_lock = read_identity(&path, false)
+    // once the new file is in place. Only a file that is this user's alone
+    // and names this very identity counts: a file planted there, naming the
+    // lock of another identity, must not make the save forget that lock.
+    let old_lock = read_identity(&path, true)
         .ok()
+        .filter(|(_, data)| data["id"] == keys.did.as_str())
         .and_then(|(_, data)| vault_params(&data).and_then(os_vault::read_params));
     let text = match &seal {
         Seal::Passphrase(p) => crate::identity_file::sealed_text(&keys, p),
@@ -1415,6 +1440,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_windows_key_file_others_can_read_is_refused() {
+        let me = "S-1-5-21-1-2-3-1001";
+        // An access list with one entry: Users (S-1-5-32-545) may read.
+        let mut list = vec![2, 0, 0, 0, 1, 0, 0, 0];
+        let users = [1u8, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 0x21, 2, 0, 0];
+        list.extend_from_slice(&[0, 0, (8 + users.len()) as u8, 0]);
+        list.extend_from_slice(&0x0012_0089u32.to_le_bytes());
+        list.extend_from_slice(&users);
+        let size = list.len() as u16;
+        list[2..4].copy_from_slice(&size.to_le_bytes());
+        let said = windows_list_rule("C:\\k.json", me, Some(&list), me).unwrap_err();
+        assert!(said.contains("Users (S-1-5-32-545)"), "{said}");
+        assert!(said.contains("icacls \"C:\\k.json\" /inheritance:r"), "{said}");
+        assert!(windows_list_rule("C:\\k.json", me, None, me).is_err());
+    }
+
+    #[test]
     fn a_key_file_of_another_windows_user_is_refused() {
         let me = "S-1-5-21-1-2-3-1001";
         for owner in [me, "S-1-5-18", "S-1-5-32-544"] {
@@ -1469,6 +1511,54 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// On Windows a key file that other users can read is refused, as
+    /// `chmod 600` refuses it on Unix, and the command the refusal prints
+    /// makes it private.
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_key_file_others_can_read_is_refused_until_it_is_fixed() {
+        let home = std::env::temp_dir().join(format!("vouch-win-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let keys = crate::identity::rules_json(&json!({"fn": "create"})).unwrap()["keys"].clone();
+        let env = json!({"USERPROFILE": home.to_str().unwrap(), "VOUCH_VAULT": "none"});
+        let ask = |request: Value| {
+            let mut request = request;
+            request["env"] = env.clone();
+            rules(&request).unwrap()
+        };
+        let saved = ask(json!({"fn": "save", "keys": keys, "plain": true}));
+        assert!(saved["location"].is_string(), "{saved}");
+        assert_eq!(ask(json!({"fn": "load"}))["keys"], keys);
+        let file = std::fs::read_dir(home.join(".vouch").join("keys"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let granted = std::process::Command::new("icacls")
+            .arg(&file)
+            .arg("/grant")
+            .arg("*S-1-5-32-545:R")
+            .output()
+            .unwrap();
+        assert!(granted.status.success(), "{granted:?}");
+        let said = ask(json!({"fn": "load"}));
+        let refusal = said["refusal"].as_str().unwrap_or_else(|| panic!("{said}"));
+        assert!(refusal.contains("Users (S-1-5-32-545)"), "{refusal}");
+        let fix = &refusal[refusal.find("icacls").unwrap()..];
+        // As typed at a prompt: raw, so no quotes are added around it.
+        use std::os::windows::process::CommandExt;
+        let fixed = std::process::Command::new("cmd")
+            .arg("/C")
+            .raw_arg(fix)
+            .output()
+            .unwrap();
+        assert!(fixed.status.success(), "{fix}: {fixed:?}");
+        assert_eq!(ask(json!({"fn": "load"}))["keys"], keys);
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     /// On Windows a saved identity is locked by DPAPI, and its file lets in

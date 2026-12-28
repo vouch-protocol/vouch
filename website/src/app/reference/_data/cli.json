@@ -121,7 +121,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it the key is saved in plain text, readable only by you."
+          "useWhen": "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
         },
         {
           "name": "--no-passphrase",
@@ -133,7 +133,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it on a throwaway machine, such as a test container, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set."
+          "useWhen": "Use it on a throwaway machine, such as a test container, with no OS vault, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set."
         }
       ],
       "examples": [
@@ -1892,7 +1892,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it the key is saved in plain text, readable only by you."
+          "useWhen": "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
         },
         {
           "name": "--no-passphrase",
@@ -2236,7 +2236,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and a newly generated agent key is saved encrypted; without it the key is saved in plain text, readable only by you."
+          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
         },
         {
           "name": "--no-passphrase",

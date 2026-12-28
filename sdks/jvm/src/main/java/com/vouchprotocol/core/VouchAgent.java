@@ -316,10 +316,15 @@ public class VouchAgent {
         return call(Holder.CORE::vouch_identity_rules, request);
     }
 
+    // PATH and the session bus let the core find the OS vault on Linux
+    // (secret-tool, systemd-creds).
+    private static final java.util.Set<String> PASSED = java.util.Set.of(
+            "HOME", "USERPROFILE", "PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS");
+
     private static Map<String, Object> store(Map<String, Object> request) {
         Map<String, Object> env = new LinkedHashMap<>();
         environment().forEach((name, value) -> {
-            if (name.startsWith("VOUCH_") || name.equals("HOME") || name.equals("USERPROFILE")) {
+            if (name.startsWith("VOUCH_") || PASSED.contains(name)) {
                 env.put(name, value);
             }
         });

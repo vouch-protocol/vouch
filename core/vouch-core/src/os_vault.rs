@@ -20,7 +20,12 @@
 //!
 //! The lock goes to a vault as 64 hex digits. The Linux tools are run with
 //! the lock on their standard input, never in their arguments, and each one
-//! has a minute to answer.
+//! has a minute to answer. They get a clean environment: only PATH, HOME,
+//! the session bus and the runtime folder, so no key or passphrase in this
+//! process's environment reaches them. The Keychain has a minute too.
+//!
+//! The TPM lock is bound to the TPM alone, never to PCR values, so a
+//! firmware or Secure Boot update does not lock it out for good.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -110,6 +115,10 @@ pub(crate) struct Setting {
     pub(crate) bus: bool,
     /// How long a tool may take.
     pub(crate) wait: Duration,
+    /// What else a tool is given of the environment: HOME, XDG_RUNTIME_DIR
+    /// and DBUS_SESSION_BUS_ADDRESS, as the caller's environment says them.
+    /// Nothing more is passed on.
+    pub(crate) passed: Vec<(String, String)>,
 }
 
 /// A lock that is in a vault: the key, and what the identity file says to
@@ -201,7 +210,7 @@ pub(crate) fn put(setting: &Setting, did: &str) -> Said<Put> {
 fn store(kind: Kind, setting: &Setting, did: &str, item: &str, lock: &[u8]) -> Said<Value> {
     match kind {
         Kind::Keychain => {
-            keychain::set(&account(item), lock)?;
+            keychain::set(&account(item), did, lock, setting.wait)?;
             Ok(json!({"vault": kind.name(), "item": item}))
         }
         Kind::Dpapi => {
@@ -213,11 +222,10 @@ fn store(kind: Kind, setting: &Setting, did: &str, item: &str, lock: &[u8]) -> S
                 return Err("it is not on this system".into());
             }
             let tool = find(setting, "systemd-creds")?;
-            run(&tool, &["has-tpm2"], b"", setting.wait)
+            run(&tool, &["has-tpm2"], b"", setting)
                 .map_err(|_| "this computer has no TPM2 that systemd-creds can use".to_string())?;
             let name = format!("--name=vouch-{item}");
-            let args = ["encrypt", "--user", "--with-key=tpm2", &name, "-", "-"];
-            let wrapped = run(&tool, &args, lock, setting.wait)?;
+            let wrapped = run(&tool, &encrypt_args(&name), lock, setting)?;
             if wrapped.is_empty() || wrapped.len() > MAX_WRAPPED {
                 return Err("systemd-creds gave back no wrapped lock".into());
             }
@@ -237,7 +245,7 @@ fn store(kind: Kind, setting: &Setting, did: &str, item: &str, lock: &[u8]) -> S
             let tool = find(setting, "secret-tool")?;
             let label = format!("--label=Vouch Protocol identity lock ({did})");
             let args = ["store", &label, "service", SERVICE, "lock", item];
-            run(&tool, &args, lock, setting.wait)?;
+            run(&tool, &args, lock, setting)?;
             Ok(json!({"vault": kind.name(), "item": item}))
         }
     }
@@ -245,6 +253,25 @@ fn store(kind: Kind, setting: &Setting, did: &str, item: &str, lock: &[u8]) -> S
 
 fn account(item: &str) -> String {
     format!("lock-{item}")
+}
+
+/// The arguments that wrap a lock with the TPM. `--tpm2-pcrs=` (empty) binds
+/// it to no PCR: by default systemd binds to PCR 7, which a Secure Boot
+/// update changes, and the lock would never open again. An empty
+/// `--tpm2-public-key-pcrs=` stops a signed PCR policy from applying when
+/// `/etc/systemd/tpm2-pcr-public-key.pem` exists. The TPM's own storage key
+/// still holds it, so the lock opens on this computer only.
+fn encrypt_args(name: &str) -> [&str; 8] {
+    [
+        "encrypt",
+        "--user",
+        "--with-key=tpm2",
+        "--tpm2-pcrs=",
+        "--tpm2-public-key-pcrs=",
+        name,
+        "-",
+        "-",
+    ]
 }
 
 /// What an identity file says about its lock, checked.
@@ -308,7 +335,7 @@ pub(crate) fn get(setting: &Setting, did: &str, found: &Where) -> Said<Zeroizing
     let item = found.item.as_deref().unwrap_or_default();
     let wrapped = found.wrapped.as_deref().map_or(&[][..], |w| &w[..]);
     let text: Zeroizing<Vec<u8>> = match found.kind {
-        Kind::Keychain => keychain::get(&account(item))?,
+        Kind::Keychain => keychain::get(&account(item), setting.wait)?,
         Kind::Dpapi => dpapi::unprotect(wrapped, did.as_bytes())?,
         Kind::SystemdCreds => {
             if !cfg!(unix) {
@@ -316,7 +343,7 @@ pub(crate) fn get(setting: &Setting, did: &str, found: &Where) -> Said<Zeroizing
             }
             let tool = find(setting, "systemd-creds")?;
             let name = format!("--name=vouch-{item}");
-            run(&tool, &["decrypt", "--user", &name, "-", "-"], wrapped, setting.wait)?
+            run(&tool, &["decrypt", "--user", &name, "-", "-"], wrapped, setting)?
         }
         Kind::SecretService => {
             if !cfg!(unix) {
@@ -327,7 +354,7 @@ pub(crate) fn get(setting: &Setting, did: &str, found: &Where) -> Said<Zeroizing
                 &tool,
                 &["lookup", "service", SERVICE, "lock", item],
                 b"",
-                setting.wait,
+                setting,
             )?;
             if answer.is_empty() {
                 return Err("it holds no lock for this identity".into());
@@ -344,11 +371,11 @@ pub(crate) fn get(setting: &Setting, did: &str, found: &Where) -> Said<Zeroizing
 pub(crate) fn forget(setting: &Setting, found: &Where) {
     let item = found.item.as_deref().unwrap_or_default();
     match found.kind {
-        Kind::Keychain => keychain::delete(&account(item)),
+        Kind::Keychain => keychain::delete(&account(item), setting.wait),
         Kind::SecretService => {
             if let Ok(tool) = find(setting, "secret-tool") {
                 let args = ["clear", "service", SERVICE, "lock", item];
-                let _ = run(&tool, &args, b"", setting.wait);
+                let _ = run(&tool, &args, b"", setting);
             }
         }
         // The wrapped lock is in the identity file itself.
@@ -394,13 +421,24 @@ fn drain(mut from: impl Read, limit: usize) -> Zeroizing<Vec<u8>> {
 }
 
 /// Run `tool` with `input` on its standard input, and give back what it
-/// wrote to its standard output. It has `wait` to finish.
-fn run(tool: &Path, args: &[&str], input: &[u8], wait: Duration) -> Said<Zeroizing<Vec<u8>>> {
+/// wrote to its standard output. It has `setting.wait` to finish. Its
+/// environment is cleared: it gets PATH, the few names in `setting.passed`,
+/// and `LC_ALL=C`, never this process's keys, passphrases or cloud tokens.
+fn run(tool: &Path, args: &[&str], input: &[u8], setting: &Setting) -> Said<Zeroizing<Vec<u8>>> {
+    let wait = setting.wait;
     let shown = tool
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let mut child = Command::new(tool)
+    let mut command = Command::new(tool);
+    command.env_clear().env("LC_ALL", "C");
+    if let Some(path) = &setting.path {
+        command.env("PATH", path);
+    }
+    for (name, value) in &setting.passed {
+        command.env(name, value);
+    }
+    let mut child = command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -449,43 +487,93 @@ fn run(tool: &Path, args: &[&str], input: &[u8], wait: Duration) -> Said<Zeroizi
     })
 }
 
+/// Run `job` on its own thread, and give up on it after `wait`. A Keychain
+/// call can wait for a dialog ("allow this program?") that nobody answers;
+/// this way the caller gets a refusal in words instead of waiting forever.
+/// A job given up on finishes, or waits, on its own.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn within<T: Send + 'static>(
+    wait: Duration,
+    what: &str,
+    job: impl FnOnce() -> Said<T> + Send + 'static,
+) -> Said<T> {
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tell.send(job());
+    });
+    told.recv_timeout(wait).unwrap_or_else(|_| {
+        Err(format!(
+            "{what} did not answer within {} seconds; a dialog may be waiting for you to allow \
+             this program",
+            wait.as_secs()
+        ))
+    })
+}
+
 /// The macOS Keychain, through Apple's Security framework.
+///
+/// An item is a generic password under the service `vouch-protocol` with a
+/// label that names the identity, kept on this Mac only (never synced to
+/// iCloud). The login keychain trusts the program that made an item: a
+/// different program (another SDK, or Python after an upgrade) gets a
+/// dialog asking to allow it once. Each call has `wait` to finish.
 #[cfg(target_os = "macos")]
 mod keychain {
-    use super::{Said, SERVICE};
-    use security_framework::passwords;
+    use super::{within, Said, SERVICE};
+    use security_framework::passwords::{self, PasswordOptions};
+    use std::time::Duration;
     use zeroize::Zeroizing;
 
-    pub(super) fn set(account: &str, lock: &[u8]) -> Said<()> {
-        passwords::set_generic_password(SERVICE, account, lock)
-            .map_err(|e| format!("the Keychain said no ({e})"))
+    const WHO: &str = "the Keychain";
+
+    fn options(account: &str) -> PasswordOptions {
+        let mut options = PasswordOptions::new_generic_password(SERVICE, account);
+        options.set_access_synchronized(Some(false));
+        options
     }
 
-    pub(super) fn get(account: &str) -> Said<Zeroizing<Vec<u8>>> {
-        passwords::get_generic_password(SERVICE, account)
-            .map(Zeroizing::new)
-            .map_err(|e| format!("the Keychain said no ({e})"))
+    pub(super) fn set(account: &str, did: &str, lock: &[u8], wait: Duration) -> Said<()> {
+        let mut options = options(account);
+        options.set_label(&format!("Vouch Protocol identity lock ({did})"));
+        let lock = Zeroizing::new(lock.to_vec());
+        within(wait, WHO, move || {
+            passwords::set_generic_password_options(&lock, options)
+                .map_err(|e| format!("the Keychain said no ({e})"))
+        })
     }
 
-    pub(super) fn delete(account: &str) {
-        let _ = passwords::delete_generic_password(SERVICE, account);
+    pub(super) fn get(account: &str, wait: Duration) -> Said<Zeroizing<Vec<u8>>> {
+        let options = options(account);
+        within(wait, WHO, move || {
+            passwords::generic_password(options)
+                .map(Zeroizing::new)
+                .map_err(|e| format!("the Keychain said no ({e})"))
+        })
+    }
+
+    pub(super) fn delete(account: &str, wait: Duration) {
+        let options = options(account);
+        let _ = within(wait, WHO, move || {
+            passwords::delete_generic_password_options(options).map_err(|e| e.to_string())
+        });
     }
 }
 
 #[cfg(not(target_os = "macos"))]
 mod keychain {
     use super::Said;
+    use std::time::Duration;
     use zeroize::Zeroizing;
 
-    pub(super) fn set(_: &str, _: &[u8]) -> Said<()> {
+    pub(super) fn set(_: &str, _: &str, _: &[u8], _: Duration) -> Said<()> {
         Err("it is not on this system".into())
     }
 
-    pub(super) fn get(_: &str) -> Said<Zeroizing<Vec<u8>>> {
+    pub(super) fn get(_: &str, _: Duration) -> Said<Zeroizing<Vec<u8>>> {
         Err("it is not on this system".into())
     }
 
-    pub(super) fn delete(_: &str) {}
+    pub(super) fn delete(_: &str, _: Duration) {}
 }
 
 /// Windows DPAPI: `CryptProtectData` wraps the lock for this user, bound to
@@ -603,6 +691,7 @@ mod tests {
             path: None,
             bus: false,
             wait: Duration::from_secs(5),
+            passed: Vec::new(),
         }
     }
 
@@ -669,10 +758,60 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
         let started = Instant::now();
-        let said = run(&tool, &["lookup"], b"", Duration::from_secs(1)).err().unwrap();
+        let mut quick = setting("auto");
+        quick.wait = Duration::from_secs(1);
+        let said = run(&tool, &["lookup"], b"", &quick).err().unwrap();
         assert!(said.contains("did not answer"), "{said}");
         assert!(started.elapsed() < Duration::from_secs(10));
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A tool gets PATH, the names passed on and LC_ALL, and nothing else
+    /// of this process's environment: no inline key, passphrase or token.
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_gets_a_clean_environment() {
+        let folder = std::env::temp_dir().join(format!("vouch-vault-env-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let tool = folder.join("secret-tool");
+        std::fs::write(&tool, "#!/bin/sh\n/usr/bin/env\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut here = setting("auto");
+        here.path = Some("/usr/bin:/bin".into());
+        here.passed = vec![("HOME".into(), "/home/someone".into())];
+        let out = run(&tool, &[], b"", &here).unwrap();
+        let out = String::from_utf8_lossy(&out);
+        // The shell the stand-in runs in adds PWD (and SHLVL) of its own.
+        let mut names: Vec<&str> = out
+            .lines()
+            .filter_map(|l| l.split('=').next())
+            .filter(|n| !["PWD", "SHLVL", "_"].contains(n))
+            .collect();
+        names.sort();
+        assert_eq!(names, ["HOME", "LC_ALL", "PATH"], "{out}");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_tpm_lock_is_bound_to_no_pcr() {
+        let args = encrypt_args("--name=vouch-x");
+        assert!(args.contains(&"--tpm2-pcrs="), "{args:?}");
+        assert!(args.contains(&"--tpm2-public-key-pcrs="), "{args:?}");
+    }
+
+    #[test]
+    fn a_call_that_waits_for_a_dialog_is_given_up_on() {
+        let started = Instant::now();
+        let said = within(Duration::from_millis(200), "the Keychain", || {
+            std::thread::sleep(Duration::from_secs(5));
+            Ok(())
+        })
+        .err()
+        .unwrap();
+        assert!(said.contains("did not answer"), "{said}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(within(Duration::from_secs(5), "x", || Ok(7)), Ok(7));
     }
 
     #[test]

@@ -326,7 +326,13 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	// the stated public key, then read the further keys.
 	var privateText string
 	var sealed cipher.AEAD
-	if locked {
+	if params := vaultParams(top); locked && params != nil {
+		// Its lock is in the OS vault: no passphrase is asked for or used.
+		sealed, privateText, err = openVaultIdentity(top, did, params)
+		if err != nil {
+			return identity{}, err
+		}
+	} else if locked {
 		if passphrase == "" && ask != nil {
 			if passphrase, err = ask(did); err != nil {
 				return identity{}, fmt.Errorf("read the passphrase for %s: %w", shownDID(did), err)

@@ -67,16 +67,18 @@ signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.c
 
 For everyday use, `AgentIdentity` keeps the identity for you. `Agent` is the same class under its older name, so code that uses `Agent` keeps working:
 
-- `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
+- `AgentIdentity()` makes an identity and saves it in `~/.vouch/keys`, with its lock in the OS vault (with no vault, locked with `VOUCH_KEY_PASSPHRASE`; with neither, kept in memory with a warning). `AgentIdentity(persist=False)` keeps it in memory.
 - `AgentIdentity.load()` (new in 4.5.0; on 4.4.1, `sign_tools` already finds the identity `vouch init` saved) opens the identity `vouch init` saved on this computer, the one `sign_tools` signs as. With several saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. `AgentIdentity.load(private_key_jwk, did)` opens a key you hold.
 - Signing outside a grant raises `ValueError` (`SigningRefusedError` from `sign_tools`). The message starts with the rule's own sentence, as before (`Delegation violates resource-narrowing rule: ...`), then says it in plain words: `You asked to sign for 'payroll/q3', and the grant you sign under covers only 'reports'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one`. The code is `scope_exceeds_parent`.
 - `agent.sign(action=..., target=..., resource=...)` signs. `amount=` states what the action spends, when a grant caps spending.
 - `vouch.open_keystore()` opens the keystore at `~/.vouch/keys` (`$VOUCH_DIR/keys`).
 - `vouch.resolve_did(did)` fetches a DID document (a `did:key` offline; `did:web` and `did:webvh` over the network).
 
-The one environment variable that names a signing key is `VOUCH_KEY`. It can be a path to a key file, `keyring:<did>`, `kms:aws:<key>` or `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key.
+The one environment variable that names a signing key is `VOUCH_KEY`. It can be a path to a key file, `kms:aws:<key>` or `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key.
 
-`VOUCH_DID` names the identity, and `VOUCH_KEY_PASSPHRASE` unlocks a locked key. `vouch init --env` prints the `export` lines.
+`VOUCH_DID` names the identity, and `VOUCH_KEY_PASSPHRASE` unlocks a key saved with a passphrase. `vouch init --env` prints the `export` lines.
+
+**Where a saved key is kept.** The identity file stays in `~/.vouch/keys`, sealed. The key that opens it is a small random lock kept in the computer's own vault: the macOS Keychain, Windows DPAPI, or on Linux the TPM (`systemd-creds`) or the desktop keyring (`secret-tool`). It opens for this user on this computer with nothing to type, and a copied file opens nowhere else. Every SDK saves in one order: the passphrase passed; no lock with `--no-passphrase` (`plain=True`); the OS vault; `VOUCH_KEY_PASSPHRASE`; else nothing is saved and the message says what to do. `VOUCH_VAULT` picks a vault by name (`keychain`, `dpapi`, `systemd-creds`, `secret-service`) or `none`; a named vault that says no is an error. A vault-locked file is no backup: export one with `vouch keys convert --from-keystore <did> --out <file>`. Files saved before, plain or with a passphrase, still open. `keyring:<did>` and `KeyringKeyStore` are gone.
 
 ## Credential issuance
 
@@ -584,7 +586,7 @@ History can't know a post-quantum proof was expected unless you give the signer'
 ## Command line notes
 
 - `vouch --version` prints the installed version.
-- `--key` on `vouch sign`, `vouch delegate` and `vouch media sign` takes where the key is, in the `VOUCH_KEY` forms: a key file path, `keyring:<did>` or `ephemeral`. A key typed on the command line is refused, since it would stay in shell history. `VOUCH_KEY` still takes a key inline.
+- `--key` on `vouch sign`, `vouch delegate` and `vouch media sign` takes where the key is, in the `VOUCH_KEY` forms: a key file path or `ephemeral`. A key typed on the command line is refused, since it would stay in shell history. `VOUCH_KEY` still takes a key inline.
 - `vouch sign "approve order 42"` signs free text as the action `sign_message`, with the text as its resource.
 - A second identity: give it a domain, or its own folder with `VOUCH_DIR=~/.vouch-second vouch init`.
 - `vouch init --add-post-quantum-key --slh-dsa` also adds an SLH-DSA key.

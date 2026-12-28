@@ -65,13 +65,13 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It "
-            "asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; "
-            "without it the key is saved in plain text, readable only by you."
+            "asks no questions. The key's lock goes to the OS vault; with no vault, set "
+            "VOUCH_KEY_PASSPHRASE first or nothing is saved."
         ),
         "--no-passphrase": (
-            "Use it on a throwaway machine, such as a test container, where a passphrase only "
-            "gets in the way. The key is saved in plain text, readable only by you, even when "
-            "VOUCH_KEY_PASSPHRASE is set."
+            "Use it on a throwaway machine, such as a test container, with no OS vault, where a "
+            "passphrase only gets in the way. The key is saved in plain text, readable only by "
+            "you, even when VOUCH_KEY_PASSPHRASE is set."
         ),
     },
     "whoami": {
@@ -531,8 +531,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no "
-            "questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it"
-            " the key is saved in plain text, readable only by you."
+            "questions. The key's lock goes to the OS vault; with no vault, set "
+            "VOUCH_KEY_PASSPHRASE first or nothing is saved."
         ),
         "--no-passphrase": (
             "Use it on a throwaway machine, such as a test container. The key is saved in plain "
@@ -628,8 +628,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard, for example a provisioning script. It asks no"
-            " questions. Set VOUCH_KEY_PASSPHRASE first and a newly generated agent key is saved "
-            "encrypted; without it the key is saved in plain text, readable only by you."
+            " questions. A newly generated agent key's lock goes to the OS vault; with no vault, "
+            "set VOUCH_KEY_PASSPHRASE first or nothing is saved."
         ),
         "--no-passphrase": (
             "Use it when a newly generated agent key should be saved without a passphrase on "

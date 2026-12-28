@@ -111,8 +111,8 @@ describe('VOUCH_KEY', () => {
   test.each([
     ['', /is empty/],
     ['ephemeral:', /needs a domain/],
-    ['keyring:alice', /removed in release 5\.0/],
-    ['keyring:did:web:a.example', /removed in release 5\.0/],
+    ['keyring:alice', /keyring:<did> was removed:/],
+    ['keyring:did:web:a.example', /keyring:<did> was removed:/],
     ['kms:azure:k', /kms:aws/],
     ['{not json', /not valid JSON/],
     ['{"kty":"OKP"}', /neither a private JWK nor a key file/],

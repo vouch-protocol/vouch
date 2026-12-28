@@ -23,7 +23,7 @@ const (
 
 // keyringRemoved is why VOUCH_KEY=keyring:<did> is refused, the same words as
 // the Rust core and the Python SDK.
-const keyringRemoved = "VOUCH_KEY=keyring:<did> was removed in release 5.0: a saved " +
+const keyringRemoved = "VOUCH_KEY=keyring:<did> was removed: a saved " +
 	"identity now stays in ~/.vouch/keys, and its lock is kept in the OS vault (the macOS " +
 	"Keychain, Windows DPAPI, or the TPM or Secret Service on Linux). Unset VOUCH_KEY to use " +
 	"the identity `vouch init` saved, or run `vouch init` to make one"

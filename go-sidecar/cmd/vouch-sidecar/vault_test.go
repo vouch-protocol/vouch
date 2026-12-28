@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
 func fakeVaultHere(t *testing.T) string {
@@ -75,5 +77,65 @@ func TestTheVaultSubcommand(t *testing.T) {
 	none, _, code := askVault(t, `{"fn":"vaultPut","did":"`+did+`"}`)
 	if code != 0 || none["lock"] != nil || !strings.Contains(none["why"].(string), "VOUCH_VAULT is none") {
 		t.Fatalf("no vault: %v", none)
+	}
+}
+
+// An identity `vouch init` saved with its lock in the OS vault (the default
+// with no passphrase) opens in the sidecar with nothing to type, with its
+// post-quantum key. A vault that refuses, or a file changed after it was
+// locked, is an error that says so, and no passphrase is asked for.
+func TestTheSidecarOpensAVaultLockedIdentity(t *testing.T) {
+	tools := fakeVaultHere(t)
+	dir := t.TempDir()
+	made, err := signer.NewAgentIdentity("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := made.Save("", dir); err != nil {
+		t.Fatal(err)
+	}
+	asked := func(string) (string, error) {
+		t.Fatal("a vault-locked identity must not ask for a passphrase")
+		return "", nil
+	}
+	id, err := identityFromKeystore(dir, made.DID(), "", asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.did != made.DID() || id.mldsa44 == nil {
+		t.Fatalf("opened %s, post-quantum key %v", id.did, id.mldsa44 != nil)
+	}
+	// A passphrase in the environment is not used for it.
+	if _, err := identityFromKeystore(dir, made.DID(), "some passphrase", asked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tools, "refuse"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = identityFromKeystore(dir, made.DID(), "", asked)
+	if err == nil || !strings.Contains(err.Error(), "Secret Service") {
+		t.Fatalf("a vault that refuses: %v", err)
+	}
+	os.Remove(filepath.Join(tools, "refuse"))
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	text, _ := os.ReadFile(files[0])
+	var data map[string]any
+	if err := json.Unmarshal(text, &data); err != nil {
+		t.Fatal(err)
+	}
+	box := data["cipher"].(map[string]any)
+	sealed := []byte(box["ciphertext"].(string))
+	if sealed[3] == 'A' {
+		sealed[3] = 'B'
+	} else {
+		sealed[3] = 'A'
+	}
+	box["ciphertext"] = string(sealed)
+	changed, _ := json.Marshal(data)
+	if err := os.WriteFile(files[0], changed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identityFromKeystore(dir, made.DID(), "", asked); err == nil {
+		t.Fatal("a changed file must not open")
 	}
 }

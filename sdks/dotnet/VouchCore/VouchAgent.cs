@@ -172,14 +172,17 @@ public partial class VouchAgent
         => Call(text => { IntPtr r = vouch_identity_rules(text, out IntPtr e); return (r, e); }, request);
 
     // The keystore, VOUCH_KEY and VOUCH_GRANT. The environment is handed over,
-    // as a change made in .NET does not reach the native library.
+    // as a change made in .NET does not reach the native library. PATH and the
+    // session bus let the core find the OS vault on Linux (secret-tool,
+    // systemd-creds).
     private static JsonObject Store(JsonObject request)
     {
         var env = new JsonObject();
         foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
         {
             string name = (string)entry.Key;
-            if (name.StartsWith("VOUCH_", StringComparison.Ordinal) || name is "HOME" or "USERPROFILE")
+            if (name.StartsWith("VOUCH_", StringComparison.Ordinal)
+                || name is "HOME" or "USERPROFILE" or "PATH" or "XDG_RUNTIME_DIR" or "DBUS_SESSION_BUS_ADDRESS")
                 env[name] = (string?)entry.Value;
         }
         request["env"] = env;

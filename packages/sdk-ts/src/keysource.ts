@@ -17,7 +17,7 @@
  * - `kms:aws:<key>` / `kms:gcp:<key>`: read by the Python SDK and the
  *   sidecar. This SDK names them and refuses them plainly.
  *
- * `keyring:<did>` was removed in release 5.0 and is refused with what to do.
+ * `keyring:<did>` was removed and is refused with what to do.
  *
  * `VOUCH_DID` says which DID to sign as when the key does not name one. The
  * names release 4.0 removed (`VOUCH_PRIVATE_KEY` and the rest) are refused
@@ -118,7 +118,7 @@ const BASE64_RUN = /^[A-Za-z0-9+/_-]{43,88}={0,2}$/;
 
 /** Why `VOUCH_KEY=keyring:<did>` is refused, the same words in every SDK. */
 export const KEYRING_REMOVED =
-  'VOUCH_KEY=keyring:<did> was removed in release 5.0: a saved identity now stays in ' +
+  'VOUCH_KEY=keyring:<did> was removed: a saved identity now stays in ' +
   '~/.vouch/keys, and its lock is kept in the OS vault (the macOS Keychain, Windows DPAPI, ' +
   'or the TPM or Secret Service on Linux). Unset VOUCH_KEY to use the identity `vouch init` ' +
   'saved, or run `vouch init` to make one';

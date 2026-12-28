@@ -93,7 +93,9 @@ class EncryptedFileKeyStore:
     random key kept in the OS vault, and the file opens on this computer, for
     this user, with no passphrase to type. With no vault either,
     ``VOUCH_KEY_PASSPHRASE`` locks it, and with neither the save is refused
-    (:class:`vouch.keys.vault.NoVaultError`).
+    (:class:`vouch.keys.vault.NoVaultError`). This is the order every SDK
+    saves in. A file saved before with a passphrase opens with ``password``,
+    else with ``VOUCH_KEY_PASSPHRASE``.
     """
 
     name = "encrypted-file"
@@ -107,7 +109,22 @@ class EncryptedFileKeyStore:
         return f"{self._manager.key_dir} ({how})"
 
     def load(self, did: str) -> KeyPair:
-        return self._manager.load_identity(did, password=self._password)
+        return self._manager.load_identity(
+            did, password=self._password or self._passphrase_for(did)
+        )
+
+    def _passphrase_for(self, did: str) -> Optional[str]:
+        """VOUCH_KEY_PASSPHRASE, when the file of ``did`` is locked with a
+        passphrase (one the OS vault locks needs none)."""
+        from vouch.keys import vault
+
+        try:
+            data = self._manager._read_identity(did)
+        except Exception:  # noqa: BLE001 - load_identity says what is wrong
+            return None
+        if data.get("encrypted") is True and not vault.is_vault_locked(data):
+            return passphrase_from_env()
+        return None
 
     def list(self) -> List[str]:
         return [entry["did"] for entry in self._manager.list_identities()]
@@ -135,11 +152,11 @@ def open_keystore(password: Optional[str] = None) -> Optional[KeyStore]:
 
     Order:
       1. ``VOUCH_KEY=ephemeral`` (or ``ephemeral:<domain>``): memory only.
-      2. A sealed file in ~/.vouch/keys, locked with the password (argument
-         or ``VOUCH_KEY_PASSPHRASE``) when there is one, else with a lock the
-         OS vault keeps. Saving there is refused when there is neither a
-         vault nor a password; the caller then keeps the identity in memory
-         and says so.
+      2. A sealed file in ~/.vouch/keys, locked with the password argument
+         when there is one, else with a lock the OS vault keeps, else with
+         ``VOUCH_KEY_PASSPHRASE``: the order every SDK saves in. Saving
+         there is refused when there is none of these; the caller then keeps
+         the identity in memory and says so.
 
     Example:
       ```python
@@ -154,7 +171,7 @@ def open_keystore(password: Optional[str] = None) -> Optional[KeyStore]:
     spec = key_spec()
     if spec is not None and spec.kind == "ephemeral":
         return MemoryKeyStore()
-    return EncryptedFileKeyStore(password=password or passphrase_from_env())
+    return EncryptedFileKeyStore(password=password)
 
 
 __all__ = [

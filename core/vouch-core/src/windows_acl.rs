@@ -1,11 +1,11 @@
-//! Who may change a file or folder on Windows.
+//! Who may read or change a key file on Windows.
 //!
 //! File modes such as 0o600 do nothing there. What decides is the access list
 //! (DACL): entries that each name a user or group by its SID, a string like
-//! `S-1-5-21-...`, and what it may do. The policy is the one of the ROS 2
-//! gate's replay store (`integrations/ros2/vouch_ros2/_winacl.py`): the owner,
-//! and everyone the list lets write, must be the current user, the system or
-//! the Administrators. Both can take any file anyway, as root can on Linux.
+//! `S-1-5-21-...`, and what it may do. The rule is the one `chmod 600` sets
+//! on Unix: the owner, and everyone the list lets read or change the file,
+//! must be the current user, the system or the Administrators. The last two
+//! can take any file anyway, as root can on Linux.
 //!
 //! Reading a list is plain Rust over its bytes, so it is tested on every
 //! system. Only the calls into Windows itself are in `calls`.
@@ -14,83 +14,31 @@ const SYSTEM: &str = "S-1-5-18";
 const ADMINISTRATORS: &str = "S-1-5-32-544";
 /// An entry that applies to whoever owns the file.
 const OWNER_RIGHTS: &str = "S-1-3-4";
-/// Owns Windows' own folders, the root of the system drive among them. Trusted
-/// only in folders above the limit file.
-const TRUSTED_INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
 
 const ACCESS_ALLOWED: u8 = 0;
 const ACCESS_DENIED: [u8; 4] = [1, 6, 10, 12];
-/// The entry is handed down to files, or to folders, made inside a folder.
-const OBJECT_INHERIT: u8 = 0x01;
-const CONTAINER_INHERIT: u8 = 0x02;
 /// The entry applies only to what is made inside a folder, not to it.
 const INHERIT_ONLY: u8 = 0x08;
-/// In an entry handed down, it stands for whoever makes the new file.
-const CREATOR_OWNER: &str = "S-1-3-0";
 
-const FILE_WRITE_DATA: u32 = 0x0002; // on a folder: add a file
-const FILE_APPEND_DATA: u32 = 0x0004; // on a folder: add a folder
-const FILE_WRITE_EA: u32 = 0x0010;
-const FILE_DELETE_CHILD: u32 = 0x0040;
-const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
-const DELETE: u32 = 0x0001_0000;
-/// Ways to give oneself any right: WRITE_DAC, WRITE_OWNER, MAXIMUM_ALLOWED,
-/// GENERIC_ALL.
-const TAKE_OVER: u32 = 0x0004_0000 | 0x0008_0000 | 0x0200_0000 | 0x1000_0000;
-const GENERIC_WRITE: u32 = 0x4000_0000;
+/// Read the file, change it, delete it, or give oneself any right:
+/// FILE_READ_DATA, FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_WRITE_EA,
+/// FILE_WRITE_ATTRIBUTES, DELETE, WRITE_DAC, WRITE_OWNER, MAXIMUM_ALLOWED,
+/// GENERIC_ALL, GENERIC_WRITE and GENERIC_READ.
+const READ_OR_CHANGE: u32 = 0x0001
+    | 0x0002
+    | 0x0004
+    | 0x0010
+    | 0x0100
+    | 0x0001_0000
+    | 0x0004_0000
+    | 0x0008_0000
+    | 0x0200_0000
+    | 0x1000_0000
+    | 0x4000_0000
+    | 0x8000_0000;
 
-/// What only trusted users may hold.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Rights {
-    /// Change, replace, delete or re-permission a file.
-    File,
-    /// Add or delete files or folders in the limit file's folder, or delete
-    /// the folder. What the folder hands down to the files made in it, the
-    /// lock file among them, counts as [`Rights::File`].
-    Folder,
-    /// Rename a folder above it, or what is in one. Adding to it is allowed.
-    Above,
-    /// The same for the root of a drive, which cannot be renamed.
-    Root,
-}
-
-impl Rights {
-    fn mask(self) -> u32 {
-        match self {
-            Rights::File => {
-                FILE_WRITE_DATA
-                    | FILE_APPEND_DATA
-                    | FILE_WRITE_EA
-                    | FILE_DELETE_CHILD
-                    | FILE_WRITE_ATTRIBUTES
-                    | DELETE
-                    | TAKE_OVER
-                    | GENERIC_WRITE
-            }
-            Rights::Folder => {
-                FILE_WRITE_DATA
-                    | FILE_APPEND_DATA
-                    | FILE_DELETE_CHILD
-                    | DELETE
-                    | TAKE_OVER
-                    | GENERIC_WRITE
-            }
-            Rights::Above => FILE_DELETE_CHILD | DELETE | TAKE_OVER,
-            Rights::Root => FILE_DELETE_CHILD | TAKE_OVER,
-        }
-    }
-
-    fn trusts(self, sid: &str, user: &str) -> bool {
-        // Above the folder, Windows itself puts entries for sandboxed apps
-        // (`S-1-15-...`), on `AppData\Local` for one. Such an entry never lets
-        // another user in: it only says what an app may do for a user who
-        // already may.
-        let above = matches!(self, Rights::Above | Rights::Root);
-        sid == user
-            || sid == SYSTEM
-            || sid == ADMINISTRATORS
-            || above && (sid == TRUSTED_INSTALLER || sid.starts_with("S-1-15-"))
-    }
+fn trusted(sid: &str, user: &str) -> bool {
+    sid == user || sid == SYSTEM || sid == ADMINISTRATORS
 }
 
 /// A binary SID in its `S-1-...` form.
@@ -147,31 +95,13 @@ fn entries(list: &[u8]) -> Option<Vec<Entry>> {
     Some(entries)
 }
 
-/// Whether a folder's entry is handed down to what is made in it. Only the
-/// limit file's folder is judged for that: a file made there, such as the
-/// lock file, gets those entries.
-fn handed_down(entry: &Entry, rights: Rights) -> bool {
-    rights == Rights::Folder && entry.flags & (OBJECT_INHERIT | CONTAINER_INHERIT) != 0
-}
-
-/// Whether the entry gives any of `rights`, to the folder or file itself or
-/// to what the folder hands it down to.
-fn gives(entry: &Entry, rights: Rights) -> bool {
-    let here = entry.flags & INHERIT_ONLY == 0 && entry.rights & rights.mask() != 0;
-    // Whoever makes a file there gets the creator's entries, and only the
-    // trusted may make one.
-    let made = handed_down(entry, rights)
-        && entry.sid != CREATOR_OWNER
-        && entry.rights & Rights::File.mask() != 0;
-    here || made
-}
-
-/// Who besides the trusted the list gives any of `rights`.
-fn others(entries: &[Entry], user: &str, rights: Rights) -> Vec<String> {
+/// Who besides the trusted the list lets read or change the file.
+fn others(entries: &[Entry], user: &str) -> Vec<String> {
     let mut others: Vec<String> = entries
         .iter()
-        .filter(|e| e.kind == ACCESS_ALLOWED && gives(e, rights))
-        .filter(|e| e.sid != OWNER_RIGHTS && !rights.trusts(&e.sid, user))
+        .filter(|e| e.kind == ACCESS_ALLOWED && e.flags & INHERIT_ONLY == 0)
+        .filter(|e| e.rights & READ_OR_CHANGE != 0)
+        .filter(|e| e.sid != OWNER_RIGHTS && !trusted(&e.sid, user))
         .map(|e| e.sid.clone())
         .collect();
     others.sort();
@@ -179,28 +109,23 @@ fn others(entries: &[Entry], user: &str, rights: Rights) -> Vec<String> {
     others
 }
 
-/// Why someone who is not trusted could use `rights`, or None. `list` is None
-/// when there is no access list: then anyone may do anything. The owner can
-/// always rewrite the list, so it has to be trusted too. An entry that cannot
-/// be read counts against it.
-pub(crate) fn judge(
-    owner: &str,
-    list: Option<&[u8]>,
-    user: &str,
-    rights: Rights,
-) -> Option<String> {
-    if !rights.trusts(owner, user) {
-        return Some(format!("it is owned by {owner}"));
+/// Why someone who is not trusted could read or change the file, or None.
+/// `list` is None when there is no access list: then anyone may do anything.
+/// The owner can always rewrite the list, so it has to be trusted too. An
+/// entry that cannot be read counts against it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn judge(owner: &str, list: Option<&[u8]>, user: &str) -> Option<String> {
+    if !trusted(owner, user) {
+        return Some(format!("it is owned by {}", named(owner)));
     }
     let Some(list) = list else {
-        return Some("it has no access list, so everyone can change it".into());
+        return Some("it has no access list, so everyone can read and change it".into());
     };
     let Some(entries) = entries(list) else {
         return Some("its access list cannot be read".into());
     };
     let unknown = entries.iter().find(|e| {
-        let applies = e.flags & INHERIT_ONLY == 0 || handed_down(e, rights);
-        e.kind != ACCESS_ALLOWED && !ACCESS_DENIED.contains(&e.kind) && applies
+        e.kind != ACCESS_ALLOWED && !ACCESS_DENIED.contains(&e.kind) && e.flags & INHERIT_ONLY == 0
     });
     if let Some(entry) = unknown {
         return Some(format!(
@@ -208,10 +133,14 @@ pub(crate) fn judge(
             entry.kind
         ));
     }
-    let others = others(&entries, user, rights);
+    let others = others(&entries, user);
     let named: Vec<String> = others.iter().map(|sid| named(sid)).collect();
-    (!others.is_empty())
-        .then(|| format!("other users or groups can change it: {}", named.join(", ")))
+    (!others.is_empty()).then(|| {
+        format!(
+            "other users or groups can read or change it: {}",
+            named.join(", ")
+        )
+    })
 }
 
 /// A SID with the name Windows gives it, for the groups every Windows has,
@@ -231,30 +160,19 @@ fn named(sid: &str) -> String {
     format!("{name} ({sid})")
 }
 
-/// The `icacls` commands that leave `path` to `user`. They name users by SID,
-/// so they work in Command Prompt and PowerShell.
+/// The `icacls` command that leaves `path` to `user` alone. It names users
+/// by SID, so it works in Command Prompt and PowerShell.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn fix(
-    path: &str,
-    user: &str,
-    owner: &str,
-    list: Option<&[u8]>,
-    rights: Rights,
-) -> String {
-    let inherit = if rights == Rights::File {
-        ""
-    } else {
-        "(OI)(CI)"
-    };
-    let mut command = format!("icacls \"{path}\" /inheritance:r /grant:r \"*{user}:{inherit}F\"");
-    let others = others(&list.and_then(entries).unwrap_or_default(), user, rights);
+pub(crate) fn fix(path: &str, user: &str, owner: &str, list: Option<&[u8]>) -> String {
+    let mut command = format!("icacls \"{path}\" /inheritance:r /grant:r \"*{user}:F\"");
+    let others = others(&list.and_then(entries).unwrap_or_default(), user);
     if !others.is_empty() {
         command.push_str(" /remove:g");
         for sid in others {
             command.push_str(&format!(" \"*{sid}\""));
         }
     }
-    if !rights.trusts(owner, user) {
+    if !trusted(owner, user) {
         command = format!(
             "icacls \"{path}\" /setowner \"*{user}\" (as an administrator), then {command}"
         );
@@ -274,18 +192,15 @@ pub(crate) fn allowed(list: &[u8]) -> Vec<String> {
 }
 
 #[cfg(windows)]
-pub(crate) use calls::{
-    create_owner_only, current_user, identity, open_folder, owner_and_list, replace,
-};
+pub(crate) use calls::{create_owner_only, current_user, owner_and_list, replace};
 
 /// The calls into Windows itself.
 #[cfg(windows)]
 mod calls {
     use std::ffi::c_void;
-    use std::fs::{File, OpenOptions};
+    use std::fs::File;
     use std::io::{Error, ErrorKind, Result};
     use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use std::path::Path;
     use std::ptr::null_mut;
@@ -302,9 +217,8 @@ mod calls {
         OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, GetFileInformationByHandle, MoveFileExW, BY_HANDLE_FILE_INFORMATION,
-        CREATE_NEW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, READ_CONTROL,
+        CreateFileW, MoveFileExW, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -396,28 +310,6 @@ mod calls {
         // SAFETY: GetSecurityInfo allocated it, and nothing points into it now.
         unsafe { LocalFree(descriptor) };
         found
-    }
-
-    /// Open a folder to read who may change it.
-    pub(crate) fn open_folder(path: &Path) -> Result<File> {
-        OpenOptions::new()
-            .access_mode(READ_CONTROL)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
-            .open(path)
-    }
-
-    /// Which file or folder this is: its volume and its number there.
-    pub(crate) fn identity(file: &File) -> Result<(u64, u64)> {
-        // SAFETY: the struct is plain numbers, so zeros are a value of it.
-        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-        // SAFETY: the handle is open and the struct is a local.
-        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
-            return Err(Error::last_os_error());
-        }
-        Ok((
-            u64::from(info.dwVolumeSerialNumber),
-            u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
-        ))
     }
 
     /// Make a file whose access list names the current user alone, and takes
@@ -527,87 +419,48 @@ mod tests {
         list
     }
 
-    fn judged(owner: &str, entries: &[(u8, u8, u32, &str)], rights: Rights) -> Option<String> {
-        judge(owner, Some(&list(entries)), USER, rights)
+    fn judged(owner: &str, entries: &[(u8, u8, u32, &str)]) -> Option<String> {
+        judge(owner, Some(&list(entries)), USER)
     }
 
     #[test]
-    fn only_the_user_the_system_and_administrators_may_change_it() {
+    fn only_the_user_the_system_and_administrators_may_read_or_change_it() {
         let ours = [
             (0, 0, FULL, USER),
             (0, 0, FULL, SYSTEM),
             (0, 0, FULL, ADMINISTRATORS),
-            (0, 0, 0x0012_0089, EVERYONE), // read only
+            (0, 0, FULL, OWNER_RIGHTS),
         ];
         for owner in [USER, SYSTEM, ADMINISTRATORS] {
-            assert_eq!(judged(owner, &ours, Rights::File), None);
+            assert_eq!(judged(owner, &ours), None);
         }
-        assert!(judged(EVERYONE, &ours, Rights::File).is_some());
-        for right in [0x2, 0x4, 0x1_0000, 0x4_0000, 0x4000_0000] {
-            let why = judged(USER, &[(0, 0, right, EVERYONE)], Rights::File);
-            assert!(why.unwrap().contains(EVERYONE), "{right:x}");
+        let why = judged(EVERYONE, &ours).unwrap();
+        assert!(why.contains("owned by Everyone"), "{why}");
+        // Reading counts, as on Unix with chmod 600: read only, FILE_READ_DATA
+        // or GENERIC_READ.
+        for right in [0x0012_0089, 0x1, 0x8000_0000, 0x2, 0x4, 0x1_0000, 0x4_0000, 0x1000_0000] {
+            let why = judged(USER, &[(0, 0, right, "S-1-5-32-545")]);
+            assert!(why.unwrap().contains("Users (S-1-5-32-545)"), "{right:x}");
         }
-        assert!(judge(USER, None, USER, Rights::File).is_some());
-        assert!(judge(USER, Some(&[2, 0, 99, 0, 1, 0, 0, 0]), USER, Rights::File).is_some());
-        assert!(judged(USER, &[(9, 0, FULL, EVERYONE)], Rights::File).is_some());
-        // Denied, and handed down to new files only: neither gives anything.
-        let nothing = [(1, 0, FULL, EVERYONE), (0, INHERIT_ONLY, FULL, EVERYONE)];
-        assert_eq!(judged(USER, &nothing, Rights::File), None);
-    }
-
-    /// Adding a folder is adding to the folder, and what the folder hands
-    /// down to new files, such as the lock file, counts too.
-    #[test]
-    fn a_folder_others_may_add_to_or_hand_rights_down_from_is_refused() {
-        const OI_IO: u8 = OBJECT_INHERIT | INHERIT_ONLY;
-        let why = judged(USER, &[(0, 0, FILE_APPEND_DATA, EVERYONE)], Rights::Folder);
-        assert!(why.unwrap().contains("Everyone (S-1-1-0)"));
-        let handed = [(0, OI_IO, 0x0013_01BF, "S-1-5-32-545")];
-        assert!(judged(USER, &handed, Rights::Folder)
-            .unwrap()
-            .contains("Users (S-1-5-32-545)"));
-        // Handed down to folders only, as to new files.
-        let folders = [(0, CONTAINER_INHERIT | INHERIT_ONLY, FULL, EVERYONE)];
-        assert!(judged(USER, &folders, Rights::Folder).is_some());
-        // Read only, the creator, or the trusted: nothing to fear.
-        let fine = [
-            (0, OI_IO, 0x0012_0089, EVERYONE),
-            (0, OI_IO, FULL, CREATOR_OWNER),
-            (0, OBJECT_INHERIT | CONTAINER_INHERIT, FULL, USER),
-            (0, OI_IO, FULL, SYSTEM),
+        assert!(judge(USER, None, USER).is_some());
+        assert!(judge(USER, Some(&[2, 0, 99, 0, 1, 0, 0, 0]), USER).is_some());
+        assert!(judged(USER, &[(9, 0, FULL, EVERYONE)]).is_some());
+        // Denied, handed down to new files only, or a right that reads only
+        // the file's attributes or its access list: none lets anyone in.
+        let nothing = [
+            (1, 0, FULL, EVERYONE),
+            (0, INHERIT_ONLY, FULL, EVERYONE),
+            (0, 0, 0x0002_0080, EVERYONE),
         ];
-        assert_eq!(judged(USER, &fine, Rights::Folder), None);
-        // Above the folder, what is handed down is judged where it lands.
-        assert_eq!(judged(USER, &handed, Rights::Above), None);
-        // An entry of a kind this check does not read, handed down.
-        assert!(judged(USER, &[(9, OI_IO, FULL, EVERYONE)], Rights::Folder).is_some());
-        let fix = fix("C:\\l", USER, USER, Some(&list(&handed)), Rights::Folder);
-        assert!(fix.contains("/remove:g \"*S-1-5-32-545\""), "{fix}");
-    }
-
-    /// The root of the system drive lets users add folders, and Windows' own
-    /// folders belong to TrustedInstaller.
-    #[test]
-    fn a_folder_above_may_be_added_to_but_not_renamed_in() {
-        let add = [(0, 0, 0x6, EVERYONE)];
-        assert_eq!(judged(TRUSTED_INSTALLER, &add, Rights::Above), None);
-        assert!(judged(TRUSTED_INSTALLER, &add, Rights::Folder).is_some());
-        assert!(judged(USER, &add, Rights::Folder).is_some());
-        let delete = [(0, 0, DELETE, EVERYONE)];
-        assert!(judged(USER, &delete, Rights::Above).is_some());
-        let app = [(0, 0, FULL, "S-1-15-3-1024-5")];
-        assert_eq!(judged(USER, &app, Rights::Above), None);
-        assert!(judged(USER, &app, Rights::File).is_some());
-        assert_eq!(judged(USER, &delete, Rights::Root), None);
-        let child = [(0, 0, FILE_DELETE_CHILD, EVERYONE)];
-        assert!(judged(USER, &child, Rights::Root).is_some());
+        assert_eq!(judged(USER, &nothing), None);
     }
 
     #[test]
     fn the_fix_names_who_to_remove() {
         let shared = list(&[(0, 0, FULL, EVERYONE)]);
-        let fix = fix("C:\\l\\f", USER, EVERYONE, Some(&shared), Rights::File);
+        let fix = fix("C:\\l\\f", USER, EVERYONE, Some(&shared));
         assert!(fix.contains("/setowner"), "{fix}");
         assert!(fix.contains(&format!("/remove:g \"*{EVERYONE}\"")), "{fix}");
+        assert!(fix.contains("/inheritance:r"), "{fix}");
     }
 }

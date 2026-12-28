@@ -93,7 +93,7 @@ def test_a_private_multikey_file_and_a_bad_file(tmp_path):
 
 
 def test_keyring_is_gone():
-    with pytest.raises(KeySourceError, match="removed in release 5.0"):
+    with pytest.raises(KeySourceError, match="was removed:"):
         parse_key_spec("keyring:did:web:a.example")
 
 

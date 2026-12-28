@@ -35,7 +35,7 @@ impl Home {
     fn env(&self, vault: &str, more: Value) -> Value {
         let mut vars = json!({
             "HOME": self.root.to_str().unwrap(),
-            "PATH": self.tools.to_str().unwrap(),
+            "PATH": format!("{}:/usr/bin:/bin", self.tools.to_str().unwrap()),
             "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nowhere",
             "VOUCH_VAULT": vault,
         });
@@ -282,6 +282,26 @@ fn saving_again_takes_the_old_lock_out_of_the_vault() {
     assert_eq!(home.call(json!({"fn": "load"}), env)["keys"], keys);
 }
 
+/// A file planted where a new identity is saved, naming the lock of another
+/// identity, does not make the save take that lock out of the vault.
+#[test]
+fn a_planted_file_does_not_make_a_save_forget_another_lock() {
+    let home = Home::new("planted");
+    let env = home.env("secret-service", json!({}));
+    let one = new_keys();
+    home.call(json!({"fn": "save", "keys": one}), env.clone());
+    let first = home.file();
+    let two = new_keys();
+    let dir = first.parent().unwrap();
+    let name = two["did"].as_str().unwrap().replace(':', "-");
+    std::fs::copy(&first, dir.join(format!("{name}.json"))).unwrap();
+    home.call(json!({"fn": "save", "keys": two}), env.clone());
+    assert_eq!(home.kept().len(), 2);
+    let did = one["did"].as_str().unwrap();
+    let with = home.env("secret-service", json!({"VOUCH_DID": did}));
+    assert_eq!(home.call(json!({"fn": "load"}), with)["keys"], one);
+}
+
 #[test]
 fn files_saved_before_still_open() {
     let home = Home::new("old");
@@ -355,7 +375,7 @@ fn vouch_key_keyring_is_gone() {
         json!({"fn": "load"}),
         home.env("none", json!({"VOUCH_KEY": "keyring:did:web:a.example"})),
     );
-    assert!(refusal(&got).contains("removed in release 5.0"), "{got}");
+    assert!(refusal(&got).contains("was removed:"), "{got}");
 }
 
 fn base64_decode(text: &str) -> Vec<u8> {

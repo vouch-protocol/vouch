@@ -999,6 +999,11 @@ export class EncryptedFileKeyStore implements KeyStore {
     return this.vaultChoice;
   }
 
+  /** The passphrase a passphrase-locked file opens with: the one given, else VOUCH_KEY_PASSPHRASE. */
+  private openPassphrase(): string | undefined {
+    return this.password || process.env.VOUCH_KEY_PASSPHRASE || undefined;
+  }
+
   /** The folder the identity files live in. */
   get directory(): string {
     return this.keyDir;
@@ -1097,21 +1102,30 @@ export class EncryptedFileKeyStore implements KeyStore {
     const held = this.locate(identity.did);
     if (pathExists(held)) return this.alreadySaved(identity, held);
 
-    // The lock, in this order: the passphrase given; none at all when asked
-    // for; a random lock the OS vault keeps; else nothing is saved.
+    // The lock, in the order every SDK uses: the passphrase given; none at
+    // all when asked for; a random lock the OS vault keeps;
+    // VOUCH_KEY_PASSPHRASE; else nothing is saved. A vault that VOUCH_VAULT
+    // names and that refuses is an error, never passed over.
     let lock: VaultLock | undefined;
-    if (!this.password && !this.plain) {
-      const vault = this.vault();
-      if (vault === null) {
-        throw new NoVaultError(
-          `the identity ${identity.did} was not saved: ${NO_SIDECAR}. Or pass a password to lock it with`
-        );
+    let passphrase = this.password || undefined;
+    if (!passphrase && !this.plain) {
+      try {
+        const vault = this.vault();
+        if (vault === null) {
+          throw new NoVaultError(
+            `the identity ${identity.did} was not saved: ${NO_SIDECAR}. Or pass a password to lock it with`
+          );
+        }
+        lock = vault.put(identity.did);
+      } catch (error) {
+        const fromEnv = process.env.VOUCH_KEY_PASSPHRASE;
+        if (!(error instanceof NoVaultError) || !fromEnv) throw error;
+        passphrase = fromEnv;
       }
-      lock = vault.put(identity.did);
     }
     try {
-      const data = this.fileContents(identity, rows, others, lock);
-      if (lock === undefined && !this.password) {
+      const data = this.fileContents(identity, rows, others, lock, passphrase);
+      if (lock === undefined && !passphrase) {
         // eslint-disable-next-line no-console
         console.warn(
           `vouch: saving identity ${identity.did} WITHOUT a lock; the private ` +
@@ -1126,14 +1140,15 @@ export class EncryptedFileKeyStore implements KeyStore {
     } finally {
       lock?.key.fill(0);
     }
-    return this.location(lock !== undefined ? lock.words : Boolean(this.password));
+    return this.location(lock !== undefined ? lock.words : Boolean(passphrase));
   }
 
   private fileContents(
     identity: StoredIdentity,
     rows: StoredKey[],
     others: Record<string, unknown>[],
-    lock?: VaultLock
+    lock?: VaultLock,
+    passphrase: string | undefined = this.password
   ): Record<string, unknown> {
     const data: Record<string, unknown> = {
       v: rows.length > 0 || others.length > 0 ? 2 : 1,
@@ -1142,14 +1157,14 @@ export class EncryptedFileKeyStore implements KeyStore {
       public_key: identity.publicKeyJwk,
       encrypted: false,
     };
-    if (this.password || lock !== undefined) {
+    if (passphrase || lock !== undefined) {
       let key: Buffer;
       if (lock !== undefined) {
         key = lock.key;
         data.kdf = { algo: VAULT_KDF, params: lock.params };
       } else {
         const salt = crypto.randomBytes(16);
-        key = crypto.scryptSync(this.password as string, salt, 32, {
+        key = crypto.scryptSync(passphrase as string, salt, 32, {
           N: SCRYPT_N,
           r: SCRYPT_R,
           p: SCRYPT_P,
@@ -1303,7 +1318,8 @@ export class EncryptedFileKeyStore implements KeyStore {
         );
       }
     } else if (isLockedData(data)) {
-      if (!this.password) throw new IdentityLockedError('Password required to decrypt identity');
+      const passphrase = this.openPassphrase();
+      if (!passphrase) throw new IdentityLockedError('Password required to decrypt identity');
       // Check the cheap parts first, so a crafted file cannot make the reader
       // run scrypt before it can say no.
       const kdf = get(data, 'kdf');
@@ -1319,7 +1335,7 @@ export class EncryptedFileKeyStore implements KeyStore {
       const nonce = canonicalB64(sealed.nonce, 'its locked key is malformed');
       const ciphertext = canonicalB64(sealed.ciphertext, 'its locked key is malformed');
       try {
-        key = deriveKey(this.password, settings);
+        key = deriveKey(passphrase, settings);
         privateKey = UTF8.decode(open(key, nonce, ciphertext));
       } catch {
         throw new WrongPasswordError('Decryption failed. Invalid password or corrupted file.');
@@ -1356,7 +1372,8 @@ export class EncryptedFileKeyStore implements KeyStore {
     if (typeof publicKey !== 'string' || !publicKey) throw damaged('it has no public key');
     let privateKeyJwk: unknown;
     if (isLockedData(data)) {
-      if (!this.password) throw new IdentityLockedError('Password required to decrypt identity');
+      const passphrase = this.openPassphrase();
+      if (!passphrase) throw new IdentityLockedError('Password required to decrypt identity');
       const settings = scryptSettings(get(data, 'kdf'));
       const sealed = get(data, 'cipher');
       if (!isJsonObject(sealed) || !['nonce', 'ciphertext', 'tag'].every((m) => typeof get(sealed, m) === 'string')) {
@@ -1366,7 +1383,7 @@ export class EncryptedFileKeyStore implements KeyStore {
       const ciphertext = canonicalB64(sealed.ciphertext, 'its locked key is malformed');
       const tag = canonicalB64(sealed.tag, 'its locked key is malformed');
       try {
-        const key = deriveKey(this.password, settings);
+        const key = deriveKey(passphrase, settings);
         privateKeyJwk = UTF8.decode(open(key, nonce, Buffer.concat([ciphertext, tag])));
       } catch {
         throw new WrongPasswordError('Decryption failed. Invalid password or corrupted file.');
@@ -1749,32 +1766,20 @@ function writeNewFile(file: string, bytes: Buffer, did: string): void {
  * Order:
  *   1. `VOUCH_KEY=ephemeral` (or `ephemeral:<domain>`): memory only.
  *   2. The file store locked with a password given as the argument.
- *   3. The file store with each identity's lock kept in the OS vault, when
- *      the vouch-sidecar binary is installed and this computer has a vault.
- *   4. The file store locked with `VOUCH_KEY_PASSPHRASE`, when it is set.
- *   5. `null` (no secure persistence available; the caller keeps the
+ *   3. The file store, when the vouch-sidecar binary is installed or
+ *      `VOUCH_KEY_PASSPHRASE` is set. A new identity's lock goes to the OS
+ *      vault, else `VOUCH_KEY_PASSPHRASE` locks it: the order every SDK
+ *      saves in. A file saved before with a passphrase opens with
+ *      `VOUCH_KEY_PASSPHRASE`. Nothing is asked of the vault until a save
+ *      or a load needs it.
+ *   4. `null` (no secure persistence available; the caller keeps the
  *      identity in memory and tells the user).
  */
 export function openKeystore(password?: string): KeyStore | null {
   const key = (process.env.VOUCH_KEY ?? '').trim();
   if (key === 'ephemeral' || key.startsWith('ephemeral:')) return new MemoryKeyStore();
   if (password) return new EncryptedFileKeyStore({ password });
-
   const vault = findVault();
-  if (vault !== null && hasVault(vault)) return new EncryptedFileKeyStore({ vault });
-  const pw = process.env.VOUCH_KEY_PASSPHRASE;
-  if (pw) return new EncryptedFileKeyStore({ password: pw, vault });
+  if (vault !== null || process.env.VOUCH_KEY_PASSPHRASE) return new EncryptedFileKeyStore({ vault });
   return null;
-}
-
-/** Whether the vault can keep a lock here: one is made and taken out again. */
-function hasVault(vault: Vault): boolean {
-  try {
-    const lock = vault.put('did:key:vouch-vault-check');
-    lock.key.fill(0);
-    vault.forget(lock.params);
-    return true;
-  } catch {
-    return false;
-  }
 }
