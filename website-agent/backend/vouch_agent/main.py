@@ -263,7 +263,7 @@ async def did_document() -> JSONResponse:
 
 @app.get("/.well-known/agent-card.json")
 async def agent_card() -> JSONResponse:
-    """Serve the assistant's signed A2A agent card.
+    """Serve the AI assistant's signed A2A agent card.
 
     The sidecar builds and signs the card at startup, so its vouchCredential
     verifies against the DID document served at /.well-known/did.json.
@@ -346,5 +346,5 @@ async def a2a_endpoint(request: Request) -> JSONResponse:
         answer, credential = await _answer(question, request)
     except Exception as exc:  # the model provider failed; report it, as /chat does
         logger.error("A2A answer failed: %s", exc)
-        return JSONResponse(a2a.error(req["id"], a2a.INTERNAL_ERROR, "the assistant could not answer"))
+        return JSONResponse(a2a.error(req["id"], a2a.INTERNAL_ERROR, "the AI assistant could not answer"))
     return JSONResponse(a2a.result(req["id"], a2a.agent_message(answer, credential, context_id)))

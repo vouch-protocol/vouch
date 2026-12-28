@@ -244,7 +244,7 @@ python examples/autonomous_vehicles/07_depot_charging_delivery.py
 
 - Keep the device's replay memory for at least the request lifetime plus clock skew, so a request cannot come back after a restart.
 - Check the custody chain with `verify_handoff_chain` before trusting `locate_condition_change`, which only compares the records it is given.
-- Payment for the charge is a separate step. See [The in-car assistant](12-in-car-assistant.md) for budgets.
+- Payment for the charge is a separate step. See [The in-car AI assistant](12-in-car-assistant.md) for budgets.
 - `holder_at` returns who held the parcel at any moment the chain covers.
 
 Next: [Event data recorder and safety record](08-event-recorder-and-safety-record.md). Back to the [index](README.md).

@@ -1,6 +1,6 @@
 # Vouch Protocol Custom GPT
 
-Everything needed to create the "Vouch Protocol Assistant" Custom GPT
+Everything needed to create the "Vouch Protocol AI Assistant" Custom GPT
 in ChatGPT. The Custom GPT helps developers understand and integrate
 Vouch; the optional Actions integration lets it sign credentials on
 the developer's behalf via the hosted Vouch agent.

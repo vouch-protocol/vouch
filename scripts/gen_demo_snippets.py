@@ -4,7 +4,7 @@ Each file in examples/demos/ is named after a demo page (validity.sh shows on
 /demos/validity/). This writes:
 
 - website/src/app/demos/snippets.ts, which the demo pages and Help guides show;
-- demo-examples.md in the Claude skill reference and the website assistant's
+- demo-examples.md in the Claude skill reference and the website AI assistant's
   knowledge, and the matching section of the GPT and Gem knowledge file.
 
 Run with --check to fail when any generated file is out of date.

@@ -28,7 +28,7 @@ need a change in someone else's surface, ask the owner to make it (rule 3).
 | Robotics | `vouch/robotics/`, `tests/test_robot_*`, `docs/robotics.md`, robotics PADs, `/robotics` page, robotics KB | Instance A (robotics is its forte) |
 | Core protocol + phase modules | `vouch/` (signer, verifier, validator, trifecta, audit, budget, federation, advanced_crypto, storage, etc.), Rust `core/` | Instance B (one module at a time) |
 | Website | `website/` (pages, components, FAQ/Help data) | Website owner (single editor) |
-| Assistant knowledge + skill | `*/knowledge/`, `claude-skill/` | Same owner as the change it documents |
+| AI assistant knowledge + skill | `*/knowledge/`, `claude-skill/` | Same owner as the change it documents |
 | Disclosures index | `docs/disclosures/README.md` table | Whoever adds the PAD, appended in number order |
 
 > Adjust the owners as the team changes. The rule that matters is *one owner per

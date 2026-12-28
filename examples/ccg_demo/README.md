@@ -23,8 +23,8 @@ The scripts import the installed `vouch` package.
 
 ## 01_delegation.py: authority only narrows
 
-Alice grants her assistant read and update on her calendar with a $50 spend cap.
-The assistant re-delegates read only, capped at $20, to a sub-agent.
+Alice grants her AI assistant read and update on her calendar with a $50 spend cap.
+The AI assistant re-delegates read only, capped at $20, to a sub-agent.
 
 | Case | Outcome |
 |---|---|

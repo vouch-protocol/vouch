@@ -55,7 +55,7 @@ The label filter URL to share everywhere:
   preinstalled, so a newcomer reaches green tests with zero local setup. This
   fixes real friction (missing build deps, `pytest` only in the `dev` extra).
 - **AI co-pilots**: `claude-skill/`, `openai-gpt/`, `gemini-gem/` each teach an
-  assistant the SDK shapes, cryptosuite ids, DID conventions, and delegation
+  AI assistant the SDK shapes, cryptosuite ids, DID conventions, and delegation
   rules. Point contributors to these for future, faster contributions.
 - **First response is the top retention driver.** Assign quickly, review within
   24-48h, and always thank.

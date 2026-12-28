@@ -153,7 +153,7 @@ The lower-level way, with `generate_identity` and `Signer`, is in
 
 ## Python: your first protected MCP server
 
-`docs/lessons/first-protected-mcp-server.md` in the repository builds one in
+`docs/lessons/first-protected-mcp-server.md` in the repository builds one (with customer tools) in
 about ten minutes, and runs as a Colab notebook beside it. The short version:
 
 1. `pip install "vouch-protocol[mcp]"`. `[mcp]` is an extra that also installs
