@@ -144,6 +144,9 @@ crewai = ["crewai>=1.0"]
 autogen = ["pyautogen>=0.2.0"]
 adk = []
 vertex = ["google-cloud-aiplatform>=1.0.0"]
+# Gemini Robotics-ER 2 tool calls (vouch.integrations.gemini_robotics), over
+# Google's Gen AI SDK.
+gemini-robotics = ["google-genai>=1.20.0"]
 openai = ["openai>=1.0.0"]
 goose = ["pyyaml>=6.0", "mcp>=1.24.0,!=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,!=2.4.0,<3"]
 mlflow = []
@@ -198,7 +201,7 @@ dev = [
 
 # Every extra above except openvla and dev
 all = [
-    "vouch-protocol[robotics,pacing,budgets,reasoning,governor,reputation,reputation-kafka,media,transport,a2a,mcp,fastapi,hasura,sidecar,mcp-signer,validator,media-server,yaml,redis,metrics,tracing,spiffe,aws,gcp,langchain,langgraph,crewai,autogen,adk,vertex,openai,goose,mlflow,safetensors,n8n,streamlit,agent-framework,pydantic-ai,strands,llama-index,claude-agent-sdk]"
+    "vouch-protocol[robotics,pacing,budgets,reasoning,governor,reputation,reputation-kafka,media,transport,a2a,mcp,fastapi,hasura,sidecar,mcp-signer,vitals,media-server,yaml,redis,metrics,tracing,spiffe,aws,gcp,langchain,langgraph,crewai,autogen,adk,vertex,gemini-robotics,openai,goose,mlflow,safetensors,n8n,streamlit,agent-framework,pydantic-ai,strands,llama-index,claude-agent-sdk]"
 ]
 
 [project.urls]
