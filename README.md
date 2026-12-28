@@ -62,7 +62,7 @@ git commit -m "Secure commit"
 
 Setting up an agent instead of git signing? `vouch onboard --quick` makes a working identity, a `vouch-policy.json`, a verifier and a heartbeat setup in one command.
 
-New to this? [The first lesson](docs/lessons/first-protected-mcp-server.md) builds a protected MCP server in about ten minutes: install, make an identity, write the rules with one command, then see an unsigned call refused, a signed read allowed and a signed delete refused. It also runs as [a notebook in Colab](https://colab.research.google.com/github/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.ipynb). With Vouch Protocol 4.5.0 or newer, [a second notebook](examples/notebooks/01-first-guarded-server.ipynb) covers the same steps with shorter calls.
+New to this? [The first lesson](docs/lessons/first-protected-mcp-server.md) builds a protected MCP server (one with customer tools) in about ten minutes: install, make an identity, write the rules with one command, then see an unsigned call refused, a signed read allowed and a signed delete refused. It also runs as [a notebook in Colab](https://colab.research.google.com/github/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.ipynb). With Vouch Protocol 4.5.0 or newer, [a second notebook](examples/notebooks/01-first-guarded-server.ipynb) covers the same steps with shorter calls.
 
 ---
 
@@ -429,7 +429,7 @@ It can hand a helper agent a smaller grant by itself. This writes the file the h
 vouch delegate --to HELPER_DID --action pay --target payments --resource invoice/42 --parent grant.json --out helper.json
 ```
 
-Is the server a protected MCP server, and the agent Codex or Claude Code? Then one command does the signing. It prints the line that adds the server to the assistant:
+Is the server a protected MCP server (such as one for your files or GitHub), and is your AI assistant Codex or Claude Code? Then one command does the signing. It prints the line that adds the server to your AI assistant:
 
 ```bash
 VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
