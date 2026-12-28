@@ -821,6 +821,14 @@ func ToolRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_tool_rules), request)
 }
 
+// RobotToolsRules runs one rule of the guard for a robot's tools
+// (vouch_robot_tools_rules): {"fn": "start" | "check" | "approval" | "gate" |
+// "record" | "motorCheck" | "readPeer" | ...}. The request holds the robot's
+// seed: its text is wiped after the call (see callWiped). An error means no.
+func RobotToolsRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_robot_tools_rules), request)
+}
+
 // MediaBytes runs one media rule on a whole file or sound (vouch_media_bytes):
 // {"fn": "fileDigest" | "pixelDigest" | "manifestStore" | "watermarkEmbed" |
 // "watermarkDetect", ...}, with the raw bytes beside the request.
