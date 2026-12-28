@@ -248,6 +248,7 @@ impl<T: Into<String>, const N: usize> From<[T; N]> for DidList {
 /// use vouch_core::sdk::{AgentIdentity, Guard, RuleOptions, Rules};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
 /// let boss = AgentIdentity::create()?;
 /// let rules = Rules::new("crm")
 ///     .trusted_root(boss.did())
@@ -355,6 +356,17 @@ impl Rules {
     }
 
     /// [`Self::allow`], and more about the rule.
+    ///
+    /// ```
+    /// use vouch_core::sdk::{RuleOptions, Rules};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let options = RuleOptions { tier: Some("critical"), ..Default::default() };
+    /// let rules = Rules::new("bank").allow_with("pay", "accounts/**", options)?;
+    /// assert!(rules.to_json().contains("critical"));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn allow_with(
         mut self,
         action: &str,

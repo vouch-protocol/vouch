@@ -1,10 +1,10 @@
 """
 The AI assistant in the car: delegated authority, budgets and signed requests.
 
-The owner lets the car's assistant pay for charging, parking and tolls, within
-a budget. The assistant passes a narrower right to a parking-booking agent,
+The owner lets the car's AI assistant pay for charging, parking and tolls, within
+a budget. The AI assistant passes a narrower right to a parking-booking agent,
 and every condition the owner set travels down with it. Each request the
-assistant sends is signed, so the charging network knows exactly who asked.
+AI assistant sends is signed, so the charging network knows exactly who asked.
 
 Run it:  python examples/autonomous_vehicles/12_in_car_assistant.py
 """
@@ -35,7 +35,7 @@ def main() -> None:
         parking_agent.did: park_kp.public_key_jwk,
     }
 
-    # 1. A budget for the assistant: 60 per payment, 120 a day, three uses only.
+    # 1. A budget for the AI assistant: 60 per payment, 120 a day, three uses only.
     budget = budgets.build_budget_credential(
         owner,
         subject_did=assistant.did,
@@ -59,7 +59,7 @@ def main() -> None:
         v = wallet.check_and_record(amount, counterparty=charger, currency="EUR", scope=scope)
         print(f"1. {label}:", "allowed" if v.allowed else f"refused ({', '.join(v.reasons)})")
 
-    # 2. Delegation down a chain: owner -> assistant -> parking agent.
+    # 2. Delegation down a chain: owner -> AI assistant -> parking agent.
     link1 = build_capability(
         owner,
         to=assistant.did,
@@ -85,7 +85,7 @@ def main() -> None:
     check("book 18 EUR at 23:00", {"amount": 18, "hour": 23})
     check("drop the owner's link to escape its cap", {"amount": 40, "hour": 10}, [link2])
 
-    # 3. Every request the assistant sends is a signed intent.
+    # 3. Every request the AI assistant sends is a signed intent.
     request = assistant.sign(
         {
             "action": "reserve-charger",

@@ -146,11 +146,11 @@ whether a human or a machine wrote it.</p>
 channel, and signs each party's regions with that party's own key:</p>
 
 <ul>
-<li>Lines produced by the AI assistant are captured as the assistant makes
+<li>Lines produced by the AI assistant are captured as the AI assistant makes
 them (its Edit / Write operations) and attested with an AI-session key that
 the human's editor does not wield.</li>
 <li>Lines the human typed are the residual: anything that changed on disk that
-did not arrive through the assistant's edit channel.</li>
+did not arrive through the AI assistant's edit channel.</li>
 <li>Lines untouched since the session began are marked preexisting.</li>
 </ul>
 
@@ -182,7 +182,7 @@ a state file edited by hand is refused.</li>
 <p>What code cannot do: the hook runs as the same operating-system user as the
 human, so that user can read the key file. Keeping the key out of the human's
 reach entirely needs an OS boundary (another user, a keychain entry bound to
-the assistant's process, or a signer outside the machine).</p>
+the AI assistant's process, or a signer outside the machine).</p>
 </div>
 
                 
@@ -284,7 +284,7 @@ the assistant's process, or a signer outside the machine).</p>
     <a class="headerlink" href="#AttributionStateError"></a>
     
             <div class="docstring"><p>The session's recorded state cannot be trusted (it was changed outside
-the assistant's edit channel, or is from an older, unsigned format).</p>
+the AI assistant's edit channel, or is from an older, unsigned format).</p>
 </div>
 
 
@@ -424,7 +424,7 @@ opened: the session can build a manifest but cannot record edits.</p>
             <div class="docstring"><p>Bring the snapshot of <code>path</code> up to <code>content</code> without crediting
 the AI: lines that changed since the last snapshot are the human's.
 A file seen for the first time is taken as preexisting. Used before
-an assistant command runs, so only the command's own changes are
+an AI assistant command runs, so only the command's own changes are
 credited to the AI afterwards. Returns True when anything changed.</p>
 </div>
 
@@ -441,7 +441,7 @@ credited to the AI afterwards. Returns True when anything changed.</p>
     <a class="headerlink" href="#AttributionSession.record_edit"></a>
     
             <div class="docstring"><p>Record that the AI assistant produced <code>after_content</code> for <code>path</code>,
-having started from <code>before_content</code> (the assistant's Edit old_string
+having started from <code>before_content</code> (the AI assistant's Edit old_string
 context, or the prior session snapshot, or empty for a new file).</p>
 
 <p>Returns a signed authorship attestation for this edit. It names the

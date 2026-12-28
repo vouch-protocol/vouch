@@ -297,6 +297,71 @@ fn escaped(text: &str, codes: &[&str]) -> Option<usize> {
 }
 
 // ---------------------------------------------------------------------------
+// What a call must name as its resource
+// ---------------------------------------------------------------------------
+
+/// What a call with these arguments must name as its resource, so the sending
+/// side signs the same text a guard checks.
+///
+/// `arguments_json` is the call's arguments as a JSON object. An argument named
+/// `credential` is left out. Without a `template` the resource is the canonical
+/// (JCS) text of all of them. With one, such as `reports/{path}`, it is the
+/// template filled from them.
+///
+/// Refused, with why: arguments that are no object, name a member twice, or
+/// hold a whole number outside the 64-bit range, and arguments that do not fit
+/// the template.
+pub fn resource_of_call(
+    arguments_json: &str,
+    template: Option<&str>,
+) -> core::result::Result<String, String> {
+    let value = crate::authority_state::parse_json_no_duplicates(arguments_json)
+        .map_err(|e| format!("the arguments are not a JSON object that reads one way: {e}"))?;
+    let Value::Object(mut arguments) = value else {
+        return Err("the arguments must be a JSON object".into());
+    };
+    arguments.shift_remove(CREDENTIAL_ARG);
+    let Some(template) = template else {
+        let text = args_text(&arguments);
+        // A float such as 1e20 is written as a whole number that reads back
+        // as another one, so two calls could share one text.
+        jcs::check_whole_numbers(&text).map_err(|_| {
+            "an argument holds a whole number outside the 64-bit range: write it as text"
+                .to_string()
+        })?;
+        return Ok(text);
+    };
+    if let Some(problem) = template_problem(template) {
+        return Err(problem);
+    }
+    let filled = fill_template(template, &arguments)?;
+    if filled.is_empty() {
+        return Err("the template gives no text for these arguments".into());
+    }
+    Ok(filled)
+}
+
+/// `{"fn": "callResource", "arguments": the arguments as JSON text,
+/// "resource": "reports/{path}" | null}` to `{"resource": text}`, or
+/// `{"problem": why}` when they cannot make one.
+pub(crate) fn call_resource_json(request: &Value) -> Result<Value> {
+    let members = object(request, &["fn", "arguments", "resource"])?;
+    let arguments = members
+        .get("arguments")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("\"arguments\" must be the arguments as JSON text"))?;
+    let template = match members.get("resource") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(text.as_str()),
+        Some(_) => return Err(bad("\"resource\" must be text, or null")),
+    };
+    Ok(match resource_of_call(arguments, template) {
+        Ok(resource) => json!({ "resource": resource }),
+        Err(why) => json!({ "problem": why }),
+    })
+}
+
+// ---------------------------------------------------------------------------
 // An MCP tools/call
 // ---------------------------------------------------------------------------
 
@@ -545,14 +610,19 @@ mod tests {
 
     #[test]
     fn a_resource_is_shown_as_the_shared_vector_says() {
-        let vector: Value =
-            serde_json::from_str(include_str!("../../../test-vectors/guard-audit/vector.json"))
-                .unwrap();
+        let vector: Value = serde_json::from_str(include_str!(
+            "../../../test-vectors/guard-audit/vector.json"
+        ))
+        .unwrap();
         let cases = vector["shown"].as_array().unwrap();
         assert!(cases.len() >= 10);
         for case in cases {
             let resource = case["resource"].as_str().unwrap();
-            assert_eq!(Value::Bool(shown_resource(resource)), case["shown"], "{resource:?}");
+            assert_eq!(
+                Value::Bool(shown_resource(resource)),
+                case["shown"],
+                "{resource:?}"
+            );
         }
     }
 

@@ -32,7 +32,7 @@ export const PATH: Part[] = [
       },
       {
         title: 'Pass on part of your permission',
-        line: 'Alice grants an assistant a slice of what she may do. The assistant passes on a smaller slice, and every try to go further is refused.',
+        line: 'Alice grants an AI assistant a slice of what she may do. The AI assistant passes on a smaller slice, and every try to go further is refused.',
         href: '/demos/delegation/',
       },
       {
@@ -106,6 +106,11 @@ export const PATH: Part[] = [
         title: 'Mark AI-made content',
         line: 'Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.',
         href: '/demos/transparency/',
+      },
+      {
+        title: 'Sign for the quantum age',
+        line: 'Sign one payment three ways, change one byte, strip a proof, and watch the check say no.',
+        href: '/demos/post-quantum/',
       },
     ],
   },

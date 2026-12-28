@@ -100,7 +100,7 @@ jobs:
       - name: Build static export
         working-directory: website
         env:
-          # Public URL of the deployed Vouch Assistant backend. When unset
+          # Public URL of the deployed Vouch Protocol AI Assistant backend. When unset
           # (or pointed at localhost), AgentPanel.tsx renders a "coming soon"
           # body and never tries to fetch. Set the GitHub repo variable
           # VOUCH_AGENT_URL to https://agent.vouch-protocol.com once the

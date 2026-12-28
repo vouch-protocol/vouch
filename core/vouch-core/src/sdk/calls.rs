@@ -86,6 +86,30 @@ pub struct ToolRequest {
 
 /// Your MCP connection to one server. Keep one for the whole session: what the
 /// server published first is remembered in it.
+///
+/// ```
+/// use vouch_core::sdk::calls::{CallOptions, McpSession};
+/// use vouch_core::sdk::AgentIdentity;
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let agent = AgentIdentity::create()?;
+/// // The two functions are your MCP client.
+/// let mut session = McpSession::new(
+///     |_cursor| {
+///         Ok(r#"{"tools": [{"name": "read_customer", "inputSchema": {"type": "object"},
+///             "_meta": {"com.vouch-protocol/intent": {"arguments": "all"}}}]}"#
+///             .to_string())
+///     },
+///     |call| {
+///         assert!(call.meta.contains("com.vouch-protocol/credential"));
+///         Ok(r#"{"content": []}"#.to_string())
+///     },
+/// );
+/// let options = CallOptions { target: Some("crm"), ..Default::default() };
+/// agent.call_with(&mut session, "read_customer", r#"{"id": 7}"#, &options)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct McpSession<'a> {
     list_tools: ListTools<'a>,
     call_tool: CallTool<'a>,
@@ -386,4 +410,38 @@ pub fn sign_tools<'a>(
             (name.to_string(), signed)
         })
         .collect()
+}
+
+/// Why [`call_resource`] could not make a resource.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallResourceError(String);
+
+impl fmt::Display for CallResourceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CallResourceError {}
+
+/// What a call with these arguments must name as its resource, so the sending
+/// side signs the same text a guard checks.
+///
+/// `arguments_json` is the call's arguments as a JSON object. An argument named
+/// `credential` is left out. Without a `template` the resource is the canonical
+/// text of all of them. With one, such as `reports/{path}`, it is the template
+/// filled from them.
+///
+/// ```
+/// use vouch_core::sdk::call_resource;
+///
+/// assert_eq!(call_resource(r#"{"to":"bob","amount":10}"#, None).unwrap(), r#"{"amount":10,"to":"bob"}"#);
+/// assert_eq!(call_resource(r#"{"path":"q3"}"#, Some("reports/{path}")).unwrap(), "reports/q3");
+/// assert!(call_resource(r#"{"path":"../secrets"}"#, Some("reports/{path}")).is_err());
+/// ```
+pub fn call_resource(
+    arguments_json: &str,
+    template: Option<&str>,
+) -> Result<String, CallResourceError> {
+    crate::call_text::resource_of_call(arguments_json, template).map_err(CallResourceError)
 }

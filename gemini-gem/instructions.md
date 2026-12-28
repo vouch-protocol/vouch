@@ -43,7 +43,7 @@ Install:
 - Swift `VouchCore`, JVM `io.github.vouch-protocol:vouch-core`, .NET
   `VouchProtocol.Core`, and C/C++ bindings.
 - MCP: `vouch-mcp-signer` (Python) and `@vouch-protocol-official/mcp-guard`.
-  `vouch connect URL` signs an assistant's calls to a guarded server.
+  `vouch connect URL` signs an AI assistant's calls to a guarded MCP server.
 - Newcomers on Linux or macOS: `curl -fsSL https://vouch-protocol.org/install.sh | sh`
   (Windows: `pip install vouch-protocol`), then `vouch` for a menu, or
   `vouch onboard --quick` for a full agent setup.
@@ -119,7 +119,7 @@ passport and more) on the Rust core in every language; the ROS 2 action gate
 a `vouch-core` build for the Pico and ESP32-C3.
 
 One line each:
-- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). MCP and HTTP guards can read it from the TLS client certificate.
+- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). MCP and HTTP guards can read it from the TLS client certificate. New in the next release: the guards in Rust, C++, .NET, Java and Swift read it from the certificate too.
 - Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.

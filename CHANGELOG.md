@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Python modules and names: `vouch.heartbeat.validator` is `vouch.heartbeat.vitals`, `vouch.heartbeat.voucher` is `vouch.heartbeat.live_pass`, `vouch.servers.validator` is `vouch.servers.vitals`, `ValidatorSetupError` is `VitalsSetupError`, `verify_session_voucher_quorum` is `verify_live_pass_quorum`, and arguments such as `validator_did` and `expected_validators` are `vitals_did` and `expected_vitals`. The answer to `POST /heartbeat` gives `live_pass` (it was `session_voucher`).
   - Telemetry: the span `vouch.voucher.verify` is `vouch.live_pass.verify`, the event `vouch.voucher.issued` is `vouch.live_pass.issued`, and the attribute `vouch.heartbeat.validator` is `vouch.heartbeat.vitals`.
 
+- **ROS 2 gate: keep the replay store in a folder only you can change.** The gate now checks that folder before it starts, the way `ssh` checks `~/.ssh`. It does not start if other users can create or delete files there, and the message says how to fix it, for example `chmod 700 <folder>` (on Windows, an `icacls` command). A folder the gate creates itself needs nothing from you.
 - **Update every guard and verifier that shares a replay store.** They then all keep each entry for the same time.
 - **Size a memory store for the longer keep time.** Each entry now stays in the store until the credential's end plus 120 seconds. So a memory store with a size limit holds more entries at once. If you build a memory store in your code, give it room for that. A memory store set in a policy file holds one million entries. A busy server should use a shared Redis store instead (`network.replayStore: redis://...`).
 
@@ -57,6 +58,9 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 ### Added
 
 - **Check HTTP requests in every language (new in the next release).** A server in Go, Rust, C++, .NET, Java or Swift can now check a request before the handler runs, as Python and TypeScript servers already do. The request must bring a credential for this action and this exact request. For example, in Go: `signer.NewHTTPGuard(gate).Protect(handler, signer.HTTPRoute{Action: "charge"})`.
+- **A guard in Rust, C++, .NET, Java and Swift can now see which workload is calling.** If your services use SPIFFE certificates, give the guard the certificate authorities you trust. It reads the caller's ID from the certificate itself, so an ID typed into your code cannot stand in for it. Python, TypeScript and Go already did this. In Rust and C++, a certificate signed with ECDSA or RSA (SPIRE uses ECDSA by default) also needs a small function of yours that checks the signature, such as one that asks your TLS library. A guard given a certificate reader also needs your SPIFFE bindings, or it does not start, since it would have nothing to check the workload against.
+- **A guard in Go can now ask whether the authority behind a call still stands,** with `signer.WithGuardAuthority`. A policy that checks the authority's epoch or asks for a live co-sign now works in Go too. Give it your `AuthorityEpochs` as it is, and an authority you revoked no longer counts.
+- **Those five languages can now work out what a call should name as its resource,** from the call's arguments. For example, the template `reports/{path}` with the path `q3` gives `reports/q3`.
 - **Send a heartbeat in one line.** Before, one heartbeat took a session, a validator, a separate signing step and two DIDs for the same agent. Now: `live_pass = vitals.check(agent.heartbeat(to=vitals.did))`. The agent remembers its session, so each heartbeat follows the one before it. To use several vitals services, name them all at once: `to=[did_a, did_b]`. `agent.heartbeat(retry=True)` sends the last one again after a lost answer.
 - **`Vitals`, built from its own identity.** `Vitals(Agent())` checks a heartbeat and gives back the signed live pass, or raises `HeartbeatRefused`, which says why in plain words. It refuses a heartbeat from its own DID or its own key (`subject_is_vitals`), and `agent.heartbeat(to=agent.did)` is refused too, so an agent can never give itself a pass.
 - **Keep beating on a timer with one call.** `agent.start_heartbeats(to="https://vitals.example.com", every=60)` sends a heartbeat every minute, and `agent.live_pass` holds the latest pass. `agent.stop_heartbeats()` stops it. It works the same in plain and asyncio programs, and it handles a lost answer, a lapsed session and a restart the way `HeartbeatScheduler` does.
@@ -318,6 +322,11 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Fixed
 
+- **`Signer` now reads a key file.** Before, `Signer(private_key=open("agent.key.json").read())` failed, because it only took a JWK. Now it takes the key file that `vouch init` or the MCP demo setup writes. You can leave `did` out, since the key file names it, and the key file's post-quantum key signs too.
+- `vouch run` no longer says that the process watching the agent ended early when some other process on the machine simply finished while it was looking.
+- **A rule written in Go can leave part of what it allows out**, with `policy.WithExcept("reports/private/**")`. Python already had this, and TypeScript code now type checks when you write `except`.
+- **The C++ build script works on a fresh copy.** It makes the `lib` folder itself.
+- **The Rust examples no longer leave a `vouch-audit.jsonl` file** in the project folder when you run them as tests.
 - **Go now says why `PinnedDID` cannot check a signed scope.** A scope is someone's say over your robot, so the check needs the signer's key. Its name alone is not enough. Every language refuses this. Go now adds what to pass: `BareKey(key)` or `KeyFor(did, key)`.
 - **`delegate` stops a grant with a `*` in it, in every language.** In a grant, `*` is an ordinary character, so a grant for `reports/**` would not cover `reports/q3`. Wildcards belong in policy rules. A grant already covers everything under its resource, so `delegate` now refuses and says what to grant instead: `reports`. `vouch delegate` says it in the same words.
 - **A grant with a `*` made some other way now says why it covers nothing below it.** Signing under such a grant still fails, and the refusal now explains that `*` is an ordinary character in a grant.
@@ -540,20 +549,20 @@ If a grant or a list is refused over its signatures, the guard's log says which 
   - Another agent in the same program does not use it, and the log says so once.
   - The sidecar and the MCP signer tell you when they start if the grant has ended or is for another agent.
 
-**Use a protected server from Codex, Claude Code and other assistants**
+**Use a protected MCP server from Codex, Claude Code and other AI assistants**
 
-- Run `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` once, and add the line it prints to your assistant. Every tool call is then signed on its way to the server. The assistant sees ordinary tools and never touches a credential.
+- Run `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` once, for a protected MCP server (such as one for your files or GitHub), and add the line it prints to your AI assistant. Every tool call is then signed on its way to the server. The AI assistant sees ordinary tools and never touches a credential.
   - It shows you what each tool's calls will be signed for, marks what your grant does not cover, and says when your grant ends.
-  - A call that cannot be signed is not sent, and the assistant is told why.
+  - A call that cannot be signed is not sent, and the AI assistant is told why.
   - What you saw is what is signed. If the server asks for something else later, nothing changes until you run the command again.
   - If the server fills in another value than the one you saw, such as another amount, a call that leaves it out is not signed.
-  - When the connection to a server breaks during a call, the assistant gets the answer if the server still has it, or an error that says whether the call may have run.
-  - When a server at a web address is started again, the next call goes on. You do not restart the assistant. If the server had just asked you something, that question is closed, and your answer to it never counts for another one.
+  - When the connection to a server breaks during a call, the AI assistant gets the answer if the server still has it, or an error that says whether the call may have run.
+  - When a server at a web address is started again, the next call goes on. You do not restart the AI assistant. If the server had just asked you something, that question is closed, and your answer to it never counts for another one.
   - It tells you when the server does not say that it checks signatures.
   - It works for a server that is a program too: `vouch connect -- python3 server.py`. That program does not get your key settings, your grant or your policy.
   - It works with a server that asks for a certificate: `--cert alice.pem --cert-key alice.key`.
   - Behind a company proxy, the line it prints carries your proxy settings along. A setting with a password in it is only named.
-- `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it and run it. The assistant can then sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.
+- `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it and run it. The AI assistant can then sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.
 - The Vouch Protocol skill works in Codex. Copy `claude-skill/skills/vouch-protocol` to `~/.agents/skills`.
 
 **Stop an agent, or take a grant back**
@@ -706,7 +715,7 @@ If a grant or a list is refused over its signatures, the guard's log says which 
 **Stopped agents and grants you took back**
 
 - When you sign a status list again and put it on your web server, a Python guard uses it at the next call that needs a newer one. On 4.3.0 it could go on saying no for up to five minutes.
-- An assistant can now ask whether a grant, or any grant above it, was taken back, with the `check_revocation` tool. On 4.3.0 it was told that most grants are invalid, because they last longer than an hour or name no target. When a website it needs does not answer, it says so.
+- An AI assistant can now ask whether a grant, or any grant above it, was taken back, with the `check_revocation` tool. On 4.3.0 it was told that most grants are invalid, because they last longer than an hour or name no target. When a website it needs does not answer, it says so.
 - Once a server has a list of stopped agents, a list that is missing, damaged or not understood refuses every call. A server does not start with a list it cannot use.
 - A grant that was stopped stays stopped when its issuer signs the same grant again.
 - `vouch delegate --status-list` never gives two grants the same place in a list, not even after the first one ended.
@@ -797,10 +806,10 @@ If a grant or a list is refused over its signatures, the guard's log says which 
 ### Added
 
 - Every `vouch` command-line flag has a note on when to use it, with a real case. The notes show on the command-line reference page and in the knowledge base (`cli-flags.md`).
-- Versions and upgrades: the FAQ, the Help guides, the Support page and the assistants explain what each of the three version numbers means and how to pin.
+- Versions and upgrades: the FAQ, the Help guides, the Support page and the AI assistants explain what each of the three version numbers means and how to pin.
 - A step-by-step guide to the Pacing Profile (`docs/guides/pacing-profile-guide.md`) with a walkthrough script that runs every check (`examples/pacing/pacing_walkthrough.py`).
 - A draft mapping to India's Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025 (`docs/compliance/dpdpa.md`), first on the compliance page.
-- Twelve guides for autonomous vehicles (`docs/guides/autonomous-vehicles/`), from vehicle identity and software updates to event recorders, resale and the in-car assistant, each with a script that runs (`examples/autonomous_vehicles/`).
+- Twelve guides for autonomous vehicles (`docs/guides/autonomous-vehicles/`), from vehicle identity and software updates to event recorders, resale and the in-car AI assistant, each with a script that runs (`examples/autonomous_vehicles/`).
 
 ### Security-relevant behaviour
 
@@ -2274,7 +2283,7 @@ Disclosed as PAD-095 through PAD-102. Cross-language ports follow.
 #### Claude Code integration for per-region attribution (PAD-061)
 
 The editor wiring and demo for `vouch attribute`: a PostToolUse hook
-(`vouch/integrations/claude-code/`) that records the assistant's Edit, Write,
+(`vouch/integrations/claude-code/`) that records the AI assistant's Edit, Write,
 and MultiEdit operations automatically, plus the `who_wrote_this` runnable
 example. The attribution engine itself shipped earlier; this release adds the
 Claude Code integration and the example on top of it.

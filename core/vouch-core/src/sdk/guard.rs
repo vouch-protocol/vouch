@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 
 use super::policy::{no_errors, RevokedList};
 use super::replay::{default_replay_store, mark, Marked, ReplayStore, SeenVersions, SEEN_VERSIONS};
-use super::{amount_json, guarded, protocol_time, BoxError, Policy, PolicyError};
+use super::{amount_json, guarded, protocol_time, BoxError, PeerCertificate, Policy, PolicyError};
 use crate::authority_state::parse_json_no_duplicates;
 use crate::did_webvh::is_did_webvh;
 use crate::guard::{rules_json, MAX_ROUNDS};
@@ -56,6 +56,11 @@ pub struct Call {
     pub peer_spiffe_id: Option<String>,
     /// A `VouchSpiffeBinding` that came with the call.
     pub spiffe_binding: Option<Value>,
+    /// The client certificate the caller's TLS connection showed, in DER,
+    /// leaf first. When it is set, or the guard reads certificates with
+    /// [`GuardOptions::peer_certificate`], the caller's workload comes from it
+    /// alone, and [`Self::peer_spiffe_id`] is ignored.
+    pub peer_certificate: Option<Vec<Vec<u8>>>,
 }
 
 impl Call {
@@ -70,6 +75,7 @@ impl Call {
             live_pass: None,
             peer_spiffe_id: None,
             spiffe_binding: None,
+            peer_certificate: None,
         }
     }
 
@@ -115,6 +121,9 @@ pub struct ToolOptions<'a> {
     /// The value of each argument that a caller may leave out, when you have no
     /// `input_schema`. Give one of the two.
     pub schema_defaults: Map<String, Value>,
+    /// The client certificate the caller's TLS connection showed, in DER,
+    /// leaf first, for [`GuardOptions::peer_certificate`].
+    pub peer_certificate: Option<&'a [Vec<u8>]>,
 }
 
 /// The guard's answer for one call.
@@ -237,6 +246,20 @@ type Core = Box<dyn Fn(&Value) -> crate::Result<Value> + Send + Sync>;
 /// a call needs, and only after the policy accepted who signed. When a fetch
 /// fails, or there is no function for it, the call is refused. Your function
 /// sets its own time limit, and does not follow a redirect to another host.
+///
+/// ```
+/// use vouch_core::sdk::{Guard, GuardOptions, Rules};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let options = GuardOptions::new()
+///     .revocation_registry(|did| Ok(did == "did:web:rogue.example"))
+///     .log(|line| println!("{line}"));
+/// let rules = Rules::new("crm").trusted_root("did:web:boss.example");
+/// let gate = Guard::with_options(rules.allow("read_customer", "customers/**")?, options)?;
+/// # drop(gate);
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Default)]
 pub struct GuardOptions {
     audit: Option<Audit>,
@@ -247,6 +270,7 @@ pub struct GuardOptions {
     clock: Option<Clock>,
     log: Option<Log>,
     spiffe: Option<SpiffeBindings>,
+    peer_certificate: Option<PeerCertificate>,
     span: Option<SpanHook>,
     /// Refused issuers a span may name.
     partners: Vec<String>,
@@ -353,6 +377,15 @@ impl GuardOptions {
         self
     }
 
+    /// Read each caller's workload from its client certificate
+    /// ([`Call::peer_certificate`]), as your TLS layer gives it. A certificate
+    /// that does not pass gives no workload, so the call is refused. It needs
+    /// [`Self::spiffe`].
+    pub fn peer_certificate(mut self, reader: PeerCertificate) -> Self {
+        self.peer_certificate = Some(reader);
+        self
+    }
+
     /// Take one span for each decision, to put on your tracer: `{"name",
     /// "attributes", "events"}`. `partners` are the DIDs whose refusals the
     /// span may name.
@@ -448,6 +481,68 @@ impl Audit {
     }
 }
 
+/// The fixed words of [`Decision::reason`], the same in every Vouch Protocol SDK.
+pub struct GuardReason;
+
+impl GuardReason {
+    /// `no credential`.
+    pub const NO_CREDENTIAL: &'static str = crate::guard::REASON_NO_CREDENTIAL;
+    /// `not readable`.
+    pub const NOT_READABLE: &'static str = crate::guard::REASON_NOT_READABLE;
+    /// `body too large`.
+    pub const BODY_TOO_LARGE: &'static str = crate::guard::REASON_BODY_TOO_LARGE;
+    /// `untrusted issuer`.
+    pub const UNTRUSTED_ISSUER: &'static str = crate::guard::REASON_UNTRUSTED_ISSUER;
+    /// `did not verify`.
+    pub const DID_NOT_VERIFY: &'static str = crate::guard::REASON_DID_NOT_VERIFY;
+    /// `mismatch`.
+    pub const MISMATCH: &'static str = crate::guard::REASON_MISMATCH;
+    /// `already used`.
+    pub const ALREADY_USED: &'static str = crate::guard::REASON_ALREADY_USED;
+    /// `revoked`.
+    pub const REVOKED: &'static str = crate::guard::REASON_REVOKED;
+    /// `suspended`.
+    pub const SUSPENDED: &'static str = crate::guard::REASON_SUSPENDED;
+    /// `status unavailable`.
+    pub const STATUS_UNAVAILABLE: &'static str = crate::guard::REASON_STATUS_UNAVAILABLE;
+    /// `grant revoked`.
+    pub const GRANT_REVOKED: &'static str = crate::guard::REASON_GRANT_REVOKED;
+    /// `grant suspended`.
+    pub const GRANT_SUSPENDED: &'static str = crate::guard::REASON_GRANT_SUSPENDED;
+    /// `grant status unavailable`.
+    pub const GRANT_STATUS_UNAVAILABLE: &'static str =
+        crate::guard::REASON_GRANT_STATUS_UNAVAILABLE;
+    /// `not protected`.
+    pub const NOT_PROTECTED: &'static str = crate::guard::REASON_NOT_PROTECTED;
+    /// `busy`.
+    pub const BUSY: &'static str = crate::guard::REASON_BUSY;
+    /// `busy issuer`.
+    pub const BUSY_ISSUER: &'static str = crate::guard::REASON_BUSY_ISSUER;
+    /// `no session`.
+    pub const NO_SESSION: &'static str = crate::guard::REASON_NO_SESSION;
+    /// `low trust`.
+    pub const LOW_TRUST: &'static str = crate::guard::REASON_LOW_TRUST;
+    /// `authority`.
+    pub const AUTHORITY: &'static str = crate::guard::REASON_AUTHORITY;
+    /// `intent`.
+    pub const INTENT: &'static str = crate::guard::REASON_INTENT;
+    /// `audit not written`.
+    pub const AUDIT_NOT_WRITTEN: &'static str = crate::guard_audit::REASON_AUDIT_NOT_WRITTEN;
+    /// `unknown did`.
+    pub const UNKNOWN_DID: &'static str = crate::rules::REASON_UNKNOWN_DID;
+    /// `no matching rule`.
+    pub const NO_MATCHING_RULE: &'static str = crate::rules::REASON_NO_MATCHING_RULE;
+    /// `resource outside scope`.
+    pub const RESOURCE_OUTSIDE_SCOPE: &'static str = crate::rules::REASON_RESOURCE_OUTSIDE_SCOPE;
+    /// `invalid resource`.
+    pub const INVALID_RESOURCE: &'static str = crate::rules::REASON_INVALID_RESOURCE;
+    /// `malformed rules`.
+    pub const MALFORMED_RULES: &'static str = crate::rules::REASON_MALFORMED_RULES;
+
+    /// Every reason a guard can give.
+    pub const ALL: &'static [&'static str] = crate::guard::REASONS;
+}
+
 /// Where a running guard records.
 #[derive(Debug, Clone)]
 struct Recording {
@@ -476,6 +571,7 @@ pub use http::{HttpCall, HttpDecision, HttpGuard, HttpRoute};
 ///
 /// # fn read_customer(id: u32) -> String { format!("customer {id}") }
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
 /// let boss = AgentIdentity::create()?;
 /// let rules = Rules::new("crm").trusted_root(boss.did());
 /// let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
@@ -544,6 +640,15 @@ impl Guard {
     }
 
     fn start(policy: Policy, options: GuardOptions, core: Core) -> Result<Self, PolicyError> {
+        // What is read would be of no use, and a call would run whatever
+        // workspace it came from.
+        if options.peer_certificate.is_some() && options.spiffe.is_none() {
+            return Err(PolicyError::new(
+                "peer_certificate says which workspace a call comes from, and the guard does not \
+                 check it. Say which workspace each agent may call from: \
+                 GuardOptions::new().spiffe(SpiffeBindings::from_file(\"bindings.json\"))",
+            ));
+        }
         let store: Arc<dyn ReplayStore> = match &options.replay_store {
             Some(store) => store.clone(),
             None if policy.read.network.replay_store == "memory" => default_replay_store(),
@@ -613,7 +718,7 @@ impl Guard {
     /// Whether this call may run with this credential. `credential` is the
     /// text that came with the call, and empty when none did.
     pub fn check(&self, credential: &str, call: &Call) -> Decision {
-        let call = call.to_json();
+        let call = self.call_json(call);
         self.spanned("function", &call, || self.decide(credential, &call))
     }
 
@@ -626,7 +731,7 @@ impl Guard {
         call: &Call,
         amount: impl Fn() -> Option<f64>,
     ) -> Decision {
-        let mut call = call.to_json();
+        let mut call = self.call_json(call);
         if let Some(call) = call.as_object_mut() {
             call.remove("amount");
         }
@@ -634,6 +739,32 @@ impl Guard {
             let input = json!({"credential": credential, "call": call});
             self.decide_input(input, true_unless_false(&call), Some(&amount))
         })
+    }
+
+    /// The call as the core takes it, with the workload taken from the
+    /// certificate whenever one can be involved: then an ID your code passed
+    /// in never counts.
+    fn call_json(&self, call: &Call) -> Value {
+        let mut json = call.to_json();
+        self.read_peer(&mut json, call.peer_certificate.as_deref());
+        json
+    }
+
+    fn read_peer(&self, call: &mut Value, chain: Option<&[Vec<u8>]>) {
+        let reader = self.options.peer_certificate.as_ref();
+        if reader.is_none() && chain.is_none() {
+            return;
+        }
+        let Some(call) = call.as_object_mut() else {
+            return;
+        };
+        call.remove("peerSpiffeId");
+        if let Some(id) = reader
+            .zip(chain)
+            .and_then(|(r, c)| r.read_or_none_at(c, self.now()))
+        {
+            call.insert("peerSpiffeId".into(), id.into());
+        }
     }
 
     /// Run `then` when the call may run, and only then.
@@ -659,6 +790,20 @@ impl Guard {
     /// these arguments.
     ///
     /// Run the tool with the [`arguments`](Decision::arguments) of the answer.
+    ///
+    /// ```
+    /// use vouch_core::sdk::{AgentIdentity, Guard, Rules};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let agent = AgentIdentity::create()?;
+    /// let rules = Rules::new("crm").trusted_root(agent.did());
+    /// let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
+    /// // A call with no credential is refused.
+    /// let params = r#"{"name": "read_customer", "arguments": {"id": 7}}"#;
+    /// assert!(!gate.check_tool_call(params).allowed);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn check_tool_call(&self, params_json: &str) -> Decision {
         self.check_tool_call_with(params_json, ToolOptions::default())
     }
@@ -669,6 +814,7 @@ impl Guard {
     /// use vouch_core::sdk::{AgentIdentity, Guard, Rules, ToolOptions};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
     /// let agent = AgentIdentity::create()?;
     /// let rules = Rules::new("crm").trusted_root(agent.did());
     /// let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
@@ -709,8 +855,10 @@ impl Guard {
             if !asked["call"].is_object() || !asked["arguments"].is_object() {
                 Err(UNREADABLE)?;
             }
-            *seen = shown_call(&asked["call"]);
-            let (mut decision, line) = self.decide(credential, &asked["call"])?;
+            let mut call = asked["call"].clone();
+            self.read_peer(&mut call, tool.peer_certificate);
+            *seen = shown_call(&call);
+            let (mut decision, line) = self.decide(credential, &call)?;
             if decision.allowed {
                 decision.arguments = Some(asked["arguments"].clone());
             }
@@ -725,21 +873,23 @@ impl Guard {
         let Some(recording) = self.recording.as_ref().filter(|r| r.on || r.required) else {
             return Ok(decision);
         };
-        let request = || json!({
-            "fn": "record",
-            "path": recording.path,
-            "now": protocol_time(self.now()),
-            "policyId": recording.policy_id,
-            "call": call,
-            "decision": {
-                "allowed": decision.allowed,
-                "reason": decision.reason,
-                "code": decision.code,
-                "issuer": decision.issuer,
-                "ruleId": decision.rule_id,
-                "passport": decision.passport,
-            },
-        });
+        let request = || {
+            json!({
+                "fn": "record",
+                "path": recording.path,
+                "now": protocol_time(self.now()),
+                "policyId": recording.policy_id,
+                "call": call,
+                "decision": {
+                    "allowed": decision.allowed,
+                    "reason": decision.reason,
+                    "code": decision.code,
+                    "issuer": decision.issuer,
+                    "ruleId": decision.rule_id,
+                    "passport": decision.passport,
+                },
+            })
+        };
         // A clock or a writer that fails is an entry not written.
         let answer = guarded(|| crate::guard_audit::rules_json(&request()).ok()).flatten();
         let written = answer.as_ref().is_some_and(|a| a["written"] == true);
@@ -1046,7 +1196,9 @@ fn start_recording(
 ) -> Result<Option<Recording>, PolicyError> {
     // The current folder counts only with no policy file. It is unknown
     // when it was removed, and the core then refuses only where it is needed.
-    let folder = std::env::current_dir().ok().map(|f| f.display().to_string());
+    let folder = std::env::current_dir()
+        .ok()
+        .map(|f| f.display().to_string());
     let given = options.audit.as_ref().map_or(Value::Null, Audit::given);
     let answer = crate::guard_audit::rules_json(&json!({
         "fn": "start",

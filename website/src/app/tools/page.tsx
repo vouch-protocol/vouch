@@ -47,7 +47,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'vouch connect',
-                blurb: 'Use a protected MCP server from Codex, Claude Code or any MCP client. It signs each tool call on its way out, under the grant VOUCH_GRANT names, and shows you what each tool will be signed for. The assistant never touches a credential.',
+                blurb: 'Use a protected MCP server (such as one for your files or GitHub) from Codex, Claude Code or any MCP client. It signs each tool call on its way out, under the grant VOUCH_GRANT names, and shows you what each tool will be signed for. The AI assistant never touches a credential.',
                 start: 'VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp --save',
                 href: '/concepts/connect/',
                 hrefLabel: 'How it works →',
@@ -110,7 +110,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'Your first guarded server',
-                blurb: 'A notebook you can run, step by step: start a guarded MCP server, call a tool in one line and see it allowed, see an unsigned or wrong call refused, then give a helper a smaller permission and see it stay inside it.',
+                blurb: 'A notebook you can run, step by step: start a guarded MCP server with customer tools, call a tool in one line and see it allowed, see an unsigned or wrong call refused, then give a helper a smaller permission and see it stay inside it.',
                 start: 'jupyter notebook examples/notebooks/01-first-guarded-server.ipynb',
             },
             {
@@ -147,7 +147,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'SPIFFE bridge',
-                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. In all eight SDKs. Given the trust bundle of each trust domain you accept, the Python, TypeScript and Go guards read the caller’s SPIFFE ID from its TLS certificate themselves. The others check the ID you hand them.',
+                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. In all eight SDKs. Given the trust bundle of each trust domain you accept, the guard reads the caller’s SPIFFE ID from its TLS certificate itself (new in the next release for Rust, C++, .NET, Java and Swift).',
                 start: 'pip install "vouch-protocol[spiffe]"',
             },
             {
@@ -286,7 +286,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'VS Code extension',
-                blurb: 'Sign and verify from inside the editor, scaffold an agent identity, and open the Vouch Assistant without leaving VS Code.',
+                blurb: 'Sign and verify from inside the editor, scaffold an agent identity, and open the Vouch Protocol AI Assistant without leaving VS Code.',
                 href: 'https://github.com/vouch-protocol/vouch/tree/main/vscode-vouch',
                 hrefLabel: 'On GitHub →',
             },

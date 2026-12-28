@@ -30,7 +30,7 @@ use serde_json::{json, Map, Value};
 
 use crate::agent_card::{AgentCard, CARD_ACTION, CARD_RESOURCE};
 use crate::authority_state::{did_key_ed25519, parse_json_no_duplicates};
-use crate::call_text::{tool_call_json, OWN_CREDENTIAL, TEMPLATE_ERROR};
+use crate::call_text::{call_resource_json, tool_call_json, OWN_CREDENTIAL, TEMPLATE_ERROR};
 use crate::decision;
 use crate::did_web::{parse_did_web, py_space};
 use crate::did_webvh::{self, LogClock, VerifyOptions};
@@ -72,10 +72,12 @@ const RULES: &[&str] = &[
     "registryRead",
     "httpCall",
     "httpAnswer",
+    "callResource",
+    "peerId",
 ];
 
 /// Every guard rule as one JSON request: `{"fn": "start" | "reasons" |
-/// "toolCall" | "step" | ..., ...}`. The last eight are the guard's extras:
+/// "toolCall" | "step" | ..., ...}`. The last ten are the guard's extras:
 /// see [`crate::other_calls`], [`crate::span`] and [`crate::did_registry`].
 /// `httpCall` and `httpAnswer` read an HTTP request a server received.
 pub fn rules_json(request: &Value) -> Result<Value> {
@@ -92,6 +94,8 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "registryRead" => crate::did_registry::registry_read_json(request),
         "httpCall" => crate::http_call::http_call_json(request),
         "httpAnswer" => crate::http_call::http_answer_for_json(request),
+        "callResource" => call_resource_json(request),
+        "peerId" => crate::peer_cert::peer_id_json(request),
         _ => unknown_rule(RULES),
     }
 }

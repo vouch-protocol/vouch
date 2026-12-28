@@ -2,6 +2,7 @@ package policy
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -21,6 +22,18 @@ const builderDID = "did:key:z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz"
 func ruleOf(did any, entry map[string]any) (action, resource string, opts []RuleOption, ok bool) {
 	text := map[string]string{}
 	for key, value := range entry {
+		if list, isList := value.([]any); isList && key == "except" {
+			var patterns []string
+			for _, item := range list {
+				pattern, isText := item.(string)
+				if !isText {
+					return "", "", nil, false
+				}
+				patterns = append(patterns, pattern)
+			}
+			opts = append(opts, WithExcept(patterns...))
+			continue
+		}
 		s, isText := value.(string)
 		if !isText {
 			return "", "", nil, false
@@ -100,6 +113,7 @@ func TestRulesGiveTheSharedDecisions(t *testing.T) {
 			Action   string         `json:"action"`
 			Target   string         `json:"target"`
 			Resource any            `json:"resource"`
+			Chain    []string       `json:"chain"`
 			Expect   struct {
 				Allow  bool   `json:"allow"`
 				Reason string `json:"reason"`
@@ -132,7 +146,7 @@ func TestRulesGiveTheSharedDecisions(t *testing.T) {
 			continue
 		}
 		ran++
-		d := p.Rules.Check(did, c.Action, c.Target, resource)
+		d := p.Rules.CheckChain(did, c.Chain, c.Action, c.Target, resource)
 		if d.Allow != c.Expect.Allow || d.Reason != c.Expect.Reason {
 			t.Errorf("%s: got %v %q, want %v %q", c.Name, d.Allow, d.Reason, c.Expect.Allow, c.Expect.Reason)
 		}
@@ -387,5 +401,78 @@ func TestTheEnvironmentsReplayStoreCounts(t *testing.T) {
 	t.Setenv("VOUCH_REPLAY_STORE", "nonsense")
 	if p, err := rules.Policy(); p != nil || err == nil {
 		t.Fatal("a bad replay store gave a policy")
+	}
+}
+
+func TestRulesExcept(t *testing.T) {
+	base := NewRules(WithTarget("crm"), WithTrustedRoot(builderDID))
+	rules := base.Allow("*", "reports/**", WithExcept("reports/private/**"))
+	p, err := rules.Policy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := p.Rules.Check(builderDID, "read", "crm", "reports/q3.txt"); !d.Allow {
+		t.Errorf("outside the except: %+v", d)
+	}
+	for _, resource := range []string{"reports/private/pay.txt", "Reports/Private/pay.txt"} {
+		if d := p.Rules.Check(builderDID, "read", "crm", resource); d.Allow {
+			t.Errorf("%s is left out, got %+v", resource, d)
+		}
+	}
+
+	// A second rule for the whole folder, before or after, does not open the
+	// part left out: an except can only take away.
+	for _, opened := range []*Rules{
+		rules.Allow("read", "reports/**"),
+		base.Allow("read", "reports/**").Allow("*", "reports/**", WithExcept("reports/private/**")),
+	} {
+		p, err := opened.Policy()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := p.Rules.Check(builderDID, "read", "crm", "reports/private/pay.txt"); d.Allow {
+			t.Errorf("another rule opened the part left out: %+v", d)
+		}
+	}
+
+	// Given twice, the patterns add up.
+	twice, err := base.Allow("*", "reports/**", WithExcept("reports/a/**"), WithExcept("reports/b/**")).Policy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, resource := range []string{"reports/a/x", "reports/b/x"} {
+		if d := twice.Rules.Check(builderDID, "read", "crm", resource); d.Allow {
+			t.Errorf("%s is left out, got %+v", resource, d)
+		}
+	}
+
+	// The patterns are copied: changing the slice later changes nothing.
+	given := []string{"reports/private/**"}
+	option := WithExcept(given...)
+	given[0] = "reports/other/**"
+	held := base.Allow("*", "reports/**", option)
+	if p, err := held.Policy(); err != nil {
+		t.Fatal(err)
+	} else if d := p.Rules.Check(builderDID, "read", "crm", "reports/private/pay.txt"); d.Allow {
+		t.Errorf("a changed slice opened the part left out: %+v", d)
+	}
+
+	many := make([]string, 65)
+	for i := range many {
+		many[i] = fmt.Sprintf("reports/p%d", i)
+	}
+	for name, bad := range map[string]*Rules{
+		"no pattern":          base.Allow("read", "reports/**", WithExcept()),
+		"empty":               base.Allow("read", "reports/**", WithExcept("")),
+		"with a query":        base.Allow("read", "reports/**", WithExcept("reports/a?b")),
+		"too many":            base.Allow("read", "reports/**", WithExcept(many...)),
+		"all of the resource": base.Allow("read", "reports/**", WithExcept("reports/**")),
+		"the folder itself":   base.Allow("read", "reports/**", WithExcept("reports")),
+		"wider than the rule": base.Allow("read", "reports/q3/**", WithExcept("reports/**")),
+		"outside the rule":    base.Allow("read", "reports/**", WithExcept("mail/**")),
+	} {
+		if err := bad.Err(); err == nil || !strings.Contains(err.Error(), "/rules/0/allow/0/except") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

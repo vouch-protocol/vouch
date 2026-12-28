@@ -212,6 +212,8 @@ pub mod payee;
 #[cfg(feature = "std")]
 mod payee_letters;
 #[cfg(feature = "std")]
+mod peer_cert;
+#[cfg(feature = "std")]
 pub mod policy;
 #[cfg(feature = "std")]
 mod policy_text;
@@ -325,3 +327,8 @@ pub use error::{CoreError, Result};
 /// The serde_json this core is built with. Callers build the `Value`s they
 /// pass in with it, so a `no_std` build gets the same serde_json features.
 pub use serde_json;
+
+/// The Rust examples in README.md run as doctests.
+#[cfg(all(doctest, feature = "sdk"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
