@@ -39,6 +39,8 @@ export interface Concept {
   related: ConceptLink[];
   /** The flow diagram, shown under the intro: who does what, in order */
   flow?: FlowStep[];
+  /** A drawing of its own, shown under the intro in place of a flow diagram */
+  picture?: 'replicas';
   /** The part's job card, shown at the top of its page */
   card?: JobCard;
 }
@@ -113,6 +115,12 @@ export const PARTS: Part[] = [
     href: '/concepts/delegation/',
   },
   {
+    name: 'Copies of an agent (replicas)',
+    job: 'Each running copy gets its own DID and a grant from the agent. It may act, and never pass it on.',
+    who: 'Agent\'s side makes them. Server\'s side checks them.',
+    href: '/concepts/replicas/',
+  },
+  {
     name: 'Policy',
     job: 'One file that says whose signatures count and what each may do.',
     who: 'Owner writes it. Server\'s side reads it.',
@@ -126,7 +134,7 @@ export const PARTS: Part[] = [
   },
   {
     name: 'vouch connect',
-    job: 'Sits between an AI assistant and a protected MCP server. It signs each call on its way out.',
+    job: 'Sits between an AI assistant and a protected MCP server (such as one for your files or GitHub). It signs each call on its way out.',
     who: 'Agent\'s side',
     href: '/concepts/connect/',
   },
@@ -221,6 +229,8 @@ Nobody hands it out, and nobody can take it away. \`vouch init\` makes one.
 - **did:web.** The name is a domain, like \`did:web:acme.com\`. The key is published on that domain, so the name shows who stands behind the agent. Good for organisations.
 - **did:webvh.** A did:web that also keeps a signed history of every key it has had. Good for issuers that will be around for years.
 
+You can make a did:webvh in any language. In Python it is \`vouch.did.webvh.create_log(key, "example.com")\`, in TypeScript \`createDidWebvhLog(key, 'example.com')\`, and on the command line \`vouch init --webvh\`. It signs the first entry of the history and gives back the new DID and the file to host. The same key, domain and time give the same DID in every language. See [Creating a did:webvh in any language](/help/#create-did-webvh).
+
 ## Why a new DID gets nobody in
 
 An attacker can make a thousand did:keys in about a second, and every one of them signs perfectly.
@@ -238,6 +248,10 @@ A did:web is like company letterhead, with an address you can visit.
 ## With a thousand agents
 
 Each agent does not need its own domain. Each agent can use a plain did:key. Your organisation keeps one did:web and gives its agents grants. Servers then trust one name: yours. See [Organisations and agents](/concepts/organisations/).
+
+## Many copies of one agent
+
+Running ten copies of one agent? Give each copy an identity of its own. The agent signs each one a grant, and a copy can then be told apart from the others and stopped alone. See [Copies of an agent](/concepts/replicas/).
 
 ## If the key is lost
 
@@ -718,6 +732,140 @@ The second verifier trusts someone else, so it refuses the chain, and names the 
   },
 
   // ===================================================================
+  // COPIES OF AN AGENT (REPLICAS)
+  // ===================================================================
+  {
+    id: 'replicas',
+    title: 'Copies of an agent',
+    question: 'I run 10 copies of my agent. Do they share one identity?',
+    line: 'No. Each copy gets its own DID and a grant from the agent, so you can tell the copies apart and stop one alone.',
+    intro:
+      'No. Each copy gets an identity of its own, called a replica identity. The agent signs each copy a grant: the copy may do what the agent may do, and no more, and it can\'t pass that on. Think of a shop with ten cashiers. Each one gets a badge with their own name, for the same till. If one badge goes missing, the manager cancels that badge, and the other nine keep working.',
+    picture: 'replicas',
+    body: `
+## Why not one identity for all the copies
+
+Two reasons.
+
+**It looks like a stolen key.** Every running agent checks in with heartbeats, and one identity can hold one live session at a time. Two copies with one key open two sessions at once. That is exactly what a copied, stolen key looks like, so the heartbeat check stops the agent. See [Heartbeats and live trust](/concepts/heartbeats/).
+
+**You can't tell the copies apart.** With one identity, every log line says the same name. When one copy does something odd, you can't say which one it was, or stop only that one.
+
+## What happens
+
+1. The agent makes a replica identity for each copy. In Python: \`issue_replica_identity(agent, action="read", target="crm", resource="customers")\`. It gives back the copy's new identity and its grant.
+2. The grant names the copy, and says whose copy it is (\`replicaOf\`, with the agent's DID).
+3. The copy signs each call with its own key, and attaches its grant.
+4. A server checks the grant leads back to the agent, as it does for any grant.
+
+The copy's key is made fresh, for that copy alone. The agent's own key never leaves the agent.
+
+## Three rules every copy follows
+
+- **No more than the agent.** A grant for "read customers" can't be used to delete. The copy's own signer refuses before anything is sent.
+- **No passing it on.** A copy may only act. If it tries to give its grant to a helper, its signer refuses, and so does every verifier, with \`replica_chain_too_long\`. New copies come from the agent alone.
+- **Stopped one at a time.** Stop one copy at your server with \`vouch revoke <copy DID>\`. Or give its grant a slot on a status list when you make it, and turn that slot on. The other copies keep working.
+
+## With a thousand copies
+
+Each copy is one more did:key, made in about a millisecond, and one more small grant. Servers still trust one name: the agent's.
+
+A replica grant lasts one day unless you say otherwise. Give a copy that runs for weeks a new grant before the old one runs out.
+
+## In every language
+
+The same call, with the same rules, in every SDK:
+
+- Python: \`vouch.delegation.replica.issue_replica_identity\`
+- TypeScript: \`issueReplicaIdentity\`
+- Go: \`agent.IssueReplica\`
+- Rust and C++: \`agent.issue_replica\`
+- .NET: \`agent.IssueReplica\`
+- Java and Swift: \`agent.issueReplica\`
+
+You can try it in your browser: [One agent, many copies](/demos/replicas/).
+`,
+    related: [
+      { label: 'Help: copies of an agent', href: '/help/#replica-identities' },
+      { label: 'Demo: one agent, many copies', href: '/demos/replicas/' },
+      { label: 'FAQ: do copies share one identity?', href: '/faq/#concepts' },
+    ],
+    card: {
+      job: 'It gives each running copy of an agent its own identity, under a grant from the agent, so every copy can be told apart and stopped alone.',
+      who: 'The agent\'s side makes the copies and their grants. Each copy signs with its own key. The server\'s side checks each call, as for any grant.',
+      questions: [
+        { ask: 'Does the copy ask for no more than its grant allows?', no: ['Delegation violates the non-expansion rule: ...'] },
+        { ask: 'Is the copy trying to hand its grant on?', no: ['Delegation refused: grant 1 of the grant chain is a replica grant, and a replica cannot hand its authority on (replica_chain_too_long)'] },
+        { ask: 'Has this server stopped this copy?', no: ['credential revoked (this server revoked the agent, or one above it)'] },
+      ],
+      questionsNote: `
+The first two answers come from the copy's own signer, so nothing is sent. A verifier refuses the same calls too. The last one comes from a guard at the server.
+`,
+      notDo: [
+        'It does not share a key. Each copy has a key of its own, and the agent\'s key stays with the agent.',
+        'It does not widen anything. A copy gets at most what its grant says.',
+        'It does not let a copy make more copies. Only the agent makes them.',
+      ],
+      example: `
+Save this as \`copies.py\` and run \`python copies.py\`. It needs only \`pip install vouch-protocol\`, release 4.5.0 or later.
+
+\`\`\`python
+import json
+
+import vouch
+from vouch import Agent
+from vouch.delegation.replica import issue_replica_identity
+
+agent = Agent(persist=False)  # the agent you run three copies of
+copies = [issue_replica_identity(agent, action="read", target="crm", resource="customers") for _ in range(3)]
+
+
+def read(n, revoked=None):
+    copy, grant = copies[n - 1]
+    call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
+    result = vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+    return "allowed" if result.valid else f"refused: {result.reason}"
+
+
+for n in (1, 2, 3):
+    print(f"copy {n} reads:", read(n))
+
+copy, grant = copies[0]
+try:
+    copy.sign(action="delete", target="crm", resource="customers/42", parent_credential=grant)
+except ValueError as no:
+    print("copy 1 deletes:", str(no).split(". ")[0])
+
+helper = Agent(persist=False)
+try:
+    copy.sign(intent={"action": "read", "target": "crm", "resource": "customers", "delegatee": helper.did}, parent_credential=grant)
+except ValueError as no:
+    print("copy 1 passes it on:", no)
+
+stop_copy_3 = json.dumps({"version": 1, "revoked": [{"did": copies[2][0].did, "at": "2026-12-27T10:00:00Z"}]})
+for n in (1, 2, 3):
+    print(f"copy {n} reads, after copy 3 is stopped:", read(n, stop_copy_3))
+\`\`\`
+
+It prints this:
+
+\`\`\`text
+copy 1 reads: allowed
+copy 2 reads: allowed
+copy 3 reads: allowed
+copy 1 deletes: Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'
+copy 1 passes it on: Delegation refused: grant 1 of the grant chain is a replica grant, and a replica cannot hand its authority on (replica_chain_too_long)
+copy 1 reads, after copy 3 is stopped: allowed
+copy 2 reads, after copy 3 is stopped: allowed
+copy 3 reads, after copy 3 is stopped: refused: revoked_here:agent
+\`\`\`
+
+\`stop_copy_3\` is the same list \`vouch revoke\` keeps next to a server's policy, written by hand here. \`revoked_here:agent\` means this server stopped that identity.
+`,
+    },
+  },
+
+  // ===================================================================
   // 6. REVOCATION
   // ===================================================================
   {
@@ -752,7 +900,9 @@ So an attacker who blocks the network gets a refusal, never a pass.
 
 A server keeps a fetched list for up to 5 minutes. So a cancel shows up within about 5 minutes.
 
-For an agent that must stop this second, use heartbeats. The authority behind the agent moves its status on, and guards refuse it at once on sensitive and critical actions. See [Heartbeats and live trust](/concepts/heartbeats/).
+For an agent that must stop this second, use heartbeats. The authority behind the agent moves its status on, and guards refuse it at once on sensitive and critical actions. For a critical action, the guard can also ask the authority to co-sign its status live, at that moment. See [Heartbeats and live trust](/concepts/heartbeats/).
+
+To stop one copy of an agent and keep the others running, give each copy its own identity. See [Copies of an agent](/concepts/replicas/).
 
 ## With no network
 
@@ -1034,6 +1184,8 @@ Each new session names the session before it. If one key opens two sessions that
 
 The vitals service keeps both signed openings as proof that anyone can check. In its strict mode, it freezes the agent until the key is replaced.
 
+So if you run copies of an agent on purpose, give each copy its own identity. Then each copy has its own session, and nothing looks copied. See [Copies of an agent](/concepts/replicas/).
+
 ## When the owner says stop
 
 The authority behind an agent publishes a signed status, with a counter that only goes up. Suspend the agent, and the counter moves.
@@ -1043,6 +1195,18 @@ Guards compare the counter and refuse old live passes at once. You choose how st
 - **Routine** (the default): time alone.
 - **Sensitive:** also checks the counter.
 - **Critical:** also asks for a live reading at the moment of the action.
+
+## The live reading: a co-sign
+
+For a critical action, a status the authority signed an hour ago is too old. So the verifier asks for a live co-sign.
+
+1. The verifier picks a fresh nonce, a one-time value, and sends it to the authority.
+2. The authority's group signs its current state with that nonce, right now: its counter, and its status, such as active or suspended.
+3. The verifier checks the nonce is the one it sent, the co-sign is at most 30 seconds old, and the group's key signed it.
+
+Anyone who has the group's public key can check a co-sign. An old one can't be used again, because its nonce no longer matches.
+
+The group key can be shared by a few people, such as any 2 of 3. Then one person alone can't say "all is well". Every SDK can make and check a co-sign: \`build_live_authority_cosign\` and \`verify_live_authority_cosign\` in Python, \`buildLiveAuthorityCosign\` and \`verifyLiveAuthorityCosign\` in TypeScript. See [Live co-signs](/help/#live-cosign).
 
 ## An everyday picture
 
@@ -1498,27 +1662,27 @@ Next, put the same guard in front of an MCP server: [a protected MCP server](/he
     id: 'connect',
     title: 'vouch connect',
     question: 'How does my AI assistant sign its calls, without ever seeing a credential?',
-    line: 'One command between your assistant and a protected server. It signs each call on its way out.',
+    line: 'One command between your AI assistant (such as Claude Code or Codex) and a protected MCP server (such as one for your files or GitHub). It signs each call on its way out.',
     intro:
-      'With `vouch connect`. It sits between your assistant and a protected MCP server. The assistant talks to it like any MCP server. It signs each call on its way out, under your grant. The assistant never handles a credential.',
+      'With `vouch connect`. It sits between your AI assistant and a protected MCP server. The AI assistant talks to it like any MCP server. It signs each call on its way out, under your grant. The AI assistant never handles a credential.',
     flow: [
       { lane: 'owner', text: 'The server\'s owner gives you a grant, such as "read customer 42".', sends: 'grant' },
       { lane: 'agent', text: 'You connect once: `vouch connect <server> --save`. You see what each tool acts on.', then: 'later' },
-      { lane: 'agent', text: 'Your assistant calls a tool, like any MCP tool.', sends: 'tool call (no credential)' },
-      { lane: 'agent', text: '`vouch connect` checks your grant covers the call, then signs it.', sends: 'signed call (works once)', no: ['<tool> was not sent: it cannot be signed under the grant VOUCH_GRANT names: ...'], noNote: 'The call is never sent. The assistant is told why.' },
+      { lane: 'agent', text: 'Your AI assistant calls a tool, like any MCP tool.', sends: 'tool call (no credential)' },
+      { lane: 'agent', text: '`vouch connect` checks your grant covers the call, then signs it.', sends: 'signed call (works once)', no: ['<tool> was not sent: it cannot be signed under the grant VOUCH_GRANT names: ...'], noNote: 'The call is never sent. The AI assistant is told why.' },
       { lane: 'server', text: 'The server\'s guard checks the call, and the tool runs.' },
     ],
     body: `
 ## How it differs from the others
 
 - The **MCP guard** runs at the server, in front of the tools, and checks every call. See [Guards](/concepts/guards/).
-- **vouch connect** runs next to the assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
-- The **MCP signer** gives the assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
+- **vouch connect** runs next to the AI assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
+- The **MCP signer** gives the AI assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
 - The **sidecar** signs for any program that asks it over HTTP on the same machine. See [Sidecar](/concepts/sidecar/).
 
 ## What happens at each call
 
-The assistant calls a tool. \`vouch connect\` signs that one call, under your grant, for what you saw when you connected. The credential is short-lived and works once. The server checks it and runs the tool.
+The AI assistant calls a tool. \`vouch connect\` signs that one call, under your grant, for what you saw when you connected. The credential is short-lived and works once. The server checks it and runs the tool.
 
 The full walk-through, with certificates, proxies and your own rules, is in the [help guide](/help/#connect-an-assistant).
 
@@ -1526,7 +1690,7 @@ On the newest MCP, a server can answer a call with a question, and the call goes
 
 ## From your own code, in one line
 
-Your own program can do the same, with no assistant in between (new in the next release, in every SDK):
+Your own program can do the same, with no AI assistant in between (new in the next release, in every SDK):
 
 \`\`\`python
 answer = await agent.call(session, "read_customer", customer_id="42", target="customers")
@@ -1538,7 +1702,7 @@ Every SDK has it: \`call\` in TypeScript, Rust, C++, Java and Swift, \`Call\` in
 
 ## The attack
 
-A web page tells the assistant to delete customer 42. Your grant covers reading only. So \`vouch connect\` never signs the delete, and it is never sent.
+A web page tells the AI assistant to delete customer 42. Your grant covers reading only. So \`vouch connect\` never signs the delete, and it is never sent.
 
 ## An everyday picture
 
@@ -1549,19 +1713,19 @@ A company post room. You hand in a letter, and they stamp it with the company se
 The server says what each tool acts on. You see it once, when you connect. It is saved in \`~/.vouch/connections\`. Your calls are signed for what you saw, whatever the server says later. Your key and its passphrase are not in that file.
 `,
     related: [
-      { label: 'Help: connect an assistant', href: '/help/#connect-an-assistant' },
+      { label: 'Help: connect an AI assistant', href: '/help/#connect-an-assistant' },
       { label: 'Help: a protected MCP server', href: '/help/#protected-mcp-server' },
     ],
     card: {
-      job: 'It sits between your AI assistant and a protected MCP server, and signs each tool call on its way out. The assistant never handles a credential.',
-      who: 'The agent\'s side: the person who uses the assistant. They run it once to connect, and the assistant starts it from then on.',
+      job: 'It sits between your AI assistant and a protected MCP server, and signs each tool call on its way out. The AI assistant never handles a credential.',
+      who: 'The agent\'s side: the person who uses the AI assistant. They run it once to connect, and the AI assistant starts it from then on.',
       questions: [
         { ask: 'Is there an identity to sign with?', no: ['Error: no identity is saved: run `vouch init`'] },
         { ask: 'Is the address safe to send a call to?', no: ['Error: the address must start with https:// (http:// is for this computer only), ...'] },
         { ask: 'Does your grant cover this call?', no: ['<tool> was not sent: it cannot be signed under the grant VOUCH_GRANT names: ...'] },
       ],
       questionsNote: `
-When the answer is no, the call is never sent. The assistant is told why, so it can tell you. When every answer is yes, the server's guard still asks its own questions.
+When the answer is no, the call is never sent. The AI assistant is told why, so it can tell you. When every answer is yes, the server's guard still asks its own questions.
 `,
       notDo: [
         'It does not decide what is allowed. The server\'s guard still checks every call.',
@@ -1570,7 +1734,7 @@ When the answer is no, the call is never sent. The assistant is told why, so it 
         'It does not log you in to a server that wants a password or OAuth.',
       ],
       example: `
-You need three small files: a protected server, an owner who gives you a grant, and a stand-in for your assistant. Install with \`pip install "vouch-protocol[mcp]"\` (Python 3.10 or newer). It was tested on release 4.4.1.
+You need three small files: a protected MCP server (here, one with customer tools), an owner who gives you a grant, and a stand-in for your AI assistant. Install with \`pip install "vouch-protocol[mcp]"\` (Python 3.10 or newer). It was tested on release 4.4.1.
 
 \`server.py\`, a protected MCP server with two tools:
 
@@ -1614,7 +1778,7 @@ subprocess.run(["vouch", "policy", "init", "--root", owner.did, "--target", "cus
                 "--action", "read_customer,delete_customer", "--resource", "customers"], check=True)
 \`\`\`
 
-\`assistant.py\`, which starts \`vouch connect\` the way an assistant does and calls both tools. Notice that it holds no credential:
+\`assistant.py\`, which starts \`vouch connect\` the way an AI assistant does and calls both tools. Notice that it holds no credential:
 
 \`\`\`python
 import asyncio
@@ -1625,7 +1789,7 @@ from mcp.client.stdio import stdio_client
 
 
 async def main():
-    # Start "vouch connect customers", as an assistant would. No credential anywhere here.
+    # Start "vouch connect customers", as an AI assistant would. No credential anywhere here.
     connect = StdioServerParameters(command=shutil.which("vouch"), args=["connect", "customers"])
     async with stdio_client(connect) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
@@ -1659,7 +1823,7 @@ Connected to customers (/home/you/demo/.venv/bin/python3 server.py)
    read_customer    signed for customers/{customer_id}  (only what your grant covers)
    delete_customer  signed for customers/{customer_id}  (not in your grant)
    Under the grant /home/you/demo/grant.json. It ends 2026-12-26 07:03 UTC
-Saved as customers. Add it to your assistant:
+Saved as customers. Add it to your AI assistant:
    Codex: codex mcp add customers -- /home/you/demo/.venv/bin/vouch connect customers
    Claude Code: claude mcp add customers --scope user -- /home/you/demo/.venv/bin/vouch connect customers
    Another MCP client: the command /home/you/demo/.venv/bin/vouch with the arguments connect customers
@@ -1681,33 +1845,33 @@ The read was signed and allowed. The delete was never sent, because your grant c
     question: 'How can an AI assistant sign and check credentials, without holding the key?',
     line: 'An MCP server on the agent\'s side. It signs only what its own policy allows.',
     intro:
-      'Add the MCP signer to your assistant. It is an MCP server that holds the key in its own process. It gives the assistant tools such as sign, verify and delegate. The model sees the answers, never the key.',
+      'Add the MCP signer to your AI assistant. It is an MCP server that holds the key in its own process. It gives the AI assistant tools such as sign, verify and delegate. The model sees the answers, never the key.',
     flow: [
       { lane: 'agent', text: 'You write what it may sign: `vouch policy init ~/.vouch/policy.json --signer --action ACTION`.', then: 'later' },
-      { lane: 'agent', text: 'The assistant calls the signer\'s `sign` tool.', sends: 'what to sign' },
+      { lane: 'agent', text: 'The AI assistant calls the signer\'s `sign` tool.', sends: 'what to sign' },
       { lane: 'agent', text: 'The MCP signer checks its own policy, then signs with the key it holds.', sends: 'credential', no: ['no matching rule'], noNote: 'The answer carries a `fix`: the command a person runs to allow it.' },
-      { lane: 'agent', text: 'The assistant sends its call with the credential.', sends: 'credential, with the call' },
+      { lane: 'agent', text: 'The AI assistant sends its call with the credential.', sends: 'credential, with the call' },
       { lane: 'server', text: 'The server\'s guard checks the call.' },
     ],
     body: `
 ## How it differs from the others
 
 - The **MCP guard** runs at the server, in front of the tools, and checks every call. See [Guards](/concepts/guards/).
-- **vouch connect** runs next to the assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
-- The **MCP signer** gives the assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
+- **vouch connect** runs next to the AI assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
+- The **MCP signer** gives the AI assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
 - The **sidecar** signs for any program that asks it over HTTP on the same machine. See [Sidecar](/concepts/sidecar/).
 
 ## Its tools
 
 \`sign\` and \`verify\` for credentials, \`delegate\` to give a helper part of its permission, \`check_revocation\`, \`create_session\` for heartbeats, \`scan\` to find leaked keys, \`decode_did\`, \`get_identity\` and \`check_action\`, and more.
 
-## Adding it to an assistant
+## Adding it to an AI assistant
 
-\`vouch policy init --signer\` writes the policy, then prints the line for your assistant. For Claude Code it is \`claude mcp add vouch --scope user -- vouch mcp-signer\`. For Codex it is \`codex mcp add vouch -- vouch mcp-signer\`. Each comes with the full path of \`vouch\` filled in.
+\`vouch policy init --signer\` writes the policy, then prints the line for your AI assistant. For Claude Code it is \`claude mcp add vouch --scope user -- vouch mcp-signer\`. For Codex it is \`codex mcp add vouch -- vouch mcp-signer\`. Each comes with the full path of \`vouch\` filled in.
 
 ## The attack
 
-A web page tells the assistant to get a signature for "delete customer 42". The signer's policy allows reading only. The answer is a refusal, with a fix that only a person can apply: change the policy, and start the signer again.
+A web page tells the AI assistant to get a signature for "delete customer 42". The signer's policy allows reading only. The answer is a refusal, with a fix that only a person can apply: change the policy, and start the signer again.
 
 ## A project folder can't widen it
 
@@ -1715,11 +1879,11 @@ The signer reads its policy from \`~/.vouch/policy.json\`, or the file \`VOUCH_P
 `,
     related: [
       { label: 'Help: integrations and the MCP signer', href: '/help/#integrations' },
-      { label: 'Help: connect an assistant', href: '/help/#connect-an-assistant' },
+      { label: 'Help: connect an AI assistant', href: '/help/#connect-an-assistant' },
     ],
     card: {
       job: 'An MCP server on the agent\'s side. It gives an AI assistant tools to sign and check credentials, while the key stays in its own process.',
-      who: 'The agent\'s side: the person who runs the assistant adds it, like any MCP server.',
+      who: 'The agent\'s side: the person who runs the AI assistant adds it, like any MCP server.',
       questions: [
         { ask: 'Is there a policy saying what it may sign?', no: ['the MCP server cannot start: it reads what it may sign from ~/.vouch/policy.json, and there is no such file. ...'] },
         { ask: 'Does that policy allow this action, on this target and thing?', no: ['{"error":"refused","reason":"no matching rule", ... "fix": ...}'] },
@@ -1732,7 +1896,7 @@ A refusal carries a \`fix\`: the exact command the owner runs to allow it. The m
         'It does not check calls at a server. That is the guard\'s job.',
         'It does not sign whatever the model asks. Only what its own policy allows.',
         'It does not show the key to the model. The model sees only what the tools answer.',
-        'It does not sign calls by itself. The assistant has to call its `sign` tool. To sign every call without asking, use [vouch connect](/concepts/connect/).',
+        'It does not sign calls by itself. The AI assistant has to call its `sign` tool. To sign every call without asking, use [vouch connect](/concepts/connect/).',
       ],
       example: `
 Install it, make an identity and start it once, to see what it needs. It was tested on release 4.4.1.
@@ -1753,7 +1917,7 @@ Follow the hint, and allow it to sign reads of customers on the server named \`c
 vouch policy init ~/.vouch/policy.json --signer --action read --target crm --resource customers
 \`\`\`
 
-Now save this as \`client.py\`. It starts the signer the way an assistant does and asks for two signatures:
+Now save this as \`client.py\`. It starts the signer the way an AI assistant does and asks for two signatures:
 
 \`\`\`python
 import asyncio
@@ -1813,8 +1977,8 @@ sign delete: refused, no matching rule. Fix: the policy (/home/you/.vouch/policy
 ## How it differs from the others
 
 - The **MCP guard** runs at the server, in front of the tools, and checks every call. See [Guards](/concepts/guards/).
-- **vouch connect** runs next to the assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
-- The **MCP signer** gives the assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
+- **vouch connect** runs next to the AI assistant and signs every call by itself. See [vouch connect](/concepts/connect/).
+- The **MCP signer** gives the AI assistant tools, such as \`sign\`, to call when it decides to. See [MCP signer](/concepts/mcp-signer/).
 - The **sidecar** signs for any program that asks it over HTTP on the same machine. See [Sidecar](/concepts/sidecar/).
 
 ## What it answers

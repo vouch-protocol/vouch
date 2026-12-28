@@ -692,7 +692,9 @@ def test_a_python_fleet_chain_has_no_size_budget_as_the_report_says():
     # Sections 9.4 and 12.5: the Python fleet check applies no size budget.
     root, agent = _signer(), _signer()
     grant = dict(INTENT, delegatee=agent.did, note="x" * (1024 * 1024 + 100))
-    fleet = [root.sign(grant), agent.sign(INTENT)]
+    # The grant lasts longer than the action under it, so a second ticking over
+    # between the two signatures cannot put the action outside the grant.
+    fleet = [root.sign(grant, valid_seconds=3600), agent.sign(INTENT)]
     keys = {root.did: root.get_public_key_multikey()}
     assert verify_delegated_chain(fleet, trusted_roots=keys, replay_store=False).ok
     dos = _section("12.5 Denial of Service")

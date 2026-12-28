@@ -77,7 +77,8 @@ type Keys struct {
 }
 
 // PinnedDID pins the expected issuer with no key: only a did:key issuer equal
-// to did verifies, under the key inside its DID.
+// to did verifies, under the key inside its DID. A check of authority over
+// someone else (a scope, say) needs the key itself: use BareKey or KeyFor there.
 func PinnedDID(did string) Keys { return Keys{Pinned: did} }
 
 // NoKeySource reports whether keys names no key at all.

@@ -32,6 +32,7 @@
   <url><loc>https://vouch-protocol.org/concepts/policy/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/post-quantum/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/refusals/</loc></url>
+  <url><loc>https://vouch-protocol.org/concepts/replicas/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/revocation/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/risky-actions/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/sidecar/</loc></url>
@@ -52,8 +53,10 @@
   <url><loc>https://vouch-protocol.org/demos/halos/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/identity/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/intent-recheck/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/post-quantum/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/provenance/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/reasoned-action/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/replicas/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/robotics/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/root-of-trust/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/stop-an-agent/</loc></url>

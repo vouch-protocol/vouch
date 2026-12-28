@@ -7,7 +7,7 @@ plugins {
 
 group = "io.github.vouch-protocol"
 version = "4.4.0"
-description = "Vouch Protocol JVM SDK (Kotlin + Java) over the canonical Rust core via JNA / UniFFI."
+description = "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
 
 repositories { mavenCentral() }
 
@@ -43,7 +43,7 @@ publishing {
             from(components["java"])
             pom {
                 name.set("Vouch Protocol JVM SDK")
-                description.set("Verify and sign Vouch credentials on the JVM (Kotlin + Java) over the canonical Rust core.")
+                description.set("Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots.")
                 url.set("https://vouch-protocol.org")
                 licenses {
                     license {

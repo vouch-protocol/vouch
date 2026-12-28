@@ -57,4 +57,4 @@ python examples/autonomous_vehicles/11_passenger_consent.py
 - Pair this with the perception log in [Perception, sensor fusion and localization](05-perception-and-localization.md): the same capture hash ties the consent to the frame record.
 - These records are designed to support evidence for data protection duties. Which basis applies to which capture is a legal decision for the operator.
 
-Next: [The in-car assistant](12-in-car-assistant.md). Back to the [index](README.md).
+Next: [The in-car AI assistant](12-in-car-assistant.md). Back to the [index](README.md).
