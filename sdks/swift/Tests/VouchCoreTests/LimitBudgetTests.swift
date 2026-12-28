@@ -131,6 +131,16 @@ final class LimitBudgetTests: XCTestCase {
         XCTAssertEqual(try busy.checkAndRecord("1", currency: "USD").reasons, ["limit_store_busy"])
     }
 
+    func testALimitFileThatWentAwayRefuses() throws {
+        let (credential, key, agent) = try budget()
+        let path = limitFile()
+        let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: FileLimitStore(path))
+        XCTAssertTrue(try verifier.checkAndRecord("70", currency: "USD").allowed)
+        try FileManager.default.removeItem(atPath: path)
+        XCTAssertFalse(try verifier.checkAndRecord("70", currency: "USD").allowed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+    }
+
     func testBadInputIsRefused() throws {
         let (credential, key, agent) = try budget()
         let verifier = BudgetVerifier(credential, publicKey: key, agentDid: agent, store: MemoryLimitStore())

@@ -225,6 +225,8 @@ pub mod provenance;
 #[cfg(feature = "std")]
 mod py_json_line;
 mod py_printable;
+#[cfg(feature = "std")]
+mod python_word;
 mod random;
 pub mod reasoning;
 pub mod reasoning_json;

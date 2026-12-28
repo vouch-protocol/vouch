@@ -20,6 +20,7 @@ import base64
 import copy
 import hashlib
 import json
+import re
 import sys
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -355,6 +356,27 @@ def task_cases() -> List[Dict[str, Any]]:
         "a grant whose rules are for another tool",
         [step(grant_chain(STANDING, transfer_rules), "send_email", mail)],
     )
+    rules = json.loads(json.dumps(mail_grant[-1]["credentialSubject"]["intent"]["policy"]))
+    for cav in rules["toolArguments"]["send_email"]:
+        if cav["type"] == "argument_set":
+            cav["id"] = 7
+    numbered = GOVERNOR.sign(
+        {
+            "action": "send_email",
+            "target": TARGET,
+            "resource": "tool-call",
+            "delegatee": WORKER.did,
+            "rate": {"limit": 1, "window": "PT600S"},
+            "policy": rules,
+        },
+        valid_seconds=600,
+        parent_credential=STANDING,
+    )
+    run(
+        "a refusal names a caveat id that is a number",
+        [step(grant_chain(STANDING, numbered), "send_email", {**mail, "bcc": "eve@x.example"})],
+    )
+    assert cases[-1]["steps"][-1]["expect"]["note"] == "caveat_denied:7", cases[-1]
     current = step(epoch_plan.grants["send_email"], "send_email", mail)
     run("the current epoch", [current], epochs={WORKER.did: 4, GOVERNOR.did: 0})
     run("an older epoch, cancelled", [current], epochs={WORKER.did: 5, GOVERNOR.did: 0})
@@ -794,8 +816,48 @@ def matching_cases() -> List[Dict[str, Any]]:
         ("...", "..."),
         ("-5", "x -5 y"),
         ("a b", "a\u001cb"),
+        # The edges of a word: what \w takes and what it does not.
+        ("cat", "cat\u093e"),  # a vowel sign (a mark)
+        ("cat", "\u093ecat"),
+        ("cat", "cat\u0345"),
+        ("cat", "cat\u0301"),
+        ("cat", "cat\u24b6"),  # a circled letter (a symbol)
+        ("cat", "cat\u200d"),
+        ("cat", "cat\u203f"),
+        ("cat", "cat\u00b2"),  # a superscript digit
+        ("cat", "cat\u2160"),  # a Roman numeral
+        ("cat", "cat\u00bd"),
+        ("cat", "cat\u4e09"),
+        ("cat", "cat\u02b0"),
     ]
     return [{"value": v, "text": t, "found": value_appears_in(v, t)} for v, t in pairs]
+
+
+WORD_TABLE = ROOT / "core" / "vouch-core" / "src" / "python_word.rs"
+
+
+def word_ranges() -> List[List[int]]:
+    """Every character ``\\w`` matches in a str pattern, as ranges."""
+    pattern = re.compile(r"\w")
+    ranges: List[List[int]] = []
+    for point in range(sys.maxunicode + 1):
+        if pattern.match(chr(point)):
+            if ranges and ranges[-1][1] == point - 1:
+                ranges[-1][1] = point
+            else:
+                ranges.append([point, point])
+    return ranges
+
+
+def write_word_table(ranges: List[List[int]]) -> None:
+    rows = "".join(f"    (0x{a:x}, 0x{b:x}),\n" for a, b in ranges)
+    WORD_TABLE.write_text(
+        "//! The characters Python's `\\w` matches. Made by\n"
+        f"//! scripts/gen_governor_vectors.py (Unicode {unicodedata.unidata_version}). "
+        "Do not edit.\n\n"
+        f"#[rustfmt::skip]\npub(crate) const WORD: &[(u32, u32)] = &[\n{rows}];\n",
+        encoding="utf-8",
+    )
 
 
 def main() -> None:
@@ -824,7 +886,9 @@ def main() -> None:
         "matching": matching_cases(),
         "casefold": folds,
         "unassigned": unassigned,
+        "word": word_ranges(),
     }
+    write_word_table(vector["word"])
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(vector, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")

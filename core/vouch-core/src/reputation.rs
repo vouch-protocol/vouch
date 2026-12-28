@@ -40,6 +40,7 @@ const UNREADABLE: &str = "reputation_receipt_unreadable";
 const OTHER_AGENT: &str = "reputation_receipt_about_another_agent";
 const DUPLICATE: &str = "reputation_receipt_already_counted";
 const EXCLUDED: &str = "reputation_receipt_excluded";
+const BAD_RATING: &str = "reputation_rating_not_a_number";
 const NOT_A_SNAPSHOT: &str = "reputation_not_a_snapshot";
 const STALE: &str = "reputation_snapshot_stale";
 const NO_COMPOSITE: &str = "reputation_no_composite";
@@ -56,6 +57,7 @@ pub(crate) const REASONS: &[&str] = &[
     OTHER_AGENT,
     DUPLICATE,
     EXCLUDED,
+    BAD_RATING,
     NOT_A_SNAPSHOT,
     STALE,
     NO_COMPOSITE,
@@ -132,9 +134,9 @@ struct Signal {
     source: &'static str,
 }
 
-/// The signals of a receipt. None when a value it carries cannot be read. A
-/// penalty is never unreadable: a severity that cannot be read counts in full.
-fn signals(receipt: &Value) -> Option<Vec<Signal>> {
+/// The signals of a receipt. An error holds why a value it carries cannot be
+/// read. A penalty is never unreadable: a severity that cannot be read counts in full.
+fn signals(receipt: &Value) -> core::result::Result<Vec<Signal>, &'static str> {
     let empty = Map::new();
     let subject = receipt
         .get("credentialSubject")
@@ -187,13 +189,53 @@ fn signals(receipt: &Value) -> Option<Vec<Signal>> {
                         "reliability" | "performance" | "compliance" | "satisfaction" => name,
                         _ => "satisfaction",
                     };
-                    add(dimension, (number(rating)? - 3.0) / 2.0, REVIEW);
+                    let rating = number(rating).ok_or(BAD_RATING)?;
+                    add(dimension, (rating - 3.0) / 2.0, REVIEW);
                 }
             }
-            Some(_) => return None,
+            Some(_) => return Err(UNREADABLE),
         }
     }
-    Some(out)
+    Ok(out)
+}
+
+/// What a receipt says, whatever its id, dates or signature: who issued it,
+/// whom it is about, its type and what it rates. That is the interaction (with
+/// a state receipt's action or a penalty's kind and dimension), or an
+/// outcome's commitment. A receipt that names neither is known by its whole
+/// subject. As Python's `receipts._claim`.
+fn claim(receipt: &Value) -> String {
+    let subject = receipt
+        .get("credentialSubject")
+        .filter(|s| s.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let kind = [STATE_RECEIPT, OUTCOME_ATTESTATION, PENALTY_RECEIPT, REVIEW]
+        .into_iter()
+        .find(|name| has_type(receipt, name));
+    let of = |name: &str| subject.get(name).cloned().unwrap_or(Value::Null);
+    let did = |v: Option<&Value>| bare(v.and_then(Value::as_str).unwrap_or_default());
+    let interaction = of("interactionId");
+    let rated = if !interaction.is_null() && interaction != json!("") {
+        let mut rated = vec![interaction];
+        if kind == Some(STATE_RECEIPT) {
+            rated.push(of("action"));
+        } else if kind == Some(PENALTY_RECEIPT) {
+            rated.extend([of("kind"), of("dimension")]);
+        }
+        Some(Value::Array(rated))
+    } else if kind == Some(OUTCOME_ATTESTATION) {
+        Some(of("commitment")).filter(|c| !c.is_null())
+    } else {
+        None
+    };
+    let rated = rated.map_or_else(|| subject.clone(), |r| json!({ "rates": r }));
+    multibase_sha256(&json!([
+        did(receipt.get("issuer")),
+        did(subject.get("id")),
+        kind,
+        rated
+    ]))
 }
 
 /// A receipt that may count.
@@ -207,6 +249,7 @@ struct Admitted {
     digest: String,
     whole_digest: String,
     id: Option<String>,
+    claim: String,
 }
 
 impl Admitted {
@@ -241,7 +284,7 @@ fn admit(receipt: Value, key: Option<&Value>) -> core::result::Result<Admitted, 
     }
 
     let (from, until) = window(&receipt).ok_or(WINDOW_UNREADABLE)?;
-    let signals = signals(&receipt).ok_or(UNREADABLE)?;
+    let signals = signals(&receipt)?;
     let digest = content_digest(&receipt).map_err(|_| UNREADABLE)?;
     let id = receipt
         .get("id")
@@ -249,6 +292,7 @@ fn admit(receipt: Value, key: Option<&Value>) -> core::result::Result<Admitted, 
         .filter(|id| !id.is_empty())
         .map(str::to_owned);
     Ok(Admitted {
+        claim: claim(&receipt),
         agent,
         issuer,
         signals,
@@ -381,36 +425,43 @@ pub(crate) fn score_json(request: &Value) -> Result<Value> {
     // In the order the dimensions first appear: (name, weighted sum, weight).
     let mut sums: Vec<(String, f64, f64)> = Vec::new();
     let mut count = 0u64;
-    for (index, receipt) in record_text_list(members, "receipts")?
-        .into_iter()
-        .enumerate()
-    {
+    let held: Vec<core::result::Result<Admitted, &'static str>> =
+        record_text_list(members, "receipts")?
+            .into_iter()
+            .map(|receipt| {
+                let receipt = receipt.map_err(|_| MALFORMED)?;
+                if subject_id(&receipt) != Some(agent) {
+                    return Err(OTHER_AGENT);
+                }
+                let key = named(receipt.get("issuer"))
+                    .and_then(|i| keys.get(i))
+                    .cloned();
+                admit(receipt, key.as_ref())
+            })
+            .collect();
+    let is_excluded = |a: &Admitted| {
+        excluded.contains(&a.digest)
+            || excluded.contains(&a.whole_digest)
+            || a.id.as_ref().is_some_and(|id| excluded_ids.contains(id))
+    };
+    // Excluding a receipt excludes what it says: a copy signed again under a
+    // new id or date does not count either.
+    let claims: BTreeSet<String> = held
+        .iter()
+        .flatten()
+        .filter(|a| is_excluded(a))
+        .map(|a| a.claim.clone())
+        .collect();
+    for (index, admitted) in held.into_iter().enumerate() {
         let mut out = |reason: &str| left_out.push(json!({"index": index, "reason": reason}));
-        let Ok(receipt) = receipt else {
-            out(MALFORMED);
-            continue;
-        };
-        if subject_id(&receipt) != Some(agent) {
-            out(OTHER_AGENT);
-            continue;
-        }
-        let key = named(receipt.get("issuer"))
-            .and_then(|i| keys.get(i))
-            .cloned();
-        let admitted = match admit(receipt, key.as_ref()) {
+        let admitted = match admitted {
             Ok(admitted) => admitted,
             Err(reason) => {
                 out(reason);
                 continue;
             }
         };
-        if excluded.contains(&admitted.digest)
-            || excluded.contains(&admitted.whole_digest)
-            || admitted
-                .id
-                .as_ref()
-                .is_some_and(|id| excluded_ids.contains(id))
-        {
+        if is_excluded(&admitted) || claims.contains(&admitted.claim) {
             out(EXCLUDED);
             continue;
         }

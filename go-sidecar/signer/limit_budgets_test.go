@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -152,6 +153,28 @@ func TestBudgetSurvivesARestartAndRefusesABrokenFile(t *testing.T) {
 	}
 	if _, err := NewFileLimitStore("limits.json"); err == nil {
 		t.Fatal("a short path was taken")
+	}
+}
+
+func TestBudgetRefusesALimitFileThatWentAway(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the file store does not open on Windows")
+	}
+	credential, key := testBudget(t, "100")
+	path := filepath.Join(t.TempDir(), "limits.json")
+	store, err := NewFileLimitStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier := NewBudgetVerifier(credential, BudgetVerifierOptions{PublicKey: key, AgentDID: budgetAgent, Store: store})
+	if !spend(t, verifier, "70").Allowed {
+		t.Fatal("the first payment fits")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if spend(t, verifier, "70").Allowed {
+		t.Fatal("a file that went away started again at zero")
 	}
 }
 

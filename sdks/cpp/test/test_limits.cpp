@@ -171,6 +171,18 @@ static void a_total_survives_a_new_store_on_the_same_file() {
   CHECK(!money.verifier(std::make_shared<vouch::FileLimitStore>(path)).check_and_record({"60", "USD"}).allowed);
 }
 
+static void a_limit_file_that_went_away_refuses() {
+#ifndef _WIN32  // the file store does not open on Windows
+  const Money money;
+  const fs::path path = scratch / "gone.json";
+  const auto verifier = money.verifier(std::make_shared<vouch::FileLimitStore>(path.string()));
+  CHECK(verifier.check_and_record({"60", "USD"}).allowed);
+  fs::remove(path);
+  CHECK(!verifier.check_and_record({"60", "USD"}).allowed);
+  CHECK(!fs::exists(path));
+#endif
+}
+
 static void a_store_that_cannot_answer_refuses() {
   const Money money;
   const auto refuses = [&](std::shared_ptr<vouch::LimitStore> store) {
@@ -820,6 +832,7 @@ int main(int, char** argv) {
       {"the_shared_budget_vectors_hold", the_shared_budget_vectors_hold},
       {"a_budget_cannot_be_passed", a_budget_cannot_be_passed},
       {"a_total_survives_a_new_store_on_the_same_file", a_total_survives_a_new_store_on_the_same_file},
+      {"a_limit_file_that_went_away_refuses", a_limit_file_that_went_away_refuses},
       {"a_store_that_cannot_answer_refuses", a_store_that_cannot_answer_refuses},
       {"spends_at_the_same_time_never_pass_the_limit", spends_at_the_same_time_never_pass_the_limit},
       {"many_spenders_at_once_spend_exactly_the_cap", many_spenders_at_once_spend_exactly_the_cap},

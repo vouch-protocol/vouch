@@ -345,6 +345,9 @@ inline Json run(LimitStore& store, const std::string& name, const Json& request)
 
 // The records in one file, so they survive a restart. Several programs on one
 // computer can share it. Give its full path. It keeps every record.
+// A program keeps to the file it used: one that went away, or a folder put in
+// its folder's place, is refused. It does not open on Windows, where it
+// cannot check who else may change the file.
 class FileLimitStore : public LimitStore {
  public:
   explicit FileLimitStore(std::string path) : path_(std::move(path)) {}

@@ -128,6 +128,18 @@ class LimitBudgetsTest {
     }
 
     @Test
+    void aLimitFileThatWentAwayRefuses(@TempDir Path dir) throws Exception {
+        // The file store does not open on Windows.
+        org.junit.jupiter.api.Assumptions.assumeFalse(System.getProperty("os.name").startsWith("Windows"));
+        Path file = dir.resolve("limits.json");
+        BudgetVerifier verifier = verifier(budget("100"), new FileLimitStore(file));
+        assertTrue(verifier.checkAndRecord(usd("70")).allowed());
+        Files.delete(file);
+        assertFalse(verifier.checkAndRecord(usd("70")).allowed());
+        assertFalse(Files.exists(file));
+    }
+
+    @Test
     void aStoreThatThrowsRefuses() {
         LimitStore down = new LimitStore() {
             @Override

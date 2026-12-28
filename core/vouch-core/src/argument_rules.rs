@@ -174,7 +174,8 @@ pub(crate) fn check_arguments(
         match held {
             None => return malformed(),
             Some(false) => {
-                let id = caveat.get("id").and_then(Value::as_str).unwrap_or("None");
+                // Shown as the reference shows it: a number as its digits.
+                let id = crate::rule_text::py_str(caveat.get("id"));
                 return Some(format!("caveat_denied:{id}"));
             }
             Some(true) => {}

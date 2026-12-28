@@ -10,6 +10,13 @@
 //!
 //! A file that cannot be read or written is an error, which a limit answers
 //! with a refusal. It is never "nothing spent".
+//!
+//! Who may change the file is checked as Python's `FileLimitStore` checks it:
+//! every link on the way, the file's folder and each folder above it, and the
+//! file itself once it is open. A program that has used a file keeps to it: a
+//! file that went away, or a folder put in its folder's place, is refused.
+//! Systems that are not POSIX (Windows among them) cannot be checked this way,
+//! so the file store does not open there.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -53,74 +60,236 @@ fn path_of(members: &Map<String, Value>) -> Result<PathBuf> {
     Ok(path.to_path_buf())
 }
 
-/// Refuse a folder another user may change. They could take the file away,
-/// and a file that is not there reads as "nothing spent", or put a file of
-/// their own in its place. The folder of a link counts, and so does the
-/// folder of the file it leads to. As Python's `FileLimitStore`.
-fn check_folders(path: &Path) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use crate::revoked_file::{others_can_write, owned_by_another};
-        // The folder the path names, and the folder of the file its links
-        // lead to, also when that file is not there yet.
-        let folders = [
-            path.parent().unwrap_or(Path::new("/")).to_path_buf(),
-            crate::revoked_file::folder_of(path),
-        ];
-        for folder in folders {
-            let info = fs::metadata(&folder).map_err(|e| {
-                error(format!(
-                    "cannot look at the limit file's folder: {}",
-                    e.kind()
-                ))
-            })?;
-            if !info.is_dir() {
-                return Err(error("the limit file's folder is not a folder"));
-            }
-            if owned_by_another(&info) || others_can_write(&info) {
+/// The file store on a system that cannot be checked.
+#[cfg(not(unix))]
+mod place {
+    use super::*;
+
+    pub(super) struct Place {
+        pub(super) real: PathBuf,
+    }
+
+    pub(super) fn checked(path: &Path) -> Result<Place> {
+        Err(error(format!(
+            "cannot use the limit file {}: on this system the store cannot check who else \
+             may change the file or add files next to it. Use a memory store, or a store \
+             of your own",
+            path.display()
+        )))
+    }
+
+    pub(super) fn missing(_place: &Place) -> Result<()> {
+        Ok(())
+    }
+
+    pub(super) fn used(_path: &Path, _place: &Place) {}
+
+    pub(super) fn open(_path: &Path) -> std::io::Result<File> {
+        Err(ErrorKind::Unsupported.into())
+    }
+
+    pub(super) fn check_file(_info: &fs::Metadata) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Who may change the file, on Linux, macOS and other POSIX systems.
+#[cfg(unix)]
+mod place {
+    use std::collections::{HashMap, VecDeque};
+    use std::ffi::OsString;
+    use std::fs::Metadata;
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Component;
+    use std::sync::{Mutex, OnceLock, PoisonError};
+
+    use super::*;
+    use crate::revoked_file::owned_by_another;
+
+    const MAX_LINKS: u32 = 40;
+    const ELSEWHERE: &str = "Run: mkdir -m 700 ~/limits, and keep the limit file in that folder";
+
+    /// The file a path leads to, and the folder that holds it.
+    #[derive(Clone, PartialEq)]
+    pub(super) struct Place {
+        pub(super) real: PathBuf,
+        folder: (u64, u64),
+    }
+
+    /// The files this program has read or written, by the path it was given.
+    fn kept() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Place>> {
+        static KEPT: OnceLock<Mutex<HashMap<PathBuf, Place>>> = OnceLock::new();
+        KEPT.get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn look(path: &Path) -> Result<Metadata> {
+        fs::metadata(path).map_err(|e| {
+            error(format!(
+                "cannot look at the limit file's folder: {}",
+                e.kind()
+            ))
+        })
+    }
+
+    /// The file's folder belongs to this user (or to root), and no other user
+    /// can add a file to it.
+    fn check_folder(folder: &Path) -> Result<Metadata> {
+        let info = look(folder)?;
+        if !info.is_dir() {
+            return Err(error("the limit file's folder is not a folder"));
+        }
+        if owned_by_another(&info) || info.mode() & 0o022 != 0 {
+            return Err(error(format!(
+                "other users may change the folder of the limit file ({}). {ELSEWHERE}",
+                folder.display()
+            )));
+        }
+        Ok(info)
+    }
+
+    /// Every folder above the file's belongs to this user or to root, and no
+    /// other user can rename what is in it. A shared folder with the sticky
+    /// bit, such as /tmp, passes: only the owner of a folder in it may rename
+    /// that folder.
+    fn check_above(folder: &Path) -> Result<()> {
+        for above in folder.ancestors().skip(1) {
+            let info = look(above)?;
+            let shared = info.mode() & 0o022 != 0 && info.mode() & 0o1000 == 0;
+            if owned_by_another(&info) || shared {
                 return Err(error(format!(
-                    "other users may change the folder of the limit file ({}): give it a \
-                     folder of this user's own",
-                    folder.display()
+                    "other users may rename folders in {}, above the limit file. {ELSEWHERE}",
+                    above.display()
                 )));
             }
         }
+        Ok(())
     }
-    #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
+
+    /// The names of a path, after its root.
+    fn names(path: &Path) -> impl DoubleEndedIterator<Item = OsString> + '_ {
+        path.components().filter_map(|part| match part {
+            Component::Normal(name) => Some(name.to_owned()),
+            Component::ParentDir => Some("..".into()),
+            _ => None,
+        })
+    }
+
+    /// Every link on the way to the file sits in a folder that passes
+    /// [`check_folder`], so nobody else can point it at another file.
+    fn check_links(path: &Path) -> Result<()> {
+        let mut at = PathBuf::from("/");
+        let mut left: VecDeque<OsString> = names(path).collect();
+        let mut links = 0;
+        while let Some(part) = left.pop_front() {
+            if part == ".." {
+                at.pop();
+                continue;
+            }
+            let step = at.join(part);
+            let Ok(target) = fs::read_link(&step) else {
+                at = step;
+                continue;
+            };
+            links += 1;
+            if links > MAX_LINKS {
+                return Err(error("too many links on the way to the limit file"));
+            }
+            check_folder(&at)?;
+            if target.is_absolute() {
+                at = PathBuf::from("/");
+            }
+            for name in names(&target).rev() {
+                left.push_front(name);
+            }
+        }
+        Ok(())
+    }
+
+    /// Where `path` leads, once everything on the way has been checked, and
+    /// only if it is still the place this program used before.
+    pub(super) fn checked(path: &Path) -> Result<Place> {
+        check_links(path)?;
+        check_folder(path.parent().unwrap_or(Path::new("/")))?;
+        let real = crate::revoked_file::real_path(path);
+        let folder = real.parent().unwrap_or(Path::new("/"));
+        let info = check_folder(folder)?;
+        check_above(folder)?;
+        let place = Place {
+            folder: (info.dev(), info.ino()),
+            real,
+        };
+        if kept().get(path).is_some_and(|before| *before != place) {
+            return Err(replaced(path));
+        }
+        Ok(place)
+    }
+
+    fn replaced(path: &Path) -> CoreError {
+        error(format!(
+            "the limit file {} is not the one this program used: it or its folder was \
+             replaced. Put the same one back, or start the program again with the right file",
+            path.display()
+        ))
+    }
+
+    /// No file there. Right for a new one, never for one already used.
+    pub(super) fn missing(path: &Path) -> Result<()> {
+        match kept().contains_key(path) {
+            true => Err(replaced(path)),
+            false => Ok(()),
+        }
+    }
+
+    pub(super) fn used(path: &Path, place: &Place) {
+        kept().insert(path.to_path_buf(), place.clone());
+    }
+
+    /// Open without following a link and without waiting on a pipe.
+    pub(super) fn open(path: &Path) -> std::io::Result<File> {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        crate::trail_file::no_follow(&mut options);
+        options.open(path)
+    }
+
+    /// The file that was opened is this user's alone.
+    pub(super) fn check_file(info: &Metadata) -> Result<()> {
+        extern "C" {
+            fn geteuid() -> u32;
+        }
+        // SAFETY: it takes nothing, touches no memory and never fails.
+        let me = unsafe { geteuid() };
+        if info.uid() != me {
+            return Err(error("the limit file belongs to another user"));
+        }
+        if info.mode() & 0o022 != 0 {
+            return Err(error("other users may change the limit file"));
+        }
+        Ok(())
+    }
 }
 
-/// The records in the file. None when there is no file yet.
-fn load(path: &Path) -> Result<Option<Map<String, Value>>> {
-    check_folders(path)?;
+/// The records in the file at `place`, which `path` led to. None when there is
+/// no file yet.
+fn load(path: &Path, place: &place::Place) -> Result<Option<Map<String, Value>>> {
     let unreadable = |e: std::io::Error| error(format!("cannot read the limit file: {}", e.kind()));
-    // Looked at first, because opening a pipe waits for whoever writes to it.
-    match fs::metadata(path) {
-        Ok(info) if !info.is_file() => return Err(error("the limit file is not a file")),
-        Ok(_) => {}
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(unreadable(e)),
-    }
-    let file = match File::open(path) {
+    let file = match place::open(&place.real) {
         Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            place::missing(path)?;
+            return Ok(None);
+        }
         Err(e) => return Err(unreadable(e)),
     };
+    // What was opened is what is checked, so a file swapped in since the
+    // folders were looked at is refused.
     let info = file.metadata().map_err(unreadable)?;
     if !info.is_file() {
         return Err(error("the limit file is not a file"));
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if crate::revoked_file::owned_by_another(&info) {
-            return Err(error("the limit file belongs to another user"));
-        }
-        if info.permissions().mode() & 0o022 != 0 {
-            return Err(error("other users may change the limit file"));
-        }
-    }
+    place::check_file(&info)?;
     let mut bytes = Vec::new();
     file.take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -130,7 +299,10 @@ fn load(path: &Path) -> Result<Option<Map<String, Value>>> {
     }
     let text = String::from_utf8(bytes).map_err(|_| error("the limit file is not one of ours"))?;
     match crate::authority_state::parse_json_no_duplicates(&text) {
-        Ok(Value::Object(records)) if records.values().all(Value::is_string) => Ok(Some(records)),
+        Ok(Value::Object(records)) if records.values().all(Value::is_string) => {
+            place::used(path, place);
+            Ok(Some(records))
+        }
         _ => Err(error("the limit file is not one of ours")),
     }
 }
@@ -140,7 +312,8 @@ pub(crate) fn read_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path", "key"])?;
     let path = path_of(members)?;
     let key = text(members, "key")?;
-    let stored = load(&path)?.and_then(|mut records| records.remove(key));
+    let place = place::checked(&path)?;
+    let stored = load(&path, &place)?.and_then(|mut records| records.remove(key));
     Ok(json!({ "stored": stored.unwrap_or(Value::Null) }))
 }
 
@@ -153,7 +326,8 @@ pub(crate) fn swap_json(request: &Value) -> Result<Value> {
     let old = maybe_text(members, "old")?;
     let new = text(members, "new")?;
     let _lock = one_at_a_time(&path).map_err(error)?;
-    let mut records = load(&path)?.unwrap_or_default();
+    let place = place::checked(&path)?;
+    let mut records = load(&path, &place)?.unwrap_or_default();
     if records.get(key).and_then(Value::as_str) != old {
         return Ok(json!({ "swapped": false }));
     }
@@ -162,8 +336,11 @@ pub(crate) fn swap_json(request: &Value) -> Result<Value> {
     if bytes.len() as u64 > MAX_BYTES {
         return Err(error("the limit file is full"));
     }
-    write(&path, &bytes)
+    write(&place.real, &bytes)
         .map_err(|e| error(format!("cannot write the limit file: {}", e.kind())))?;
+    // The folder is still the one that was checked, or the write does not count.
+    place::used(&path, &place);
+    place::checked(&path)?;
     Ok(json!({ "swapped": true }))
 }
 
@@ -229,6 +406,7 @@ mod tests {
         folder
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_swap_needs_the_old_text_and_survives() {
         let folder = own_folder();
@@ -306,6 +484,90 @@ mod tests {
             assert!(call("limits.fileRead", &path, json!({"key": "k"})).is_err());
         }
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    fn swapped(path: &Path) -> Result<Value> {
+        call(
+            "limits.fileSwap",
+            path,
+            json!({"key": "k", "old": null, "new": "one"}),
+        )
+    }
+
+    fn stored(path: &Path) -> Result<Value> {
+        call("limits.fileRead", path, json!({"key": "k"}))
+    }
+
+    #[cfg(unix)]
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// Whoever may rename a folder above can put another in its place.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_higher_up_that_others_may_change_is_refused() {
+        let top = own_folder();
+        let folder = top.join("mine");
+        fs::create_dir(&folder).unwrap();
+        set_mode(&folder, 0o700);
+        let path = folder.join("limits.json");
+        assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
+        for open in [0o777, 0o770] {
+            set_mode(&top, open);
+            assert!(stored(&path).is_err(), "{open:o}");
+            assert!(swapped(&path).is_err(), "{open:o}");
+        }
+        // With the sticky bit only the owner may rename it, as in /tmp.
+        set_mode(&top, 0o1777);
+        assert_eq!(stored(&path).unwrap(), json!({"stored": "one"}));
+        set_mode(&top, 0o700);
+        fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_or_folder_swapped_between_calls_is_refused() {
+        let top = own_folder();
+        let folder = top.join("mine");
+        fs::create_dir(&folder).unwrap();
+        set_mode(&folder, 0o700);
+        let path = folder.join("limits.json");
+        assert_eq!(swapped(&path).unwrap(), json!({"swapped": true}));
+        // Taken away: never a new start at zero.
+        let aside = folder.join("aside");
+        fs::rename(&path, &aside).unwrap();
+        assert!(stored(&path).is_err());
+        assert!(swapped(&path).is_err());
+        assert!(!path.exists());
+        // A file others may write, put in its place.
+        fs::copy(&aside, &path).unwrap();
+        set_mode(&path, 0o666);
+        assert!(stored(&path).is_err());
+        // A link to another file.
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&aside, &path).unwrap();
+        assert!(stored(&path).is_err());
+        fs::remove_file(&path).unwrap();
+        fs::rename(&aside, &path).unwrap();
+        assert_eq!(stored(&path).unwrap(), json!({"stored": "one"}));
+        // Another folder under the same name.
+        fs::rename(&folder, top.join("old")).unwrap();
+        fs::create_dir(&folder).unwrap();
+        set_mode(&folder, 0o700);
+        fs::copy(top.join("old").join("limits.json"), &path).unwrap();
+        assert!(stored(&path).is_err());
+        fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn the_file_store_does_not_open_here() {
+        let path = own_folder().join("limits.json");
+        assert!(swapped(&path).is_err());
+        assert!(stored(&path).is_err());
+        assert!(!path.exists());
     }
 
     #[test]

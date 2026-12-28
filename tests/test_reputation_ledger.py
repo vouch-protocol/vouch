@@ -3,13 +3,16 @@
 import pytest
 
 from vouch import Signer, generate_identity
+from vouch.crypto import data_integrity
 from vouch.crypto.jcs import canonicalize
 from vouch.crypto.merkle import verify_inclusion
-from vouch.profiles.reputation.receipts import RELIABILITY, build_state_receipt
+from vouch.profiles.reputation.aggregate import aggregate_receipts
+from vouch.profiles.reputation.receipts import RELIABILITY, ReceiptError, build_state_receipt
 from vouch.profiles.reputation.ledger import (
     REPUTATION_CREDENTIAL_TYPE,
     LedgerError,
     ReputationLedger,
+    receipt_digest,
     verify_reputation_credential,
 )
 
@@ -103,3 +106,39 @@ def test_snapshot_tamper_fails():
     snap["credentialSubject"]["score"]["composite"] = 99.0  # inflate after signing
     ok, _ = verify_reputation_credential(snap, svc_kp.public_key_jwk)
     assert ok is False
+
+
+@pytest.mark.parametrize("how", ["id", "digest"])
+def test_an_excluded_receipt_signed_again_stays_excluded(how):
+    rp_kp, rp = _id("rp.example.com")
+    ledger, _ = _ledger_with((rp_kp, rp))
+
+    def receipt(interaction, result="failure"):
+        return build_state_receipt(
+            rp, agent=AGENT, interaction_id=interaction, action="pay", result=result
+        )
+
+    first, again, other = receipt("1"), receipt("1"), receipt("2")
+    assert first["id"] != again["id"]
+    ledger.append(first)
+    if how == "id":
+        ledger.exclude(first["id"])
+    else:
+        ledger.exclude_digest(receipt_digest(first))
+    assert ledger.append(again) and ledger.append(other)
+    assert ledger.receipts(AGENT) == [other]
+
+
+@pytest.mark.parametrize("rating", [True, False, None, [4], " 4 ", "lots"])
+def test_a_review_rating_that_is_not_a_number_is_refused(rating):
+    rp_kp, rp = _id("rp.example.com")
+    ledger, _ = _ledger_with((rp_kp, rp))
+    review = build_state_receipt(rp, agent=AGENT, interaction_id="1", action="x", result="success")
+    del review["proof"]
+    review["type"] = ["VerifiableCredential", "ReviewCredential"]
+    review["credentialSubject"] = {"id": AGENT, "ratings": {"reliability": rating}}
+    review["proof"] = data_integrity.build_proof(review, rp._raw_priv, rp.verification_method_id())
+    with pytest.raises(LedgerError, match="rating must be a number"):
+        ledger.append(review)
+    with pytest.raises(ReceiptError, match="rating must be a number"):
+        aggregate_receipts([review], agent=AGENT)

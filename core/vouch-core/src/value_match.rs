@@ -18,6 +18,8 @@ use crate::prelude::*;
 
 use serde_json::Value;
 
+use crate::python_word::WORD;
+
 const QUOTES: &[char] = &[
     '"', '\'', '`', '\u{201c}', '\u{201d}', '\u{2018}', '\u{2019}',
 ];
@@ -117,8 +119,13 @@ fn value_text(value: &Value) -> Option<String> {
     }
 }
 
+/// Python's `\w` for text: `str.isalnum` or `_`. Rust's `is_alphanumeric`
+/// takes more (vowel signs and other marks), so the reference's own list is
+/// used.
 fn word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+    let c = u32::from(c);
+    let at = WORD.partition_point(|&(_, last)| last < c);
+    WORD.get(at).is_some_and(|&(first, _)| first <= c)
 }
 
 /// True when `value` is written in `text` by the rule above.
@@ -201,6 +208,19 @@ mod tests {
                 wrong.push(format!("U+{:04X}", u32::from(c)));
             }
         }
+        assert!(wrong.is_empty(), "{wrong:?}");
+        // A word character is exactly what Python's `\w` matches.
+        let ranges = vector["word"].as_array().unwrap();
+        let theirs = |c: u32| {
+            ranges
+                .iter()
+                .any(|r| (r[0].as_u64().unwrap()..=r[1].as_u64().unwrap()).contains(&u64::from(c)))
+        };
+        let wrong: Vec<u32> = (0..=0x10_FFFF)
+            .filter_map(char::from_u32)
+            .filter(|c| word(*c) != theirs(u32::from(*c)))
+            .map(u32::from)
+            .collect();
         assert!(wrong.is_empty(), "{wrong:?}");
     }
 }

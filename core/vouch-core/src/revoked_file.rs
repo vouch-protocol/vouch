@@ -399,7 +399,7 @@ fn parent_of(path: &Path) -> PathBuf {
 
 /// `os.path.realpath`: the path with every link followed, also when the end
 /// of it is not there.
-fn real_path(path: &Path) -> PathBuf {
+pub(crate) fn real_path(path: &Path) -> PathBuf {
     if let Ok(real) = path.canonicalize() {
         return real;
     }

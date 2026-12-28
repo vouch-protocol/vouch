@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -123,6 +123,28 @@ describe('budgets', () => {
       const pipe = join(folder, 'pipe.json');
       execFileSync('mkfifo', [pipe]);
       expect(() => new FileLimitStore(pipe).read('k')).toThrow(/not a file/);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a file that went away, and a folder higher up that others may change',
+    async () => {
+      const { credential, publicKey } = await budget('100');
+      const top = mkdtempSync(join(tmpdir(), 'limits-'));
+      const folder = join(top, 'mine');
+      mkdirSync(folder, { mode: 0o700 });
+      const path = join(folder, 'limits.json');
+      const open = () => new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store: new FileLimitStore(path) });
+      expect((await open().checkAndRecord('60', pay)).allowed).toBe(true);
+      chmodSync(top, 0o777);
+      try {
+        expect(() => new FileLimitStore(path).read('k')).toThrow(/above the limit file/);
+      } finally {
+        chmodSync(top, 0o700);
+      }
+      rmSync(path);
+      expect((await open().checkAndRecord('60', pay)).reasons).toEqual(['limit_store_unavailable']);
+      expect(existsSync(path)).toBe(false);
     },
   );
 

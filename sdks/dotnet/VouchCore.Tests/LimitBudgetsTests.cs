@@ -145,6 +145,19 @@ public class LimitBudgetsTests
     }
 
     [Fact]
+    public void ALimitFileThatWentAwayRefuses()
+    {
+        // The file store does not open on Windows.
+        if (OperatingSystem.IsWindows()) return;
+        string file = Path.Combine(LimitShared.Folder(), "limits.json");
+        BudgetVerifier verifier = Verifier(Budget(100), new FileLimitStore(file));
+        Assert.True(verifier.CheckAndRecord(Usd("70")).Allowed);
+        File.Delete(file);
+        Assert.False(verifier.CheckAndRecord(Usd("70")).Allowed);
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
     public void AStoreThatThrowsOrNeverWritesRefuses()
     {
         Assert.Equal(new[] { "limit_store_unavailable" },

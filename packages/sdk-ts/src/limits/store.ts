@@ -11,7 +11,7 @@
  */
 
 import { ruleCall } from '../core';
-import { othersCanWrite, ownedByAnother } from '../file-mode';
+import { ownedByAnother } from '../file-mode';
 import { realPath } from '../paths';
 import { nodeBuiltin } from '../node-builtin';
 import { oneAtATime } from '../guard/revoking';
@@ -155,6 +155,114 @@ export function limitStoreOrDefault(store: LimitStore | null | undefined): Limit
 /** The largest limit file read or written, in bytes. */
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
 
+/** The file a path leads to, and the folder that holds it. */
+interface Place {
+  real: string;
+  dev: number;
+  ino: number;
+}
+
+/** The files this process has read or written, by the path it was given. */
+const used = new Map<string, Place>();
+
+const MAX_LINKS = 40;
+const ELSEWHERE = 'Run: mkdir -m 700 ~/limits, and keep the limit file in that folder';
+
+function replaced(path: string): Error {
+  return new Error(
+    `the limit file ${path} is not the one this program used: it or its folder was replaced. ` +
+      'Put the same one back, or start the program again with the right file'
+  );
+}
+
+function look(folder: string): import('node:fs').Stats {
+  try {
+    return nodeBuiltin('node:fs').statSync(folder);
+  } catch (error) {
+    throw new Error(`cannot look at the limit file's folder: ${(error as NodeJS.ErrnoException).code}`);
+  }
+}
+
+/** The folder belongs to this user (or to root), and no other user can add a file to it. */
+function checkFolder(folder: string): import('node:fs').Stats {
+  const info = look(folder);
+  if (!info.isDirectory()) throw new Error("the limit file's folder is not a folder");
+  if (ownedByAnother(info) || info.mode & 0o022) {
+    throw new Error(`other users may change the folder of the limit file (${folder}). ${ELSEWHERE}`);
+  }
+  return info;
+}
+
+/**
+ * Every folder above belongs to this user or to root, and no other user can
+ * rename what is in it. A shared folder with the sticky bit, such as /tmp,
+ * passes: only the owner of a folder in it may rename that folder.
+ */
+function checkAbove(folder: string): void {
+  const nodePath = nodeBuiltin('node:path');
+  for (let at = folder; nodePath.dirname(at) !== at; ) {
+    at = nodePath.dirname(at);
+    const info = look(at);
+    if (ownedByAnother(info) || (info.mode & 0o022 && !(info.mode & 0o1000))) {
+      throw new Error(`other users may rename folders in ${at}, above the limit file. ${ELSEWHERE}`);
+    }
+  }
+}
+
+/** Every link on the way sits in a folder only this user can change. */
+function checkLinks(path: string): void {
+  const fs = nodeBuiltin('node:fs');
+  const nodePath = nodeBuiltin('node:path');
+  let at = '/';
+  const left = path.split('/');
+  let links = 0;
+  while (left.length > 0) {
+    const part = left.shift() as string;
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      at = nodePath.dirname(at);
+      continue;
+    }
+    const step = nodePath.join(at, part);
+    let target: string;
+    try {
+      target = fs.readlinkSync(step);
+    } catch {
+      at = step;
+      continue;
+    }
+    if (++links > MAX_LINKS) throw new Error('too many links on the way to the limit file');
+    checkFolder(at);
+    if (nodePath.isAbsolute(target)) at = '/';
+    left.unshift(...target.split('/'));
+  }
+}
+
+/**
+ * Where `path` leads, once everything on the way has been checked, and only if
+ * it is still the place this process used before.
+ */
+function checkedPlace(path: string): Place {
+  if (process.platform === 'win32') {
+    throw new Error(
+      `cannot use the limit file ${path}: on this system the store cannot check who else may ` +
+        'change the file or add files next to it. Use a memory store, or a store of your own'
+    );
+  }
+  const nodePath = nodeBuiltin('node:path');
+  checkLinks(path);
+  checkFolder(nodePath.dirname(path));
+  const real = realPath(path);
+  const folder = nodePath.dirname(real);
+  const info = checkFolder(folder);
+  checkAbove(folder);
+  const before = used.get(path);
+  if (before && (before.real !== real || before.dev !== info.dev || before.ino !== info.ino)) {
+    throw replaced(path);
+  }
+  return { real, dev: info.dev, ino: info.ino };
+}
+
 /**
  * Keeps the records in one file, so they survive a restart. Several programs
  * on one computer can share the file, this SDK and the others that use the
@@ -162,7 +270,11 @@ const MAX_FILE_BYTES = 16 * 1024 * 1024;
  * one). Node only. Give the file's full path, in a folder of your own. A file
  * that is not there is made on the first write, for its owner alone. A file or
  * a folder that other users may change, or a file that cannot be read, is an
- * error, which a limit answers with a refusal.
+ * error, which a limit answers with a refusal. Who may change the file is
+ * checked as Python checks it, in every folder above it too. A program keeps
+ * to the file it used: one that went away, or a folder put in its folder's
+ * place, is refused. It does not open on Windows, where it cannot check who
+ * else may change the file.
  *
  * @example
  * ```ts
@@ -189,7 +301,7 @@ export class FileLimitStore implements LimitStore {
   }
 
   read(key: string): string | null {
-    return this.load().get(key) ?? null;
+    return this.load(checkedPlace(this.path)).get(key) ?? null;
   }
 
   swap(key: string, oldText: string | null, newText: string, _keepUntil?: Date | null): boolean {
@@ -198,49 +310,46 @@ export class FileLimitStore implements LimitStore {
     // The folder of the file its links lead to, as the core locks it.
     const release = oneAtATime(fs, nodePath.dirname(realPath(this.path)));
     try {
-      const records = this.load();
+      const place = checkedPlace(this.path);
+      const records = this.load(place);
       if ((records.get(key) ?? null) !== oldText) return false;
       records.set(key, newText);
       const entries: Record<string, string> = Object.create(null);
       for (const [k, v] of records) entries[k] = v;
       const bytes = Buffer.from(JSON.stringify(entries), 'utf8');
       if (bytes.length > MAX_FILE_BYTES) throw new Error('the limit file is full');
-      this.write(bytes);
+      this.write(place.real, bytes);
+      // The folder is still the one that was checked, or the write does not count.
+      used.set(this.path, place);
+      checkedPlace(this.path);
       return true;
     } finally {
       release();
     }
   }
 
-  /** The records in the file. Empty only when there is no file. */
-  private load(): Map<string, string> {
+  /** The records in the file at `place`. Empty only when there is no file yet. */
+  private load(place: Place): Map<string, string> {
     const fs = nodeBuiltin('node:fs');
-    this.refuseSharedFolders();
     const unreadable = (error: unknown): Error =>
       new Error(`cannot read the limit file: ${(error as NodeJS.ErrnoException).code}`);
-    // Looked at first, because opening a pipe waits for whoever writes to it.
-    try {
-      if (!fs.statSync(this.path).isFile()) throw new Error('the limit file is not a file');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
-      if ((error as NodeJS.ErrnoException).code === undefined) throw error;
-      throw unreadable(error);
-    }
     let fd: number;
     try {
-      fd = fs.openSync(this.path, 'r');
+      // No link is followed and a pipe does not keep the open waiting.
+      fd = fs.openSync(place.real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
-      throw unreadable(error);
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw unreadable(error);
+      // Right for a new file, never for one already used.
+      if (used.has(this.path)) throw replaced(this.path);
+      return new Map();
     }
     let bytes: Buffer;
     try {
+      // What was opened is what is checked, so a file swapped in is refused.
       const status = fs.fstatSync(fd);
       if (!status.isFile()) throw new Error('the limit file is not a file');
-      if (ownedByAnother(status)) throw new Error('the limit file belongs to another user');
-      if (process.platform !== 'win32' && status.mode & 0o022) {
-        throw new Error('other users may change the limit file');
-      }
+      if (status.uid !== process.geteuid?.()) throw new Error('the limit file belongs to another user');
+      if (status.mode & 0o022) throw new Error('other users may change the limit file');
       if (status.size > MAX_FILE_BYTES) throw new Error('the limit file is too large');
       bytes = fs.readFileSync(fd);
     } finally {
@@ -262,41 +371,16 @@ export class FileLimitStore implements LimitStore {
       if (typeof value !== 'string') throw new Error('the limit file is not one of ours');
       records.set(key, value);
     }
+    used.set(this.path, place);
     return records;
   }
 
-  /**
-   * Refuse a folder another user may change: they could take the file away,
-   * and every total would start again at zero, or put a file of their own in
-   * its place. The folder the path names counts, and so does the folder of
-   * the file its links lead to. As the core's file store and Python's.
-   */
-  private refuseSharedFolders(): void {
-    if (process.platform === 'win32') return;
-    const fs = nodeBuiltin('node:fs');
-    const nodePath = nodeBuiltin('node:path');
-    for (const folder of [nodePath.dirname(this.path), nodePath.dirname(realPath(this.path))]) {
-      let info: import('node:fs').Stats;
-      try {
-        info = fs.statSync(folder);
-      } catch (error) {
-        throw new Error(`cannot look at the limit file's folder: ${(error as NodeJS.ErrnoException).code}`);
-      }
-      if (!info.isDirectory()) throw new Error("the limit file's folder is not a folder");
-      if (othersCanWrite(info)) {
-        throw new Error(
-          `other users may change the folder of the limit file (${folder}): give it a folder of this user's own`
-        );
-      }
-    }
-  }
-
   /** The new file in place of the old one, in one step, on the disk. */
-  private write(bytes: Buffer): void {
+  private write(path: string, bytes: Buffer): void {
     const fs = nodeBuiltin('node:fs');
     const nodePath = nodeBuiltin('node:path');
     const crypto = nodeBuiltin('node:crypto');
-    const aside = `${this.path}.${crypto.randomBytes(8).toString('hex')}.new`;
+    const aside = `${path}.${crypto.randomBytes(8).toString('hex')}.new`;
     try {
       const fd = fs.openSync(aside, 'wx', 0o600);
       try {
@@ -305,18 +389,16 @@ export class FileLimitStore implements LimitStore {
       } finally {
         fs.closeSync(fd);
       }
-      fs.renameSync(aside, this.path);
+      fs.renameSync(aside, path);
     } catch (error) {
       fs.rmSync(aside, { force: true });
       throw error;
     }
-    if (process.platform !== 'win32') {
-      const folder = fs.openSync(nodePath.dirname(this.path), 'r');
-      try {
-        fs.fsyncSync(folder);
-      } finally {
-        fs.closeSync(folder);
-      }
+    const folder = fs.openSync(nodePath.dirname(path), 'r');
+    try {
+      fs.fsyncSync(folder);
+    } finally {
+      fs.closeSync(folder);
     }
   }
 }

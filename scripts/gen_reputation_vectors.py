@@ -31,6 +31,7 @@ from vouch.profiles.reputation import engine as engine_module
 from vouch.profiles.reputation.aggregate import aggregate_receipts
 from vouch.profiles.reputation.disputes import build_dispute, build_dispute_resolution
 from vouch.profiles.reputation.ledger import (
+    LedgerError,
     ReputationLedger,
     build_reputation_credential,
     receipt_digest,
@@ -219,7 +220,7 @@ def receipts_cases():
         "attack: one bad receipt among good ones",
         [good[0], resigned(bad_rating, BANK), good[2]],
         [good[0], good[2]],
-        [(1, "reputation_receipt_unreadable")],
+        [(1, "reputation_rating_not_a_number")],
     )
 
     own = state(AGENT, 1)
@@ -302,7 +303,57 @@ def receipts_cases():
         [(1, "reputation_receipt_excluded")],
         excludedIds=[good[1]["id"]],
     )
+    # The excluded claim again, signed anew under another id and date.
+    again = copy.deepcopy(good[1])
+    again["id"] = "urn:uuid:00000000-0000-0000-0000-00000000aaaa"
+    again["validFrom"] = iso(AT - timedelta(days=1))
+    again = resigned(again, SHOP)
+    for name, how in (
+        ("by id", {"excludedIds": [good[1]["id"]]}),
+        ("by digest", {"excludedDigests": [ruling["credentialSubject"]["receipt"]["digest"]]}),
+    ):
+        ledger = ReputationLedger(resolver=KEYS.get)
+        for receipt in [*good, again]:
+            assert ledger.append(receipt)
+        if "excludedIds" in how:
+            ledger.exclude(how["excludedIds"][0])
+        else:
+            ledger.exclude_digest(how["excludedDigests"][0])
+        assert ledger.root(AGENT.did) == expected_score(kept)["evidenceRoot"]
+        score_case(
+            f"attack: an excluded receipt signed again, excluded {name}",
+            [again, *good],
+            kept,
+            [(0, "reputation_receipt_excluded"), (2, "reputation_receipt_excluded")],
+            **how,
+        )
+    for bad in (True, False, None, [4], " 4 "):
+        rated = resigned(review(BANK, {"reliability": bad}), BANK)
+        try:
+            ReputationLedger(resolver=KEYS.get).append(rated)
+        except LedgerError:
+            pass
+        else:
+            raise AssertionError(f"Python admits the rating {bad!r}")
+        score_case(
+            f"attack: a review rating of {json.dumps(bad)}",
+            [good[0], rated],
+            [good[0]],
+            [(1, "reputation_rating_not_a_number")],
+        )
+        case(
+            f"attack: admit refuses a review rating of {json.dumps(bad)}",
+            {"fn": "reputation.admit", "receipt": text(rated), "publicKey": BANK.key},
+            {"allowed": False, "reasons": ["reputation_rating_not_a_number"]},
+        )
     return good, dispute, ruling
+
+
+def review(party, ratings):
+    document = state(party, 3)
+    document["type"] = ["VerifiableCredential", "ReviewCredential"]
+    document["credentialSubject"] = {"id": AGENT.did, "ratings": ratings}
+    return document
 
 
 def admit_cases(good):
