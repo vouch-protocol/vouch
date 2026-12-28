@@ -190,7 +190,7 @@ options.peer_certificate = std::make_shared<vouch::PeerCertificate>(
 call.peer_certificate = chain;  // DER or PEM, leaf first, from your TLS layer
 ```
 
-Leave `verify` out: the core checks the signatures. Give it only to check them with your own TLS library. Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+Leave `verify` out: the core checks the signatures. Give it only to check them with your own TLS library. Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
 `vouch::call_resource(arguments_json, "reports/{path}")` gives what a call must name as its resource.
 
 ## Trust data

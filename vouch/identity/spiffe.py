@@ -342,7 +342,8 @@ def _leaf_spiffe_id(leaf: Any) -> SpiffeId:
 
     try:
         san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-    except x509.ExtensionNotFound:
+    except (x509.ExtensionNotFound, ValueError):
+        # ValueError: an extension that cannot be read.
         raise SpiffeError(REASON_SVID_MALFORMED) from None
     uris = san.get_values_for_type(x509.UniformResourceIdentifier)
     if len(uris) != 1:

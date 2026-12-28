@@ -4461,7 +4461,7 @@ A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from 
 
 - The certificate must hold exactly one `spiffe://` URI, chain to the authority of the trust domain that URI names, and be inside its validity window.
 - When a certificate is involved, a SPIFFE ID your code passes in does not count.
-- A workload certificate, and each authority above it, may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). These work as they are in Python, Rust, C++, .NET, Java and Swift, and SPIRE's default is among them. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused, and the refusal names it.
+- A workload certificate, and each authority above it, may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. These work as they are in every SDK, and SPIRE's default is among them. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused, and the refusal names it.
 
 The same five languages also work out what a call must name as its resource, from its arguments and an optional template such as `"reports/{path}"`: `sdk::call_resource`, `vouch::call_resource`, `Guard.CallResource` and `Guard.callResource`.
 

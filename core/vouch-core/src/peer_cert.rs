@@ -94,6 +94,9 @@ const NAME_IP: u8 = 0x87;
 const DIGITAL_SIGNATURE: u16 = 1 << 0;
 const KEY_CERT_SIGN: u16 = 1 << 5;
 const CRL_SIGN: u16 = 1 << 6;
+/// keyEncipherment, dataEncipherment, keyAgreement, encipherOnly and
+/// decipherOnly: RFC 9881 says an ML-DSA certificate must not have them.
+const ENCRYPTION_USAGES: u16 = 1 << 2 | 1 << 3 | 1 << 4 | 1 << 7 | 1 << 8;
 
 /// One name of a subject alternative name list or a subtree.
 struct Name {
@@ -689,6 +692,17 @@ fn key_of(spki: &[u8]) -> core::result::Result<Key<'_>, String> {
     }
 }
 
+/// A certificate's own key, when it is accepted: [`key_of`], and an ML-DSA
+/// certificate must not be marked for encryption.
+fn key_in(cert: &Cert) -> core::result::Result<Key<'_>, String> {
+    let key = key_of(&cert.spki)?;
+    let encrypts = cert.usage.is_some_and(|u| u & ENCRYPTION_USAGES != 0);
+    if matches!(key, Key::MlDsa(..)) && encrypts {
+        return Err("an ML-DSA key marked for encryption".to_string());
+    }
+    Ok(key)
+}
+
 /// The built-in check of one accepted signature algorithm. It only verifies.
 fn built_in_check(algorithm: &str, spki: &[u8], message: &[u8], signature: &[u8]) -> bool {
     use p256::ecdsa::signature::{hazmat::PrehashVerifier, Verifier};
@@ -811,7 +825,7 @@ impl<'a> Search<'a> {
         if let Some(&(_, _, yes)) = self.known.iter().find(|k| (k.0, k.1) == pair) {
             return Ok(yes);
         }
-        let algorithm = match (&below.algorithm, key_of(&signer.spki)) {
+        let algorithm = match (&below.algorithm, key_in(signer)) {
             (Ok(algorithm), Ok(_)) => *algorithm,
             (Err(what), _) => {
                 self.not_accepted.get_or_insert_with(|| what.clone());
@@ -991,7 +1005,8 @@ fn refused_over(what: &str) -> Value {
 /// that builds the chain itself (the Python reference).
 ///
 /// To `{"key": null | words, "signature": null | words}`, the plain words for
-/// one that is not accepted. With `"issuer"`, and an ML-DSA signature, also
+/// one that is not accepted. A key that is not accepted also brings `"detail"`,
+/// the whole sentence a refusal gives. With `"issuer"`, and an ML-DSA signature, also
 /// `"signed"`: whether the issuer's key signed the certificate.
 pub(crate) fn certificate_use_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "certificate", "issuer"])?;
@@ -1015,20 +1030,28 @@ pub(crate) fn certificate_use_json(request: &Value) -> Result<Value> {
             spki,
         ))
     }
-    let certificate = |name: &str| {
+    let bytes = |name: &str| {
         members
             .get(name)
             .and_then(Value::as_str)
             .and_then(|text| STANDARD.decode(text).ok())
-            .and_then(|der| read(&der))
     };
+    let certificate = |name: &str| bytes(name).and_then(|der| read(&der));
     let unreadable = json!({"key": "a certificate that cannot be read", "signature": null});
     let Some((tbs, algorithm, signature, spki)) = certificate("certificate") else {
         return Ok(unreadable);
     };
     let name = only(&algorithm, SEQUENCE).and_then(|a| algorithm_name(&a));
+    let key = match key_of(&spki) {
+        // Its key usage counts too, so the whole certificate is read.
+        Ok(Key::MlDsa(..)) => match bytes("certificate").and_then(|der| parse(&der)) {
+            Some(cert) => key_in(&cert).err(),
+            None => Some("a certificate that cannot be read".to_string()),
+        },
+        other => other.err(),
+    };
     let mut reply = json!({
-        "key": key_of(&spki).err(),
+        "key": key,
         "signature": match &name {
             Some(Ok(_)) => None,
             Some(Err(what)) => Some(what.clone()),
@@ -1040,6 +1063,9 @@ pub(crate) fn certificate_use_json(request: &Value) -> Result<Value> {
             reply["signed"] = json!(certificate("issuer")
                 .is_some_and(|issuer| built_in_check(name, &issuer.3, &tbs, &signature)));
         }
+    }
+    if let Some(what) = reply["key"].as_str() {
+        reply["detail"] = json!(not_accepted_detail(what));
     }
     Ok(reply)
 }
@@ -1116,7 +1142,7 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
     if now_ms > leaf.not_after * 1000 {
         return Ok(refused(REASON_EXPIRED));
     }
-    if let Err(what) = key_of(&leaf.spki) {
+    if let Err(what) = key_in(leaf) {
         return Ok(refused_over(&what));
     }
     let Some((_, roots)) = bundles.iter().find(|(name, _)| *name == domain) else {

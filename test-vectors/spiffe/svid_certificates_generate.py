@@ -186,10 +186,11 @@ class MlDsa:
         openssl("genpkey", "-algorithm", f"ML-DSA-{level}", "-out", path)
         return path
 
-    def certificate(self, subject, key, *, signer=None, ca=False, long=False):
+    def certificate(self, subject, key, *, signer=None, ca=False, long=False, also=""):
         """PEM. ``signer`` is (its certificate, its key); none signs itself."""
         uri = "spiffe://example.org" if ca else AGENT
         usage = "keyCertSign,cRLSign" if ca else "digitalSignature"
+        usage += f",{also}" if also else ""
         config, out = self._path(), self._path()
         with open(config, "w", encoding="ascii") as handle:
             handle.write(
@@ -241,6 +242,23 @@ def ml_dsa_cases(folder, p384_key):
         cases.append((f"another {label} key signed it", [wrong]))
         if level == 44:
             top44, top44_key = top, root_key
+            # RFC 9881: an ML-DSA certificate is never marked for encryption.
+            for bit in ("keyEncipherment", "dataEncipherment", "keyAgreement"):
+                marked = maker.certificate("workload", leaf_key, signer=(mid, mid_key), also=bit)
+                cases.append((f"an ML-DSA leaf marked {bit}", [marked, mid]))
+            # These two only mean something beside keyAgreement.
+            for bit in ("encipherOnly", "decipherOnly"):
+                both = f"keyAgreement,{bit}"
+                marked = maker.certificate("workload", leaf_key, signer=(mid, mid_key), also=both)
+                cases.append((f"an ML-DSA leaf marked {bit}", [marked, mid]))
+            marked = maker.certificate(
+                f"{label} mid",
+                mid_key,
+                signer=(top, root_key),
+                ca=True,
+                also="keyEncipherment",
+            )
+            cases.append(("an ML-DSA authority marked keyEncipherment", [below, marked]))
 
     # A key of one kind under an authority of another.
     cases.append(("an ML-DSA leaf under a P-384 authority", [ml_leaf_under(maker, p384_key)]))
