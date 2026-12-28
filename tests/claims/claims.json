@@ -2294,6 +2294,28 @@
       ]
     },
     {
+      "id": "cl-l7-heartbeat-refusals-match-python",
+      "source": "CHANGELOG.md",
+      "text": "A refusal says why in the same words as Python, for example when an agent sends a heartbeat to itself, misses too many beats, or sends one twice.",
+      "tests": [
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::never lets an agent be its own vitals service",
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::lapses a session that missed too many heartbeats",
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::refuses the same heartbeat twice",
+        "core/vouch-core/tests/sdk_heartbeat.rs::an_agent_is_never_its_own_vitals_service",
+        "core/vouch-core/tests/sdk_heartbeat.rs::a_session_that_missed_too_many_heartbeats_lapses",
+        "core/vouch-core/tests/sdk_heartbeat.rs::the_same_heartbeat_twice_is_refused",
+        "go-sidecar/signer::TestHeartbeatNeverToItself",
+        "go-sidecar/signer::TestHeartbeatSessionLapses",
+        "go-sidecar/signer::TestHeartbeatReplayIsRefused",
+        "core/vouch-core/tests/interop_heartbeat_vitals.rs::every_scripted_case_answers_as_the_reference"
+      ],
+      "languages": [
+        "typescript",
+        "rust",
+        "go"
+      ]
+    },
+    {
       "id": "cl-help-4-a-refusal-with-no-help-line-has-no-help-at-all",
       "source": "CHANGELOG.md",
       "text": "A refusal with no help line has no `help` at all.",

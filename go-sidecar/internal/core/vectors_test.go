@@ -249,7 +249,7 @@ func TestTrustEntropyVector(t *testing.T) {
 			if th, ok := c.Input["threshold"]; ok {
 				threshold = th
 			}
-			answer, err := EvaluateTrust(map[string]any{"livePass": c.Input["live_pass"], "threshold": threshold, "now": at})
+			answer, err := EvaluateTrust(map[string]any{"livePass": c.Input["livePass"], "threshold": threshold, "now": at})
 			if err != nil {
 				t.Fatal(err)
 			}
