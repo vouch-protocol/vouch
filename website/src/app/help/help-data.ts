@@ -6528,7 +6528,8 @@ These are the command-line flags:
 | \`--policy <FILE>\` | \`VOUCH_POLICY\`, else \`./vouch-policy.json\` | The policy file. \`vouch policy check\` tells you if it is right |
 | \`--did\` | the only saved identity | Picks the vitals service's own identity from the keystore, as the sidecar does |
 | \`--key <file>\` | the keystore | Uses a key file instead (the one Multikey format, see "Pointing a service at a key" in Managing DIDs and Keys) |
-| \`--create-identity\` | off | Makes a did:key identity, only when the keystore holds no identity file at all. It is saved locked when \`VOUCH_KEY_PASSPHRASE\` is set |
+| \`--create-identity\` | off | Makes a did:key identity, only when the keystore holds no identity file at all. Its lock is kept in the OS vault, or \`VOUCH_KEY_PASSPHRASE\` locks it when that is set |
+| \`--no-passphrase\` | off | With \`--create-identity\`, keeps the new key with no lock at all, for a container with no OS vault. The heartbeat image sets it for you. \`VOUCH_KEY_PASSPHRASE\` still locks it when set |
 | \`--dev\` | off | Uses a throwaway key. Needs \`--did\`, as in \`--dev --did did:web:localhost\` |
 | \`--host\` | 127.0.0.1 | Address to listen on. Also \`VOUCH_VITALS_HOST\`. On this machine only, the vitals service answers requests whose Host names this machine |
 | \`--port\` | 8088 | HTTP listen port. Also \`VOUCH_VITALS_PORT\` |
@@ -6638,6 +6639,8 @@ mkdir -p vitals service && docker run -p 8088:8088 --user "$(id -u):$(id -g)" \\
   ghcr.io/vouch-protocol/heartbeat:latest \\
   --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 \`\`\`
+
+A container has no OS vault, so the image keeps that key with no lock (it passes \`--no-passphrase\` for you), readable only by the user it runs as. Keep \`/data\` on a volume only that user can read. To lock the key, pass a passphrase from your secret store as \`VOUCH_KEY_PASSPHRASE\`, the same one on every start. To bring your own key, mount its file and pass \`--key <file>\` in place of \`--create-identity\`.
 
 \`vouch onboard\` writes a \`vouch-heartbeat.yaml\`. It's a Kubernetes Service and StatefulSet: one vitals service per pod, each with its own key on its own volume and its own address (\`vouch-heartbeat-0.vouch-heartbeat:8088\`, and so on).
 
@@ -8250,7 +8253,8 @@ The policy file's \`heartbeat.vitalsService\` section sets which agents it accep
 
 - \`--policy <FILE>\` the policy file (or \`VOUCH_POLICY\`, or \`./vouch-policy.json\`)
 - \`--did <DID>\` picks the vitals service's own identity from the keystore, and \`--key <FILE>\` uses a key file instead. A locked identity opens only with \`VOUCH_KEY_PASSPHRASE\`, because the vitals service never prompts
-- \`--create-identity\` make and keep a did:key identity, only when the keystore holds no identity file at all (saved locked when \`VOUCH_KEY_PASSPHRASE\` is set)
+- \`--create-identity\` make and keep a did:key identity, only when the keystore holds no identity file at all (its lock is kept in the OS vault, or \`VOUCH_KEY_PASSPHRASE\` locks it when set)
+- \`--no-passphrase\` with \`--create-identity\`, keep the new key with no lock, for a container with no OS vault (the heartbeat image sets it). \`VOUCH_KEY_PASSPHRASE\` still locks it when set
 - \`--dev\` use a throwaway key. Needs \`--did\`, as in \`--dev --did <DID>\`
 - \`--host <ADDRESS>\` (default 127.0.0.1, also \`VOUCH_VITALS_HOST\`) and \`--port <PORT>\` (default 8088, also \`VOUCH_VITALS_PORT\`). The vitals service speaks plain HTTP, so put a TLS proxy in front of it for network use
 - \`--data-dir <DIR>\` where revocations made with \`POST /revoke\` are saved (default \`~/.vouch/vitals\`, or set \`VOUCH_VITALS_DATA_DIR\`). A restart keeps them, and replicas don't share them. Each vitals service needs its own folder. At start it refuses a folder another running vitals service holds, one other users can change, or one it can't write to. Keep it on a local disk, since the folder lock doesn't hold on a network share. The owner and permission checks run on POSIX systems (Linux, macOS) only

@@ -348,4 +348,5 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--non-interactive`: Use it in a script. The wizard asks nothing and takes your presets and the defaults for the rest.
 - `--quick`: Use it to see a working setup in one command. It asks nothing and always starts fresh. If you give no --domain, it uses the placeholder agent.example, which you replace later.
 - `--dry-run`: Use it to see what the wizard would do before it writes anything. Nothing is written to disk.
+- `--no-passphrase`: Use it in a script on a machine with no OS vault, such as a container or CI, when the new key may sit in a file with no lock. Otherwise the wizard keeps the lock in the OS vault, or asks for a passphrase at a terminal.
 - `--post-quantum`: Use it when you want to sign with both proofs from the start. did.json lists the post-quantum key and vouch-policy.json sets signing.hybrid.

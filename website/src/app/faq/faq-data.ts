@@ -368,10 +368,21 @@ That cuts both ways. The file alone is no backup: it is lost with this computer 
 vouch keys convert --from-keystore <your DID> --out my-key.json
 \`\`\`
 
-No vault here, as in CI, containers or a server with no desktop? Then \`VOUCH_KEY_PASSPHRASE\` locks it, or you pass \`--no-passphrase\` to save it with no lock. For CI, a key from the platform's secret store in \`VOUCH_KEY\` is the better fit. \`VOUCH_VAULT\` picks one vault by name (\`keychain\`, \`dpapi\`, \`systemd-creds\`, \`secret-service\`), or \`none\`.
+No vault here, as in CI, containers or a server with no desktop? Then \`VOUCH_KEY_PASSPHRASE\` locks it, or you pass \`--no-passphrase\` to save it with no lock. If you give neither, nothing is saved, and the message prints the exact command to run again. For CI, a key from the platform's secret store in \`VOUCH_KEY\` is the better fit. \`VOUCH_VAULT\` picks one vault by name (\`keychain\`, \`dpapi\`, \`systemd-creds\`, \`secret-service\`), or \`none\`.
 
 On a Mac, the first time a different program opens the lock (say, Go after Python saved it), macOS asks you once to allow it. Files you saved before, plain or with a passphrase, still open as they are.`,
         helpLinks: [{ label: 'DIDs and keys', href: '/help/#did-management' }],
+      },
+      {
+        q: 'How does the heartbeat image keep its key in a container with no vault?',
+        a: `A container has no OS vault. So the heartbeat image (\`ghcr.io/vouch-protocol/heartbeat\`) starts \`vouch vitals\` with \`--no-passphrase\` for you. On its first start it makes its own key in \`/data\` and keeps it there with no lock, readable only by the user it runs as. Keep \`/data\` on a volume only that user can read.
+
+Want the key locked? Pass a passphrase from your secret store as \`VOUCH_KEY_PASSPHRASE\`, and give the same one on every start. It wins over \`--no-passphrase\`.
+
+Have a key already? Mount its file and pass \`--key <file>\` in place of \`--create-identity\`.
+
+Running \`vouch vitals --create-identity\` yourself on a machine with no vault, and with neither of those? It refuses to start, and the message names \`--no-passphrase\`, \`VOUCH_KEY_PASSPHRASE\` and \`--key\`.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
         q: 'Is a thing called the same in every language?',

@@ -1049,5 +1049,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you want to sign with both proofs from the start. did.json lists the "
             "post-quantum key and vouch-policy.json sets signing.hybrid."
         ),
+        "--no-passphrase": (
+            "Use it in a script on a machine with no OS vault, such as a container or CI, when "
+            "the new key may sit in a file with no lock. Otherwise the wizard keeps the lock in "
+            "the OS vault, or asks for a passphrase at a terminal."
+        ),
     },
 }

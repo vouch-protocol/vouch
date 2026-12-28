@@ -2233,9 +2233,10 @@
       ]
     },
     "no-vault": {
-      "help": "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Set VOUCH_KEY_PASSPHRASE to a passphrase, or run `vouch init --no-passphrase` to save it with no lock at all.",
+      "help": "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Run the command the error shows, which adds --no-passphrase, to save it with no lock at all, or set VOUCH_KEY_PASSPHRASE to a passphrase and run it again.",
       "contains": [
-        "has no OS vault to keep its lock in"
+        "has no OS vault to keep its lock in",
+        "has no OS vault for the key's lock"
       ]
     },
     "vault-locked": {

@@ -3743,7 +3743,7 @@
       "path": "onboard",
       "summary": "Guided six-step wizard to adopt Vouch Protocol (identity, allow-list, verifier, heartbeat)",
       "description": "",
-      "usage": "vouch onboard [-h] [--domain DOMAIN] [--tier TIER] [--lang {python,typescript,go}] [--out-dir OUT_DIR] [--resume] [--reset] [--non-interactive] [--quick] [--dry-run] [--post-quantum]",
+      "usage": "vouch onboard [-h] [--domain DOMAIN] [--tier TIER] [--lang {python,typescript,go}] [--out-dir OUT_DIR] [--resume] [--reset] [--non-interactive] [--quick] [--dry-run] [--no-passphrase] [--post-quantum]",
       "group": false,
       "source": "python",
       "options": [
@@ -3860,6 +3860,19 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Use it to see what the wizard would do before it writes anything. Nothing is written to disk."
+        },
+        {
+          "name": "--no-passphrase",
+          "flags": [
+            "--no-passphrase"
+          ],
+          "positional": false,
+          "help": "Save the new key with no lock at all (plain text, readable only by you). Without this flag, the key's lock is kept in the OS vault, else a passphrase locks it (VOUCH_KEY_PASSPHRASE, or typed at the terminal)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it in a script on a machine with no OS vault, such as a container or CI, when the new key may sit in a file with no lock. Otherwise the wizard keeps the lock in the OS vault, or asks for a passphrase at a terminal.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--post-quantum",

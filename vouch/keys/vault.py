@@ -32,7 +32,7 @@ from __future__ import annotations
 import base64
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 #: The ``kdf`` algorithm of an identity file whose lock is in the OS vault.
 ALGO = "os-vault"
@@ -143,6 +143,29 @@ def write_owner_only(path: str, text: str) -> None:
         raise OSError(answer["refusal"])
 
 
+def rerun_command(argv: List[str], flag: str = "--no-passphrase") -> str:
+    """The ``vouch`` command that was run, with ``flag`` added, ready to
+    paste. VOUCH_DIR is put in front when it is set, so the command saves
+    into the same folder."""
+    import os
+    import shlex
+
+    words = list(argv) + ([] if flag in argv else [flag])
+    command = "vouch " + " ".join(shlex.quote(word) for word in words)
+    folder = os.environ.get("VOUCH_DIR")
+    return f"VOUCH_DIR={shlex.quote(folder)} {command}" if folder else command
+
+
+def no_vault_refusal(rerun: str) -> str:
+    """Why a new identity was not saved on a computer with no OS vault, and
+    the exact command or variable that saves it."""
+    return (
+        "no identity was saved: this computer has no OS vault for the key's lock, and "
+        f"VOUCH_KEY_PASSPHRASE is not set. To save it with no lock at all, run `{rerun}`. "
+        "To lock it with a passphrase, set VOUCH_KEY_PASSPHRASE and run it again"
+    )
+
+
 def is_vault_locked(data: Dict[str, Any]) -> bool:
     """Whether an identity file's data says its lock is in the OS vault."""
     kdf = data.get("kdf")
@@ -157,7 +180,9 @@ __all__ = [
     "forget",
     "get",
     "is_vault_locked",
+    "no_vault_refusal",
     "put",
+    "rerun_command",
     "words_of",
     "write_owner_only",
 ]

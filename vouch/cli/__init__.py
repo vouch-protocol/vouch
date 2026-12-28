@@ -553,14 +553,15 @@ def _locked_save(args: argparse.Namespace, did: str, save: Any, out=None) -> Opt
     terminal (never with --yes or without a terminal). Any other error of
     ``save`` is raised.
     """
-    from vouch.keys.vault import NoVaultError
+    from vouch.keys.vault import NoVaultError, no_vault_refusal, rerun_command
 
     out = out or sys.stdout
+    rerun = rerun_command(list(getattr(args, "argv_given", None) or sys.argv[1:]))
     try:
         return save(None, bool(getattr(args, "no_passphrase", False)))
-    except NoVaultError as no_vault:
+    except NoVaultError:
         if not _asks_for_passphrase(args):
-            print(f"❌ Error: {no_vault}", file=sys.stderr)
+            print(f"❌ Error: {no_vault_refusal(rerun)}", file=sys.stderr)
             return None
     print(
         "\nThis computer has no OS vault to keep the identity's lock in, so it is locked "
@@ -573,7 +574,7 @@ def _locked_save(args: argparse.Namespace, did: str, save: Any, out=None) -> Opt
     if not passphrase:
         print(
             "❌ Error: no passphrase was given, so nothing was saved. To save it with no lock "
-            "at all, add --no-passphrase",
+            f"at all, run `{rerun}`",
             file=sys.stderr,
         )
         return None
@@ -7816,6 +7817,15 @@ def _run_command(argv: "list[str] | None") -> int:
         help="Show what would be written without creating files",
     )
     p_onboard.add_argument(
+        "--no-passphrase",
+        action="store_true",
+        help=(
+            "Save the new key with no lock at all (plain text, readable only by you). Without "
+            "this flag, the key's lock is kept in the OS vault, else a passphrase locks it "
+            "(VOUCH_KEY_PASSPHRASE, or typed at the terminal)"
+        ),
+    )
+    p_onboard.add_argument(
         "--post-quantum",
         dest="post_quantum",
         action="store_true",
@@ -7869,6 +7879,9 @@ def _run_command(argv: "list[str] | None") -> int:
         if chosen is None:
             return 0
         args = parser.parse_args(chosen)
+        raw_args = list(chosen)
+    # What was typed, so a refusal can print the exact command to run again.
+    args.argv_given = raw_args
 
     if args.command == "init":
         return cmd_init(args)

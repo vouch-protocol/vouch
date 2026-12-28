@@ -834,3 +834,23 @@ def test_init_with_several_identities_names_this_one_in_its_commands(temp_keysto
     assert f"vouch delegate --did {did} --to <DID>" in out
     assert f"set VOUCH_DID={did} first" in out
     assert "no wiring needed" not in out
+
+
+def test_init_with_no_vault_names_the_exact_command_to_run(
+    temp_keystore, no_vault, monkeypatch, capsys
+):
+    monkeypatch.delenv("VOUCH_DIR", raising=False)
+    assert _init(argv_given=["init", "--yes"]) == 1
+    err = capsys.readouterr().err
+    assert "`vouch init --yes --no-passphrase`" in err
+    assert "VOUCH_KEY_PASSPHRASE" in err
+    assert list(temp_keystore.glob("*.json")) == []
+
+
+def test_init_with_no_vault_keeps_vouch_dir_in_the_command(
+    temp_keystore, no_vault, monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VOUCH_DIR", "alice")
+    assert _init(argv_given=["init", "--yes"]) == 1
+    assert "`VOUCH_DIR=alice vouch init --yes --no-passphrase`" in capsys.readouterr().err
