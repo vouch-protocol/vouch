@@ -510,3 +510,5 @@ Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`,
 `FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.
 
 Also new in the next release: a signed list of an operator's devices. Start with `enrollCensusDevice` and `buildCensus`.
+
+Also new in the next release: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `provePosition`, `checkPipelineStep`, `checkAdvancement`, `registerConcern`, `decideStepAdmission`, `checkRedlineOrdering`, `collectDisclosureRound`, `authorizeOversightStep`, `admitWorkload`, `attestRestraint`.
