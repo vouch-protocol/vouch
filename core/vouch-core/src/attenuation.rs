@@ -428,7 +428,7 @@ pub fn parse_duration_seconds(s: &str) -> Result<i64> {
 
 /// `(limit, window_seconds)` of a rate object: an integer limit from 0 to
 /// 2^53 - 1 and a positive duration window.
-fn parse_rate(rate: &Value) -> Result<(i64, i64)> {
+pub(crate) fn parse_rate(rate: &Value) -> Result<(i64, i64)> {
     let obj = rate
         .as_object()
         .ok_or_else(|| CoreError::Json("rate must be an object".into()))?;
