@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,7 +21,44 @@ import org.junit.jupiter.api.Test;
 /** The shared cases in test-vectors/http-call, played through HttpGuard. */
 class HttpGuardTest {
 
+    private static List<byte[]> der(Object pems) {
+        List<byte[]> out = new ArrayList<>();
+        for (String pem : GuardNative.texts(pems)) {
+            StringBuilder body = new StringBuilder();
+            for (String line : pem.split("\n")) {
+                if (!line.startsWith("-----")) body.append(line);
+            }
+            out.add(Base64.getDecoder().decode(body.toString()));
+        }
+        return out;
+    }
+
+    /**
+     * The options of a guard that checks the caller's workload: the signer binds itself to peer.spiffeId, and
+     * the guard reads certificates with peer.bundles.
+     */
+    private static Guard.Options checkingTheWorkload(String did, String seed, Map<String, Object> peer) {
+        Instant now = Instant.ofEpochSecond(Instant.now().getEpochSecond());
+        String binding = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
+                + "\"type\":[\"VerifiableCredential\",\"VouchSpiffeBinding\"],"
+                + "\"id\":\"urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42\",\"issuer\":\"" + did + "\","
+                + "\"validFrom\":\"" + now.minusSeconds(60) + "\",\"validUntil\":\"" + now.plusSeconds(3600) + "\","
+                + "\"credentialSubject\":{\"id\":\"" + did + "\",\"spiffeId\":\"" + peer.get("spiffeId")
+                + "\",\"trustDomain\":\"example.org\"}}";
+        String signed = Vouch.attachProof(binding, seed, did + "#" + did.substring("did:key:".length()), now.toString());
+        Map<String, String> bundles = new LinkedHashMap<>();
+        object(peer.get("bundles")).forEach((domain, pems) -> bundles.put(domain, String.join("", GuardNative.texts(pems))));
+        return new Guard.Options().replayStore(new MemoryReplayStore()).log((line, decision) -> { })
+                .spiffe(SpiffeBindings.of(Collections.singletonList(signed)))
+                .peerCertificate(new PeerCertificate(bundles));
+    }
+
     private static HttpGuard gate(String did, List<?> allow, Object target, Object maxBytes) {
+        return gate(did, allow, target, maxBytes,
+                new Guard.Options().replayStore(new MemoryReplayStore()).log((line, decision) -> { }));
+    }
+
+    private static HttpGuard gate(String did, List<?> allow, Object target, Object maxBytes, Guard.Options options) {
         List<Object> allowed = new ArrayList<>();
         for (Object resource : allow) {
             allowed.add(map("action", "*", "resource", resource));
@@ -29,8 +68,7 @@ class HttpGuardTest {
                 "rules", Collections.singletonList(map("did", did, "allow", allowed)),
                 "checks", map("revocation", false),
                 "credential", map("maxBytes", maxBytes));
-        return new HttpGuard(new Guard(Policy.fromJson(GuardNative.write(policy)),
-                new Guard.Options().replayStore(new MemoryReplayStore()).log((line, decision) -> { })));
+        return new HttpGuard(new Guard(Policy.fromJson(GuardNative.write(policy)), options));
     }
 
     private static Map<String, Object> map(Object... pairs) {
@@ -52,9 +90,13 @@ class HttpGuardTest {
         String target = (String) vector.get("target");
         List<Map<String, Object>> cases = list(vector.get("cases"));
         assertTrue(cases.size() >= 60);
+        int workloadCases = 0;
         for (Map<String, Object> c : cases) {
             String name = (String) c.get("name");
-            AgentIdentity agent = AgentIdentity.create(null);
+            Map<String, Object> keys = JsonReader.objectStrict(Vouch.generateEd25519());
+            String seed = (String) keys.get("seed_b64");
+            String did = (String) keys.get("did_key");
+            AgentIdentity agent = AgentIdentity.load(did, seed, (String) keys.get("public_b64"));
             String credential = agent.sign(action, target, (String) c.get("sign"));
             Map<String, Object> request = object(c.get("request"));
             Map<String, Object> routeOf = object(c.get("route"));
@@ -80,7 +122,14 @@ class HttpGuardTest {
                     .bindBody((Boolean) routeOf.get("bindBody"));
             object(routeOf.get("params")).forEach((k, v) -> route.param(k, (String) v));
 
-            HttpDecision got = gate(agent.did(), (List<?>) c.get("allow"), target, vector.get("maxBytes"))
+            Guard.Options options = new Guard.Options().replayStore(new MemoryReplayStore()).log((line, decision) -> { });
+            if (c.get("peer") != null) {
+                workloadCases++;
+                options = checkingTheWorkload(did, seed, object(vector.get("peer")));
+                Object chain = object(c.get("peer")).get("chain");
+                if (chain != null) call.peerCertificate(der(chain));
+            }
+            HttpDecision got = gate(did, (List<?>) c.get("allow"), target, vector.get("maxBytes"), options)
                     .check(call, route);
             String told = name + ": " + got.decision().reason() + " " + got.decision().detail();
             assertEquals(want.get("allowed"), got.allowed(), told);
@@ -91,6 +140,7 @@ class HttpGuardTest {
                 assertTrue(got.body().startsWith("{\"error\":\"refused\",\"reason\":"), name);
             }
         }
+        assertTrue(workloadCases >= 6, "the cases with a client certificate");
     }
 
     @Test

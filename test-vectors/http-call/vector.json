@@ -4,6 +4,19 @@
   "action": "call",
   "target": "api",
   "maxBytes": 4096,
+  "peer": {
+    "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+    "bundles": {
+      "example.org": [
+        "-----BEGIN CERTIFICATE-----\nMIIBOTCB7KADAgECAhQeFZrBosrZ76uIIhGqWKIaoZO+3DAFBgMrZXAwGTEXMBUG\nA1UEAwwOZXhhbXBsZS5vcmcgQ0EwIBcNMDAwMTAxMDAwMDAwWhgPMjA5OTAxMDEw\nMDAwMDBaMBkxFzAVBgNVBAMMDmV4YW1wbGUub3JnIENBMCowBQYDK2VwAyEALrX+\nClTtsE8MAAsTTE37ORJTbW7xJX0x5ohZoO2fJVajRDBCMB8GA1UdEQQYMBaGFHNw\naWZmZTovL2V4YW1wbGUub3JnMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQD\nAgEGMAUGAytlcANBAHAmZBYhK1Kv5lDpSEts+AIiTRFCKRgWpmQxp7imCOPiR/Rc\nQiDKkllcN3q86Zc9u6w02KR3k7u+Vi6U7UpAHwE=\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMIIBgDCCASagAwIBAgIULkHa9H1mleY5WplnVjQioo6t45UwCgYIKoZIzj0EAwIw\nHDEaMBgGA1UEAwwRZXhhbXBsZS5vcmcgRUMgQ0EwIBcNMDAwMTAxMDAwMDAwWhgP\nMjA5OTAxMDEwMDAwMDBaMBwxGjAYBgNVBAMMEWV4YW1wbGUub3JnIEVDIENBMFkw\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEdE8/rgSd/pQ9HxieXyGXNdiI7dG9nXWD\nia5fhpmuRiFwatVcNejVHvAU2IbD9XpDTQ9/5tEb2sUxRgwR54ligKNEMEIwHwYD\nVR0RBBgwFoYUc3BpZmZlOi8vZXhhbXBsZS5vcmcwDwYDVR0TAQH/BAUwAwEB/zAO\nBgNVHQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALqcSnydiRj6TesGh1KL\nCET07w+mBF0y6Ftdznqw2S7cAiAPQd28TNEZ1e938zBSzaTfx7CUajdndiFJUXxt\nBNwfAw==\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMIIDDjCCAfagAwIBAgIULzZA4Ieh1V7jT1V5BULoEm1cCM8wDQYJKoZIhvcNAQEL\nBQAwHTEbMBkGA1UEAwwSZXhhbXBsZS5vcmcgUlNBIENBMCAXDTAwMDEwMTAwMDAw\nMFoYDzIwOTkwMTAxMDAwMDAwWjAdMRswGQYDVQQDDBJleGFtcGxlLm9yZyBSU0Eg\nQ0EwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCK2wCP7+0/BQl52Udp\nEylp4D6r7uQFAC0d5XF00wyyp2x/0tPpy9pUrYmqnGlo0WvdM0wdRcK/P7uDEBcN\nRANl7PklugMO/0E+JGhMiHKhcLBYlDBoXJPVaFBXjZtoud6lXX/6v7II3E8Pd+Lw\n4geK0PLMDhv3P+rPAbYqrYSXBFWlo7MuB12LKIZ8+WyRp20dquzZuorLliMTMZ/4\n0UKj7mMbxwVnB7/Tcgf89ovEeA3xF1H5PTLB60tKijvh3fASjGSNxGRXsQMgl6a4\n0/WH6/sLyaM/I1UPupQfh+MURNqzsEJX4eHK41S7OpvZTc83oawLpx6H3H+CUf+Q\n+9hlAgMBAAGjRDBCMB8GA1UdEQQYMBaGFHNwaWZmZTovL2V4YW1wbGUub3JnMA8G\nA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMA0GCSqGSIb3DQEBCwUAA4IB\nAQCKPbrpiEqhpjjiIvNArr3fZK36/4R1v33/2wmPs3y4uTf/F/S1J7fmMGqEV1jq\nYw+QJ914HwuMh4Az+7G8ob90CkdpBPDYOhkcdDMO3bGywulopnbv0NficJncwVg4\nfAkussbjyY/iabmxchoS2V5XsjORP7z8W+wLQSTGFQu28Pfe48Cogab/c+S3DTBF\nu2ot+jlbF3N/j+J3mB/4DRrM/cqoA8rPEAhK4nEWru/dY6Cpw9CwsP72gFItwjAa\nG/xcCwaxvmzbw9D7vCW5cjYjSa/qIonDFn6Fw+eFeeCIemJrHc0+n0k7N2mBi0A9\naNGAste9npxFRJTJP3wLh294\n-----END CERTIFICATE-----\n"
+      ],
+      "partner.test": [
+        "-----BEGIN CERTIFICATE-----\nMIIBPDCB76ADAgECAhRRPUX9n5XaCg3v/DY5dtGzgG60kzAFBgMrZXAwGjEYMBYG\nA1UEAwwPcGFydG5lci50ZXN0IENBMCAXDTAwMDEwMTAwMDAwMFoYDzIwOTkwMTAx\nMDAwMDAwWjAaMRgwFgYDVQQDDA9wYXJ0bmVyLnRlc3QgQ0EwKjAFBgMrZXADIQDy\n0B2Zf2xd8iUN8DJhFvz2ZPoMMMJw204pIrDnnZ6UlaNFMEMwIAYDVR0RBBkwF4YV\nc3BpZmZlOi8vcGFydG5lci50ZXN0MA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/\nBAQDAgEGMAUGAytlcANBANTZPWEQSroWvutJepyXPPH3O1oQ/7emmm5Bu8cMRa05\nEDfePPUkIcwOeG8vdBq9RCDhUq9POIMMpLBnahCg1Ac=\n-----END CERTIFICATE-----\n"
+      ]
+    }
+  },
   "cases": [
     {
       "name": "a GET that is allowed",
@@ -24,6 +37,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -56,6 +70,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items?page=2",
       "allow": [
         "**"
@@ -88,6 +103,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "POST https://api.example/items#sha256:015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
       "allow": [
         "**"
@@ -120,6 +136,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "PUT https://api.example/items#sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "allow": [
         "**"
@@ -152,6 +169,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "DELETE https://api.example/items",
       "allow": [
         "**"
@@ -184,6 +202,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -216,6 +235,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET http://api.example/items",
       "allow": [
         "**"
@@ -248,6 +268,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -283,6 +304,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -318,6 +340,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/other",
       "allow": [
         "**"
@@ -353,6 +376,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "POST https://api.example/items#sha256:015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
       "allow": [
         "**"
@@ -388,6 +412,7 @@
         }
       },
       "credential": "none",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -423,6 +448,7 @@
         }
       },
       "credential": "twice",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -458,6 +484,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://evil.example/items",
       "allow": [
         "GET https://api.example/**",
@@ -494,6 +521,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "GET https://api.example/**",
@@ -527,6 +555,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://10.0.0.5/items",
       "allow": [
         "GET https://api.example/**",
@@ -563,6 +592,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET http://127.0.0.1:8080/items",
       "allow": [
         "**"
@@ -595,6 +625,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -630,6 +661,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -665,6 +697,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -700,6 +733,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET http://[::1]:8080/items",
       "allow": [
         "**"
@@ -732,6 +766,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -767,6 +802,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -802,6 +838,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -837,6 +874,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -872,6 +910,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -907,6 +946,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -942,6 +982,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -977,6 +1018,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1012,6 +1054,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://xn--caf-dma.example/items",
       "allow": [
         "**"
@@ -1044,6 +1087,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1079,6 +1123,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1114,6 +1159,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1149,6 +1195,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1184,6 +1231,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example./items",
       "allow": [
         "**"
@@ -1216,6 +1264,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1251,6 +1300,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1286,6 +1336,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1321,6 +1372,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1356,6 +1408,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1391,6 +1444,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example:8443/items",
       "allow": [
         "**"
@@ -1427,6 +1481,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1457,6 +1512,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1484,6 +1540,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example:8443/items",
       "allow": [
         "**"
@@ -1516,6 +1573,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1551,6 +1609,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1586,6 +1645,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1621,6 +1681,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1656,6 +1717,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/a/b/",
       "allow": [
         "**"
@@ -1688,6 +1750,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1723,6 +1786,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/a..b?range=1..5",
       "allow": [
         "**"
@@ -1755,6 +1819,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/a%23b",
       "allow": [
         "**"
@@ -1790,6 +1855,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1825,6 +1891,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/a",
       "allow": [
         "**"
@@ -1857,6 +1924,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/files/my%20report",
       "allow": [
         "**"
@@ -1889,6 +1957,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/a%2Fb",
       "allow": [
         "**"
@@ -1924,6 +1993,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -1963,6 +2033,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -2002,6 +2073,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "GET https://api.example/items",
       "allow": [
         "**"
@@ -2034,6 +2106,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "POST https://api.example/items#sha256:3e97197f4b8d46a893067c94ab15e195e3d97fb5f24eede5ef047b571240d92b",
       "allow": [
         "**"
@@ -2069,6 +2142,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "reports",
       "allow": [
         "**"
@@ -2101,6 +2175,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "reports/q3",
       "allow": [
         "**"
@@ -2135,6 +2210,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "reports/../secret",
       "allow": [
         "**"
@@ -2172,6 +2248,7 @@
         }
       },
       "credential": "header",
+      "peer": null,
       "sign": "POST https://api.example/items",
       "allow": [
         "**"
@@ -2183,6 +2260,241 @@
       },
       "expect": {
         "allowed": true
+      }
+    },
+    {
+      "name": "a client certificate for the bound workload",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": {
+        "chain": [
+          "-----BEGIN CERTIFICATE-----\nMIIBQTCB9KADAgECAhQ5DoSYRXM7c5/1GgZPkjqwsMluqTAFBgMrZXAwGTEXMBUG\nA1UEAwwOZXhhbXBsZS5vcmcgQ0EwIBcNMDAwMTAxMDAwMDAwWhgPMjA5OTAxMDEw\nMDAwMDBaMBMxETAPBgNVBAMMCHdvcmtsb2FkMCowBQYDK2VwAyEA3L2nPkh+YTf+\nTaWIeWPMCZkqEDZ/13ObU+oaTuXx0QKjUjBQMDAGA1UdEQQpMCeGJXNwaWZmZTov\nL2V4YW1wbGUub3JnL25zL3Byb2Qvc2EvYWdlbnQwDAYDVR0TAQH/BAIwADAOBgNV\nHQ8BAf8EBAMCB4AwBQYDK2VwA0EAydpI/1X2BYa04+oMiqS1qD9cwG/X2jiHvW1H\nyD1LxA5PZaE2PBssWY8tNNDCbTweUOE5u+q/H58FEqADciHXAg==\n-----END CERTIFICATE-----\n"
+        ]
+      },
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a client certificate for another workload",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": {
+        "chain": [
+          "-----BEGIN CERTIFICATE-----\nMIIBQTCB9KADAgECAhQUcNUyNz/0QZqFCteTjFCqsuee8jAFBgMrZXAwGTEXMBUG\nA1UEAwwOZXhhbXBsZS5vcmcgQ0EwIBcNMDAwMTAxMDAwMDAwWhgPMjA5OTAxMDEw\nMDAwMDBaMBMxETAPBgNVBAMMCHdvcmtsb2FkMCowBQYDK2VwAyEAzPUlIo3gKLSu\nmeCTFN6GVW1bIGaEcHofK4RzAP9AjbujUjBQMDAGA1UdEQQpMCeGJXNwaWZmZTov\nL2V4YW1wbGUub3JnL25zL3Byb2Qvc2Evb3RoZXIwDAYDVR0TAQH/BAIwADAOBgNV\nHQ8BAf8EBAMCB4AwBQYDK2VwA0EA8iUQxVWrwlwmPinsAnZSVpqPET72E2/Kl7QH\n1ahwQotNMZ0Xw5pUZXP4fxxZ00kVMN4EVPiy+oXf52+SMuonAA==\n-----END CERTIFICATE-----\n"
+        ]
+      },
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "untrusted issuer",
+        "detail": "the mTLS peer SPIFFE ID does not match the binding",
+        "status": 401
+      }
+    },
+    {
+      "name": "no client certificate, while the guard checks the workload",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": {
+        "chain": null
+      },
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "untrusted issuer",
+        "detail": "no SPIFFE ID from the mTLS peer",
+        "status": 401
+      }
+    },
+    {
+      "name": "a client certificate a partner's authority signed",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": {
+        "chain": [
+          "-----BEGIN CERTIFICATE-----\nMIIBQDCB86ADAgECAhR7H8YdMjJfFx8Zbo0+6yZlwt/u7DAFBgMrZXAwGjEYMBYG\nA1UEAwwPcGFydG5lci50ZXN0IENBMB4XDTI2MTIwMTExMDAwMFoXDTI2MTIwMTEz\nMDAwMFowEzERMA8GA1UEAwwId29ya2xvYWQwKjAFBgMrZXADIQBlBEZ1iMEC2POa\nOG90ESRGJFNrzYVd0yrR+cMPH6ZyL6NSMFAwMAYDVR0RBCkwJ4Ylc3BpZmZlOi8v\nZXhhbXBsZS5vcmcvbnMvcHJvZC9zYS9hZ2VudDAMBgNVHRMBAf8EAjAAMA4GA1Ud\nDwEB/wQEAwIHgDAFBgMrZXADQQDSRpgw35AKNNhBQBUJ6R1w9ZMT0mPfj+wiIF3g\niWvw5NNiSjJPOMoNGsYwHL3lT9JGKcKFpY+81pJ/b3Axb6UC\n-----END CERTIFICATE-----\n"
+        ]
+      },
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "untrusted issuer",
+        "detail": "no SPIFFE ID from the mTLS peer",
+        "status": 401
+      }
+    },
+    {
+      "name": "a client certificate with two SPIFFE IDs",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": {
+        "chain": [
+          "-----BEGIN CERTIFICATE-----\nMIIBZzCCARmgAwIBAgIUSjB8UcfUeEArAqjiPBBDHcS7TykwBQYDK2VwMBkxFzAV\nBgNVBAMMDmV4YW1wbGUub3JnIENBMB4XDTI2MTIwMTExMDAwMFoXDTI2MTIwMTEz\nMDAwMFowEzERMA8GA1UEAwwId29ya2xvYWQwKjAFBgMrZXADIQBBFwMxUrapQd3r\nAani5ra1BZOje419Jq6Bae8XZBhBraN5MHcwVwYDVR0RBFAwToYlc3BpZmZlOi8v\nZXhhbXBsZS5vcmcvbnMvcHJvZC9zYS9hZ2VudIYlc3BpZmZlOi8vZXhhbXBsZS5v\ncmcvbnMvcHJvZC9zYS9vdGhlcjAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIH\ngDAFBgMrZXADQQCKDebrKZvc5iVO5dEJeDKe3iRiSJLZN8eQA4fT3JNnTDKlyh5b\niBGPfMsu64skUs8kS5V0JwooiB+s3wEQtHQH\n-----END CERTIFICATE-----\n"
+        ]
+      },
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "untrusted issuer",
+        "detail": "no SPIFFE ID from the mTLS peer",
+        "status": 401
+      }
+    },
+    {
+      "name": "an expired client certificate",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": {
+        "chain": [
+          "-----BEGIN CERTIFICATE-----\nMIIBPzCB8qADAgECAhRImrIS6Ad6owD6PG7+psjysGSlKjAFBgMrZXAwGTEXMBUG\nA1UEAwwOZXhhbXBsZS5vcmcgQ0EwHhcNMjYxMjAxMDkwMDAwWhcNMjYxMjAxMTAw\nMDAwWjATMREwDwYDVQQDDAh3b3JrbG9hZDAqMAUGAytlcAMhAEO2G7lUFrI2IHF7\npUNyhZa5eW/m9Vus2XIlf58oLq5To1IwUDAwBgNVHREEKTAnhiVzcGlmZmU6Ly9l\neGFtcGxlLm9yZy9ucy9wcm9kL3NhL2FnZW50MAwGA1UdEwEB/wQCMAAwDgYDVR0P\nAQH/BAQDAgeAMAUGAytlcANBAH4CEt+N5izT0mM0kt/7VO/eW40tjeEQ8WA35+bu\n5CfXqFRmMH/T9HKzC6MgoSRQMN0chpiKhzSifeFdxHTAQgg=\n-----END CERTIFICATE-----\n"
+        ]
+      },
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "untrusted issuer",
+        "detail": "no SPIFFE ID from the mTLS peer",
+        "status": 401
       }
     }
   ]

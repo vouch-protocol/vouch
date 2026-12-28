@@ -33,6 +33,12 @@ public sealed class HttpCall
     /// Without it the guard takes the body as gone, so a method that binds its body is refused.
     /// </summary>
     public Func<int, byte[]?>? ReadBody { get; init; }
+
+    /// <summary>
+    /// The client certificate your TLS layer verified, in DER, leaf first. A guard with
+    /// <see cref="GuardOptions.PeerCertificate"/> reads the caller's workload from it, and from nothing else.
+    /// </summary>
+    public IReadOnlyList<byte[]>? PeerCertificate { get; init; }
 }
 
 /// <summary>The answer on one request (new in the next release).</summary>
@@ -105,6 +111,18 @@ public sealed class HttpGuard
 
 public sealed partial class Guard
 {
+    // The call the core read from a request, with the workload from the client certificate alone: an ID that
+    // came any other way never counts.
+    private string WithHttpPeer(JsonElement call, IReadOnlyList<byte[]>? chain)
+    {
+        string? id = ReadPeer(chain);
+        if (id is null && !call.TryGetProperty("peerSpiffeId", out _)) return call.GetRawText();
+        JsonObject with = JsonNode.Parse(call.GetRawText())!.AsObject();
+        with.Remove("peerSpiffeId");
+        if (id is not null) with["peerSpiffeId"] = id;
+        return with.ToJsonString();
+    }
+
     private static readonly ConcurrentDictionary<string, bool> Advised = new();
 
     internal HttpDecision CheckHttp(
@@ -193,7 +211,7 @@ public sealed partial class Guard
                 if (next == "done") return Decision.Read(asked.GetProperty("decision"));
                 JsonElement made = asked.GetProperty("call");
                 Shown(seen, ToolSeen(made));
-                return DecideRaw(asked.GetProperty("credential").GetString(), made.GetRawText(), default);
+                return DecideRaw(asked.GetProperty("credential").GetString(), WithHttpPeer(made, call.PeerCertificate), default);
             }
             throw new JsonException("the body was asked for twice");
         }, seen);

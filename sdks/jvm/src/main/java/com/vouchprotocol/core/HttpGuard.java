@@ -42,7 +42,7 @@ public final class HttpGuard {
         GuardNative.Core[] used = {null};
         int query = call.target.indexOf('?');
         String logResource = call.method + " " + (query < 0 ? call.target : call.target.substring(0, query));
-        Decision decision = guard.checkHttp(route.action, logResource, (policy, core) -> {
+        Decision decision = guard.checkHttp(route.action, logResource, call.peerCertificate, (policy, core) -> {
             used[0] = core;
             Object body = "unread";
             for (int round = 0; round < 2; round++) {

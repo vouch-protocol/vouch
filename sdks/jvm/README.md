@@ -148,6 +148,8 @@ if (!d.allowed()) respond(d.status(), d.contentType(), d.body());
 
 Add every header line the request has. Give the handler `d.requestBody()`, the bytes that were checked.
 
+To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and call `call.peerCertificate(chain)` with the chain your TLS layer verified.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.

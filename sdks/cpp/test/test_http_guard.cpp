@@ -2,8 +2,10 @@
 //   make test_http_guard && LD_LIBRARY_PATH=../lib ./test_http_guard
 
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -28,8 +30,37 @@ static std::string text_of(const Json& from, const char* name) {
   return found != nullptr && !found->is_null() ? found->as_text() : std::string();
 }
 
+static std::string iso(std::time_t at) {
+  char text[32];
+  std::tm parts{};
+  gmtime_r(&at, &parts);
+  std::strftime(text, sizeof text, "%Y-%m-%dT%H:%M:%SZ", &parts);
+  return text;
+}
+
+// A guard that checks the caller's workload: the signer binds itself to
+// peer.spiffeId, and the guard reads certificates with peer.bundles.
+static void check_workload(vouch::GuardOptions& options, const std::string& did, const std::string& seed,
+                           const Json& peer) {
+  const std::time_t now = std::time(nullptr);
+  const std::string binding = vouch::attach_proof(
+      "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
+      "\"type\":[\"VerifiableCredential\",\"VouchSpiffeBinding\"],"
+      "\"id\":\"urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42\",\"issuer\":\"" +
+          did + "\",\"validFrom\":\"" + iso(now - 60) + "\",\"validUntil\":\"" + iso(now + 3600) +
+          "\",\"credentialSubject\":{\"id\":\"" + did + "\",\"spiffeId\":\"" + peer.at("spiffeId").as_text() +
+          "\",\"trustDomain\":\"example.org\"}}",
+      seed, did + "#" + did.substr(std::string("did:key:").size()), iso(now));
+  std::map<std::string, std::string> bundles;
+  for (const std::string& domain : peer.at("bundles").names()) {
+    for (const Json& pem : peer.at("bundles").at(domain).as_list()) bundles[domain] += pem.as_text();
+  }
+  options.spiffe = vouch::SpiffeBindings(std::vector<std::string>{binding});
+  options.peer_certificate = std::make_shared<const vouch::PeerCertificate>(bundles);
+}
+
 static vouch::Guard guard_for(const std::string& did, const Json& allow, const std::string& target,
-                              int64_t max_bytes) {
+                              int64_t max_bytes, const std::string& seed = "", const Json* peer = nullptr) {
   Json rules_allowed = Json::array();
   for (const Json& resource : allow.as_list()) {
     Json one = Json::object();
@@ -61,6 +92,7 @@ static vouch::Guard guard_for(const std::string& did, const Json& allow, const s
   options.audit = vouch::Audit::off();
   options.log = [](const std::string&) {};
   options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  if (peer != nullptr) check_workload(options, did, seed, *peer);
   return vouch::Guard(vouch::Policy::from_json(policy.dump()), options);
 }
 
@@ -73,12 +105,17 @@ int main(int argc, char** argv) {
   const Json vector = Json::parse(all.str());
   const std::string action = vector.at("action").as_text(), target = vector.at("target").as_text();
   const auto max_bytes = static_cast<int64_t>(vector.at("maxBytes").as_number());
-  int cases = 0;
+  int cases = 0, workload_cases = 0;
   for (const Json& c : vector.at("cases").as_list()) {
     const std::string name = c.at("name").as_text();
-    const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+    char* err = nullptr;
+    const Json key = Json::parse(vouch::detail::take(vouch_generate_ed25519(&err), err));
+    const std::string did = key.at("did_key").as_text(), seed = key.at("seed_b64").as_text();
+    const vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, key.at("public_b64").as_text());
     const std::string credential = agent.sign(action, target, c.at("sign").as_text());
-    const vouch::Guard gate = guard_for(agent.did(), c.at("allow"), target, max_bytes);
+    const Json& peer = c.at("peer");
+    const vouch::Guard gate = guard_for(did, c.at("allow"), target, max_bytes, seed,
+                                        peer.is_null() ? nullptr : &vector.at("peer"));
     const Json& request = c.at("request");
     const Json& route_of = c.at("route");
 
@@ -101,6 +138,15 @@ int main(int argc, char** argv) {
           std::vector<uint8_t>(body.begin(), body.begin() + static_cast<long>(std::min(body.size(), max + 1))));
     };
 
+    if (!peer.is_null()) {
+      workload_cases++;
+      if (!peer.at("chain").is_null()) {
+        std::vector<std::string> chain;
+        for (const Json& pem : peer.at("chain").as_list()) chain.push_back(pem.as_text());
+        call.peer_certificate = chain;
+      }
+    }
+
     vouch::HttpRoute route;
     route.action = action;
     route.resource = text_of(route_of, "resource");
@@ -121,6 +167,7 @@ int main(int argc, char** argv) {
     check(got.body.rfind("{\"error\":\"refused\",\"reason\":", 0) == 0, name + ": body " + got.body);
   }
   check(cases >= 60, "the cases are there");
+  check(workload_cases >= 6, "the cases with a client certificate");
 
   // Beyond the shared cases: what only a C++ host can hand over, and many threads.
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
@@ -132,7 +179,7 @@ int main(int argc, char** argv) {
   route.action = action;
   {
     // A byte that is not UTF-8 is not read as a Latin-1 letter.
-    vouch::HttpCall call{"GET", "https", "/caf\xe9", std::nullopt, {{"Host", "api.example"}}, std::nullopt, nullptr};
+    vouch::HttpCall call{"GET", "https", "/caf\xe9", std::nullopt, {{"Host", "api.example"}}, std::nullopt, nullptr, std::nullopt};
     call.headers.emplace_back("Vouch-Credential", agent.sign(action, target, "GET https://api.example/caf%C3%A9"));
     const vouch::HttpDecision got = http.check(call, route);
     check(!got.allowed() && got.decision.detail() == "the request target is not a plain path and query",
@@ -140,7 +187,7 @@ int main(int argc, char** argv) {
   }
   {
     // A POST with no way to read its body is refused, not taken as empty.
-    vouch::HttpCall call{"POST", "https", "/items", std::nullopt, {{"Host", "api.example"}}, std::nullopt, nullptr};
+    vouch::HttpCall call{"POST", "https", "/items", std::nullopt, {{"Host", "api.example"}}, std::nullopt, nullptr, std::nullopt};
     call.headers.emplace_back(
         "Vouch-Credential",
         agent.sign(action, target,
@@ -159,7 +206,7 @@ int main(int argc, char** argv) {
       threads.emplace_back([&, t] {
         for (size_t i = t; i < allowed.size(); i += 8) {
           vouch::HttpCall call{"GET", "https", "/items", std::nullopt, {{"Host", "api.example"}}, std::nullopt,
-                               [](size_t) { return std::optional<std::vector<uint8_t>>(std::vector<uint8_t>()); }};
+                               [](size_t) { return std::optional<std::vector<uint8_t>>(std::vector<uint8_t>()); }, std::nullopt};
           call.headers.emplace_back("Vouch-Credential", credentials[i / 2]);
           allowed[i] = http.check(call, route).allowed() ? 1 : 0;
         }

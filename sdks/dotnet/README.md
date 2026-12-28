@@ -131,6 +131,8 @@ if (!d.Allowed) Respond(d.Status, d.ContentType, d.Body);
 
 `Target` is the path and query as the client sent them. Give the handler `d.RequestBody`, the bytes that were checked.
 
+To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and set `PeerCertificate` on the `HttpCall` to the chain your TLS layer verified.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.

@@ -25,6 +25,10 @@ pub struct HttpCall<'a> {
     pub server: Option<(&'a str, u16)>,
     /// The body's bytes. `None` when something read it before the guard.
     pub body: Option<&'a [u8]>,
+    /// The client certificate your TLS layer verified, in DER, leaf first.
+    /// A guard with [`GuardOptions::peer_certificate`](super::GuardOptions::peer_certificate)
+    /// reads the caller's workload from it, and from nothing else.
+    pub peer_certificate: Option<&'a [Vec<u8>]>,
 }
 
 /// What a route asks for.
@@ -144,11 +148,17 @@ impl<'g> HttpGuard<'g> {
                 say_once(self.guard, advice.as_str().unwrap_or_default());
             }
             if asked["next"] == "done" {
-                return Ok(Decision::read(asked.get("decision"))?);
+                return Decision::read(asked.get("decision"));
             }
-            *shown = super::shown_call(&asked["call"]);
+            // The workload comes from the certificate alone, never the request.
+            let mut checked = asked["call"].clone();
+            if let Some(fields) = checked.as_object_mut() {
+                fields.remove("peerSpiffeId");
+            }
+            self.guard.read_peer(&mut checked, call.peer_certificate);
+            *shown = super::shown_call(&checked);
             let credential = asked["credential"].as_str().unwrap_or_default();
-            self.guard.decide(credential, &asked["call"])
+            self.guard.decide(credential, &checked)
         });
         self.answer(decision, route.action)
     }

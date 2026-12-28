@@ -835,6 +835,10 @@
             {
               "signature": "public Func<int, byte[]?>? ReadBody",
               "summary": "Reads the request body: give it at most the number of bytes asked for, plus one more when there is more, and an empty array when the request has no body. Return null when something read the body before the guard. Without it the guard takes the body as gone, so a method that binds its body is refused."
+            },
+            {
+              "signature": "public IReadOnlyList<byte[]>? PeerCertificate",
+              "summary": "The client certificate your TLS layer verified, in DER, leaf first. A guard with `GuardOptions.PeerCertificate` reads the caller's workload from it, and from nothing else."
             }
           ],
           "file": "sdks/dotnet/VouchCore/HttpGuard.cs",
@@ -3688,7 +3692,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 714,
+      "memberCount": 715,
       "undocumented": 128
     },
     {
@@ -4410,6 +4414,10 @@
             {
               "signature": "public HttpCall body(Body reader)",
               "summary": "How to read the body. Give an empty array when the request has none. Without a reader the guard takes the body as gone, so a method that binds its body is refused."
+            },
+            {
+              "signature": "public HttpCall peerCertificate(List<byte[]> chain)",
+              "summary": "The client certificate your TLS layer verified, in DER, leaf first. A guard with `Guard.Options#peerCertificate` reads the caller's workload from it, and from nothing else."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HttpCall.java",
@@ -7315,7 +7323,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 759,
+      "memberCount": 760,
       "undocumented": 98
     },
     {
@@ -8039,7 +8047,11 @@
               "summary": "Reads the body: give at most `max` bytes, plus one more when there is more, empty data when the request has no body, or nil when something read the body before the guard. Without it the guard takes the body as gone, so a method that binds its body is refused."
             },
             {
-              "signature": "public init(method: String, scheme: String, target: String, routePath: String? = nil, headers: [(name: String, value: String)] = [], server: (host: String, port: Int)? = nil, readBody: ((Int) -> Data?)? = nil)",
+              "signature": "public var peerCertificate: [Data]?",
+              "summary": "The client certificate your TLS layer verified, in DER, leaf first. A guard with a `peerCertificate` reader reads the caller's workload from it, and from nothing else."
+            },
+            {
+              "signature": "public init(method: String, scheme: String, target: String, routePath: String? = nil, headers: [(name: String, value: String)] = [], server: (host: String, port: Int)? = nil, readBody: ((Int) -> Data?)? = nil, peerCertificate: [Data]? = nil)",
               "summary": ""
             }
           ],
@@ -10968,7 +10980,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 705,
+      "memberCount": 706,
       "undocumented": 167
     }
   ],

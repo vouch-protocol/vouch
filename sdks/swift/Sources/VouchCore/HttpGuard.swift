@@ -19,11 +19,15 @@ public struct HttpCall {
     /// before the guard. Without it the guard takes the body as gone, so a method
     /// that binds its body is refused.
     public var readBody: ((Int) -> Data?)?
+    /// The client certificate your TLS layer verified, in DER, leaf first. A guard
+    /// with a `peerCertificate` reader reads the caller's workload from it, and from
+    /// nothing else.
+    public var peerCertificate: [Data]?
 
     public init(
         method: String, scheme: String, target: String, routePath: String? = nil,
         headers: [(name: String, value: String)] = [], server: (host: String, port: Int)? = nil,
-        readBody: ((Int) -> Data?)? = nil
+        readBody: ((Int) -> Data?)? = nil, peerCertificate: [Data]? = nil
     ) {
         self.method = method
         self.scheme = scheme
@@ -32,6 +36,7 @@ public struct HttpCall {
         self.headers = headers
         self.server = server
         self.readBody = readBody
+        self.peerCertificate = peerCertificate
     }
 }
 
@@ -147,10 +152,15 @@ public struct HttpGuard: Sendable {
                     }
                 }
                 if asked["next"]?.string == "done" { return try gate.refusedByCore(asked) }
-                guard let made = asked["call"], made.members != nil else { throw GuardFailure.badAnswer }
-                seen = Guard.shown(tool: made)
-                sent = made
-                return try gate.decide(asked["credential"]?.string, made)
+                guard let made = asked["call"], let members = made.members else { throw GuardFailure.badAnswer }
+                // The workload comes from the client certificate alone, never the request.
+                var checked = members.filter { $0.name != "peerSpiffeId" }
+                if let id = try gate.readPeer(call.peerCertificate) {
+                    checked.append(Json.Member("peerSpiffeId", .string(id)))
+                }
+                seen = Guard.shown(tool: .object(checked))
+                sent = .object(checked)
+                return try gate.decide(asked["credential"]?.string, .object(checked))
             }
             throw GuardFailure.badAnswer
         }

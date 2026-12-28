@@ -491,7 +491,7 @@ public final class Guard {
     }
 
     /** {@link HttpGuard#check}: read the request, then decide the call the core made of it. */
-    Decision checkHttp(String action, String logResource, HttpAsk ask) {
+    Decision checkHttp(String action, String logResource, List<byte[]> chain, HttpAsk ask) {
         Map<String, Object>[] seen = holder();
         seen[0] = new LinkedHashMap<>();
         seen[0].put("action", action);
@@ -507,7 +507,10 @@ public final class Guard {
             if (credential != null && !(credential instanceof String)) {
                 throw new BadAnswer("the credential is not text");
             }
-            Map<String, Object> call = GuardNative.object(asked.get("call"));
+            // The workload comes from the client certificate alone, never the request.
+            Map<String, Object> call = new LinkedHashMap<>(GuardNative.object(asked.get("call")));
+            call.remove("peerSpiffeId");
+            readPeer(call, chain);
             seen[0] = call;
             return decide((String) credential, call, null, null);
         }, () -> shownTool(seen[0])));

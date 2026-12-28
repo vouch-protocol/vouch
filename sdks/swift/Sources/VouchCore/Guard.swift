@@ -691,7 +691,7 @@ public final class Guard: @unchecked Sendable {
 
     // MARK: The caller's workload
 
-    private func readPeer(_ chain: [Data]?) throws -> String? {
+    func readPeer(_ chain: [Data]?) throws -> String? {
         guard let reader = peerCertificate, let chain = chain else { return nil }
         return reader.readOrNil(chain, at: try time())
     }

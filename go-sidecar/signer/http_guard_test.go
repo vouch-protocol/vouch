@@ -1,9 +1,14 @@
 package signer_test
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,8 +18,100 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
+	"github.com/vouch-protocol/vouch/go-sidecar/spiffe"
 )
+
+// The vector's client certificate cases: what a guard that checks the caller's
+// workload needs. The signer binds itself to spiffeID, and the reader checks
+// certificates with the bundles.
+type httpPeer struct {
+	SpiffeID string `json:"spiffeId"`
+	Bundles  map[string][]string
+}
+
+// A party that also binds itself to a workload, and a guard that checks it.
+func workloadGuard(t *testing.T, peer httpPeer, doc map[string]any) (party, *signer.Guard, *spiffe.PeerReader) {
+	t.Helper()
+	seed := make([]byte, ed25519.SeedSize)
+	if _, err := rand.Read(seed); err != nil {
+		t.Fatal(err)
+	}
+	key := ed25519.NewKeyFromSeed(seed)
+	pub := key.Public().(ed25519.PublicKey)
+	did, err := signer.DIDKeyFromEd25519(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := party{did: did, sign: s, pub: pub}
+	binding, err := spiffe.IssueBindingForID(did, did+"#"+strings.TrimPrefix(did, "did:key:"), key, peer.SpiffeID,
+		spiffe.IssueOptions{Lifetime: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := spiffe.NewBindings([]map[string]any{binding}, spiffe.BindingsOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc["trust"] = map[string]any{"issuers": []any{did}}
+	rules := doc["rules"].([]any)
+	rules[0].(map[string]any)["did"] = did
+	if _, has := doc["checks"]; !has {
+		doc["checks"] = map[string]any{"revocation": false}
+	}
+	gate, err := loadPolicy(t, doc).Guard(
+		signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+		signer.WithGuardPeerCheck(bindings),
+		signer.WithGuardLog(nil),
+	)
+	if err != nil {
+		t.Fatalf("guard: %v", err)
+	}
+	var sets []*x509bundle.Bundle
+	var domains []string
+	for domain, pems := range peer.Bundles {
+		td, err := spiffeid.TrustDomainFromString(domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := x509bundle.Parse(td, []byte(strings.Join(pems, "")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sets = append(sets, b)
+		domains = append(domains, domain)
+	}
+	reader, err := spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains: domains, Bundles: x509bundle.NewSet(sets...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return agent, gate, reader
+}
+
+// What crypto/tls hands a handler once it verified a client certificate.
+func clientCertificate(t *testing.T, pems []string) *tls.ConnectionState {
+	t.Helper()
+	var chain []*x509.Certificate
+	for _, text := range pems {
+		block, _ := pem.Decode([]byte(text))
+		if block == nil {
+			t.Fatal("a certificate that is not PEM")
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		chain = append(chain, cert)
+	}
+	return &tls.ConnectionState{HandshakeComplete: true, PeerCertificates: chain}
+}
 
 // The shared cases, played through HTTPGuard.
 func TestHTTPCallVector(t *testing.T) {
@@ -25,12 +122,16 @@ func TestHTTPCallVector(t *testing.T) {
 	var vector struct {
 		Action, Target string
 		MaxBytes       int64
+		Peer           httpPeer
 		Cases          []struct {
 			Name       string
 			Credential string
-			Sign       string
-			Allow      []string
-			Request    struct {
+			Peer       *struct {
+				Chain []string
+			}
+			Sign    string
+			Allow   []string
+			Request struct {
 				Method, Scheme, Target string
 				Headers                [][2]string
 				Body                   *string
@@ -57,6 +158,15 @@ func TestHTTPCallVector(t *testing.T) {
 	if len(vector.Cases) < 60 {
 		t.Fatalf("only %d cases", len(vector.Cases))
 	}
+	workloadCases := 0
+	for _, c := range vector.Cases {
+		if c.Peer != nil {
+			workloadCases++
+		}
+	}
+	if workloadCases < 6 {
+		t.Fatalf("only %d cases with a client certificate", workloadCases)
+	}
 	for _, c := range vector.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			// Go's server refuses a request with two Host headers itself, and
@@ -70,17 +180,28 @@ func TestHTTPCallVector(t *testing.T) {
 			if hosts != 1 {
 				t.Skip("net/http reads the Host header before any handler")
 			}
-			agent := newParty(t)
 			rules := []any{}
 			for _, resource := range c.Allow {
 				rules = append(rules, map[string]any{"action": "*", "resource": resource})
 			}
-			gate := newGuard(t, map[string]any{
-				"target":     vector.Target,
-				"trust":      map[string]any{"issuers": []any{agent.did}},
-				"rules":      []any{map[string]any{"did": agent.did, "allow": rules}},
-				"credential": map[string]any{"maxBytes": vector.MaxBytes},
-			}, now())
+			var agent party
+			var gate *signer.Guard
+			var reader *spiffe.PeerReader
+			if c.Peer == nil {
+				agent = newParty(t)
+				gate = newGuard(t, map[string]any{
+					"target":     vector.Target,
+					"trust":      map[string]any{"issuers": []any{agent.did}},
+					"rules":      []any{map[string]any{"did": agent.did, "allow": rules}},
+					"credential": map[string]any{"maxBytes": vector.MaxBytes},
+				}, now())
+			} else {
+				agent, gate, reader = workloadGuard(t, vector.Peer, map[string]any{
+					"target":     vector.Target,
+					"rules":      []any{map[string]any{"allow": rules}},
+					"credential": map[string]any{"maxBytes": vector.MaxBytes},
+				})
+			}
 			signed, err := json.Marshal(credential(t, agent, vector.Action, c.Sign,
 				func(o *signer.SignOptions) { o.Intent["target"] = vector.Target }))
 			if err != nil {
@@ -120,6 +241,12 @@ func TestHTTPCallVector(t *testing.T) {
 			}
 			guard := signer.NewHTTPGuard(gate)
 			guard.Scheme = c.Request.Scheme
+			if reader != nil {
+				guard.PeerCertificate = reader
+				if c.Peer.Chain != nil {
+					r.TLS = clientCertificate(t, c.Peer.Chain)
+				}
+			}
 			got := guard.Check(r, route)
 			if got.Allowed != c.Expect.Allowed {
 				t.Fatalf("allowed %v: %+v", got.Allowed, got.GuardDecision)

@@ -35,6 +35,7 @@ public final class HttpCall {
     String serverHost;
     int serverPort;
     Body body;
+    List<byte[]> peerCertificate;
 
     /**
      * @param method {@code GET}, {@code POST} and so on
@@ -75,6 +76,15 @@ public final class HttpCall {
      */
     public HttpCall body(Body reader) {
         body = reader;
+        return this;
+    }
+
+    /**
+     * The client certificate your TLS layer verified, in DER, leaf first. A guard with
+     * {@link Guard.Options#peerCertificate} reads the caller's workload from it, and from nothing else.
+     */
+    public HttpCall peerCertificate(List<byte[]> chain) {
+        peerCertificate = chain == null ? null : new ArrayList<>(chain);
         return this;
     }
 }

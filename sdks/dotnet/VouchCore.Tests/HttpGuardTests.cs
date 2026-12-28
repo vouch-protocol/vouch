@@ -22,7 +22,42 @@ public class HttpGuardTests
         throw new FileNotFoundException("test-vectors/http-call/vector.json");
     }
 
-    private static HttpGuard Gate(string did, IEnumerable<string> allow, string target, int maxBytes)
+    private static byte[] Der(string pem)
+        => Convert.FromBase64String(string.Concat(pem.Split('\n').Where(l => !l.StartsWith("-----", StringComparison.Ordinal))));
+
+    // A guard that checks the caller's workload: the signer binds itself to peer.spiffeId, and the guard reads
+    // certificates with peer.bundles.
+    private static GuardOptions CheckingTheWorkload(string did, string seed, JsonNode peer)
+    {
+        string At(int seconds) => DateTimeOffset.UtcNow.AddSeconds(seconds).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
+        var binding = new JsonObject
+        {
+            ["@context"] = new JsonArray("https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"),
+            ["type"] = new JsonArray("VerifiableCredential", "VouchSpiffeBinding"),
+            ["id"] = "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+            ["issuer"] = did,
+            ["validFrom"] = At(-60),
+            ["validUntil"] = At(3600),
+            ["credentialSubject"] = new JsonObject
+            {
+                ["id"] = did,
+                ["spiffeId"] = peer["spiffeId"]!.GetValue<string>(),
+                ["trustDomain"] = "example.org",
+            },
+        };
+        string signed = Vouch.AttachProof(binding.ToJsonString(), seed, did + "#" + did["did:key:".Length..], At(0));
+        var bundles = peer["bundles"]!.AsObject().ToDictionary(
+            b => b.Key, b => string.Concat(b.Value!.AsArray().Select(p => p!.GetValue<string>())));
+        return new GuardOptions
+        {
+            ReplayStore = new MemoryReplayStore(),
+            Log = _ => { },
+            Spiffe = new SpiffeBindings(signed),
+            PeerCertificate = new PeerCertificate(bundles),
+        };
+    }
+
+    private static HttpGuard Gate(string did, IEnumerable<string> allow, string target, int maxBytes, GuardOptions? options = null)
     {
         var allowed = new JsonArray(allow.Select(r => (JsonNode)new JsonObject { ["action"] = "*", ["resource"] = r }).ToArray());
         var policy = new JsonObject
@@ -35,7 +70,7 @@ public class HttpGuardTests
             ["credential"] = new JsonObject { ["maxBytes"] = maxBytes },
         };
         return new HttpGuard(new Guard(Policy.FromJson(policy.ToJsonString()),
-            new GuardOptions { ReplayStore = new MemoryReplayStore(), Log = _ => { } }));
+            options ?? new GuardOptions { ReplayStore = new MemoryReplayStore(), Log = _ => { } }));
     }
 
     [Fact]
@@ -46,10 +81,17 @@ public class HttpGuardTests
         int maxBytes = vector["maxBytes"]!.GetValue<int>();
         JsonArray cases = vector["cases"]!.AsArray();
         Assert.True(cases.Count >= 60);
+        int workloadCases = 0;
         foreach (JsonNode? c in cases)
         {
             string name = c!["name"]!.GetValue<string>();
-            AgentIdentity agent = AgentIdentity.Create();
+            JsonObject keys = JsonNode.Parse(Vouch.GenerateEd25519())!.AsObject();
+            string seed = keys["seed_b64"]!.GetValue<string>(), did = keys["did_key"]!.GetValue<string>();
+            AgentIdentity agent = AgentIdentity.Load(did, seed, keys["public_b64"]!.GetValue<string>());
+            JsonNode? peer = c["peer"];
+            GuardOptions? options = peer is null ? null : CheckingTheWorkload(did, seed, vector["peer"]!);
+            byte[][]? chain = peer?["chain"]?.AsArray().Select(p => Der(p!.GetValue<string>())).ToArray();
+            if (peer is not null) workloadCases++;
             string credential = agent.Sign(action, target, c["sign"]!.GetValue<string>());
             JsonNode request = c["request"]!, route = c["route"]!, want = c["expect"]!;
             var headers = request["headers"]!.AsArray()
@@ -57,7 +99,7 @@ public class HttpGuardTests
             int copies = c["credential"]!.GetValue<string>() switch { "header" => 1, "twice" => 2, _ => 0 };
             for (int i = 0; i < copies; i++) headers.Add(new("Vouch-Credential", credential));
             byte[] body = Encoding.UTF8.GetBytes(request["body"]?.GetValue<string>() ?? "");
-            HttpDecision d = Gate(agent.Did, c["allow"]!.AsArray().Select(a => a!.GetValue<string>()), target, maxBytes).Check(
+            HttpDecision d = Gate(agent.Did, c["allow"]!.AsArray().Select(a => a!.GetValue<string>()), target, maxBytes, options).Check(
                 new HttpCall
                 {
                     Method = request["method"]!.GetValue<string>(),
@@ -66,6 +108,7 @@ public class HttpGuardTests
                     Headers = headers,
                     Server = (request["server"]!["host"]!.GetValue<string>(), request["server"]!["port"]!.GetValue<int>()),
                     ReadBody = max => body.Take(max + 1).ToArray(),
+                    PeerCertificate = chain,
                 },
                 action,
                 resource: route["resource"]?.GetValue<string>(),
@@ -78,6 +121,7 @@ public class HttpGuardTests
             Assert.True(want["status"]!.GetValue<int>() == d.Status, $"{name}: {d.Status}");
             Assert.StartsWith("{\"error\":\"refused\",\"reason\":", d.Body);
         }
+        Assert.True(workloadCases >= 6, "the cases with a client certificate");
     }
 
     [Fact]

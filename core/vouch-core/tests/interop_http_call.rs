@@ -2,15 +2,84 @@
 //! SDK's `HttpGuard`.
 #![cfg(feature = "sdk")]
 
-use serde_json::Value;
-use vouch_core::sdk::{AgentIdentity, Guard, HttpCall, HttpGuard, HttpRoute, Policy};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde_json::{json, Value};
+use vouch_core::data_integrity::{sign, BuildProofOptions};
+use vouch_core::sdk::{
+    AgentIdentity, Guard, GuardOptions, HttpCall, HttpGuard, HttpRoute, PeerCertificate, Policy,
+    SpiffeBindings,
+};
 
 fn text<'a>(v: &'a Value, name: &str) -> &'a str {
     v[name].as_str().unwrap_or_default()
 }
 
+fn der(pems: &Value) -> Vec<Vec<u8>> {
+    pems.as_array()
+        .unwrap()
+        .iter()
+        .map(|pem| {
+            let body: String = pem
+                .as_str()
+                .unwrap()
+                .lines()
+                .filter(|l| !l.starts_with("-----"))
+                .collect();
+            STANDARD.decode(body).unwrap()
+        })
+        .collect()
+}
+
+/// The options of a guard that checks the caller's workload: the agent binds
+/// itself to `peer.spiffeId`, and the guard reads certificates with
+/// `peer.bundles`.
+fn workload_options(agent: &AgentIdentity, peer: &Value) -> GuardOptions {
+    let did = agent.did().to_string();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let at = vouch_core::time::epoch_seconds_to_iso;
+    let binding = sign(
+        &json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
+            "type": ["VerifiableCredential", "VouchSpiffeBinding"],
+            "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+            "issuer": did,
+            "validFrom": at(now - 60),
+            "validUntil": at(now + 3600),
+            "credentialSubject": {"id": did, "spiffeId": peer["spiffeId"], "trustDomain": "example.org"},
+        }),
+        &agent.seed().unwrap(),
+        &BuildProofOptions::new(
+            format!("{did}#{}", did.trim_start_matches("did:key:")),
+            at(now),
+        ),
+    )
+    .unwrap();
+    let pems: Vec<(String, String)> = peer["bundles"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(domain, pems)| {
+            let text: String = pems
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            (domain.clone(), text)
+        })
+        .collect();
+    let bundles: Vec<(&str, &str)> = pems.iter().map(|(d, p)| (d.as_str(), p.as_str())).collect();
+    GuardOptions::new()
+        .spiffe(SpiffeBindings::new(vec![binding]))
+        .peer_certificate(PeerCertificate::new(&bundles).unwrap())
+}
+
 #[test]
 fn http_call_vectors() {
+    let mut workload_cases = 0;
     let vector: Value =
         serde_json::from_str(include_str!("../../../test-vectors/http-call/vector.json")).unwrap();
     for case in vector["cases"].as_array().unwrap() {
@@ -30,7 +99,13 @@ fn http_call_vectors() {
             "checks": {"revocation": false},
             "credential": {"maxBytes": vector["maxBytes"]},
         });
-        let gate = Guard::new(Policy::from_json(&policy.to_string()).unwrap()).unwrap();
+        let policy = Policy::from_json(&policy.to_string()).unwrap();
+        let gate = if case["peer"].is_null() {
+            Guard::new(policy).unwrap()
+        } else {
+            Guard::with_options(policy, workload_options(&agent, &vector["peer"])).unwrap()
+        };
+        let chain = (!case["peer"]["chain"].is_null()).then(|| der(&case["peer"]["chain"]));
         let credential = agent
             .sign(
                 text(&vector, "action"),
@@ -65,6 +140,7 @@ fn http_call_vectors() {
                 request["server"]["port"].as_u64().unwrap() as u16,
             )),
             body: Some(body.as_bytes()),
+            peer_certificate: chain.as_deref(),
         };
         let mut route = HttpRoute::new(text(&vector, "action"));
         route.resource = case["route"]["resource"].as_str();
@@ -75,6 +151,7 @@ fn http_call_vectors() {
             .iter()
             .map(|(k, v)| (k.clone(), v.as_str().unwrap().into()))
             .collect();
+        workload_cases += usize::from(!case["peer"].is_null());
         let got = HttpGuard::new(&gate).check(&call, &route);
         let want = &case["expect"];
         assert_eq!(
@@ -100,4 +177,5 @@ fn http_call_vectors() {
             );
         }
     }
+    assert!(workload_cases >= 6, "the cases with a client certificate");
 }

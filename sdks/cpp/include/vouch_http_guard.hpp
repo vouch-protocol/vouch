@@ -44,6 +44,10 @@ struct HttpCall {
   // read the body before the guard. With no function, the guard takes the body
   // as gone, so a method that binds its body is refused.
   std::function<std::optional<std::vector<uint8_t>>(size_t max)> read_body;
+  // The client certificate your TLS layer verified, in DER, leaf first. A guard
+  // with GuardOptions::peer_certificate reads the caller's workload from it, and
+  // from nothing else.
+  std::optional<std::vector<std::string>> peer_certificate;
 };
 
 // What one route asks for.
@@ -111,7 +115,13 @@ class HttpGuard {
         }
         for (const Json& advice : asked.at("advice").as_list()) say_once(advice.as_text());
         if (next == "done") return Decision(asked.at("decision"), false);
-        const Json& made = asked.at("call");
+        // The workload comes from the certificate alone, never the request.
+        const Json& read_call = asked.at("call");
+        Json made = Json::object();
+        for (const std::string& name : read_call.names()) {
+          if (name != "peerSpiffeId") made.set(name, read_call.at(name));
+        }
+        guard_.read_peer(made, call.peer_certificate);
         shown = Guard::shown_call(made);
         return guard_.ask(Guard::input_of(asked.at("credential"), made), true);
       }

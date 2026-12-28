@@ -8,6 +8,10 @@ what the Python guard answers. A runner makes a did:key identity, signs a
 credential for ``sign`` (the resource the case's credential names), puts it in
 the Vouch-Credential header when ``credential`` is "header", and expects the
 same answer from its own guard.
+
+A case with ``peer`` builds its guard to check the caller's workload: the
+signer binds itself to ``peer.spiffeId`` (at the top), and the guard reads the
+client certificate in ``peer.chain`` with the bundles at the top.
 """
 
 import asyncio
@@ -22,6 +26,7 @@ from vouch import Signer
 from vouch.guard import Guard, http_resource
 from vouch.guard._resource import request_url
 from vouch.guard.fastapi import RouteGuard, status_for
+from vouch.identity.spiffe import PeerCertificate, SpiffeBindings, issue_binding
 from vouch.keys import generate_identity
 from vouch.policy import Policy
 from vouch.replay import MemoryNonceTracker
@@ -30,6 +35,20 @@ HERE = Path(__file__).resolve().parent
 ACTION = "call"
 TARGET = "api"
 MAX_BYTES = 4096
+WORKLOAD = "spiffe://example.org/ns/prod/sa/agent"
+CERTIFICATES = json.loads(
+    (HERE.parent / "spiffe" / "peer-certificates.json").read_text(encoding="utf-8")
+)
+
+
+def client_certificate(name):
+    """The chain of a case in spiffe/peer-certificates.json. Only chains that
+    are Ed25519 and valid until 2099, or refused at any time, so every SDK
+    checks them alone, and the answer stays the same."""
+    for c in CERTIFICATES["cases"]:
+        if c["name"] == name:
+            return c["chain"]
+    raise KeyError(name)
 
 
 def case(name, method="GET", target="/items", host="api.example", scheme="https", **more):
@@ -47,6 +66,7 @@ def case(name, method="GET", target="/items", host="api.example", scheme="https"
             "server": more.pop("server", {"host": "api.example", "port": 443}),
         },
         "credential": more.pop("credential", "header"),
+        "peer": more.pop("peer", None),
         "sign": more.pop("sign", None),
         "allow": more.pop("allow", ["**"]),
         "route": {
@@ -154,6 +174,24 @@ CASES = [
         sign="reports/../secret",
     ),
     case("a route that leaves the body out", method="POST", body="zzz", bindBody=False),
+    case(
+        "a client certificate for the bound workload",
+        peer={"chain": client_certificate("a long-lived workload")},
+    ),
+    case(
+        "a client certificate for another workload",
+        peer={"chain": client_certificate("another long-lived workload")},
+    ),
+    case("no client certificate, while the guard checks the workload", peer={"chain": None}),
+    case(
+        "a client certificate a partner's authority signed",
+        peer={"chain": client_certificate("a partner's authority signs our ID")},
+    ),
+    case(
+        "a client certificate with two SPIFFE IDs",
+        peer={"chain": client_certificate("two SPIFFE IDs")},
+    ),
+    case("an expired client certificate", peer={"chain": client_certificate("expired")}),
 ]
 
 
@@ -207,11 +245,22 @@ async def decide(c):
         },
         env={},
     )
-    gate = RouteGuard(Guard(policy, replay_store=MemoryNonceTracker(), audit=False))
+    if c["peer"] is None:
+        gate = RouteGuard(Guard(policy, replay_store=MemoryNonceTracker(), audit=False))
+    else:
+        bindings = SpiffeBindings([issue_binding(signer, WORKLOAD)])
+        guard = Guard(policy, replay_store=MemoryNonceTracker(), audit=False, spiffe=bindings)
+        reader = PeerCertificate(
+            {domain: "".join(pems) for domain, pems in CERTIFICATES["bundles"].items()}
+        )
+        gate = RouteGuard(guard, peer_certificate=reader)
     sign = c["sign"] if c["sign"] is not None else default_resource(c)
     c["sign"] = sign
     text = json.dumps(signer.sign({"action": ACTION, "target": TARGET, "resource": sign}))
     scope = scope_of(c["request"])
+    if c["peer"] is not None and c["peer"]["chain"] is not None:
+        # What the TLS layer gives when it verified a client certificate.
+        scope["extensions"] = {"tls": {"tls_used": True, "client_cert_chain": c["peer"]["chain"]}}
     if c["credential"] in ("header", "twice"):
         line = (b"vouch-credential", text.encode())
         scope["headers"] += [line] if c["credential"] == "header" else [line, line]
@@ -247,6 +296,10 @@ def generate():
         "action": ACTION,
         "target": TARGET,
         "maxBytes": MAX_BYTES,
+        "peer": {
+            "spiffeId": WORKLOAD,
+            "bundles": CERTIFICATES["bundles"],
+        },
         "cases": out,
     }
 
