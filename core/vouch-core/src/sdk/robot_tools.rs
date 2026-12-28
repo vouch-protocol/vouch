@@ -914,7 +914,10 @@ impl RobotTools {
                      "textSha256": answer["textSha256"]},
         });
         // A message whose record is not written or not taken is refused.
-        if rules(req).and_then(|rec| self.keep_line(&mut st, &rec)).is_err() {
+        if rules(req)
+            .and_then(|rec| self.keep_line(&mut st, &rec))
+            .is_err()
+        {
             accepted = false;
         }
         Ok(accepted.then(|| answer["text"].as_str().unwrap_or_default().to_string()))
