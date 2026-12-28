@@ -341,6 +341,18 @@ private key is refused.</li>
 64-byte Ed25519 signature.</li>
 <li><strong>default_expiry_seconds:</strong>  token validity period (default 5 minutes).</li>
 </ul>
+
+<p>Example::</p>
+
+<pre><code>from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from vouch import Signer
+from <a href="did/key.html">vouch.did.key</a> import did_key_from_ed25519_public
+
+key = Ed25519PrivateKey.generate()  # stands in for your key service
+public = key.public_key().public_bytes_raw()
+signer = <a href="#Signer.from_backend">Signer.from_backend</a>(did_key_from_ed25519_public(public), public, key.sign)
+credential = signer.sign(action="read", target="crm", resource="customers/1")
+</code></pre>
 </div>
 
 

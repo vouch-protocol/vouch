@@ -1,9 +1,11 @@
-# Build, test and run the ROS 2 action gate (integrations/ros2) inside the
-# official ROS 2 containers.
+# Build, test and run the ROS 2 action gate (integrations/ros2) on the tier 1
+# platforms of each ROS 2 distribution (REP 2000): Ubuntu on amd64 and arm64 in
+# the official ROS 2 containers, and Windows with the official ROS 2 binaries.
 #
-# 1. One job builds the vouch-protocol wheel (the Python SDK with its Rust
-#    core) from this commit, so the ROS jobs need no Rust toolchain.
-# 2. For each ROS 2 distribution, a job in the official ros:<distro> image
+# 1. One job per platform builds the vouch-protocol wheel (the Python SDK with
+#    its Rust core) from this commit, so the ROS jobs need no Rust toolchain.
+# 2. For each ROS 2 distribution and Linux architecture, a job in the official
+#    ros:<distro> image
 #    installs that wheel, runs colcon build and colcon test on the package
 #    (colcon test runs the gate and a test planner as two nodes on a real
 #    graph), then starts the gate with ros2 launch and runs the self-test
@@ -18,6 +20,10 @@
 #        operator the gate does not list;
 #      - the black-box log the gate wrote must hold every decision and its
 #        hash chain must verify.
+#    It also prints the test coverage of the package.
+# 3. On Windows, each distribution is set up the way its install guide says
+#    (pixi plus the release archive), then built and tested with colcon.
+# 4. One job builds the API documentation with rosdoc2.
 name: ROS 2 action gate
 
 on:
@@ -27,6 +33,7 @@ on:
       - "tests/test_ros2_action_gate.py"
       - "vouch/profiles/robotics/**"
       - ".github/workflows/ros2.yml"
+      - ".github/scripts/ros2_*"
       - "!**/*.md"
   push:
     branches: [main]
@@ -35,6 +42,7 @@ on:
       - "tests/test_ros2_action_gate.py"
       - "vouch/profiles/robotics/**"
       - ".github/workflows/ros2.yml"
+      - ".github/scripts/ros2_*"
   workflow_dispatch:
 
 permissions:
@@ -46,36 +54,66 @@ concurrency:
 
 jobs:
   wheel:
-    name: vouch-protocol wheel (x86_64)
-    runs-on: ubuntu-latest
+    name: vouch-protocol wheel (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/cargo-cache
         with:
-          name: ros2-wheel
+          name: ros2-wheel-${{ matrix.arch }}
           path: |
             core/python/target
       - name: Build the abi3 wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           command: build
-          target: x86_64
+          target: ${{ matrix.arch }}
           manylinux: auto
           args: --release --out dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vouch-protocol-wheel
+          name: vouch-protocol-wheel-${{ matrix.arch }}
+          path: dist/*.whl
+
+  wheel-windows:
+    name: vouch-protocol wheel (Windows)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: ros2-wheel-windows
+          path: |
+            core/python/target
+      - name: Build the abi3 wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: build
+          target: x64
+          args: --release --out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vouch-protocol-wheel-windows
           path: dist/*.whl
 
   gate:
-    name: ROS 2 ${{ matrix.distro }}
+    name: ROS 2 ${{ matrix.distro }}${{ matrix.arch == 'aarch64' && ' (arm64)' || '' }}
     needs: wheel
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         distro: [jazzy, humble]
+        arch: [x86_64, aarch64]
     container:
       image: ros:${{ matrix.distro }}
     env:
@@ -97,14 +135,19 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: vouch-protocol-wheel
+          name: vouch-protocol-wheel-${{ matrix.arch }}
           path: dist
 
       - name: Install the package's ROS dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends python3-pip
-          rosdep update --rosdistro "$ROS_DISTRO"
+          apt-get install -y --no-install-recommends python3-pip python3-pytest-cov
+          # The rosdistro index answers with a 503 now and then.
+          for attempt in 1 2 3 4 5; do
+            rosdep update --rosdistro "$ROS_DISTRO" && break
+            [ "$attempt" = 5 ] && exit 1
+            sleep $((attempt * 30))
+          done
           # vouch-protocol comes from the wheel below.
           rosdep install --from-paths integrations/ros2 --ignore-src -y --rosdistro "$ROS_DISTRO" \
             --skip-keys vouch-protocol
@@ -128,31 +171,32 @@ jobs:
       - name: colcon test (gate and test planner as two nodes)
         run: |
           source "/opt/ros/$ROS_DISTRO/setup.bash"
+          python3 .github/scripts/ros2_drop_anyio_pytest_plugin.py
           cd "$CI_DIR/ws"
           source install/setup.bash
-          # Installing the wheel brings a newer anyio into /usr/local, and its
-          # pytest plugin needs a newer pytest than the one apt gives humble
-          # (ModuleNotFoundError: _pytest.scope). Nothing here uses anyio's
-          # plugin, and humble's pytest loads it before reading -p no:anyio,
-          # so take that plugin's entry point out and keep the distribution's
-          # pytest.
-          for ep in /usr/local/lib/python3*/dist-packages/anyio-*.dist-info/entry_points.txt; do
-            [ -f "$ep" ] || continue
-            python3 - "$ep" <<'PY'
-          import sys
-          path = sys.argv[1]
-          kept, skip = [], False
-          for line in open(path).read().splitlines():
-              if line.startswith("["):
-                  skip = line.strip() == "[pytest11]"
-              if not skip:
-                  kept.append(line)
-          open(path, "w").write("\n".join(kept) + "\n")
-          PY
-          done
           colcon test --packages-select vouch_ros2 --event-handlers console_direct+ \
             --pytest-args -v -s
           colcon test-result --verbose
+
+      - name: Test coverage
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          # One copy of the package, the one in the checkout, so every test
+          # counts towards the same files.
+          export PYTHONPATH="$PWD/integrations/ros2:$PYTHONPATH"
+          pytest-3 -c integrations/ros2/pytest.ini --rootdir . --noconftest \
+            --import-mode=importlib -p no:cacheprovider -q \
+            tests/test_ros2_action_gate.py \
+            integrations/ros2/test/test_gate_graph.py \
+            integrations/ros2/test/test_replaystore.py \
+            integrations/ros2/test/test_owner_only.py \
+            --cov=integrations/ros2/vouch_ros2 --cov-report=term | tee coverage.txt
+          {
+            echo "### Coverage of vouch_ros2 ($ROS_DISTRO, ${{ matrix.arch }})"
+            echo '```'
+            sed -n '/^Name /,/^TOTAL/p' coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: ros2 launch the gate and run the self-test planner against it
         run: |
@@ -223,8 +267,151 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ros2-${{ matrix.distro }}-logs
+          name: ros2-${{ matrix.distro }}-${{ matrix.arch }}-logs
           path: |
             .ros2-ci/graph
             .ros2-ci/ws/log
           if-no-files-found: ignore
+
+  windows:
+    name: ROS 2 ${{ matrix.distro }} (Windows)
+    needs: wheel-windows
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The pixi.toml of the distribution's branch of ros2/ros2, and the
+          # release archive with its published SHA-256.
+          - distro: jazzy
+            ros2_commit: cf1dbea3c2df5b3c07ad39dc9dcdb02c5b076325
+            release: release-jazzy-20260128
+            archive: ros2-jazzy-20260128-windows-release-amd64.zip
+            sha256: 97684cf478af8947429f089de7b55d3037e006f05f3faafb21082a47956f5a9a
+          - distro: humble
+            ros2_commit: 0c6ced5a190393375945dfb8d1ce5fa5f0bdf291
+            release: release-humble-20260220
+            archive: ros2-humble-20260220-windows-release-amd64.zip
+            sha256: 256abcfa37f8d97d2cb3ff2a85f53465b016a25632399c99f67dc2bee18e89c3
+    env:
+      VOUCH_ROS2_REQUIRE_ROS: "1"
+      ROS_DOMAIN_ID: "42"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Keep line endings as they are in the repository
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vouch-protocol-wheel-windows
+          path: dist
+
+      - name: Download ROS 2 and its dependency list
+        shell: bash
+        run: |
+          mkdir -p /c/pixi_ws
+          cd /c/pixi_ws
+          curl -sSfL --retry 5 --retry-all-errors -o pixi.toml \
+            "https://raw.githubusercontent.com/ros2/ros2/${{ matrix.ros2_commit }}/pixi.toml"
+          curl -sSfL --retry 5 --retry-all-errors -o ros2.zip \
+            "https://github.com/ros2/ros2/releases/download/${{ matrix.release }}/${{ matrix.archive }}"
+          echo "${{ matrix.sha256 }}  ros2.zip" | sha256sum -c -
+          7z x -bso0 -bsp0 ros2.zip
+          rm ros2.zip
+          test -f ros2-windows/local_setup.bat
+
+      - name: Install the dependencies with pixi
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
+        with:
+          manifest-path: C:\pixi_ws\pixi.toml
+          pixi-version: v0.87.0
+          cache: false
+
+      - name: Install vouch-protocol from this commit
+        shell: cmd
+        run: |
+          pixi shell-hook --manifest-path C:\pixi_ws\pixi.toml --shell cmd > %RUNNER_TEMP%\pixi.bat || exit /b 1
+          call %RUNNER_TEMP%\pixi.bat
+          for %%f in (dist\*.whl) do python -m pip install %%f || exit /b 1
+          python .github\scripts\ros2_drop_anyio_pytest_plugin.py || exit /b 1
+          rem Outside the checkout, whose vouch folder has no compiled core.
+          cd /d %RUNNER_TEMP%
+          python -c "import vouch, vouch._core; print(vouch.__file__, vouch._core.version())" || exit /b 1
+
+      - name: colcon build and colcon test
+        shell: cmd
+        run: |
+          pixi shell-hook --manifest-path C:\pixi_ws\pixi.toml --shell cmd > %RUNNER_TEMP%\pixi.bat || exit /b 1
+          call %RUNNER_TEMP%\pixi.bat
+          call C:\pixi_ws\ros2-windows\local_setup.bat
+          xcopy integrations\ros2 C:\ci\ws\src\vouch_ros2 /E /I /Q || exit /b 1
+          cd /d C:\ci\ws
+          colcon build --merge-install --packages-select vouch_ros2 --event-handlers console_direct+ || exit /b 1
+          call install\local_setup.bat
+          colcon test --merge-install --packages-select vouch_ros2 --event-handlers console_direct+ --pytest-args -v -s || exit /b 1
+          colcon test-result --verbose || exit /b 1
+
+      - name: Gate logic tests
+        shell: cmd
+        run: |
+          pixi shell-hook --manifest-path C:\pixi_ws\pixi.toml --shell cmd > %RUNNER_TEMP%\pixi.bat || exit /b 1
+          call %RUNNER_TEMP%\pixi.bat
+          call C:\pixi_ws\ros2-windows\local_setup.bat
+          set PYTHONPATH=%CD%\integrations\ros2;%PYTHONPATH%
+          pytest -c integrations\ros2\pytest.ini --rootdir . --noconftest --import-mode=importlib -p no:cacheprovider -q tests\test_ros2_action_gate.py
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ros2-${{ matrix.distro }}-windows-logs
+          path: C:\ci\ws\log
+          if-no-files-found: ignore
+
+  docs:
+    name: ROS 2 API docs (rosdoc2)
+    needs: wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ros:jazzy
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      PIP_BREAK_SYSTEM_PACKAGES: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vouch-protocol-wheel-x86_64
+          path: dist
+
+      - name: Install rosdoc2 and vouch-protocol
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-pip python3-rosdoc2
+          python3 -m pip install --ignore-installed dist/*.whl
+
+      - name: Build the API documentation
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          rosdoc2 build --package-path integrations/ros2 \
+            --output-directory "$PWD/.ros2-docs/output" \
+            --cross-reference-directory "$PWD/.ros2-docs/cross_reference"
+          # A module that cannot be imported gets an empty page and no error.
+          page="$(find .ros2-docs/output -name 'vouch_ros2.core.html' | head -1)"
+          test -n "$page"
+          grep -q "ActionGateCore" "$page"
+
+      - name: Keep the documentation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vouch_ros2-api-docs
+          path: .ros2-docs/output
+          include-hidden-files: true

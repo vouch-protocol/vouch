@@ -196,7 +196,7 @@ There's one sidecar, a small Go program called \`vouch-sidecar\`, and every lang
         q: 'What is a delegation chain?',
         a: `A chain of permission slips.
 
-You ask your assistant to book a flight. The assistant asks a travel agent to find flights. The travel agent asks a payment agent to charge your card. Three steps, three grants.
+You ask your AI assistant to book a flight. The AI assistant asks a travel agent to find flights. The travel agent asks a payment agent to charge your card. Three steps, three grants.
 
 Each grant is signed, and each one can only narrow what it was given. The travel agent can search flights, but it can't sell your house. When the payment agent acts, anyone can walk the chain back to you and check every step.
 
@@ -289,7 +289,7 @@ Then run \`vouch\` with no arguments and pick from a short menu: sign your git c
 
 Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.
 
-New to this and want to learn by doing? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected MCP server in about ten minutes. With Vouch Protocol 4.5.0 or newer, [a second notebook](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb) lets you start a guarded server, sign a call, and share a smaller permission with a second agent.`,
+New to this and want to learn by doing? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected MCP server (one with customer tools) in about ten minutes. With Vouch Protocol 4.5.0 or newer, [a second notebook](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb) lets you start a guarded server, sign a call, and share a smaller permission with a second agent.`,
         helpLinks: [
           { label: 'Python quickstart', href: '/help/#quickstart-python' },
           { label: 'Onboarding wizard', href: '/onboard/' },
@@ -436,7 +436,7 @@ Key files use one format: JSON with an \`id\` and a \`verificationMethod\` list 
         q: 'What is the policy file?',
         a: `\`vouch-policy.json\` is the one file that tells every Vouch Protocol service what to allow.
 
-The guards, the MCP signer, the vitals service, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. Only the MCP signer reads \`~/.vouch/policy.json\` in place of the last one, because an assistant can start it in any folder.
+The guards, the MCP signer, the vitals service, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. Only the MCP signer reads \`~/.vouch/policy.json\` in place of the last one, because an AI assistant can start it in any folder.
 
 \`\`\`bash
 vouch policy init --root yourcompany.com     # for a server: whose agents may call
@@ -931,7 +931,7 @@ def read_file(path: str) -> str:
 
 The server shows that template to the agents that connect, so they know what to sign. The signature covers what the template names, so name every argument that matters. For a tool that spends, \`amount="amount"\` names the argument that holds the amount.
 
-The rules are an allow-list for every caller, your own company included, and a grant can only make a permission smaller. The server reads them when it starts, so restart it after a change. [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected server in about ten minutes.`,
+The rules are an allow-list for every caller, your own company included, and a grant can only make a permission smaller. The server reads them when it starts, so restart it after a change. [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected MCP server (one with customer tools) in about ten minutes.`,
         helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
       },
       {
@@ -1161,7 +1161,7 @@ A guard can also ask a list of revoked agents. Go asks only through a function y
       },
       {
         q: 'How does my client know what to sign for a tool?',
-        a: `The guarded MCP server says so. Each tool carries it in \`_meta\`: a resource template, or \`{"arguments": "all"}\` when the whole set of arguments is signed. \`call\` reads that and signs exactly it.
+        a: `The guarded MCP server (such as one for your files or GitHub) says so. Each tool carries it in \`_meta\`: a resource template, or \`{"arguments": "all"}\` when the whole set of arguments is signed. \`call\` reads that and signs exactly it.
 
 A tool whose resource or amount is worked out by a function says nothing there, because only the server knows the function. So \`call\` does not send a call to it, and tells you why. New in the next release: \`call\`.`,
         helpLinks: [{ label: 'Call a guarded tool', href: '/help/#mcp-call' }],
@@ -1216,7 +1216,7 @@ The robotics profile (\`vouch.profiles.robotics\`) answers each one with a signe
         q: 'Can I use Vouch Protocol in self-driving cars?',
         a: `Yes. A self-driving car, robotaxi, truck or delivery vehicle is a robot on the road, and the robotics profile covers it.
 
-Twelve guides walk through it with code that runs: vehicle identity, software updates, the operating domain, remote operation, perception and localization, car-to-car messages and platooning, depots and charging, the event recorder, revocation in a tunnel with no signal, wear and resale, passenger consent, and the in-car assistant.
+Twelve guides walk through it with code that runs: vehicle identity, software updates, the operating domain, remote operation, perception and localization, car-to-car messages and platooning, depots and charging, the event recorder, revocation in a tunnel with no signal, wear and resale, passenger consent, and the in-car AI assistant.
 
 Start with the [autonomous vehicles guide](https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md).`,
       },
@@ -1970,7 +1970,7 @@ For your own computer, \`http://localhost:4000\` is fine when your policy lists 
     id: 'tools',
     aliases: ['ai-assistants', 'community', 'conformance', 'using-this-site'],
     audience: 'Tools and community',
-    title: 'Assistants, conformance, contributing and this site',
+    title: 'AI assistants, conformance, contributing and this site',
     items: [
       {
         q: 'Which AI assistants already know Vouch Protocol?',
@@ -1979,9 +1979,9 @@ For your own computer, \`http://localhost:4000\` is fine when your policy lists 
 - **Claude skill** for Claude Code: \`/plugin marketplace add vouch-protocol/vouch\`, then \`/plugin install vouch-protocol@vouch\`. Codex reads the same skill: copy its folder to \`~/.agents/skills\`.
 - **OpenAI custom GPT**: paste the files from \`openai-gpt/\` into ChatGPT's GPT builder.
 - **Gemini Gem**: paste the files from \`gemini-gem/\` into a new Gem.
-- **The Vouch Assistant** on this site. It signs real credentials as it works. Its DID is \`did:web:agent.vouch-protocol.com\`, so you can check what it signs with \`vouch.verify(credential)\`.
+- **The Vouch Protocol AI Assistant** on this site. It signs real credentials as it works. Its DID is \`did:web:agent.vouch-protocol.com\`, so you can check what it signs with \`vouch.verify(credential)\`.
 
-For other coding assistants, [llms.txt](https://vouch-protocol.org/llms.txt) is a plain-text map of the protocol.`,
+For other AI assistants, [llms.txt](https://vouch-protocol.org/llms.txt) is a plain-text map of the protocol.`,
         helpLinks: [{ label: 'AI assistants', href: '/help/#assistants' }],
       },
       {
@@ -2001,7 +2001,7 @@ It prints the line for Claude Code too.`,
       },
       {
         q: 'How do I connect Codex or Claude Code to a protected MCP server?',
-        a: `With one command. Put the grant you were given in front:
+        a: `With one command. It works with any protected MCP server, such as one for your files or GitHub. Put the grant you were given in front:
 
 \`\`\`bash
 VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
@@ -2009,21 +2009,21 @@ VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
 
 It shows what it will sign for you, and prints one line for Codex and one for Claude Code. Copy yours and run it.
 
-From then on, every tool call is signed on its way out. Your assistant sees ordinary tools and never touches a credential. A call that your grant doesn't cover isn't sent, and the assistant is told why.`,
-        helpLinks: [{ label: 'Connect an assistant', href: '/help/#connect-an-assistant' }],
+From then on, every tool call is signed on its way out. Your AI assistant sees ordinary tools and never touches a credential. A call that your grant doesn't cover isn't sent, and the AI assistant is told why.`,
+        helpLinks: [{ label: 'Connect an AI assistant', href: '/help/#connect-an-assistant' }],
       },
       {
-        q: 'Can a protected server make my assistant sign something else?',
-        a: `No. When you run \`vouch connect\`, you see what each tool's calls will be signed for, and that is saved. If the server changes its mind later, your calls are still signed for what you saw. That includes what it fills in when a call leaves something out, such as an amount. Run \`vouch connect\` with the saved name again to see what changed and take it over.
+        q: 'Can a protected MCP server make my AI assistant sign something else?',
+        a: `No. Say the server is one for your files or GitHub. When you run \`vouch connect\`, you see what each tool's calls will be signed for, and that is saved. If the server changes its mind later, your calls are still signed for what you saw. That includes what it fills in when a call leaves something out, such as an amount. Run \`vouch connect\` with the saved name again to see what changed and take it over.
 
 The server also can't choose its own name. That comes from your grant or from you. So a call signed for one server is no use at another.`,
-        helpLinks: [{ label: 'Connect an assistant', href: '/help/#connect-an-assistant' }],
+        helpLinks: [{ label: 'Connect an AI assistant', href: '/help/#connect-an-assistant' }],
       },
       {
-        q: 'Can prompt injection make the Vouch Assistant sign something bad?',
+        q: 'Can prompt injection make the Vouch Protocol AI Assistant sign something bad?',
         a: `Not beyond what its policy allows. Its language model can be tricked like any other. But the signing key lives in a sidecar the model can't reach, and the sidecar signs only what its policy allows.
 
-So a tricked assistant can say odd things in chat, and it still can't mint a credential its policy forbids.`,
+So a tricked AI assistant can say odd things in chat, and it still can't mint a credential its policy forbids.`,
       },
       {
         q: 'How do I test my own implementation?',
@@ -2077,10 +2077,10 @@ The badge is a real signed credential, so anyone can check it. New to the projec
         q: 'Any tips for using this site?',
         a: `- The sun or moon icon at the top switches between light and dark. The site remembers your choice.
 - Every code block has a copy button in its top-right corner.
-- "Ask the assistant" in the top menu, or the tab at the bottom-right, opens the Vouch Assistant.
+- "Ask the AI Assistant" in the top menu, or the tab at the bottom-right, opens the Vouch Protocol AI Assistant.
 - On a long page, an arrow button at the bottom-left takes you back to the top.
 
-If the assistant gets something wrong, please [open an issue](https://github.com/vouch-protocol/vouch/issues) with the question and the answer. The code on GitHub is always the final word.`,
+If the AI assistant gets something wrong, please [open an issue](https://github.com/vouch-protocol/vouch/issues) with the question and the answer. The code on GitHub is always the final word.`,
       },
       {
         q: 'Does Vouch Protocol work with the Antigravity CLI?',

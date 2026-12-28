@@ -58,7 +58,7 @@
       },
       {
         "command": "vouch.openAskAssistant",
-        "title": "Vouch: Ask the assistant",
+        "title": "Vouch: Ask the AI Assistant",
         "category": "Vouch"
       }
     ],
@@ -91,7 +91,7 @@
         "vouch.assistant.url": {
           "type": "string",
           "default": "https://vouch-protocol.org/ask",
-          "description": "URL the 'Ask the assistant' command opens."
+          "description": "URL the 'Ask the AI Assistant' command opens."
         }
       }
     }
