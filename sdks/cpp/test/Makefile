@@ -37,8 +37,8 @@ guard: test_guard test_guard_memory test_guard_threads test_media
 test_trust: test_trust.cpp ../include/vouch_trust.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_trust.cpp -o test_trust $(LDFLAGS)
 
-test_pq_default: test_pq_default.cpp ../include/vouch.hpp
-	$(CXX) $(CXXFLAGS) -Werror test_pq_default.cpp -o test_pq_default $(LDFLAGS)
+test_pq_default: test_pq_default.cpp ../include/vouch.hpp ../include/vouch_guard.hpp ../include/vouch_trust.hpp
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_pq_default.cpp -o test_pq_default $(LDFLAGS) -ldl
 
 test_names: test_names.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_names.cpp -o test_names $(LDFLAGS)
@@ -78,7 +78,7 @@ replica_cosign_webvh_memory: test_replica_cosign_webvh_memory
 test_fetch: test_fetch.cpp ../include/vouch_fetch.hpp ../include/vouch_sidecar.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_fetch.cpp -o test_fetch $(LDFLAGS)
 
-test_media: test_media.cpp ../include/vouch_media.hpp ../include/vouch.hpp
+test_media: test_media.cpp ../include/vouch_media.hpp ../include/vouch_trust.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_media.cpp -o test_media $(LDFLAGS)
 
 test_calls: test_calls.cpp ../include/vouch_call.hpp ../include/vouch.hpp

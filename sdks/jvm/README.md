@@ -113,7 +113,10 @@ import com.vouchprotocol.core.*;
 public class GuardACall {
     public static void main(String[] args) {
         AgentIdentity agent = AgentIdentity.create((String) null);   // the caller
+        // The caller signs with two proofs, Ed25519 and ML-DSA. A did:key names only
+        // the Ed25519 key, so the rules pin the caller's ML-DSA key with trustKey.
         Guard gate = new Guard(new Rules().target("crm").issuers(agent.did())
+            .trustKey(agent)
             .allow("read_customer", "customers/**"));
         // to keep the rules in vouch-policy.json instead: new Guard(Policy.load())
 
@@ -125,6 +128,8 @@ public class GuardACall {
 ```
 
 `run` calls your function only when the guard says yes. Otherwise it throws `RefusedException`, and its `help()` says what the caller can do next. Use `check` to get the `Decision` itself. For an MCP server, `checkToolCall(paramsJson, "customers/{id}")` takes the `params` of a `tools/call`, and the tool should run with the `arguments()` of its decision.
+
+`trustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `trustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once. To accept callers who hold a grant from you, name yourself with `trustedRoot(boss.did())` and pin your keys and theirs.
 
 A guard remembers used credentials in memory. If you run several servers, give them one store that they share: `new Guard(policy, new Guard.Options().replayStore(...))`. Anything that goes wrong is a no.
 
@@ -242,8 +247,8 @@ server.trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
 ```
 
 - `AgentIdentity.create(null)` makes an ML-DSA-44 key. `AgentIdentity.create(null, 300, "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `Vouch.generateMldsa("ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
-- To sign with the Ed25519 key alone, use `postQuantum(false)` on `SignOptions`, `DelegateOptions` or `ReplicaOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone, has to do this.
-- To accept a credential with the Ed25519 proof alone, use `requirePostQuantum(false)` on `AgentVerifyOptions` or `VerifyOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed.
+- To sign with the Ed25519 key alone, use `postQuantum(false)` on `SignOptions`, `DelegateOptions`, `ReplicaOptions` or `VouchTools.SignToolsOptions`, pass `false` as the last argument of `call`, `VouchFleet.enrollDevice` and `VouchMedia.bindMediaIdentity`, or set `postQuantum = false` in `RootOfTrust.BuildOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone or one whose key is held elsewhere, has to do this.
+- To accept a credential with the Ed25519 proof alone, use `requirePostQuantum(false)` on `AgentVerifyOptions` or `VerifyOptions`, pass `false` as the last argument of the longest `VouchFleet.verifyDelegatedChain`, or set `requirePostQuantum = false` in `RootOfTrust.ChainOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed. Pin a did:key issuer's ML-DSA key with the `mldsaKeys` map of those calls.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
 ## Audit trail, history and actions that wait (new in the next release)
@@ -280,7 +285,7 @@ The same thing has the same name in every Vouch Protocol SDK, and each thing has
 
 - `Vouch.verifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `publicKeyB64` (required), `mldsaPublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Swift use the same option names.
 - `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
-- `VouchFleet.verifyDelegatedChain(credentials, trustedRoot)` takes its trusted root by position, as a map from DID to key.
+- `VouchFleet.verifyDelegatedChain(credentials, trustedRoot)` takes its trusted root by position, as a map from DID to key. Its longest form also takes `mldsaKeys` (DID to ML-DSA key, base64) and `requirePostQuantum`.
 - `Vouch.attachProof` (new in the next release) adds one signature (Ed25519) to a finished credential.
 - `Vouch.generateSlhdsa128` makes an SLH-DSA key pair.
 
@@ -439,8 +444,10 @@ String deviceGrant = VouchFleet.enrollDevice(root, device.did(), "read", "sensor
 devices.enroll(device.did(), deviceGrant);
 String reading = device.sign("read", "sensors", "line-1/temp",
     new AgentIdentity.SignOptions().parentCredential(deviceGrant));
+// both carry two proofs; a did:key names only its Ed25519 key, so the ML-DSA keys are pinned
 VouchFleet.ChainResult chain = VouchFleet.verifyDelegatedChain(
-    List.of(deviceGrant, reading), Map.of(root.did(), root.publicKeyB64()));
+    List.of(deviceGrant, reading), Map.of(root.did(), root.publicKeyB64()), null, 30, null, null, null, true, null,
+    Map.of(root.did(), root.mldsaPublicKeyB64(), device.did(), device.mldsaPublicKeyB64()), true);
 devices.revoke(device.did());
 
 // does each link stay inside the one before it? A link is who, to whom, what and until when.
@@ -482,7 +489,10 @@ String state = Vouch.verifyAuthorityStateBound(stateJson, request);     // {"val
 // follow an agent back to its organization and a root you trust
 String recognized = RootOfTrust.buildRecognizedIssuer(rootKey, org.did(), null, null);
 String identity = RootOfTrust.buildAgentIdentityCredential(org, agent.did(), "{\"owner\":\"Acme\"}", null);
-RootOfTrust.ChainResult trusted = RootOfTrust.verifyIdentityChain(identity, recognized, rootKey.did());
+// each link carries two proofs; pin the ML-DSA keys of the root and the organization
+RootOfTrust.ChainOptions pins = new RootOfTrust.ChainOptions();
+pins.mldsaKeys = Map.of(rootKey.did(), rootKey.mldsaPublicKeyB64(), org.did(), org.mldsaPublicKeyB64());
+RootOfTrust.ChainResult trusted = RootOfTrust.verifyIdentityChain(identity, recognized, rootKey.did(), pins);
 
 // check a did:webvh log you downloaded
 String resolved = Vouch.verifyDidWebvhLog("{\"did\":\"" + webvhDid + "\",\"log\":"

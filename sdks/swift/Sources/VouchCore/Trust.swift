@@ -616,6 +616,9 @@ public enum RootOfTrust {
         public var created: Date?
         public var credentialStatusJson: String?
         public var credentialId: String?
+        /// Sign with the signer's ML-DSA key too. Default: true. False signs
+        /// with the Ed25519 key alone, as a signer with no ML-DSA key must.
+        public var postQuantum = true
         public init() {}
     }
 
@@ -626,6 +629,12 @@ public enum RootOfTrust {
         public var requiredAction = RootOfTrust.actionIssueAgentIdentity
         /// DID to Ed25519 public key: the keys you already hold.
         public var pinnedKeys: [String: Data] = [:]
+        /// DID to ML-DSA public key, as ``AgentIdentity/mldsaPublicKey`` gives
+        /// it. A did:key names only its Ed25519 key, so pin each ML-DSA key here.
+        public var mldsaKeys: [String: Data] = [:]
+        /// Default: true. False accepts the Ed25519 proof alone from a signer
+        /// whose ML-DSA key is not pinned. A proof set is still checked in full.
+        public var requirePostQuantum = true
         public var clockSkewSeconds: Int64 = 30
         public var isRevoked: ((String) -> Bool)?
         /// Where an accepted action is remembered. Nil: this process's.
@@ -698,7 +707,8 @@ public enum RootOfTrust {
         }
     }
 
-    // Build the unsigned credential in the core, then sign it with one signature.
+    // Build the unsigned credential in the core, then sign it: both proofs, or
+    // the Ed25519 proof alone with postQuantum false.
     private static func build(_ signer: AgentIdentity, _ head: [(String, Json)], _ options: BuildOptions) throws -> String {
         var pairs = head
         pairs.append(("op", .string("build")))
@@ -714,9 +724,18 @@ public enum RootOfTrust {
         guard let credential = try rule(object(pairs))["credential"] else {
             throw TrustError(message: "no credential was built")
         }
-        return try Vouch.attachProof(
-            credential.text, seed: signer.seedData, verificationMethod: AgentIdentity.signerMethod(signer.did),
-            created: ProtocolTime.formatProtocolTime(options.created ?? Date()))
+        do {
+            return try signer.signBuilt(
+                credential.text, created: ProtocolTime.formatProtocolTime(options.created ?? Date()),
+                postQuantum: options.postQuantum, optOut: "set postQuantum = false in the BuildOptions")
+        } catch {
+            throw TrustError(message: words(error))
+        }
+    }
+
+    // The ML-DSA pins as the core takes them: DID to "u..." Multikey.
+    private static func mldsaMultikeys(_ keys: [String: Data]) throws -> Json {
+        try object(keys.sorted { $0.key < $1.key }.map { ($0.key, .string(try Multikey.encodeMldsaPublic($0.value))) })
     }
 
     private struct Used {
@@ -734,6 +753,7 @@ public enum RootOfTrust {
         options: ChainOptions = ChainOptions()
     ) throws -> ChainResult {
         try ProtocolTime.checkClockSkew(options.clockSkewSeconds)
+        let mldsaKeys = try mldsaMultikeys(options.mldsaKeys)
         guard let identity = readValue(identityCredential), let recognized = readValue(recognizedIssuerCredential) else {
             return .refused("malformed_request")
         }
@@ -756,6 +776,7 @@ public enum RootOfTrust {
                 ("clockSkewSeconds", .number(String(options.clockSkewSeconds))),
                 ("keys", .array(keys)), ("checkRevoked", .bool(options.isRevoked != nil)),
                 ("revoked", object(revoked)), ("now", .string(micros(Date()))),
+                ("requirePostQuantum", .bool(options.requirePostQuantum)), ("mldsaKeys", mldsaKeys),
             ]
             if let root = root { pairs.append(("root", root)) }
             if let verdict = verdict { pairs.append(("action", verdict)) }
@@ -779,7 +800,7 @@ public enum RootOfTrust {
                 let text = which == "identity" ? identityCredential : recognizedIssuerCredential
                 revoked.append((which, .bool(options.isRevoked?(text) ?? false)))
             case "action" where options.actionCredential != nil:
-                used = decideAction(options)
+                used = decideAction(options, mldsaKeys)
                 verdict = object([("valid", .bool(used != nil)), ("issuer", .text(used?.issuer))])
             default:
                 return .refused("malformed_request")
@@ -810,11 +831,12 @@ public enum RootOfTrust {
     }
 
     // The core's decision on the action credential, nil when it does not verify.
-    private static func decideAction(_ options: ChainOptions) -> Used? {
+    private static func decideAction(_ options: ChainOptions, _ mldsaKeys: Json) -> Used? {
         var pairs: [(String, Json)] = [
             ("credential", .text(options.actionCredential)), ("now", .string(micros(Date()))),
             ("clockSkewSeconds", .number(String(options.clockSkewSeconds))),
             ("statusLists", object([])), ("checkStatus", .bool(true)),
+            ("requirePostQuantum", .bool(options.requirePostQuantum)), ("mldsaKeys", mldsaKeys),
         ]
         if !options.pinnedKeys.isEmpty {
             let keys = options.pinnedKeys.sorted { $0.key < $1.key }.map { entry -> (String, Json) in

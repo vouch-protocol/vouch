@@ -275,6 +275,35 @@ public sealed partial class AgentIdentity
         return Text(Store(new JsonObject { ["fn"] = "save", ["keys"] = Keys(), ["passphrase"] = passphrase, ["keyDir"] = keyDir }), "location");
     }
 
+    // Sign a credential the core built (a trust credential, a fleet grant)
+    // with this identity's keys: both proofs, or the Ed25519 one alone with
+    // postQuantum false. optOut says how to opt out where the caller is.
+    internal string SignBuilt(JsonNode credential, string created, bool postQuantum, string optOut)
+    {
+        if (_backend is not null)
+        {
+            throw new VouchException(postQuantum
+                ? $"the key of {_did} is held elsewhere, so this identity signs with the Ed25519 key alone: {optOut}, and sign it where the key is"
+                : $"the key of {_did} is held elsewhere: sign this credential where the key is");
+        }
+        var request = new JsonObject
+        {
+            ["op"] = "sign",
+            ["credential"] = credential.DeepClone(),
+            ["keys"] = Keys(),
+            ["created"] = created,
+            ["postQuantum"] = postQuantum,
+        };
+        try
+        {
+            return TrustNative.Ask(TrustNative.Root, request, m => new VouchException(m))["credential"]!.ToJsonString(TrustNative.Writing);
+        }
+        catch (VouchException e) when (e.Message.Contains("holds no post-quantum key", StringComparison.Ordinal))
+        {
+            throw new VouchException(e.Message + ": " + optOut + " to sign with the Ed25519 key alone");
+        }
+    }
+
     private JsonObject Keys()
     {
         var keys = (JsonObject)_extra.DeepClone();
@@ -572,6 +601,12 @@ public sealed partial class AgentIdentity
 
     /// <summary>The raw seed, for same-assembly ergonomic layers (e.g. VouchFleet).</summary>
     internal string SeedB64 => _seedB64;
+
+    // For same-assembly layers that sign with this identity (media identity).
+    internal bool HeldElsewhere => _backend is not null;
+    internal string? MldsaSecretKeyB64 => _extra["mldsaSecretKey"] is JsonValue value ? value.GetValue<string>() : null;
+    internal string StandardPublicKeyB64 => Keys()["ed25519PublicKey"]!.GetValue<string>();
+    internal string SignElsewhere(string inputB64) => Convert.ToBase64String(_backend!(Convert.FromBase64String(inputB64)));
 
     /// <summary>Sign an intent as a Vouch Protocol credential, returning the signed credential JSON. It carries an Ed25519 proof and a post-quantum proof.</summary>
     public string Sign(string action, string target, string resource, int? validSeconds = null)

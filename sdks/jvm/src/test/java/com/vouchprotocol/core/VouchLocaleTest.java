@@ -42,10 +42,10 @@ class VouchLocaleTest {
             assertThrows(AgentIdentity.AgentIdentityException.class, () -> root.sign("read", "files", "https://files/x", -120));
 
             String grant = VouchFleet.enrollDevice(root, device.did(), "read", "files", "https://files");
-            // A fleet chain is checked with the Ed25519 keys alone.
-            String action = device.sign("read", "files", "https://files/x", new AgentIdentity.SignOptions().postQuantum(false));
+            String action = device.sign("read", "files", "https://files/x");
             VouchFleet.ChainResult result = VouchFleet.verifyDelegatedChain(
-                    List.of(grant, action), Map.of(root.did(), root.publicKeyB64()));
+                    List.of(grant, action), Map.of(root.did(), root.publicKeyB64()), null, 30, null, null, null, true,
+                    null, Map.of(root.did(), root.mldsaPublicKeyB64(), device.did(), device.mldsaPublicKeyB64()), true);
             assertTrue(result.ok, result.reason);
         } finally {
             Locale.setDefault(before);

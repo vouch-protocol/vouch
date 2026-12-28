@@ -101,7 +101,12 @@ public partial class VouchCallsTests
                 try
                 {
                     await agent.CallAsync(session, tool, arguments?.ToJsonString() ?? "{}",
-                        new CallOptions { Target = call["target"]?.GetValue<string>(), ParentCredential = parent?.ToJsonString() });
+                        new CallOptions
+                        {
+                            Target = call["target"]?.GetValue<string>(), ParentCredential = parent?.ToJsonString(),
+                            // The shared agent holds the Ed25519 key alone.
+                            PostQuantum = false,
+                        });
                 }
                 catch (Exception e) when (e is CallNotSentException or ArgumentException)
                 {

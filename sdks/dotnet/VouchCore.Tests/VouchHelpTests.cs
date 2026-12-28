@@ -71,7 +71,13 @@ public class VouchHelpTests
             var creds = c["credentials"]!.AsArray().Select(x => x!.ToJsonString()).ToList();
             var roots = c["trustedRoots"]!.AsObject().ToDictionary(r => r.Key, r => AgentIdentity.PublicKeyForIssuer(r.Key)!);
             var revoked = c!["revoked"]?.AsArray().Select(x => x!.GetValue<string>()).ToHashSet() ?? new HashSet<string>();
-            var result = VouchFleet.VerifyDelegatedChain(creds, new VerifyDelegatedChainOptions { TrustedRoot = roots, Revoked = id => revoked.Contains(id) });
+            var result = VouchFleet.VerifyDelegatedChain(creds, new VerifyDelegatedChainOptions
+            {
+                TrustedRoot = roots,
+                Revoked = id => revoked.Contains(id),
+                // The shared chains carry the Ed25519 proof alone: the case says so.
+                RequirePostQuantum = c["requirePostQuantum"]!.GetValue<bool>(),
+            });
             Assert.False(result.Ok, name);
             // A two-fault case carries the core's own answer.
             var core = c.AsObject().ContainsKey("coreReason");

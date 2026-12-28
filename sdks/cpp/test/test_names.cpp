@@ -372,7 +372,9 @@ int main() {
       }
       credentials.push_back(']');
       const std::string root = text_of(presented.at(0), "issuer");
-      const std::string options = "{\"nowIso\":\"" + vouch::detail::iso_now() + "\"}";
+      // The shared chains carry the Ed25519 proof alone: the case says so.
+      const std::string options = "{\"nowIso\":\"" + vouch::detail::iso_now() +
+                                  "\",\"requirePostQuantum\":" + member(c, "requirePostQuantum") + "}";
       vouch::TrustedRoot trusted_root = std::map<std::string, std::string>{{root, vouch::detail::public_b64_for_did_key(root)}};
       check(member(vouch::verify_delegated_chain(credentials, trusted_root.keys_json(), options), "ok") == "true",
             "the fleet chain is accepted under its root");

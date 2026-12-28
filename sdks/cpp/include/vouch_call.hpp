@@ -60,6 +60,9 @@ struct CallOptions {
   // The grant, or grant chain, to sign under, as JSON. Empty takes the one
   // VOUCH_GRANT names.
   std::string parent_credential;
+  // Each call carries both proofs, Ed25519 and ML-DSA. false signs with the
+  // Ed25519 key alone, as an identity whose key is held elsewhere must.
+  bool post_quantum = true;
 };
 
 // What sign_tools signs each call for. Empty means left out.
@@ -71,6 +74,9 @@ struct SignToolsOptions {
   std::string amount;    // the argument that holds what a call spends
   std::string parent_credential;
   int64_t valid_seconds = 0;
+  // Each call carries both proofs, Ed25519 and ML-DSA. false signs with the
+  // Ed25519 key alone, as an identity whose key is held elsewhere must.
+  bool post_quantum = true;
   // Called with each credential and tool name before the function runs.
   std::function<void(const std::string&, const std::string&)> on_signed;
 };
@@ -114,7 +120,8 @@ struct CallAccess {
 
   // Sign the core's "sign" object. The grant VOUCH_GRANT names is read where
   // every credential is made, so only a grant the caller named goes in.
-  static std::string sign(const AgentIdentity& agent, const Json& sign, const std::string& parent) {
+  static std::string sign(const AgentIdentity& agent, const Json& sign, const std::string& parent,
+                          bool post_quantum) {
     Json what = Json::object();
     for (const char* name : {"action", "target", "resource", "amount"}) {
       if (const Json* value = sign.find(name)) {
@@ -124,7 +131,7 @@ struct CallAccess {
     const Json* valid = sign.find("validSeconds");
     const int64_t seconds =
         valid != nullptr && !valid->is_null() ? static_cast<int64_t>(valid->as_number()) : 0;
-    return agent.made(std::move(what), seconds, Amount(), parent, false);
+    return agent.made(std::move(what), seconds, Amount(), parent, post_quantum);
   }
 
   // The arguments must be one JSON object.
@@ -231,7 +238,8 @@ struct CallAccess {
       const std::string start = round == 1 ? tool + " was not sent" : rounds.at("notSent").as_text();
       std::string credential;
       try {
-        credential = sign(agent, answer.at("sign"), grant.named ? options.parent_credential : std::string());
+        credential = sign(agent, answer.at("sign"), grant.named ? options.parent_credential : std::string(),
+                          options.post_quantum);
       } catch (const VouchError& e) {
         throw CallNotSent(start + ": it cannot be signed" + grant.under + " (" + e.what() + ")");
       }
@@ -287,7 +295,8 @@ struct CallAccess {
     if (const Json* why = answer.find("refusal")) throw SigningRefused(why->as_text());
     std::string credential;
     try {
-      credential = sign(agent, answer.at("sign"), grant.named ? options.parent_credential : std::string());
+      credential = sign(agent, answer.at("sign"), grant.named ? options.parent_credential : std::string(),
+                        options.post_quantum);
     } catch (const VouchError& e) {
       throw SigningRefused(cannot + "it cannot be signed" + grant.under + " (" + e.what() + ")");
     }

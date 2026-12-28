@@ -184,46 +184,128 @@ static void fleets() {
   CHECK(!registry.is_revoked("did:key:a"));
 }
 
+// The action an agent signs with both proofs, through the core's identity rules.
+static std::string dual_action(const vouch::TrustSigner& agent) {
+  Json keys = Json::object();
+  keys.set("did", Json::text(agent.did));
+  keys.set("ed25519Seed", Json::text(agent.seed_b64));
+  keys.set("mldsaSecretKey", Json::text(agent.mldsa_secret_b64));
+  keys.set("mldsaPublicKey", Json::text(agent.mldsa_public_b64));
+  Json what = Json::object();
+  what.set("action", Json::text("read"));
+  what.set("target", Json::text("crm"));
+  what.set("resource", Json::text("customers/1"));
+  Json request = Json::object();
+  request.set("fn", Json::text("sign"));
+  request.set("keys", keys);
+  request.set("now", Json::text(vouch::detail::iso_now()));
+  request.set("sign", what);
+  return vouch::detail::ask<vouch::VouchError>(vouch_identity_rules, request).at("credential").dump();
+}
+
+static size_t proofs(const std::string& credential) {
+  const Json proof = Json::parse(credential).at("proof");
+  return proof.dump()[0] == '[' ? proof.as_list().size() : 1;
+}
+
 static void roots() {
   namespace rot = vouch::root_of_trust;
   const Json v = load("root-of-trust/vector.json");
   const std::string root = v.at("trustedRoot").as_text();
   const std::string identity = v.at("agentIdentity").dump(), recognized = v.at("recognizedIssuer").dump();
-  const auto got = rot::verify_identity_chain(identity, recognized, root);
+  // The shared chain carries the Ed25519 proof alone.
+  vouch::IdentityChainOptions classical;
+  classical.require_post_quantum = false;
+  const auto got = rot::verify_identity_chain(identity, recognized, root, classical);
   CHECK(got.ok && got.root_did == root);
-  CHECK(!rot::verify_identity_chain(identity, recognized, "did:key:z6Mkother").ok);
-  CHECK(!rot::verify_identity_chain(identity, recognized, "").ok);
-  CHECK(!rot::verify_identity_chain(recognized, identity, root).ok);
-  CHECK(rot::verify_identity_chain("{", recognized, root).reason == "malformed_request");
+  CHECK(rot::verify_identity_chain(identity, recognized, root).reason == "recognized_issuer_post_quantum_required");
+  CHECK(!rot::verify_identity_chain(identity, recognized, "did:key:z6Mkother", classical).ok);
+  CHECK(!rot::verify_identity_chain(identity, recognized, "", classical).ok);
+  CHECK(!rot::verify_identity_chain(recognized, identity, root, classical).ok);
+  CHECK(rot::verify_identity_chain("{", recognized, root, classical).reason == "malformed_request");
   std::string forged = identity;
   forged.replace(forged.find("shopping"), 8, "shipping");
-  if (forged != identity) CHECK(!rot::verify_identity_chain(forged, recognized, root).ok);
+  if (forged != identity) CHECK(!rot::verify_identity_chain(forged, recognized, root, classical).ok);
 
-  // Build the whole chain here, act under it, and use the action once.
+  // Build the whole chain here, with both proofs, act under it, and use the
+  // action once.
   const auto root_key = rot::generate_did_key_identity();
   const auto issuer = rot::generate_did_key_identity();
   const auto agent = rot::generate_did_key_identity();
-  CHECK(Json::parse(rot::build_root_of_trust(root_key, "Test root")).find("proof") != nullptr);
+  const std::string root_credential = rot::build_root_of_trust(root_key, "Test root");
+  CHECK(proofs(root_credential) == 2);
   const std::string rec = rot::build_recognized_issuer(root_key, issuer.did);
   const std::string id = rot::build_agent_identity_credential(issuer, agent.did, "{\"owner\":\"Acme\"}");
+  CHECK(proofs(rec) == 2 && proofs(id) == 2);
+  // A did:key names only its Ed25519 key: the ML-DSA keys are pinned.
+  vouch::IdentityChainOptions pinned;
+  pinned.mldsa_keys = {{root_key.did, root_key.mldsa_public_b64},
+                       {issuer.did, issuer.mldsa_public_b64},
+                       {agent.did, agent.mldsa_public_b64}};
+  pinned.root_credential = root_credential;
+  const auto first = rot::verify_identity_chain(id, rec, root_key.did, pinned);
+  CHECK(first.ok && first.agent_did == agent.did && first.issuer_did == issuer.did);
+  // No pins: the ML-DSA proofs cannot be checked, so the chain is refused,
+  // with the opt-out too.
+  CHECK(rot::verify_identity_chain(id, rec, root_key.did).reason == "recognized_issuer_mldsa_key_missing");
+  CHECK(rot::verify_identity_chain(id, rec, root_key.did, classical).reason == "recognized_issuer_mldsa_key_missing");
+  // The wrong ML-DSA key for the issuer.
+  vouch::IdentityChainOptions wrong = pinned;
+  wrong.mldsa_keys[issuer.did] = agent.mldsa_public_b64;
+  CHECK(rot::verify_identity_chain(id, rec, root_key.did, wrong).reason == "identity_proof_invalid");
+  // The ML-DSA proof stripped from the identity: refused while its key is
+  // pinned, even with the opt-out.
+  Json cut = Json::parse(id);
+  cut.set("proof", cut.at("proof").as_list()[0]);
+  CHECK(rot::verify_identity_chain(cut.dump(), rec, root_key.did, pinned).reason == "identity_post_quantum_required");
+  vouch::IdentityChainOptions pinned_classical = pinned;
+  pinned_classical.require_post_quantum = false;
+  CHECK(rot::verify_identity_chain(cut.dump(), rec, root_key.did, pinned_classical).reason ==
+        "identity_post_quantum_required");
+  // A pin that is not an ML-DSA key is the caller's mistake.
+  vouch::IdentityChainOptions broken = pinned;
+  broken.mldsa_keys[issuer.did] = "AAAA";
+  CHECK(refusal([&] { rot::verify_identity_chain(id, rec, root_key.did, broken); }) != "(no refusal)");
+
+  // The opt-out builds Ed25519-only credentials, which the opt-out accepts.
+  vouch::TrustBuildOptions ed25519_only;
+  ed25519_only.post_quantum = false;
+  const std::string rec1 = rot::build_recognized_issuer(root_key, issuer.did, {}, ed25519_only);
+  const std::string id1 = rot::build_agent_identity_credential(issuer, agent.did, "{\"owner\":\"Acme\"}", ed25519_only);
+  CHECK(proofs(rec1) == 1 && proofs(id1) == 1);
+  CHECK(rot::verify_identity_chain(id1, rec1, root_key.did, classical).ok);
+  CHECK(rot::verify_identity_chain(id1, rec1, root_key.did).reason == "recognized_issuer_post_quantum_required");
+  // A signer with no ML-DSA key: refused by default, and told how to opt out.
+  const vouch::TrustSigner plain{root_key.did, root_key.seed_b64, "", ""};
+  const std::string said = refusal([&] { rot::build_recognized_issuer(plain, issuer.did); });
+  CHECK(said.find("holds no post-quantum key") != std::string::npos &&
+        said.find("post_quantum = false") != std::string::npos);
+  CHECK(proofs(rot::build_recognized_issuer(plain, issuer.did, {}, ed25519_only)) == 1);
+
+  // The action: checked as verify checks a credential, post-quantum by
+  // default, with the agent's pinned ML-DSA key.
   const std::string now = vouch::detail::iso_now(), later = vouch::detail::iso_now(120);
   const std::string unsigned_action = vouch::build_credential(agent.did, "read", "crm", "customers/1", now, later,
                                                               "urn:uuid:55555555-5555-5555-5555-555555555555");
-  vouch::IdentityChainOptions options;
+  vouch::IdentityChainOptions options = pinned;
   options.action_credential = vouch::attach_proof(unsigned_action, agent.seed_b64,
                                                   vouch::detail::signer_method(agent.did), now);
-  // The action is checked as verify checks a credential: post-quantum by
-  // default, so an action with the Ed25519 proof alone is refused.
   CHECK(rot::verify_identity_chain(id, rec, root_key.did, options).reason == "action_proof_invalid");
-  const auto first = rot::verify_identity_chain(id, rec, root_key.did);
-  CHECK(first.ok && first.agent_did == agent.did && first.issuer_did == issuer.did);
+  options.action_credential = dual_action(agent);
+  const auto acted = rot::verify_identity_chain(id, rec, root_key.did, options);
+  CHECK(acted.ok && !acted.action_json.empty());
+  CHECK(rot::verify_identity_chain(id, rec, root_key.did, options).reason == "this credential was already used");
+  vouch::IdentityChainOptions unpinned_agent = pinned;
+  unpinned_agent.mldsa_keys.erase(agent.did);
+  unpinned_agent.action_credential = dual_action(agent);
+  CHECK(rot::verify_identity_chain(id, rec, root_key.did, unpinned_agent).reason == "action_proof_invalid");
   options.action_credential = vouch::attach_proof(unsigned_action, issuer.seed_b64,
                                                   vouch::detail::signer_method(issuer.did), now);
   CHECK(!rot::verify_identity_chain(id, rec, root_key.did, options).ok);
-  vouch::IdentityChainOptions revoked;
+  vouch::IdentityChainOptions revoked = pinned;
   revoked.is_revoked = [&](const std::string& credential) { return credential == id; };
   CHECK(!rot::verify_identity_chain(id, rec, root_key.did, revoked).ok);
-  CHECK(!rot::verify_identity_chain(id, rec, agent.did).ok);
+  CHECK(!rot::verify_identity_chain(id, rec, agent.did, pinned).ok);
   vouch::TrustBuildOptions none;
   none.valid_seconds = 0;
   CHECK(refusal([&] { rot::build_recognized_issuer(root_key, issuer.did, {}, none); }) != "(no refusal)");

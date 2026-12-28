@@ -32,14 +32,14 @@ final class VouchCalls {
     // Sign the core's "sign" object. The grant VOUCH_GRANT names is read where
     // every credential is made, so only a grant the caller named goes in.
     @SuppressWarnings("unchecked")
-    static String sign(AgentIdentity agent, Object signObject, String parentCredential) {
+    static String sign(AgentIdentity agent, Object signObject, String parentCredential, boolean postQuantum) {
         Map<String, Object> sign = (Map<String, Object>) signObject;
         Map<String, Object> what = new LinkedHashMap<>();
         for (String name : new String[] {"action", "target", "resource", "amount"}) {
             if (sign.get(name) != null) what.put(name, sign.get(name));
         }
         Number valid = (Number) sign.get("validSeconds");
-        return agent.made(what, valid == null ? null : valid.intValue(), null, parentCredential, false);
+        return agent.made(what, valid == null ? null : valid.intValue(), null, parentCredential, postQuantum);
     }
 
     private static long number(Object value) {
@@ -48,7 +48,7 @@ final class VouchCalls {
 
     @SuppressWarnings("unchecked")
     static String call(AgentIdentity agent, McpSession session, String tool, String arguments, String target,
-            String parentCredential) {
+            String parentCredential, boolean postQuantum) {
         java.util.Objects.requireNonNull(session, "session");
         if (tool == null || tool.isEmpty()) {
             throw new IllegalArgumentException("call() takes the tool's name as text, such as \"read_customer\"");
@@ -96,7 +96,7 @@ final class VouchCalls {
                 String start = round == 1 ? tool + " was not sent" : (String) rounds.get("notSent");
                 String credential;
                 try {
-                    credential = sign(agent, answer.get("sign"), named ? parentCredential : null);
+                    credential = sign(agent, answer.get("sign"), named ? parentCredential : null, postQuantum);
                 } catch (AgentIdentity.AgentIdentityException e) {
                     throw new CallNotSentException(start + ": it cannot be signed" + under + " (" + e.getMessage() + ")");
                 }

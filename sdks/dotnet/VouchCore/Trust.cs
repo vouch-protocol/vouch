@@ -579,6 +579,8 @@ public static class RootOfTrust
         public DateTimeOffset? Created { get; init; }
         public string? CredentialStatusJson { get; init; }
         public string? CredentialId { get; init; }
+        /// <summary>Both proofs, Ed25519 and ML-DSA (the default). False signs with the Ed25519 key alone.</summary>
+        public bool PostQuantum { get; init; } = true;
     }
 
     /// <summary>What a chain is checked with.</summary>
@@ -595,6 +597,18 @@ public static class RootOfTrust
         public IReplayStore? ReplayStore { get; init; }
         /// <summary>False to accept the same action credential again.</summary>
         public bool Replay { get; init; } = true;
+        /// <summary>
+        /// DID to ML-DSA public key (base64). A did:key names only its Ed25519
+        /// key, so pin the ML-DSA key of the root, the issuer and the agent
+        /// here. A pinned key's proof is always required.
+        /// </summary>
+        public IReadOnlyDictionary<string, string>? MldsaKeys { get; init; }
+        /// <summary>
+        /// Refuse a credential of the chain, or the action, without its ML-DSA
+        /// proof (the default). False accepts the Ed25519 proof alone from an
+        /// issuer whose ML-DSA key is not pinned.
+        /// </summary>
+        public bool RequirePostQuantum { get; init; } = true;
     }
 
     public sealed record ChainResult(
@@ -634,7 +648,8 @@ public static class RootOfTrust
             ["attributes"] = TrustNative.Read(attributesJson) ?? throw new VouchException("attributes must be a non-empty dict"),
         }, options);
 
-    // Build the unsigned credential in the core, then sign it with one signature.
+    // Build the unsigned credential in the core, then sign it there: both
+    // proofs by default, the Ed25519 one alone with PostQuantum false.
     private static string Build(AgentIdentity signer, JsonObject request, BuildOptions? options)
     {
         options ??= new BuildOptions();
@@ -647,9 +662,17 @@ public static class RootOfTrust
             request["credentialStatus"] = TrustNative.Read(options.CredentialStatusJson)
                 ?? throw new VouchException("credential_status must be a dict");
         JsonObject built = TrustNative.Ask(TrustNative.Root, request, m => new VouchException(m));
-        return Vouch.AttachProof(
-            built["credential"]!.ToJsonString(TrustNative.Writing), signer.SeedB64, AgentIdentity.SignerMethod(signer.Did),
-            ProtocolTime.FormatProtocolTime(options.Created ?? DateTimeOffset.UtcNow));
+        return signer.SignBuilt(built["credential"]!, ProtocolTime.FormatProtocolTime(options.Created ?? DateTimeOffset.UtcNow),
+            options.PostQuantum, "set PostQuantum = false in the BuildOptions");
+    }
+
+    // The ML-DSA keys as the core takes them: DID to Multikey ("u", base64url).
+    private static JsonObject MldsaMultikeys(IReadOnlyDictionary<string, string>? keys)
+    {
+        var out_ = new JsonObject();
+        if (keys is null) return out_;
+        foreach (var entry in keys) out_[entry.Key] = Multikey.EncodeMldsaPublic(Convert.FromBase64String(entry.Value));
+        return out_;
     }
 
     /// <summary>
@@ -662,6 +685,8 @@ public static class RootOfTrust
     {
         options ??= new ChainOptions();
         ProtocolTime.CheckClockSkew(options.ClockSkewSeconds);
+        // A pinned key that is not an ML-DSA key is the caller's mistake: it throws.
+        JsonObject mldsaKeys = MldsaMultikeys(options.MldsaKeys);
         static ChainResult Refuse(string reason) => new(false, reason, null, null, null, null, null);
         JsonNode? identity = TrustNative.Read(identityCredential);
         JsonNode? recognized = TrustNative.Read(recognizedIssuerCredential);
@@ -681,6 +706,8 @@ public static class RootOfTrust
             ["keys"] = new JsonArray(),
             ["checkRevoked"] = options.IsRevoked is not null,
             ["revoked"] = new JsonObject(),
+            ["requirePostQuantum"] = options.RequirePostQuantum,
+            ["mldsaKeys"] = mldsaKeys.DeepClone(),
         };
         if (root is not null) request["root"] = root;
 
@@ -717,7 +744,7 @@ public static class RootOfTrust
             }
             else if (kind == "action" && options.ActionCredential is not null)
             {
-                used = DecideAction(options);
+                used = DecideAction(options, mldsaKeys);
                 request["action"] = new JsonObject { ["valid"] = used is not null, ["issuer"] = used?.Issuer };
             }
             else
@@ -760,10 +787,12 @@ public static class RootOfTrust
     private sealed record Replayable(string Issuer, string Key, double ExpiresAt, bool SingleUse);
 
     // The core's decision on the action credential, null when it does not verify.
-    private static Replayable? DecideAction(ChainOptions options)
+    private static Replayable? DecideAction(ChainOptions options, JsonObject mldsaKeys)
     {
         var request = new JsonObject
         {
+            ["requirePostQuantum"] = options.RequirePostQuantum,
+            ["mldsaKeys"] = mldsaKeys.DeepClone(),
             ["credential"] = options.ActionCredential,
             ["now"] = TrustNative.Now(),
             ["clockSkewSeconds"] = options.ClockSkewSeconds,

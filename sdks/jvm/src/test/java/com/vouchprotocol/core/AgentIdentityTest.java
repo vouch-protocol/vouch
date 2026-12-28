@@ -99,26 +99,33 @@ class AgentIdentityTest {
         // inside each grant's dates even when the clock ticks over a second.
         AgentIdentity otherRoot = AgentIdentity.create("other-root.example");
         String otherGrant = VouchFleet.enrollDevice(otherRoot, device.did(), "charge", "api.bank", "https://api.bank/invoices");
-        // A fleet chain is checked with the Ed25519 keys alone.
-        String action = device.sign("charge", "api.bank", "https://api.bank/invoices/42", CLASSICAL);
-        VouchFleet.ChainResult result = VouchFleet.verifyDelegatedChain(List.of(grant, action), roots(root));
+        AgentIdentity otherDevice = AgentIdentity.create(null);
+        String secondGrant = VouchFleet.enrollDevice(root, otherDevice.did(), "charge", "api.bank", "https://api.bank/invoices");
+        // Both proofs on every credential; the verifier pins each ML-DSA key.
+        String action = device.sign("charge", "api.bank", "https://api.bank/invoices/42");
+        Map<String, String> pins = new HashMap<>();
+        for (AgentIdentity a : List.of(root, otherRoot, device, otherDevice)) pins.put(a.did(), a.mldsaPublicKeyB64());
+        VouchFleet.ChainResult result = fleet(List.of(grant, action), roots(root), pins);
         assertTrue(result.ok, result.reason);
         assertEquals(root.did(), result.rootDid);
         assertEquals(device.did(), result.leaf.issuer());
 
         // A second root enrolls the device, and the root enrolls a second device.
-        assertTrue(VouchFleet.verifyDelegatedChain(List.of(otherGrant, action), roots(otherRoot)).ok);
-        AgentIdentity otherDevice = AgentIdentity.create(null);
-        String secondGrant = VouchFleet.enrollDevice(root, otherDevice.did(), "charge", "api.bank", "https://api.bank/invoices");
-        String otherAction = otherDevice.sign("charge", "api.bank", "https://api.bank/invoices/7", CLASSICAL);
-        assertTrue(VouchFleet.verifyDelegatedChain(List.of(secondGrant, otherAction), roots(root)).ok);
+        assertTrue(fleet(List.of(otherGrant, action), roots(otherRoot), pins).ok);
+        String otherAction = otherDevice.sign("charge", "api.bank", "https://api.bank/invoices/7");
+        assertTrue(fleet(List.of(secondGrant, otherAction), roots(root), pins).ok);
 
         // The chain is still refused when the root is not trusted, when another
-        // device signs, or when the action is changed.
-        assertFalse(VouchFleet.verifyDelegatedChain(List.of(grant, action), new HashMap<>()).ok);
-        assertFalse(VouchFleet.verifyDelegatedChain(List.of(grant, otherAction), roots(root)).ok);
+        // device signs, when the action is changed, or without the ML-DSA keys.
+        assertFalse(fleet(List.of(grant, action), new HashMap<>(), pins).ok);
+        assertFalse(fleet(List.of(grant, otherAction), roots(root), pins).ok);
         String changed = action.replace("https://api.bank/invoices/42", "https://api.bank/invoices/43");
-        assertFalse(VouchFleet.verifyDelegatedChain(List.of(grant, changed), roots(root)).ok);
+        assertFalse(fleet(List.of(grant, changed), roots(root), pins).ok);
+        assertFalse(VouchFleet.verifyDelegatedChain(List.of(grant, action), roots(root)).ok);
+    }
+
+    private static VouchFleet.ChainResult fleet(List<String> chain, Map<String, String> roots, Map<String, String> pins) {
+        return VouchFleet.verifyDelegatedChain(chain, roots, null, 30, null, null, null, true, null, pins, true);
     }
 
     private static Map<String, String> roots(AgentIdentity root) {

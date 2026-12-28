@@ -298,12 +298,13 @@ public final class AgentIdentity {
      * Call {@code tool} on a guarded MCP server: sign exactly what the server
      * publishes for it, then send it. {@code arguments} is a JSON object. What
      * comes back is the result of tools/call; a refusal by the server comes
-     * back the same way.
+     * back the same way. The call carries the Ed25519 proof and the
+     * post-quantum proof.
      *
      * @throws CallNotSentException the call was not sent
      */
     public final String call(McpSession session, String tool, String arguments) {
-        return VouchCalls.call(this, session, tool, arguments, null, null);
+        return VouchCalls.call(this, session, tool, arguments, null, null, true);
     }
 
     /**
@@ -316,7 +317,17 @@ public final class AgentIdentity {
      */
     public final String call(McpSession session, String tool, String arguments, String target,
             String parentCredential) {
-        return VouchCalls.call(this, session, tool, arguments, target, parentCredential);
+        return VouchCalls.call(this, session, tool, arguments, target, parentCredential, true);
+    }
+
+    /**
+     * {@link #call(McpSession, String, String, String, String)}, with
+     * {@code postQuantum} false to sign with the Ed25519 key alone, as an
+     * identity with no ML-DSA key, or one whose key is held elsewhere, must.
+     */
+    public final String call(McpSession session, String tool, String arguments, String target,
+            String parentCredential, boolean postQuantum) {
+        return VouchCalls.call(this, session, tool, arguments, target, parentCredential, postQuantum);
     }
 
     private static Map<String, Object> rules(Map<String, Object> request) {
@@ -792,6 +803,50 @@ public final class AgentIdentity {
     /** Package-private: the raw seed, for same-package ergonomic layers (e.g. VouchFleet). */
     final String seedB64() {
         return seedB64;
+    }
+
+    /** Package-private: whether this identity's key is held elsewhere. */
+    final boolean heldElsewhere() {
+        return backend != null;
+    }
+
+    /** Package-private: this identity's ML-DSA secret key, base64, or null. */
+    final String mldsaSecretKeyB64() {
+        Object key = extra.get("mldsaSecretKey");
+        return key instanceof String ? (String) key : null;
+    }
+
+    /** Package-private: the Ed25519 public key in standard base64. */
+    final String standardPublicKeyB64() {
+        return (String) keys().get("ed25519PublicKey");
+    }
+
+    /** Package-private: sign these bytes (base64) where the key is held. */
+    final String signElsewhere(String inputB64) {
+        return Base64.getEncoder().encodeToString(backend.apply(Base64.getDecoder().decode(inputB64)));
+    }
+
+    // Sign a credential the core built (a trust credential, a fleet grant) with
+    // this identity's keys: both proofs, or the Ed25519 one alone with
+    // postQuantum false. optOut says how to opt out where the caller is.
+    final String signBuilt(Object credential, String created, boolean postQuantum, String optOut) {
+        if (backend != null) {
+            throw new Vouch.VouchException(postQuantum
+                    ? "the key of " + did + " is held elsewhere, so this identity signs with the Ed25519 key alone: "
+                            + optOut + ", and sign it where the key is"
+                    : "the key of " + did + " is held elsewhere: sign this credential where the key is");
+        }
+        Map<String, Object> request = request("op", "sign", "credential", credential, "keys", keys(),
+                "created", created, "postQuantum", postQuantum);
+        try {
+            return GuardNative.write(TrustNative.ask(TrustNative::root, request, Vouch.VouchException::new)
+                    .get("credential"));
+        } catch (Vouch.VouchException e) {
+            if (e.getMessage() != null && e.getMessage().contains("holds no post-quantum key")) {
+                throw new Vouch.VouchException(e.getMessage() + ": " + optOut + " to sign with the Ed25519 key alone");
+            }
+            throw e;
+        }
     }
 
     /**

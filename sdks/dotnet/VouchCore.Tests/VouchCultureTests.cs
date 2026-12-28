@@ -40,10 +40,10 @@ public class VouchCultureTests
             Assert.True(device.Verify(signed));
             Assert.Throws<VouchException>(() => root.Sign("read", "files", "https://files/x", -120));
 
-            string grant = VouchFleet.EnrollDevice(root, device.Did, "read", "files", "https://files", 60);
+            string grant = VouchFleet.EnrollDevice(root, device.Did, "read", "files", "https://files", 60, postQuantum: false);
             IsNow(new VouchCredentials.Credential(grant).ValidFrom, 0);
             IsNow(new VouchCredentials.Credential(grant).ValidUntil, 60);
-            var result = VouchFleet.VerifyDelegatedChain(new[] { grant, device.Sign("read", "files", "https://files/x", new SignOptions { ValidSeconds = 30, PostQuantum = false }) }, new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string> { [root.Did] = root.PublicKeyB64 } });
+            var result = VouchFleet.VerifyDelegatedChain(new[] { grant, device.Sign("read", "files", "https://files/x", new SignOptions { ValidSeconds = 30, PostQuantum = false }) }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = new Dictionary<string, string> { [root.Did] = root.PublicKeyB64 } });
             Assert.True(result.Ok, result.Reason);
         }
         finally

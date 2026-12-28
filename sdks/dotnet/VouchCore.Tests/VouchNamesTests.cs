@@ -435,33 +435,35 @@ public class VouchNamesTests
             var keys = c.GetProperty("trustedRoots").EnumerateObject()
                 .ToDictionary(r => r.Name, r => AgentIdentity.PublicKeyForIssuer(r.Name)!);
             IReadOnlyDictionary<string, string> held = keys;
+            // The shared chains carry the Ed25519 proof alone: the case says so.
+            bool requirePq = c.GetProperty("requirePostQuantum").GetBoolean();
 
             VouchFleet.ChainResult Check(VerifyDelegatedChainOptions options)
                 => VouchFleet.VerifyDelegatedChain(credentials, options);
 
-            VouchFleet.ChainResult mapped = Check(new VerifyDelegatedChainOptions { TrustedRoot = keys });
+            VouchFleet.ChainResult mapped = Check(new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys });
             Assert.True(mapped.Ok == (c.GetProperty("expected").ValueKind == JsonValueKind.Null), name);
             if (mapped.Ok) good++; else bad++;
 
             // Any read-only map is a map.
             Assert.Equal(Outcome(mapped), Outcome(Check(
-                new VerifyDelegatedChainOptions { TrustedRoot = TrustedRoot.WithKeys(held) })));
+                new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = TrustedRoot.WithKeys(held) })));
             // did:key roots carry their keys, so their DIDs are enough.
             Assert.Equal(Outcome(mapped), Outcome(Check(
-                new VerifyDelegatedChainOptions { TrustedRoot = keys.Keys.ToList() })));
+                new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys.Keys.ToList() })));
             if (keys.Count == 1)
             {
                 Assert.Equal(Outcome(mapped), Outcome(Check(
-                    new VerifyDelegatedChainOptions { TrustedRoot = keys.Keys.Single() })));
+                    new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys.Keys.Single() })));
             }
 
             // The other options reach the check.
             if (mapped.Ok)
             {
-                Assert.False(Check(new VerifyDelegatedChainOptions { TrustedRoot = keys, Revoked = _ => true }).Ok, name);
-                Assert.False(Check(new VerifyDelegatedChainOptions { TrustedRoot = keys, RequireAction = "no-such-action" }).Ok, name);
-                Assert.False(Check(new VerifyDelegatedChainOptions { TrustedRoot = keys, RequireTarget = "no-such-target" }).Ok, name);
-                Assert.False(Check(new VerifyDelegatedChainOptions { TrustedRoot = keys, RequireResource = "no-such-resource" }).Ok, name);
+                Assert.False(Check(new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys, Revoked = _ => true }).Ok, name);
+                Assert.False(Check(new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys, RequireAction = "no-such-action" }).Ok, name);
+                Assert.False(Check(new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys, RequireTarget = "no-such-target" }).Ok, name);
+                Assert.False(Check(new VerifyDelegatedChainOptions { RequirePostQuantum = requirePq, TrustedRoot = keys, RequireResource = "no-such-resource" }).Ok, name);
             }
         }
         Assert.True(good >= 3 && bad >= 5, $"{good} accepted and {bad} refused");
@@ -475,9 +477,9 @@ public class VouchNamesTests
         var credentials = c.GetProperty("credentials").EnumerateArray().Select(x => x.GetRawText()).ToList();
         string root = c.GetProperty("trustedRoots").EnumerateObject().Single().Name;
 
-        Assert.True(VouchFleet.VerifyDelegatedChain(credentials, new VerifyDelegatedChainOptions { TrustedRoot = root }).Ok);
+        Assert.True(VouchFleet.VerifyDelegatedChain(credentials, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = root }).Ok);
         string nobody = Outcome(VouchFleet.VerifyDelegatedChain(credentials,
-            new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string>() }));
+            new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = new Dictionary<string, string>() }));
         Assert.StartsWith("False|", nobody);
         foreach (TrustedRoot? none in new TrustedRoot?[]
         {
@@ -485,7 +487,7 @@ public class VouchNamesTests
         })
         {
             Assert.Equal(nobody, Outcome(VouchFleet.VerifyDelegatedChain(credentials,
-                new VerifyDelegatedChainOptions { TrustedRoot = none })));
+                new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = none })));
         }
         Assert.Throws<ArgumentNullException>(() =>
             VouchFleet.VerifyDelegatedChain(credentials, (VerifyDelegatedChainOptions)null!));
@@ -493,14 +495,16 @@ public class VouchNamesTests
         // Another root is not trusted, with its key or without.
         AgentIdentity stranger = AgentIdentity.Create();
         Assert.False(VouchFleet.VerifyDelegatedChain(credentials,
-            new VerifyDelegatedChainOptions { TrustedRoot = stranger.Did }).Ok);
+            new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = stranger.Did }).Ok);
         Assert.False(VouchFleet.VerifyDelegatedChain(credentials, new VerifyDelegatedChainOptions
         {
+            RequirePostQuantum = false,
             TrustedRoot = new Dictionary<string, string> { [stranger.Did] = stranger.PublicKeyB64 },
         }).Ok);
         // The right DID under another key is refused.
         Assert.False(VouchFleet.VerifyDelegatedChain(credentials, new VerifyDelegatedChainOptions
         {
+            RequirePostQuantum = false,
             TrustedRoot = new Dictionary<string, string> { [root] = stranger.PublicKeyB64 },
         }).Ok);
 
@@ -516,7 +520,7 @@ public class VouchNamesTests
         })
         {
             VouchFleet.ChainResult refused = VouchFleet.VerifyDelegatedChain(credentials,
-                new VerifyDelegatedChainOptions { TrustedRoot = needsKey });
+                new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = needsKey });
             Assert.False(refused.Ok);
             // The same text in every SDK.
             Assert.Equal(
@@ -528,6 +532,6 @@ public class VouchNamesTests
         Assert.Equal(
             "a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold",
             VouchFleet.VerifyDelegatedChain(new List<string>(),
-            new VerifyDelegatedChainOptions { TrustedRoot = "did:key:z6MkeTG3bFFSLYVU7VqhgZxqr6YzpaGrQtFMh1uvqGy1vDnP" }).Reason);
+            new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = "did:key:z6MkeTG3bFFSLYVU7VqhgZxqr6YzpaGrQtFMh1uvqGy1vDnP" }).Reason);
     }
 }

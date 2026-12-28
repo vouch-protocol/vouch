@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Text.Json;
@@ -101,26 +102,30 @@ public class AgentIdentityTests
         // inside each grant's dates even when the clock ticks over a second.
         AgentIdentity otherRoot = AgentIdentity.Create("other-root.example");
         string otherGrant = VouchFleet.EnrollDevice(otherRoot, device.Did, "charge", "api.bank", "https://api.bank/invoices");
-        // A fleet chain is checked with the Ed25519 keys alone.
-        string action = device.Sign("charge", "api.bank", "https://api.bank/invoices/42", Classical);
-        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = Roots(root) });
+        AgentIdentity otherDevice = AgentIdentity.Create();
+        string secondGrant = VouchFleet.EnrollDevice(root, otherDevice.Did, "charge", "api.bank", "https://api.bank/invoices");
+        // Both proofs on every credential; the verifier pins each ML-DSA key.
+        string action = device.Sign("charge", "api.bank", "https://api.bank/invoices/42");
+        var pins = new[] { root, otherRoot, device, otherDevice }.ToDictionary(a => a.Did, a => a.MldsaPublicKeyB64!);
+        VerifyDelegatedChainOptions Under(AgentIdentity who) => new() { TrustedRoot = Roots(who), MldsaKeys = pins };
+        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, Under(root));
         Assert.True(result.Ok, result.Reason);
         Assert.Equal(root.Did, result.RootDid);
         Assert.Equal(device.Did, result.Leaf!.Issuer);
 
         // A second root enrolls the device, and the root enrolls a second device.
-        Assert.True(VouchFleet.VerifyDelegatedChain(new[] { otherGrant, action }, new VerifyDelegatedChainOptions { TrustedRoot = Roots(otherRoot) }).Ok);
-        AgentIdentity otherDevice = AgentIdentity.Create();
-        string secondGrant = VouchFleet.EnrollDevice(root, otherDevice.Did, "charge", "api.bank", "https://api.bank/invoices");
-        string otherAction = otherDevice.Sign("charge", "api.bank", "https://api.bank/invoices/7", Classical);
-        Assert.True(VouchFleet.VerifyDelegatedChain(new[] { secondGrant, otherAction }, new VerifyDelegatedChainOptions { TrustedRoot = Roots(root) }).Ok);
+        Assert.True(VouchFleet.VerifyDelegatedChain(new[] { otherGrant, action }, Under(otherRoot)).Ok);
+        string otherAction = otherDevice.Sign("charge", "api.bank", "https://api.bank/invoices/7");
+        Assert.True(VouchFleet.VerifyDelegatedChain(new[] { secondGrant, otherAction }, Under(root)).Ok);
 
         // The chain is still refused when the root is not trusted, when another
         // device signs, or when the action is changed.
-        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string>() }).Ok);
-        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, otherAction }, new VerifyDelegatedChainOptions { TrustedRoot = Roots(root) }).Ok);
+        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string>(), MldsaKeys = pins }).Ok);
+        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, otherAction }, Under(root)).Ok);
         string changed = action.Replace("https://api.bank/invoices/42", "https://api.bank/invoices/43");
-        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, changed }, new VerifyDelegatedChainOptions { TrustedRoot = Roots(root) }).Ok);
+        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, changed }, Under(root)).Ok);
+        // Without the ML-DSA keys the post-quantum proofs cannot be checked.
+        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = Roots(root) }).Ok);
     }
 
     private static Dictionary<string, string> Roots(AgentIdentity root)

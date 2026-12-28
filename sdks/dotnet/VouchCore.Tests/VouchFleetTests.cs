@@ -19,7 +19,8 @@ public class VouchFleetTests
     private static string SignDeviceAction(AgentIdentity device, string grant, string resource)
     {
         var grantView = new VouchCredentials.Credential(grant);
-        // A fleet chain is checked with the Ed25519 keys alone.
+        // These cases check the chain itself, with the Ed25519 proof alone; the
+        // post-quantum ones are in VouchFleetPostQuantumTests.
         return device.Sign(grantView.Action!, grantView.Target!, resource, new SignOptions { PostQuantum = false });
     }
 
@@ -29,10 +30,10 @@ public class VouchFleetTests
         AgentIdentity root = AgentIdentity.Create("root.example");
         AgentIdentity device = AgentIdentity.Create(); // did:key
 
-        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices");
+        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices", postQuantum: false);
         string action = SignDeviceAction(device, grant, "https://api.bank/invoices/42");
 
-        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = TrustedRoot(root) });
+        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = TrustedRoot(root) });
         Assert.True(result.Ok, result.Reason);
         Assert.Equal(root.Did, result.RootDid);
         Assert.Equal(device.Did, result.Leaf!.Issuer);
@@ -44,10 +45,10 @@ public class VouchFleetTests
     {
         AgentIdentity root = AgentIdentity.Create("root.example");
         AgentIdentity device = AgentIdentity.Create();
-        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices");
+        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices", postQuantum: false);
         string action = SignDeviceAction(device, grant, "https://api.bank/invoices/42");
 
-        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string>() });
+        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = new Dictionary<string, string>() });
         Assert.False(result.Ok);
     }
 
@@ -57,10 +58,10 @@ public class VouchFleetTests
         AgentIdentity root = AgentIdentity.Create("root.example");
         AgentIdentity device = AgentIdentity.Create();
         AgentIdentity impostor = AgentIdentity.Create();
-        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices");
+        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices", postQuantum: false);
         string action = SignDeviceAction(impostor, grant, "https://api.bank/invoices/42");
 
-        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = TrustedRoot(root) });
+        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = TrustedRoot(root) });
         Assert.False(result.Ok);
     }
 
@@ -69,11 +70,11 @@ public class VouchFleetTests
     {
         AgentIdentity root = AgentIdentity.Create("root.example");
         AgentIdentity device = AgentIdentity.Create();
-        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices");
+        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices", postQuantum: false);
         string action = SignDeviceAction(device, grant, "https://api.bank/invoices/42")
             .Replace("invoices/42", "invoices/evil");
 
-        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = TrustedRoot(root) });
+        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = TrustedRoot(root) });
         Assert.False(result.Ok);
     }
 
@@ -82,14 +83,14 @@ public class VouchFleetTests
     {
         AgentIdentity root = AgentIdentity.Create("root.example");
         AgentIdentity device = AgentIdentity.Create();
-        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices");
+        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices", postQuantum: false);
         string action = SignDeviceAction(device, grant, "https://api.bank/invoices/42");
         var roots = TrustedRoot(root);
 
-        var ok = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = roots, RequireAction = "charge" });
+        var ok = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = roots, RequireAction = "charge" });
         Assert.True(ok.Ok, ok.Reason);
 
-        var bad = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = roots, RequireAction = "refund" });
+        var bad = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = roots, RequireAction = "refund" });
         Assert.False(bad.Ok);
     }
 
@@ -98,14 +99,14 @@ public class VouchFleetTests
     {
         AgentIdentity root = AgentIdentity.Create("root.example");
         AgentIdentity device = AgentIdentity.Create();
-        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices");
+        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices", postQuantum: false);
         string action = SignDeviceAction(device, grant, "https://api.bank/invoices/42");
         var roots = TrustedRoot(root);
 
-        var before = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = roots });
+        var before = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = roots });
         Assert.True(before.Ok, before.Reason);
 
-        var after = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = roots, Revoked = id => id == device.Did });
+        var after = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = roots, Revoked = id => id == device.Did });
         Assert.False(after.Ok);
     }
 
@@ -114,7 +115,7 @@ public class VouchFleetTests
     {
         AgentIdentity root = AgentIdentity.Create("root.example");
         AgentIdentity device = AgentIdentity.Create();
-        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices");
+        string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices", postQuantum: false);
         string action = SignDeviceAction(device, grant, "https://api.bank/invoices/42");
         var roots = TrustedRoot(root);
 
@@ -122,12 +123,12 @@ public class VouchFleetTests
         registry.Enroll(device.Did, grant);
         Assert.Single(registry.ActiveDevices());
 
-        var before = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = roots, Revoked = registry.IsRevoked });
+        var before = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = roots, Revoked = registry.IsRevoked });
         Assert.True(before.Ok, before.Reason);
 
         registry.Revoke(device.Did);
         Assert.Empty(registry.ActiveDevices());
-        var after = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = roots, Revoked = registry.IsRevoked });
+        var after = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = roots, Revoked = registry.IsRevoked });
         Assert.False(after.Ok);
     }
 
@@ -136,10 +137,10 @@ public class VouchFleetTests
     {
         AgentIdentity root = AgentIdentity.Create("root.example");
         AgentIdentity device = AgentIdentity.Create();
-        string grant = VouchFleet.EnrollDevice(root, device.Did, "read", "t", "https://x/y");
+        string grant = VouchFleet.EnrollDevice(root, device.Did, "read", "t", "https://x/y", postQuantum: false);
         string action = SignDeviceAction(device, grant, "https://x/y/z");
 
-        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = TrustedRoot(root) });
+        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = TrustedRoot(root) });
         Assert.True(result.Ok, result.Reason);
     }
 
@@ -161,7 +162,9 @@ public class VouchFleetTests
                 roots[r.Name] = AgentIdentity.PublicKeyForIssuer(r.Name)!;
             }
             string name = c.GetProperty("name").GetString()!;
-            var result = VouchFleet.VerifyDelegatedChain(creds, new VerifyDelegatedChainOptions { TrustedRoot = roots });
+            // The shared chains carry the Ed25519 proof alone: the case says so.
+            bool requirePq = c.GetProperty("requirePostQuantum").GetBoolean();
+            var result = VouchFleet.VerifyDelegatedChain(creds, new VerifyDelegatedChainOptions { TrustedRoot = roots, RequirePostQuantum = requirePq });
             var expected = c.GetProperty("expected");
             // A text that is not a JSON object is refused first, wherever it sits.
             for (int i = 0; i < creds.Count; i++)
@@ -170,7 +173,7 @@ public class VouchFleetTests
                 {
                     var bent = new List<string>(creds) { [i] = odd };
                     Assert.Equal($"credential {i} is not a JSON object",
-                        VouchFleet.VerifyDelegatedChain(bent, new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string>() }).Reason);
+                        VouchFleet.VerifyDelegatedChain(bent, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = new Dictionary<string, string>() }).Reason);
                 }
             }
             if (expected.ValueKind == JsonValueKind.String)
@@ -182,7 +185,7 @@ public class VouchFleetTests
                 Assert.Equal(index, problem.RootElement.GetProperty("index").GetInt32());
                 Assert.Equal(expected.GetString(), problem.RootElement.GetProperty("code").GetString());
                 // Refused from the fields alone: no root key is needed.
-                Assert.Equal(result.Reason, VouchFleet.VerifyDelegatedChain(creds, new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string>() }).Reason);
+                Assert.Equal(result.Reason, VouchFleet.VerifyDelegatedChain(creds, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = new Dictionary<string, string>() }).Reason);
             }
             else
             {
@@ -195,7 +198,7 @@ public class VouchFleetTests
                 var leaf = c.GetProperty("credentials").EnumerateArray().Last();
                 Assert.Equal(leaf.GetProperty("issuer").GetString(), result.Leaf!.Issuer);
                 // Without the roots the root is not trusted.
-                Assert.False(VouchFleet.VerifyDelegatedChain(creds, new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string>() }).Ok, name);
+                Assert.False(VouchFleet.VerifyDelegatedChain(creds, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = new Dictionary<string, string>() }).Ok, name);
             }
         }
     }
@@ -247,20 +250,20 @@ public class VouchFleetTests
         };
         foreach (var (leaf, reason) in cases)
         {
-            var r = VouchFleet.VerifyDelegatedChain(new[] { grant, leaf }, new VerifyDelegatedChainOptions { TrustedRoot = roots });
+            var r = VouchFleet.VerifyDelegatedChain(new[] { grant, leaf }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = roots });
             Assert.False(r.Ok, reason);
             Assert.Equal(reason, r.Reason);
         }
         string good = SignWith(device, "read", "calendar", "https://x/a/1", null, 60);
-        Assert.True(VouchFleet.VerifyDelegatedChain(new[] { grant, good }, new VerifyDelegatedChainOptions { TrustedRoot = roots }).Ok);
+        Assert.True(VouchFleet.VerifyDelegatedChain(new[] { grant, good }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = roots }).Ok);
         // A revoked device, asked through the callback.
-        var revoked = VouchFleet.VerifyDelegatedChain(new[] { grant, good }, new VerifyDelegatedChainOptions { TrustedRoot = roots, Revoked = id => id == device.Did });
+        var revoked = VouchFleet.VerifyDelegatedChain(new[] { grant, good }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = roots, Revoked = id => id == device.Did });
         Assert.Equal($"credential 1 issuer '{device.Did}' is revoked", revoked.Reason);
         // Leaf policy: the leaf comes back with the refusal.
-        var policy = VouchFleet.VerifyDelegatedChain(new[] { grant, good }, new VerifyDelegatedChainOptions { TrustedRoot = roots, RequireAction = "write" });
+        var policy = VouchFleet.VerifyDelegatedChain(new[] { grant, good }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = roots, RequireAction = "write" });
         Assert.Equal("leaf intent.action != 'write'", policy.Reason);
         Assert.Equal("https://x/a/1", policy.Leaf!.Resource);
         Assert.Equal($"root issuer '{root.Did}' is not in trusted_roots",
-            VouchFleet.VerifyDelegatedChain(new[] { grant, good }, new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string>() }).Reason);
+            VouchFleet.VerifyDelegatedChain(new[] { grant, good }, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = new Dictionary<string, string>() }).Reason);
     }
 }

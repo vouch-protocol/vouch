@@ -98,9 +98,12 @@ let asked = try helper.sign(
     action: "read_customer", target: "crm", resource: "customers/7",
     options: SignOptions(parentCredential: grant))
 
-// Guard: the closure runs only when the call is allowed.
+// Guard: the closure runs only when the call is allowed. Both sign with two
+// proofs, Ed25519 and ML-DSA. A did:key names only the Ed25519 key, so the
+// rules pin each ML-DSA key with trustKey.
 let gate = try Guard(
     Rules(target: "crm", trustedRoot: boss.did)
+        .trustKey(boss).trustKey(helper)
         .allow("read_customer", resource: "customers/**"))
 let row = try gate.run(asked, Call("read_customer", "customers/7")) { "customer 7" }
 print(row)  // customer 7
@@ -116,6 +119,7 @@ import VouchCore
 // `guard` is a word of the Swift language, so call it `gate`.
 let gate = try Guard(
     Rules(target: "crm", trustedRoot: boss.did)          // your service, and whose grants count
+        .trustKey(boss).trustKey(helper)                 // their ML-DSA keys, for the post-quantum proofs
         .allow("read_customer", resource: "customers/**"))
 
 let row = try gate.run(credential, Call("read_customer", "customers/7")) {
@@ -127,6 +131,7 @@ A refusal throws a `RefusedError`. Its `help` says what the caller can do next. 
 
 - To keep the rules in a file, write `Guard(Policy.load())`. It reads the file `VOUCH_POLICY` names, or `vouch-policy.json` in the working directory, as JSON. It refuses a file that other users can change. An app that carries its policy in its bundle reads the file itself and calls `Policy.parse(text)`.
 - `gate.check(credential, call)` gives a `Decision` and never throws: `allowed`, `reason`, `help`.
+- `trustKey(did, ed25519:, mldsa:)` pins a DID's keys as Multikeys, or `trustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once.
 - For an MCP server, `gate.checkToolCall(params, resource: "customers/{id}")` takes the `params` of a `tools/call` as JSON. Give it the tool's `inputSchema:` too, so that it knows the tool's arguments and defaults. Run your tool with `decision.arguments`, which are the arguments that were checked.
 - Each credential works once. Every guard in one process shares one memory of used credentials. More than one server needs a store they share: write a `ReplayStore` and pass it as `replayStore:`.
 - The guard fetches nothing by itself. To accept callers whose keys are on the web, pass `fetchDocument:`, `fetchDidLog:` and `fetchStatusList:`. A call that needs something nobody can fetch is refused.
@@ -186,7 +191,8 @@ The same thing has the same name in every Vouch Protocol SDK, and each thing has
 
 ```swift
 let answer = try Vouch.verifyWithKeys(credentialJson, publicKey: key, trustedRoot: "did:web:yourcompany.com")
-let chain = VouchFleet.verifyDelegatedChain(credentials, trustedRoot: [root.did: root.publicKey])
+let chain = VouchFleet.verifyDelegatedChain(
+    credentials, trustedRoot: [root.did: root.publicKey], mldsaKeys: [root.did: root.mldsaPublicKey!])
 ```
 
 There are three signatures: Ed25519, ML-DSA (ML-DSA-44 or ML-DSA-65; the key's length says which) and SLH-DSA. `verifyWithKeys` always needs the Ed25519 signature. It also needs a post-quantum signature, unless `requirePostQuantum` is false. Giving the ML-DSA key or the SLH-DSA key makes that signature required too.
@@ -258,8 +264,8 @@ server.trust(did: partnerDid, publicKey: partnerPublicKey, mldsaPublicKey: partn
 ```
 
 - `AgentIdentity.create()` makes an ML-DSA-44 key. `AgentIdentity.create(postQuantumSuite: "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `Vouch.generateMldsa(level: "ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
-- To sign with the Ed25519 key alone, pass `postQuantum: false` to `SignOptions`, `DelegateOptions` or `ReplicaOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone, has to do this.
-- To accept a credential with the Ed25519 proof alone, pass `requirePostQuantum: false` to `AgentVerifyOptions`, to `verify(_:status:requirePostQuantum:)` or to `Vouch.verifyWithKeys`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed.
+- To sign with the Ed25519 key alone, pass `postQuantum: false` to `SignOptions`, `DelegateOptions`, `ReplicaOptions`, `SignToolsOptions`, `call`, `VouchFleet.enrollDevice` or `VouchMedia.bindMediaIdentity`, or set `postQuantum = false` in `RootOfTrust.BuildOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone or one whose key is held elsewhere, has to do this.
+- To accept a credential with the Ed25519 proof alone, pass `requirePostQuantum: false` to `AgentVerifyOptions`, to `verify(_:status:requirePostQuantum:)`, to `Vouch.verifyWithKeys` or to `VouchFleet.verifyDelegatedChain`, or set it in `RootOfTrust.ChainOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed. Pin a did:key issuer's ML-DSA key with `mldsaKeys` there.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
 ## Audit trail, history and actions that wait
@@ -501,8 +507,11 @@ let agent = try RootOfTrust.generateDidKeyIdentity()
 let recognized = try RootOfTrust.buildRecognizedIssuer(root, issuerDid: bank.did)
 let identity = try RootOfTrust.buildAgentIdentityCredential(
     bank, subjectDid: agent.did, attributesJson: #"{"owner":"Acme"}"#)
+// Each link carries two proofs: pin the ML-DSA keys of the root and the bank.
+var pins = RootOfTrust.ChainOptions()
+pins.mldsaKeys = [root.did: root.mldsaPublicKey!, bank.did: bank.mldsaPublicKey!]
 let found = try RootOfTrust.verifyIdentityChain(
-    identityCredential: identity, recognizedIssuerCredential: recognized, trustedRoot: root.did)
+    identityCredential: identity, recognizedIssuerCredential: recognized, trustedRoot: root.did, options: pins)
 print(found.ok, found.issuerDid ?? "")
 ```
 
@@ -520,9 +529,11 @@ let action = try device.sign(
 let registry = VouchFleet.DeviceRegistry()
 registry.enroll(device.did, grant: grant)
 
-// Offline: the grant and the action, checked under the fleet's key.
+// Offline: the grant and the action, checked under the fleet's keys. Both carry
+// two proofs, so the ML-DSA keys are pinned too.
 let checked = VouchFleet.verifyDelegatedChain(
-    [grant, action], trustedRoot: [fleet.did: fleet.publicKey])
+    [grant, action], trustedRoot: [fleet.did: fleet.publicKey],
+    mldsaKeys: [fleet.did: fleet.mldsaPublicKey!, device.did: device.mldsaPublicKey!])
 print(checked.ok, checked.reason ?? "")
 registry.revoke(device.did)
 ```

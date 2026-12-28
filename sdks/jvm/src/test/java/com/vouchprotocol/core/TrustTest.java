@@ -205,46 +205,117 @@ class TrustTest {
                 Attenuation.validateChain(List.of("{\"issuer\":\"a\",\"issuer\":\"b\"}"), options).code);
     }
 
+    private static int proofs(String credential) {
+        Object proof = JsonReader.objectStrict(credential).get("proof");
+        return proof instanceof List ? ((List<?>) proof).size() : 1;
+    }
+
+    private static RootOfTrust.ChainOptions chainOptions(Map<String, String> pins, boolean requirePostQuantum) {
+        RootOfTrust.ChainOptions options = new RootOfTrust.ChainOptions();
+        options.mldsaKeys = pins;
+        options.requirePostQuantum = requirePostQuantum;
+        return options;
+    }
+
     @Test
     void theRootOfTrustChainHoldsAndAnActionIsUsedOnce() {
         Map<String, Object> v = load("root-of-trust/vector.json");
         String root = text(v, "trustedRoot");
         String identity = write(obj(v, "agentIdentity"));
         String recognized = write(obj(v, "recognizedIssuer"));
-        RootOfTrust.ChainResult got = RootOfTrust.verifyIdentityChain(identity, recognized, root);
+        // The shared chain carries the Ed25519 proof alone.
+        RootOfTrust.ChainOptions classical = chainOptions(null, false);
+        RootOfTrust.ChainResult got = RootOfTrust.verifyIdentityChain(identity, recognized, root, classical);
         assertTrue(got.ok, got.reason);
         assertEquals(root, got.rootDid);
-        assertFalse(RootOfTrust.verifyIdentityChain(identity, recognized, "did:key:z6Mkother").ok);
-        assertFalse(RootOfTrust.verifyIdentityChain(identity, recognized, "").ok);
-        assertFalse(RootOfTrust.verifyIdentityChain(recognized, identity, root).ok);
-        assertEquals("malformed_request", RootOfTrust.verifyIdentityChain("{", recognized, root).reason);
+        assertEquals("recognized_issuer_post_quantum_required",
+                RootOfTrust.verifyIdentityChain(identity, recognized, root).reason);
+        assertFalse(RootOfTrust.verifyIdentityChain(identity, recognized, "did:key:z6Mkother", classical).ok);
+        assertFalse(RootOfTrust.verifyIdentityChain(identity, recognized, "", classical).ok);
+        assertFalse(RootOfTrust.verifyIdentityChain(recognized, identity, root, classical).ok);
+        assertEquals("malformed_request", RootOfTrust.verifyIdentityChain("{", recognized, root, classical).reason);
         assertTrue(identity.contains("shopping"));
-        assertFalse(RootOfTrust.verifyIdentityChain(identity.replace("shopping", "shipping"), recognized, root).ok);
+        assertFalse(RootOfTrust.verifyIdentityChain(identity.replace("shopping", "shipping"), recognized, root, classical).ok);
 
+        // Build the whole chain here, with both proofs, act under it, and use
+        // the action once.
         AgentIdentity rootKey = RootOfTrust.generateDidKeyIdentity();
         AgentIdentity issuer = RootOfTrust.generateDidKeyIdentity();
         AgentIdentity agent = RootOfTrust.generateDidKeyIdentity();
-        assertTrue(RootOfTrust.buildRootOfTrust(rootKey, "Test root", null, null).contains("proof"));
+        String rootCredential = RootOfTrust.buildRootOfTrust(rootKey, "Test root", null, null);
         String rec = RootOfTrust.buildRecognizedIssuer(rootKey, issuer.did(), null, null);
         String id = RootOfTrust.buildAgentIdentityCredential(issuer, agent.did(), "{\"owner\":\"Acme\"}", null);
-        RootOfTrust.ChainOptions options = new RootOfTrust.ChainOptions();
-        // The chain checks the action with a post-quantum proof required, and
-        // it knows no ML-DSA key for the agent: the action is refused.
-        RootOfTrust.ChainResult chain = RootOfTrust.verifyIdentityChain(id, rec, rootKey.did());
+        assertEquals(2, proofs(rootCredential));
+        assertEquals(2, proofs(rec));
+        assertEquals(2, proofs(id));
+        // A did:key names only its Ed25519 key: the ML-DSA keys are pinned.
+        Map<String, String> pins = new java.util.HashMap<>();
+        for (AgentIdentity a : List.of(rootKey, issuer, agent)) pins.put(a.did(), a.mldsaPublicKeyB64());
+        RootOfTrust.ChainOptions pinned = chainOptions(pins, true);
+        pinned.rootCredential = rootCredential;
+        RootOfTrust.ChainResult chain = RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), pinned);
         assertTrue(chain.ok, chain.reason);
         assertEquals(agent.did(), chain.agentDid);
         assertEquals(issuer.did(), chain.issuerDid);
-        options.actionCredential = agent.sign("read", "crm", "customers/1");
-        assertEquals("action_proof_invalid", RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options).reason);
-        options.replay = false;
+        // No pins: the ML-DSA proofs cannot be checked, with the opt-out too.
+        assertEquals("recognized_issuer_mldsa_key_missing", RootOfTrust.verifyIdentityChain(id, rec, rootKey.did()).reason);
+        assertEquals("recognized_issuer_mldsa_key_missing",
+                RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), classical).reason);
+        // The wrong ML-DSA key for the issuer.
+        Map<String, String> crossed = new java.util.HashMap<>(pins);
+        crossed.put(issuer.did(), agent.mldsaPublicKeyB64());
+        assertEquals("identity_proof_invalid",
+                RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), chainOptions(crossed, true)).reason);
+        // The ML-DSA proof stripped from the identity: refused while its key
+        // is pinned, even with the opt-out.
+        Map<String, Object> cut = new java.util.LinkedHashMap<>(JsonReader.objectStrict(id));
+        cut.put("proof", ((List<Object>) cut.get("proof")).get(0));
+        for (boolean require : new boolean[] {true, false}) {
+            assertEquals("identity_post_quantum_required", RootOfTrust.verifyIdentityChain(
+                    write(cut), rec, rootKey.did(), chainOptions(pins, require)).reason);
+        }
+        // A pin that is not an ML-DSA key is the caller's mistake.
+        Map<String, String> bad = new java.util.HashMap<>(pins);
+        bad.put(issuer.did(), "AAAA");
+        assertThrows(RuntimeException.class,
+                () -> RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), chainOptions(bad, true)));
+
+        // The opt-out builds Ed25519-only credentials, which the opt-out accepts.
+        RootOfTrust.BuildOptions ed25519Only = new RootOfTrust.BuildOptions();
+        ed25519Only.postQuantum = false;
+        String rec1 = RootOfTrust.buildRecognizedIssuer(rootKey, issuer.did(), null, ed25519Only);
+        String id1 = RootOfTrust.buildAgentIdentityCredential(issuer, agent.did(), "{\"owner\":\"Acme\"}", ed25519Only);
+        assertEquals(1, proofs(rec1));
+        assertTrue(RootOfTrust.verifyIdentityChain(id1, rec1, rootKey.did(), classical).ok);
+        assertEquals("recognized_issuer_post_quantum_required", RootOfTrust.verifyIdentityChain(id1, rec1, rootKey.did()).reason);
+        // A signer with no ML-DSA key: refused by default, and told how to opt out.
+        AgentIdentity plain = AgentIdentity.create(null, 300, "");
+        Vouch.VouchException said = assertThrows(Vouch.VouchException.class,
+                () -> RootOfTrust.buildRecognizedIssuer(plain, issuer.did(), null, null));
+        assertTrue(said.getMessage().contains("holds no post-quantum key"), said.getMessage());
+        assertTrue(said.getMessage().contains("postQuantum = false"), said.getMessage());
+        assertEquals(1, proofs(RootOfTrust.buildRecognizedIssuer(plain, issuer.did(), null, ed25519Only)));
+
+        // The action: checked as verify checks a credential, post-quantum by
+        // default, with the agent's pinned ML-DSA key.
+        RootOfTrust.ChainOptions options = chainOptions(pins, true);
         options.actionCredential = agent.sign("read", "crm", "customers/1", new AgentIdentity.SignOptions().postQuantum(false));
         assertEquals("action_proof_invalid", RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options).reason);
+        options.actionCredential = agent.sign("read", "crm", "customers/1");
+        RootOfTrust.ChainResult acted = RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options);
+        assertTrue(acted.ok, acted.reason);
+        assertEquals("this credential was already used", RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options).reason);
+        Map<String, String> unpinned = new java.util.HashMap<>(pins);
+        unpinned.remove(agent.did());
+        RootOfTrust.ChainOptions noAgentKey = chainOptions(unpinned, true);
+        noAgentKey.actionCredential = agent.sign("read", "crm", "customers/1");
+        assertEquals("action_proof_invalid", RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), noAgentKey).reason);
         options.actionCredential = issuer.sign("read", "crm", "customers/1");
         assertFalse(RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options).ok);
-        RootOfTrust.ChainOptions revoked = new RootOfTrust.ChainOptions();
+        RootOfTrust.ChainOptions revoked = chainOptions(pins, true);
         revoked.isRevoked = c -> c.equals(id);
         assertFalse(RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), revoked).ok);
-        assertFalse(RootOfTrust.verifyIdentityChain(id, rec, agent.did()).ok);
+        assertFalse(RootOfTrust.verifyIdentityChain(id, rec, agent.did(), chainOptions(pins, true)).ok);
         RootOfTrust.BuildOptions none = new RootOfTrust.BuildOptions();
         none.validSeconds = 0L;
         assertThrows(Vouch.VouchException.class,

@@ -204,6 +204,12 @@ final class TrustTests: XCTestCase {
             "malformed_delegation")
     }
 
+    private func proofs(_ credential: String) throws -> Int {
+        let proof = try JsonReader.read(credential)["proof"]
+        if case .array(let set)? = proof { return set.count }
+        return 1
+    }
+
     func testTheRootOfTrustChainHoldsAndAnActionIsUsedOnce() throws {
         let v = try load("root-of-trust")
         let root = try text(v, "trustedRoot")
@@ -215,43 +221,109 @@ final class TrustTests: XCTestCase {
             try RootOfTrust.verifyIdentityChain(
                 identityCredential: id, recognizedIssuerCredential: rec, trustedRoot: pinned, options: options)
         }
-        let got = try check(identity, recognized, root)
+        func options(_ pins: [String: Data], require: Bool = true) -> RootOfTrust.ChainOptions {
+            var o = RootOfTrust.ChainOptions()
+            o.mldsaKeys = pins
+            o.requirePostQuantum = require
+            return o
+        }
+        // The shared chain carries the Ed25519 proof alone.
+        let classical = options([:], require: false)
+        let got = try check(identity, recognized, root, classical)
         XCTAssertTrue(got.ok, got.reason ?? "")
         XCTAssertEqual(got.rootDid, root)
-        XCTAssertFalse(try check(identity, recognized, "did:key:z6Mkother").ok)
-        XCTAssertFalse(try check(identity, recognized, "").ok)
-        XCTAssertFalse(try check(recognized, identity, root).ok)
-        XCTAssertEqual(try check("{", recognized, root).reason, "malformed_request")
+        XCTAssertEqual(try check(identity, recognized, root).reason, "recognized_issuer_post_quantum_required")
+        XCTAssertFalse(try check(identity, recognized, "did:key:z6Mkother", classical).ok)
+        XCTAssertFalse(try check(identity, recognized, "", classical).ok)
+        XCTAssertFalse(try check(recognized, identity, root, classical).ok)
+        XCTAssertEqual(try check("{", recognized, root, classical).reason, "malformed_request")
         XCTAssertTrue(identity.contains("shopping"))
         XCTAssertFalse(
-            try check(identity.replacingOccurrences(of: "shopping", with: "shipping"), recognized, root).ok)
+            try check(identity.replacingOccurrences(of: "shopping", with: "shipping"), recognized, root, classical).ok)
 
+        // Build the whole chain here, with both proofs, act under it, and use
+        // the action once.
         let rootKey = try RootOfTrust.generateDidKeyIdentity()
         let issuer = try RootOfTrust.generateDidKeyIdentity()
         let agent = try RootOfTrust.generateDidKeyIdentity()
-        XCTAssertTrue(try RootOfTrust.buildRootOfTrust(rootKey, name: "Test root").contains("proof"))
+        let rootCredential = try RootOfTrust.buildRootOfTrust(rootKey, name: "Test root")
         let rec = try RootOfTrust.buildRecognizedIssuer(rootKey, issuerDid: issuer.did)
         let id = try RootOfTrust.buildAgentIdentityCredential(
             issuer, subjectDid: agent.did, attributesJson: "{\"owner\":\"Acme\"}")
-        var options = RootOfTrust.ChainOptions()
-        // The chain checks the action with a post-quantum proof required, and
-        // it knows no ML-DSA key for the agent: the action is refused.
-        let chain = try check(id, rec, rootKey.did)
+        XCTAssertEqual(try proofs(rootCredential), 2)
+        XCTAssertEqual(try proofs(rec), 2)
+        XCTAssertEqual(try proofs(id), 2)
+        // A did:key names only its Ed25519 key: the ML-DSA keys are pinned.
+        var pins: [String: Data] = [:]
+        for one in [rootKey, issuer, agent] { pins[one.did] = one.mldsaPublicKey }
+        var pinned = options(pins)
+        pinned.rootCredential = rootCredential
+        let chain = try check(id, rec, rootKey.did, pinned)
         XCTAssertTrue(chain.ok, chain.reason ?? "")
         XCTAssertEqual(chain.agentDid, agent.did)
         XCTAssertEqual(chain.issuerDid, issuer.did)
-        options.actionCredential = try agent.sign(action: "read", target: "crm", resource: "customers/1")
-        XCTAssertEqual(try check(id, rec, rootKey.did, options).reason, "action_proof_invalid")
-        options.replay = false
-        options.actionCredential = try agent.sign(
+        // No pins: the ML-DSA proofs cannot be checked, with the opt-out too.
+        XCTAssertEqual(try check(id, rec, rootKey.did).reason, "recognized_issuer_mldsa_key_missing")
+        XCTAssertEqual(try check(id, rec, rootKey.did, classical).reason, "recognized_issuer_mldsa_key_missing")
+        // The wrong ML-DSA key for the issuer.
+        var crossed = pins
+        crossed[issuer.did] = agent.mldsaPublicKey
+        XCTAssertEqual(try check(id, rec, rootKey.did, options(crossed)).reason, "identity_proof_invalid")
+        // The ML-DSA proof stripped from the identity: refused while its key is
+        // pinned, even with the opt-out.
+        let parsed = try JsonReader.read(id)
+        guard case .array(let set)? = parsed["proof"] else { return XCTFail("no proof set") }
+        let cut = parsed.with("proof", set[0]).text
+        for require in [true, false] {
+            XCTAssertEqual(
+                try check(cut, rec, rootKey.did, options(pins, require: require)).reason,
+                "identity_post_quantum_required")
+        }
+        // A pin that is not an ML-DSA key is the caller's mistake.
+        var bad = pins
+        bad[issuer.did] = Data([0, 0, 0])
+        XCTAssertThrowsError(try check(id, rec, rootKey.did, options(bad)))
+
+        // The opt-out builds Ed25519-only credentials, which the opt-out accepts.
+        var ed25519Only = RootOfTrust.BuildOptions()
+        ed25519Only.postQuantum = false
+        let rec1 = try RootOfTrust.buildRecognizedIssuer(rootKey, issuerDid: issuer.did, options: ed25519Only)
+        let id1 = try RootOfTrust.buildAgentIdentityCredential(
+            issuer, subjectDid: agent.did, attributesJson: "{\"owner\":\"Acme\"}", options: ed25519Only)
+        XCTAssertEqual(try proofs(rec1), 1)
+        XCTAssertTrue(try check(id1, rec1, rootKey.did, classical).ok)
+        XCTAssertEqual(try check(id1, rec1, rootKey.did).reason, "recognized_issuer_post_quantum_required")
+        // A signer with no ML-DSA key: refused by default, and told how to opt out.
+        let plain = try AgentIdentity.create(postQuantumSuite: "")
+        XCTAssertThrowsError(try RootOfTrust.buildRecognizedIssuer(plain, issuerDid: issuer.did)) { error in
+            let said = "\(error)"
+            XCTAssertTrue(said.contains("holds no post-quantum key"), said)
+            XCTAssertTrue(said.contains("postQuantum = false"), said)
+        }
+        XCTAssertEqual(
+            try proofs(try RootOfTrust.buildRecognizedIssuer(plain, issuerDid: issuer.did, options: ed25519Only)), 1)
+
+        // The action: checked as verify checks a credential, post-quantum by
+        // default, with the agent's pinned ML-DSA key.
+        var acting = options(pins)
+        acting.actionCredential = try agent.sign(
             action: "read", target: "crm", resource: "customers/1", options: SignOptions(postQuantum: false))
-        XCTAssertEqual(try check(id, rec, rootKey.did, options).reason, "action_proof_invalid")
-        options.actionCredential = try issuer.sign(action: "read", target: "crm", resource: "customers/1")
-        XCTAssertFalse(try check(id, rec, rootKey.did, options).ok)
-        var revoked = RootOfTrust.ChainOptions()
+        XCTAssertEqual(try check(id, rec, rootKey.did, acting).reason, "action_proof_invalid")
+        acting.actionCredential = try agent.sign(action: "read", target: "crm", resource: "customers/1")
+        let acted = try check(id, rec, rootKey.did, acting)
+        XCTAssertTrue(acted.ok, acted.reason ?? "")
+        XCTAssertEqual(try check(id, rec, rootKey.did, acting).reason, "this credential was already used")
+        var unpinned = pins
+        unpinned[agent.did] = nil
+        var noAgentKey = options(unpinned)
+        noAgentKey.actionCredential = try agent.sign(action: "read", target: "crm", resource: "customers/1")
+        XCTAssertEqual(try check(id, rec, rootKey.did, noAgentKey).reason, "action_proof_invalid")
+        acting.actionCredential = try issuer.sign(action: "read", target: "crm", resource: "customers/1")
+        XCTAssertFalse(try check(id, rec, rootKey.did, acting).ok)
+        var revoked = options(pins)
         revoked.isRevoked = { $0 == id }
         XCTAssertFalse(try check(id, rec, rootKey.did, revoked).ok)
-        XCTAssertFalse(try check(id, rec, agent.did).ok)
+        XCTAssertFalse(try check(id, rec, agent.did, options(pins)).ok)
         var none = RootOfTrust.BuildOptions()
         none.validSeconds = 0
         XCTAssertThrowsError(try RootOfTrust.buildRecognizedIssuer(rootKey, issuerDid: issuer.did, options: none))

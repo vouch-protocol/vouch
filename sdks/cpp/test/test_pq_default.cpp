@@ -12,6 +12,8 @@
 #include <vector>
 
 #include "vouch.hpp"
+#include "vouch_guard.hpp"
+#include "vouch_trust.hpp"
 
 using vouch::AgentIdentity;
 using vouch::detail::Json;
@@ -246,10 +248,124 @@ static void attacks() {
   check(throws([&] { old.delegate(issuer.did(), "read", "files", "a"); }, "post_quantum = false"), "and when it delegates");
 }
 
+// A fleet chain needs both proofs by default, checked with the pinned ML-DSA
+// keys, and a known key always needs its proof.
+static void fleets() {
+  const AgentIdentity fleet = AgentIdentity::create();
+  const AgentIdentity device = AgentIdentity::create();
+  const std::string grant = fleet.delegate(device.did(), "read", "depot", "shelves");
+  vouch::SignOptions under;
+  under.parent_credential = grant;
+  const std::string action = device.sign("read", "depot", "shelves/3", under);
+  const auto chain = [](const std::string& a, const std::string& b) {
+    Json out = Json::array();
+    out.push(Json::text(a));
+    out.push(Json::text(b));
+    return out.dump();
+  };
+  const std::string roots = "{\"" + fleet.did() + "\":\"" + fleet.public_key_b64() + "\"}";
+  const auto mldsa = [](const AgentIdentity& who) {
+    return vouch::multikey::encode_mldsa_public(vouch::detail::base64_bytes(who.mldsa_public_key_b64()));
+  };
+  Json pins = Json::object();
+  pins.set(fleet.did(), Json::text(mldsa(fleet)));
+  pins.set(device.did(), Json::text(mldsa(device)));
+  const auto run = [&](const std::string& credentials, const Json& pinned, const char* require) {
+    Json options = Json::object();
+    options.set("nowIso", Json::text(vouch::detail::iso_now()));
+    if (!pinned.is_null()) options.set("mldsaKeys", pinned);
+    if (require != nullptr) options.set("requirePostQuantum", Json::parse(require));
+    return Json::parse(vouch::verify_delegated_chain(credentials, roots, options.dump()));
+  };
+  const Json good = run(chain(grant, action), pins, nullptr);
+  check(good.at("ok").as_boolean(), "a dual fleet chain verifies with its ML-DSA keys pinned: " + good.dump());
+  const Json none = run(chain(grant, action), Json(), nullptr);
+  check(!none.at("ok").as_boolean() && none.at("reason").as_text() == "credential 0 needs an ML-DSA key",
+        "with no ML-DSA key pinned the chain is refused: " + none.dump());
+  // The ML-DSA proof stripped from the action: refused while the device's key
+  // is known, with the opt-out too.
+  Json cut = Json::parse(action);
+  cut.set("proof", cut.at("proof").as_list()[0]);
+  for (const char* require : {"true", "false"}) {
+    check(!run(chain(grant, cut.dump()), pins, require).at("ok").as_boolean(),
+          std::string("a stripped proof is refused, requirePostQuantum ") + require);
+  }
+  // The wrong ML-DSA key for the device.
+  Json wrong = pins;
+  wrong.set(device.did(), Json::text(mldsa(fleet)));
+  check(!run(chain(grant, action), wrong, nullptr).at("ok").as_boolean(), "the wrong ML-DSA key is refused");
+  // A chain signed with the Ed25519 key alone: refused by default, accepted
+  // with the opt-out.
+  vouch::DelegateOptions classical_grant;
+  classical_grant.post_quantum = false;
+  const std::string grant1 = fleet.delegate(device.did(), "read", "depot", "shelves", classical_grant);
+  vouch::SignOptions classical;
+  classical.post_quantum = false;
+  classical.parent_credential = grant1;
+  const std::string action1 = device.sign("read", "depot", "shelves/3", classical);
+  check(!run(chain(grant1, action1), Json(), nullptr).at("ok").as_boolean(), "Ed25519 alone is refused by default");
+  check(run(chain(grant1, action1), Json(), "false").at("ok").as_boolean(), "Ed25519 alone with the opt-out");
+  // Options that are not well formed are refused.
+  for (const char* bad : {"{\"requirePostQuantum\":\"no\"}", "{\"mldsaKeys\":[]}", "{\"mldsaKeys\":{\"x\":\"zAbc\"}}"}) {
+    Json options = Json::parse(bad);
+    options.set("nowIso", Json::text(vouch::detail::iso_now()));
+    check(throws([&] { vouch::verify_delegated_chain(chain(grant, action), roots, options.dump()); }),
+          std::string("refused: ") + bad);
+  }
+}
+
+// Rules pin a DID's ML-DSA key in trust.keys, once.
+static void rules_pin_keys() {
+  const AgentIdentity boss = AgentIdentity::create();
+  const AgentIdentity helper = AgentIdentity::create();
+  const std::string ml = vouch::multikey::encode_mldsa_public(vouch::detail::base64_bytes(boss.mldsa_public_key_b64()));
+  const std::string ed = boss.did().substr(8);
+  const Json written = Json::parse(vouch::Rules("crm").trust_key(boss.did(), ed, ml).to_json());
+  const Json& pin = written.at("trust").at("keys").at(boss.did());
+  check(pin.at("ed25519").as_text() == ed && pin.at("mldsa").as_text() == ml, "trust_key writes trust.keys");
+  check(Json::parse(vouch::Rules("crm").trust_key(boss).to_json()).at("trust").at("keys").at(boss.did()).dump() ==
+            pin.dump(),
+        "trust_key(identity) writes the same keys");
+  check(Json::parse(vouch::Rules("crm").trust_key(boss.did(), ed).to_json())
+                .at("trust").at("keys").at(boss.did()).find("mldsa") == nullptr,
+        "an Ed25519 key alone");
+  std::string said;
+  try {
+    (void)vouch::Rules("crm").trust_key(boss.did(), ed, ml).trust_key(boss);
+  } catch (const vouch::PolicyError& e) {
+    said = e.what();
+  }
+  check(said == "the keys of " + boss.did() + " are pinned twice: pin them once", "a DID is pinned once: " + said);
+
+  // The README's first sample: delegate, sign under the grant, guard the call.
+  const std::string grant = boss.delegate(helper.did(), "read_customer", "crm", "customers");
+  vouch::SignOptions under;
+  under.parent_credential = grant;
+  const auto asked = [&] { return helper.sign("read_customer", "crm", "customers/7", under); };
+  const vouch::Rules base = vouch::Rules("crm").trusted_root(boss.did());
+  const vouch::Guard gate(base.trust_key(boss).trust_key(helper).allow("read_customer", "customers/**"));
+  const std::string row = gate.run(asked(), vouch::Call("read_customer", "customers/7"),
+                                   [] { return std::string("customer 7"); });
+  check(row == "customer 7", "the README sample runs with both ML-DSA keys pinned");
+  // Without the pins the post-quantum proofs cannot be checked: refused.
+  const vouch::Guard bare(base.allow("read_customer", "customers/**"));
+  check(!bare.check(asked(), vouch::Call("read_customer", "customers/7")).allowed(),
+        "without the ML-DSA keys pinned the call is refused");
+  // The helper's key pinned with the root's ML-DSA key wrong: refused.
+  const vouch::Guard crossed(base.trust_key(boss.did(), ed, vouch::multikey::encode_mldsa_public(
+                                                                vouch::detail::base64_bytes(helper.mldsa_public_key_b64())))
+                                 .trust_key(helper)
+                                 .allow("read_customer", "customers/**"));
+  check(!crossed.check(asked(), vouch::Call("read_customer", "customers/7")).allowed(),
+        "the wrong ML-DSA key for the root is refused");
+}
+
 int main(int argc, char** argv) {
   const std::string vectors = argc > 1 ? argv[1] : "../../../test-vectors";
   replay_vector(vectors);
   attacks();
+  fleets();
+  rules_pin_keys();
   std::printf("pq default: %d checks, %d failed\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

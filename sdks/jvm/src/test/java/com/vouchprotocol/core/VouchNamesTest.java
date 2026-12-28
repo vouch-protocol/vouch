@@ -460,6 +460,10 @@ class VouchNamesTest {
                 "{\"publicKey\":\"" + other.get("publicKey") + "\",\"message\":\"AQID\",\"signature\":\"" + signature + "\"}"));
     }
 
+    private static VouchFleet.ChainResult classical(List<String> credentials, Map<String, String> roots, boolean requirePq) {
+        return VouchFleet.verifyDelegatedChain(credentials, roots, null, 30, null, null, null, true, null, null, requirePq);
+    }
+
     @Test
     void theFleetCheckTakesItsTrustedRootByPosition() throws Exception {
         for (Object o : list(shared("delegation-chain", "flat.json").get("fleet"))) {
@@ -475,14 +479,17 @@ class VouchNamesTest {
             for (String did : map(c.get("trustedRoots")).keySet()) {
                 trustedRoot.put(did, AgentIdentity.publicKeyForIssuer(did));
             }
-            assertTrue(VouchFleet.verifyDelegatedChain(credentials, trustedRoot).ok);
+            // The shared chain carries the Ed25519 proof alone: the case says so.
+            boolean requirePq = (Boolean) c.get("requirePostQuantum");
+            assertTrue(classical(credentials, trustedRoot, requirePq).ok);
+            assertFalse(VouchFleet.verifyDelegatedChain(credentials, trustedRoot).ok);
             // An empty map trusts nobody.
-            assertFalse(VouchFleet.verifyDelegatedChain(credentials, new HashMap<>()).ok);
+            assertFalse(classical(credentials, new HashMap<>(), requirePq).ok);
             // The right DID under another key is refused.
             String did = trustedRoot.keySet().iterator().next();
             Map<String, String> wrongKey = new HashMap<>();
             wrongKey.put(did, AgentIdentity.create(null).publicKeyB64());
-            assertFalse(VouchFleet.verifyDelegatedChain(credentials, wrongKey).ok);
+            assertFalse(classical(credentials, wrongKey, requirePq).ok);
             return;
         }
         fail("the shared fleet case was not found");

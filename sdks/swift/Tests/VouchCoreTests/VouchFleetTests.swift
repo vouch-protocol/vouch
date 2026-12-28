@@ -3,13 +3,23 @@ import XCTest
 @testable import VouchCore
 
 final class VouchFleetTests: XCTestCase {
+    // These cases check the chain itself, with the Ed25519 proof alone; the
+    // post-quantum ones are in PqGapsTests.
+    private func chain(
+        _ credentials: [String], trustedRoot: TrustedRoot, revoked: VouchFleet.RevocationCheck? = nil,
+        requireAction: String? = nil, requirePostQuantum: Bool = false
+    ) -> VouchFleet.ChainResult {
+        VouchFleet.verifyDelegatedChain(
+            credentials, trustedRoot: trustedRoot, revoked: revoked, requireAction: requireAction,
+            requirePostQuantum: requirePostQuantum)
+    }
+
     private func trustedRoot(_ root: AgentIdentity) -> [String: Data] {
         [root.did: root.publicKey]
     }
 
     private func signDeviceAction(_ device: AgentIdentity, grant: String, resource: String) throws -> String {
         let grantView = VouchCredentials.Credential(grant)
-        // A fleet chain is checked with the Ed25519 keys alone.
         return try device.sign(
             action: grantView.action!, target: grantView.target!, resource: resource,
             options: SignOptions(postQuantum: false))
@@ -20,10 +30,10 @@ final class VouchFleetTests: XCTestCase {
         let device = try AgentIdentity.create() // did:key
 
         let grant = try VouchFleet.enrollDevice(
-            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices")
+            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices", postQuantum: false)
         let action = try signDeviceAction(device, grant: grant, resource: "https://api.bank/invoices/42")
 
-        let result = VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: TrustedRoot(trustedRoot(root)))
+        let result = chain([grant, action], trustedRoot: TrustedRoot(trustedRoot(root)))
         XCTAssertTrue(result.ok, result.reason ?? "")
         XCTAssertEqual(result.rootDid, root.did)
         XCTAssertEqual(result.leaf?.issuer, device.did)
@@ -34,10 +44,10 @@ final class VouchFleetTests: XCTestCase {
         let root = try AgentIdentity.create(domain: "root.example")
         let device = try AgentIdentity.create()
         let grant = try VouchFleet.enrollDevice(
-            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices")
+            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices", postQuantum: false)
         let action = try signDeviceAction(device, grant: grant, resource: "https://api.bank/invoices/42")
 
-        let result = VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: [:])
+        let result = chain([grant, action], trustedRoot: [:])
         XCTAssertFalse(result.ok)
     }
 
@@ -46,10 +56,10 @@ final class VouchFleetTests: XCTestCase {
         let device = try AgentIdentity.create()
         let impostor = try AgentIdentity.create()
         let grant = try VouchFleet.enrollDevice(
-            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices")
+            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices", postQuantum: false)
         let action = try signDeviceAction(impostor, grant: grant, resource: "https://api.bank/invoices/42")
 
-        let result = VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: TrustedRoot(trustedRoot(root)))
+        let result = chain([grant, action], trustedRoot: TrustedRoot(trustedRoot(root)))
         XCTAssertFalse(result.ok)
     }
 
@@ -57,11 +67,11 @@ final class VouchFleetTests: XCTestCase {
         let root = try AgentIdentity.create(domain: "root.example")
         let device = try AgentIdentity.create()
         let grant = try VouchFleet.enrollDevice(
-            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices")
+            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices", postQuantum: false)
         let action = try signDeviceAction(device, grant: grant, resource: "https://api.bank/invoices/42")
             .replacingOccurrences(of: "invoices/42", with: "invoices/evil")
 
-        let result = VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: TrustedRoot(trustedRoot(root)))
+        let result = chain([grant, action], trustedRoot: TrustedRoot(trustedRoot(root)))
         XCTAssertFalse(result.ok)
     }
 
@@ -69,14 +79,14 @@ final class VouchFleetTests: XCTestCase {
         let root = try AgentIdentity.create(domain: "root.example")
         let device = try AgentIdentity.create()
         let grant = try VouchFleet.enrollDevice(
-            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices")
+            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices", postQuantum: false)
         let action = try signDeviceAction(device, grant: grant, resource: "https://api.bank/invoices/42")
         let roots = trustedRoot(root)
 
-        let ok = VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: TrustedRoot(roots), requireAction: "charge")
+        let ok = chain([grant, action], trustedRoot: TrustedRoot(roots), requireAction: "charge")
         XCTAssertTrue(ok.ok, ok.reason ?? "")
 
-        let bad = VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: TrustedRoot(roots), requireAction: "refund")
+        let bad = chain([grant, action], trustedRoot: TrustedRoot(roots), requireAction: "refund")
         XCTAssertFalse(bad.ok)
     }
 
@@ -84,14 +94,14 @@ final class VouchFleetTests: XCTestCase {
         let root = try AgentIdentity.create(domain: "root.example")
         let device = try AgentIdentity.create()
         let grant = try VouchFleet.enrollDevice(
-            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices")
+            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices", postQuantum: false)
         let action = try signDeviceAction(device, grant: grant, resource: "https://api.bank/invoices/42")
         let roots = trustedRoot(root)
 
-        let before = VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: TrustedRoot(roots))
+        let before = chain([grant, action], trustedRoot: TrustedRoot(roots))
         XCTAssertTrue(before.ok, before.reason ?? "")
 
-        let after = VouchFleet.verifyDelegatedChain(
+        let after = chain(
             [grant, action], trustedRoot: TrustedRoot(roots), revoked: { $0 == device.did })
         XCTAssertFalse(after.ok)
     }
@@ -100,7 +110,7 @@ final class VouchFleetTests: XCTestCase {
         let root = try AgentIdentity.create(domain: "root.example")
         let device = try AgentIdentity.create()
         let grant = try VouchFleet.enrollDevice(
-            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices")
+            root: root, deviceDid: device.did, action: "charge", target: "api.bank", resource: "https://api.bank/invoices", postQuantum: false)
         let action = try signDeviceAction(device, grant: grant, resource: "https://api.bank/invoices/42")
         let roots = trustedRoot(root)
 
@@ -108,13 +118,13 @@ final class VouchFleetTests: XCTestCase {
         registry.enroll(device.did, grant: grant)
         XCTAssertEqual(registry.activeDevices().count, 1)
 
-        let before = VouchFleet.verifyDelegatedChain(
+        let before = chain(
             [grant, action], trustedRoot: TrustedRoot(roots), revoked: registry.isRevoked)
         XCTAssertTrue(before.ok, before.reason ?? "")
 
         registry.revoke(device.did)
         XCTAssertEqual(registry.activeDevices().count, 0)
-        let after = VouchFleet.verifyDelegatedChain(
+        let after = chain(
             [grant, action], trustedRoot: TrustedRoot(roots), revoked: registry.isRevoked)
         XCTAssertFalse(after.ok)
     }
@@ -122,10 +132,10 @@ final class VouchFleetTests: XCTestCase {
     func testDidKeyLinkResolvesWithoutTrustMap() throws {
         let root = try AgentIdentity.create(domain: "root.example")
         let device = try AgentIdentity.create()
-        let grant = try VouchFleet.enrollDevice(root: root, deviceDid: device.did, action: "read", target: "t", resource: "https://x/y")
+        let grant = try VouchFleet.enrollDevice(root: root, deviceDid: device.did, action: "read", target: "t", resource: "https://x/y", postQuantum: false)
         let action = try signDeviceAction(device, grant: grant, resource: "https://x/y/z")
 
-        let result = VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: TrustedRoot(trustedRoot(root)))
+        let result = chain([grant, action], trustedRoot: TrustedRoot(trustedRoot(root)))
         XCTAssertTrue(result.ok, result.reason ?? "")
     }
 
@@ -135,23 +145,23 @@ final class VouchFleetTests: XCTestCase {
         let root = try AgentIdentity.create(domain: "root.example")
         let device = try AgentIdentity.create()
         let grant = try VouchFleet.enrollDevice(
-            root: root, deviceDid: device.did, action: "read", target: "t", resource: "https://x/y")
+            root: root, deviceDid: device.did, action: "read", target: "t", resource: "https://x/y", postQuantum: false)
         func sub(_ digest: String) -> String {
             #"{"issuer":"\#(device.did)","credentialSubject":{"parentGrantDigest":\#(digest)}}"#
         }
         let roots = trustedRoot(root)
-        let wrong = VouchFleet.verifyDelegatedChain([grant, sub(#""uEiAwrong""#)], trustedRoot: TrustedRoot(roots))
+        let wrong = chain([grant, sub(#""uEiAwrong""#)], trustedRoot: TrustedRoot(roots))
         XCTAssertEqual(wrong.reason, "credential 1: delegation_parent_mismatch")
-        let notString = VouchFleet.verifyDelegatedChain([grant, sub("null")], trustedRoot: TrustedRoot(roots))
+        let notString = chain([grant, sub("null")], trustedRoot: TrustedRoot(roots))
         XCTAssertEqual(notString.reason, "credential 1: malformed_delegation")
-        let first = VouchFleet.verifyDelegatedChain([sub(#""uEiAwrong""#), grant], trustedRoot: TrustedRoot(roots))
+        let first = chain([sub(#""uEiAwrong""#), grant], trustedRoot: TrustedRoot(roots))
         XCTAssertEqual(first.reason, "credential 0: delegation_parent_mismatch")
         // The right digest passes the binding rule; the unsigned sub-grant then
         // fails its own verification.
         let digest = try Vouch.grantDigest(grant)
         let bound = sub("\"\(digest)\"")
         XCTAssertEqual(Vouch.presentedChainProblem([grant, bound]), "null")
-        let unsigned = VouchFleet.verifyDelegatedChain([grant, bound], trustedRoot: TrustedRoot(roots))
+        let unsigned = chain([grant, bound], trustedRoot: TrustedRoot(roots))
         XCTAssertEqual(unsigned.reason, "credential 1 failed verification")
     }
 
@@ -175,14 +185,16 @@ final class VouchFleetTests: XCTestCase {
             for did in (c["trustedRoots"] as! [String: Any]).keys {
                 roots[did] = AgentIdentity.publicKeyForIssuer(did)
             }
-            let result = VouchFleet.verifyDelegatedChain(creds, trustedRoot: TrustedRoot(roots))
+            // The shared chains carry the Ed25519 proof alone: the case says so.
+            let result = chain(
+                creds, trustedRoot: TrustedRoot(roots), requirePostQuantum: c["requirePostQuantum"] as! Bool)
             // A text that is not a JSON object is refused first, wherever it sits.
             for i in creds.indices {
                 for odd in ["null", "[]", "not json"] {
                     var bent = creds
                     bent[i] = odd
                     XCTAssertEqual(
-                        VouchFleet.verifyDelegatedChain(bent, trustedRoot: [:]).reason,
+                        chain(bent, trustedRoot: [:]).reason,
                         "credential \(i) is not a JSON object", name)
                 }
             }
@@ -196,14 +208,14 @@ final class VouchFleetTests: XCTestCase {
                 XCTAssertEqual(problem["code"] as? String, code, name)
                 // Refused from the fields alone: no root key is needed.
                 XCTAssertEqual(
-                    VouchFleet.verifyDelegatedChain(creds, trustedRoot: [:]).reason, result.reason, name)
+                    chain(creds, trustedRoot: [:]).reason, result.reason, name)
             } else {
                 XCTAssertEqual(Vouch.presentedChainProblem(creds), "null", name)
                 XCTAssertTrue(result.ok, "\(name): \(result.reason ?? "")")
                 XCTAssertNotNil(roots[result.rootDid ?? ""], name)
                 let leaf = (c["credentials"] as! [[String: Any]]).last!
                 XCTAssertEqual(result.leaf?.issuer, leaf["issuer"] as? String, name)
-                XCTAssertFalse(VouchFleet.verifyDelegatedChain(creds, trustedRoot: [:]).ok, name)
+                XCTAssertFalse(chain(creds, trustedRoot: [:]).ok, name)
             }
         }
     }
@@ -254,19 +266,19 @@ final class VouchFleetTests: XCTestCase {
              "link 0: child validity is outside the grant window"),
         ]
         for (leaf, reason) in cases {
-            let r = VouchFleet.verifyDelegatedChain([grant, leaf], trustedRoot: TrustedRoot(roots))
+            let r = chain([grant, leaf], trustedRoot: TrustedRoot(roots))
             XCTAssertFalse(r.ok, reason)
             XCTAssertEqual(r.reason, reason)
         }
         let good = try signWith(device, action: "read", target: "calendar", resource: "https://x/a/1", seconds: 60)
-        XCTAssertTrue(VouchFleet.verifyDelegatedChain([grant, good], trustedRoot: TrustedRoot(roots)).ok)
-        let revoked = VouchFleet.verifyDelegatedChain([grant, good], trustedRoot: TrustedRoot(roots), revoked: { $0 == device.did })
+        XCTAssertTrue(chain([grant, good], trustedRoot: TrustedRoot(roots)).ok)
+        let revoked = chain([grant, good], trustedRoot: TrustedRoot(roots), revoked: { $0 == device.did })
         XCTAssertEqual(revoked.reason, "credential 1 issuer '\(device.did)' is revoked")
-        let policy = VouchFleet.verifyDelegatedChain([grant, good], trustedRoot: TrustedRoot(roots), requireAction: "write")
+        let policy = chain([grant, good], trustedRoot: TrustedRoot(roots), requireAction: "write")
         XCTAssertEqual(policy.reason, "leaf intent.action != 'write'")
         XCTAssertEqual(policy.leaf?.resource, "https://x/a/1")
         XCTAssertEqual(
-            VouchFleet.verifyDelegatedChain([grant, good], trustedRoot: [:]).reason,
+            chain([grant, good], trustedRoot: [:]).reason,
             "root issuer 'did:web:root.example' is not in trusted_roots")
     }
 }

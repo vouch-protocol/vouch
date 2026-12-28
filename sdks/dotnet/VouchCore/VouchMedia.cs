@@ -142,9 +142,57 @@ public static class VouchMedia
     public static JsonObject BlameAttribution(JsonObject members) => Run("attributionBlame", members, false);
     public static JsonObject Covenant(JsonObject members) => Run("covenant", members, false);
     public static JsonObject CheckCovenantCompliance(JsonObject members) => Run("covenantCheck", members, true);
+    /// <summary>
+    /// What an identity signs for one file and its C2PA manifest. Its credential
+    /// carries both proofs by default: give "seedB64" with the identity's ML-DSA
+    /// key as "mldsaSecretKey" and "mldsaPublicKey" (standard base64).
+    /// "postQuantum": false signs with the Ed25519 key alone. A key held
+    /// elsewhere ("publicKeyB64") signs the Ed25519 proof alone, so it needs
+    /// "postQuantum": false.
+    /// </summary>
     public static JsonObject BindMediaIdentity(JsonObject members) => Run("identityBind", members, true);
+
+    /// <summary>
+    /// The same for an identity you hold: its DID and keys go in for you. Both
+    /// proofs by default; <paramref name="postQuantum"/> false signs with the
+    /// Ed25519 key alone, as an identity whose key is held elsewhere must. That
+    /// identity's key signs where it is held.
+    /// </summary>
+    public static JsonObject BindMediaIdentity(AgentIdentity identity, JsonObject members, bool postQuantum = true)
+    {
+        if (identity is null) throw new ArgumentNullException(nameof(identity));
+        if (members is null) throw new ArgumentNullException(nameof(members));
+        JsonObject request = members.DeepClone().AsObject();
+        request["did"] = identity.Did;
+        request["postQuantum"] = postQuantum;
+        if (!request.ContainsKey("now")) request["now"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        if (identity.HeldElsewhere)
+        {
+            request["publicKeyB64"] = identity.StandardPublicKeyB64;
+            JsonObject prepared = BindMediaIdentity(request);
+            request["issuedAt"] = prepared["issuedAt"]?.DeepClone();
+            request["unsigned"] = prepared["unsigned"]?.DeepClone();
+            request["signatureB64"] = identity.SignElsewhere(prepared["signingInput"]!.GetValue<string>());
+            return BindMediaIdentity(request);
+        }
+        request["seedB64"] = identity.SeedB64;
+        if (postQuantum && identity.MldsaSecretKeyB64 is string secret && identity.MldsaPublicKeyB64 is string pub)
+        {
+            request["mldsaSecretKey"] = secret;
+            request["mldsaPublicKey"] = pub;
+        }
+        return BindMediaIdentity(request);
+    }
+
     public static JsonObject MediaManifest(JsonObject members) => Run("manifest", members, true);
     public static JsonObject CheckSignedMedia(JsonObject members) => Run("selfCheck", members, false);
+
+    /// <summary>
+    /// One step of the check of a file's C2PA manifest. The identity needs its
+    /// ML-DSA proof by default: pin each identity's ML-DSA key as "mldsaKeys"
+    /// {DID: "u..." Multikey}. "requirePostQuantum": false accepts the Ed25519
+    /// proof alone from an identity whose ML-DSA key is not pinned.
+    /// </summary>
     public static JsonObject C2paStep(JsonObject members) => Run("c2paStep", members, true);
 
     /// <summary>The C2PA store in the bytes of a PNG, JPEG, WAV or WebP file.</summary>

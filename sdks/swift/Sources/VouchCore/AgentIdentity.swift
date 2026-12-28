@@ -435,6 +435,48 @@ public struct AgentIdentity {
         return location
     }
 
+    /// Whether this identity's key is held elsewhere.
+    var heldElsewhere: Bool { backend != nil }
+
+    /// This identity's ML-DSA secret key, base64, or nil.
+    var mldsaSecretKeyB64: String? { extra["mldsaSecretKey"] as? String }
+
+    /// Sign these bytes where the key is held.
+    func signElsewhere(_ input: Data) throws -> Data {
+        guard let backend = backend else { throw VouchError.Core(message: "the key of \(did) is held here") }
+        return try backend(input)
+    }
+
+    // Sign a credential the core built (a trust credential, a fleet grant) with
+    // this identity's keys: both proofs, or the Ed25519 one alone with
+    // postQuantum false. optOut says how to opt out where the caller is.
+    func signBuilt(_ credentialJson: String, created: String, postQuantum: Bool, optOut: String) throws -> String {
+        if backend != nil {
+            throw VouchError.Core(message: postQuantum
+                ? "the key of \(did) is held elsewhere, so this identity signs with the Ed25519 key alone: "
+                    + optOut + ", and sign it where the key is"
+                : "the key of \(did) is held elsewhere: sign this credential where the key is")
+        }
+        let keysText = String(decoding: try JSONSerialization.data(withJSONObject: try keys(), options: [.sortedKeys]),
+                              as: UTF8.self)
+        let request = "{\"op\":\"sign\",\"credential\":\(credentialJson),\"keys\":\(keysText),"
+            + "\"created\":\(Json.string(created).text),\"postQuantum\":\(postQuantum)}"
+        let answer: String
+        do {
+            answer = try rootOfTrustRules(requestJson: request)
+        } catch VouchError.Core(let message) where message.contains("holds no post-quantum key") {
+            var words = message
+            for prefix in ["json error: ", "crypto error: "] where words.hasPrefix(prefix) {
+                words = String(words.dropFirst(prefix.count))
+            }
+            throw VouchError.Core(message: words + ": " + optOut + " to sign with the Ed25519 key alone")
+        }
+        guard let credential = try JsonReader.read(answer)["credential"] else {
+            throw VouchError.Core(message: "nothing was signed")
+        }
+        return credential.text
+    }
+
     private func keys() throws -> [String: Any] {
         var keys = extra
         keys["did"] = did
@@ -634,10 +676,22 @@ public struct AgentIdentity {
     /// Call `tool` on a guarded MCP server: sign exactly what the server
     /// publishes for it, then send it. `arguments` is a JSON object. Returns the
     /// result of tools/call; a refusal by the server comes back the same way.
-    /// A call that is not sent throws ``CallNotSent``.
+    /// A call that is not sent throws ``CallNotSent``. The call carries the
+    /// Ed25519 proof and the post-quantum proof.
     public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
                      target: String? = nil, parentCredential: String? = nil) throws -> String {
-        try callOnSession(session, tool, arguments: arguments, target: target, parentCredential: parentCredential)
+        try callOnSession(session, tool, arguments: arguments, target: target, parentCredential: parentCredential,
+                          postQuantum: true)
+    }
+
+    /// ``call(_:_:arguments:target:parentCredential:)``, with `postQuantum:
+    /// false` to sign with the Ed25519 key alone, as an identity with no ML-DSA
+    /// key, or one whose key is held elsewhere, must.
+    public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
+                     target: String? = nil, parentCredential: String? = nil,
+                     postQuantum: Bool) throws -> String {
+        try callOnSession(session, tool, arguments: arguments, target: target, parentCredential: parentCredential,
+                          postQuantum: postQuantum)
     }
 
     /// Verify with whom you trust named: a chain of grants must start at

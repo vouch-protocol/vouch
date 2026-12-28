@@ -397,6 +397,8 @@ final class VouchNamesTests: XCTestCase {
         let credentials: [String]
         let keys: [String: Data]
         let expected: Bool
+        // The shared chains carry the Ed25519 proof alone: the case says so.
+        let requirePq: Bool
     }
 
     private func fleetCases() throws -> [FleetCase] {
@@ -411,7 +413,8 @@ final class VouchNamesTests: XCTestCase {
                     name: c["name"] as! String,
                     credentials: try (c["credentials"] as! [[String: Any]]).map { try jsonText($0) },
                     keys: keys,
-                    expected: c["expected"] is NSNull))
+                    expected: c["expected"] is NSNull,
+                    requirePq: c["requirePostQuantum"] as! Bool))
         }
         return cases
     }
@@ -421,25 +424,25 @@ final class VouchNamesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(cases.count, 12)
         var good = 0, bad = 0
         for c in cases {
-            let mapped = VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(c.keys))
+            let mapped = VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(c.keys), requirePostQuantum: c.requirePq)
             XCTAssertEqual(mapped.ok, c.expected, c.name)
             if mapped.ok { good += 1 } else { bad += 1 }
 
             // did:key roots carry their keys, so their DIDs are enough.
             XCTAssertEqual(
-                outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(Array(c.keys.keys)))),
+                outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(Array(c.keys.keys)), requirePostQuantum: c.requirePq)),
                 outcome(mapped), c.name)
             if c.keys.count == 1, let did = c.keys.keys.first {
-                XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(did))), outcome(mapped), c.name)
+                XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(did), requirePostQuantum: c.requirePq)), outcome(mapped), c.name)
             }
 
             // The other options reach the check.
             if mapped.ok {
                 let root = TrustedRoot(c.keys)
-                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, revoked: { _ in true }).ok, c.name)
-                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, requireAction: "no-such-action").ok, c.name)
-                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, requireTarget: "no-such-target").ok, c.name)
-                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, requireResource: "no-such-resource").ok, c.name)
+                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, revoked: { _ in true }, requirePostQuantum: c.requirePq).ok, c.name)
+                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, requireAction: "no-such-action", requirePostQuantum: c.requirePq).ok, c.name)
+                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, requireTarget: "no-such-target", requirePostQuantum: c.requirePq).ok, c.name)
+                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, requireResource: "no-such-resource", requirePostQuantum: c.requirePq).ok, c.name)
             }
         }
         XCTAssertTrue(good >= 3 && bad >= 5, "\(good) accepted and \(bad) refused")
@@ -448,21 +451,21 @@ final class VouchNamesTests: XCTestCase {
     func testTheFleetCheckTrustsNobodyUnlessTold() throws {
         let c = try XCTUnwrap(try fleetCases().first { $0.name == "fleet_valid" })
         let root = try XCTUnwrap(c.keys.keys.first)
-        XCTAssertTrue(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(root)).ok)
-        XCTAssertTrue(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [root: c.keys[root]!]).ok)
+        XCTAssertTrue(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(root), requirePostQuantum: c.requirePq).ok)
+        XCTAssertTrue(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [root: c.keys[root]!], requirePostQuantum: c.requirePq).ok)
 
-        let nobody = outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot([String: Data]())))
+        let nobody = outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot([String: Data]()), requirePostQuantum: c.requirePq))
         XCTAssertTrue(nobody.hasPrefix("false|"))
-        XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [])), nobody)
-        XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [:])), nobody)
-        XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot([String]()))), nobody)
+        XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [], requirePostQuantum: c.requirePq)), nobody)
+        XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [:], requirePostQuantum: c.requirePq)), nobody)
+        XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot([String]()), requirePostQuantum: c.requirePq)), nobody)
 
         // Another root is not trusted, with its key or without.
         let stranger = try AgentIdentity.create()
-        XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(stranger.did)).ok)
-        XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [stranger.did: stranger.publicKey]).ok)
+        XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(stranger.did), requirePostQuantum: c.requirePq).ok)
+        XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [stranger.did: stranger.publicKey], requirePostQuantum: c.requirePq).ok)
         // The right DID under another key is refused.
-        XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [root: stranger.publicKey]).ok)
+        XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [root: stranger.publicKey], requirePostQuantum: c.requirePq).ok)
 
         // A DID that does not carry its key needs the key: nothing is fetched.
         let needKey: [TrustedRoot] = [
@@ -473,7 +476,7 @@ final class VouchNamesTests: XCTestCase {
             "did:key:z6MkeTG3bFFSLYVU7VqhgZxqr6YzpaGrQtFMh1uvqGy1vDnP", [root, "did:key:z6MkeXATEjyXENzBXBxgC5EHk2JE5aqd7qMGGtDpLUH1e2Sj"],
         ]
         for trustedRoot in needKey {
-            let refused = VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: trustedRoot)
+            let refused = VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: trustedRoot, requirePostQuantum: c.requirePq)
             XCTAssertFalse(refused.ok)
             // The same text in every SDK.
             XCTAssertEqual(

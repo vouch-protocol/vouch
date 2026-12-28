@@ -124,4 +124,15 @@ public sealed class VerifyDelegatedChainOptions
 
     /// <summary>The status lists you fetched: a JSON object from each list URL to its list. Default: none.</summary>
     public string? StatusListsJson { get; set; }
+
+    /// <summary>
+    /// DID to ML-DSA public key (base64), for each issuer whose ML-DSA key you
+    /// pinned. A did:key names only its Ed25519 key, so pin the ML-DSA keys of
+    /// the root and of each device here. A pinned key's proof is always
+    /// required. Default: none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? MldsaKeys { get; set; }
+
+    /// <summary>Refuse a credential or grant without its post-quantum proof. Default: true; false accepts a chain signed with the Ed25519 key alone.</summary>
+    public bool RequirePostQuantum { get; set; } = true;
 }

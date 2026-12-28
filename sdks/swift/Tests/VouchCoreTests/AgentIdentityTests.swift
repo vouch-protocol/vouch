@@ -149,18 +149,20 @@ final class AgentIdentityTests: XCTestCase {
         let otherGrant = try VouchFleet.enrollDevice(
             root: otherRoot, deviceDid: device.did, action: "charge", target: "api.bank",
             resource: "https://api.bank/invoices")
-        // A fleet chain is checked with the Ed25519 keys alone.
-        let action = try device.sign(
-            action: "charge", target: "api.bank", resource: "https://api.bank/invoices/42",
-            options: SignOptions(postQuantum: false))
-        let result = VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: [root.did: root.publicKey])
+        // Both proofs on every credential; the verifier pins each ML-DSA key.
+        let action = try device.sign(action: "charge", target: "api.bank", resource: "https://api.bank/invoices/42")
+        var pins: [String: Data] = [:]
+        for one in [root, otherRoot, device] { pins[one.did] = one.mldsaPublicKey }
+        let result = VouchFleet.verifyDelegatedChain(
+            [grant, action], trustedRoot: [root.did: root.publicKey], mldsaKeys: pins)
         XCTAssertTrue(result.ok, result.reason ?? "")
         XCTAssertEqual(result.rootDid, root.did)
         // A grant from a second root also starts a chain for the device.
         let mixed = VouchFleet.verifyDelegatedChain(
-            [otherGrant, action], trustedRoot: [otherRoot.did: otherRoot.publicKey])
+            [otherGrant, action], trustedRoot: [otherRoot.did: otherRoot.publicKey], mldsaKeys: pins)
         XCTAssertTrue(mixed.ok, mixed.reason ?? "")
-        // The chain is refused when the root is not trusted.
-        XCTAssertFalse(VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: [:]).ok)
+        // The chain is refused when the root is not trusted, or without the ML-DSA keys.
+        XCTAssertFalse(VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: [:], mldsaKeys: pins).ok)
+        XCTAssertFalse(VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: [root.did: root.publicKey]).ok)
     }
 }

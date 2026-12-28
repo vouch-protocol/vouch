@@ -3944,7 +3944,9 @@ data class FleetOptions (
     var `requireResource`: kotlin.String?, 
     var `checkStatus`: kotlin.Boolean, 
     var `statusListsJson`: kotlin.String?, 
-    var `maxDepth`: kotlin.UInt? = null
+    var `maxDepth`: kotlin.UInt? = null, 
+    var `mldsaKeys`: Map<kotlin.String, kotlin.ByteArray>? = null, 
+    var `requirePostQuantum`: kotlin.Boolean = true
 ) {
     
     companion object
@@ -3965,6 +3967,8 @@ public object FfiConverterTypeFleetOptions: FfiConverterRustBuffer<FleetOptions>
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalMapStringByteArray.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -3977,7 +3981,9 @@ public object FfiConverterTypeFleetOptions: FfiConverterRustBuffer<FleetOptions>
             FfiConverterOptionalString.allocationSize(value.`requireResource`) +
             FfiConverterBoolean.allocationSize(value.`checkStatus`) +
             FfiConverterOptionalString.allocationSize(value.`statusListsJson`) +
-            FfiConverterOptionalUInt.allocationSize(value.`maxDepth`)
+            FfiConverterOptionalUInt.allocationSize(value.`maxDepth`) +
+            FfiConverterOptionalMapStringByteArray.allocationSize(value.`mldsaKeys`) +
+            FfiConverterBoolean.allocationSize(value.`requirePostQuantum`)
     )
 
     override fun write(value: FleetOptions, buf: ByteBuffer) {
@@ -3990,6 +3996,8 @@ public object FfiConverterTypeFleetOptions: FfiConverterRustBuffer<FleetOptions>
             FfiConverterBoolean.write(value.`checkStatus`, buf)
             FfiConverterOptionalString.write(value.`statusListsJson`, buf)
             FfiConverterOptionalUInt.write(value.`maxDepth`, buf)
+            FfiConverterOptionalMapStringByteArray.write(value.`mldsaKeys`, buf)
+            FfiConverterBoolean.write(value.`requirePostQuantum`, buf)
     }
 }
 
@@ -4383,6 +4391,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
         } else {
             buf.put(1)
             FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.String, kotlin.ByteArray>?> {
+    override fun read(buf: ByteBuffer): Map<kotlin.String, kotlin.ByteArray>? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterMapStringByteArray.read(buf)
+    }
+
+    override fun allocationSize(value: Map<kotlin.String, kotlin.ByteArray>?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterMapStringByteArray.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Map<kotlin.String, kotlin.ByteArray>?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterMapStringByteArray.write(value, buf)
         }
     }
 }

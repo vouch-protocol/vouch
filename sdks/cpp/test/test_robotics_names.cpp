@@ -161,6 +161,26 @@ static void identity_cases() {
   check(is_ok(built), "build_robot_identity_credential signs a good request");
   std::string refused = outcome([&] { return rb::build_robot_identity_credential(kSeed2, "[]"); });
   check(!is_ok(refused), "build_robot_identity_credential refuses a list");
+
+  // With the robot's ML-DSA key pair, the credential carries both proofs.
+  // Half a pair, or the halves of two pairs, is refused.
+  using vouch::detail::Json;
+  const Json keys = Json::parse(vouch::detail::json_call(vouch_identity_rules, "{\"fn\":\"create\"}")).at("keys");
+  const Json other = Json::parse(vouch::detail::json_call(vouch_identity_rules, "{\"fn\":\"create\"}")).at("keys");
+  const auto with = [&](const Json* secret, const Json* pub) {
+    Json params = Json::parse(maker);
+    if (secret != nullptr) params.set("mldsaSecretKey", *secret);
+    if (pub != nullptr) params.set("mldsaPublicKey", *pub);
+    return outcome([&] { return rb::build_robot_identity_credential(kSeed2, params.dump()); });
+  };
+  const std::string dual = with(&keys.at("mldsaSecretKey"), &keys.at("mldsaPublicKey"));
+  check(is_ok(dual) && Json::parse(body(dual)).at("proof").dump()[0] == '[' &&
+            Json::parse(body(dual)).at("proof").as_list().size() == 2,
+        "build_robot_identity_credential signs with both proofs when given the ML-DSA keys");
+  check(!is_ok(with(&keys.at("mldsaSecretKey"), nullptr)), "a secret ML-DSA key alone is refused");
+  check(!is_ok(with(nullptr, &keys.at("mldsaPublicKey"))), "a public ML-DSA key alone is refused");
+  check(!is_ok(with(&keys.at("mldsaSecretKey"), &other.at("mldsaPublicKey"))),
+        "ML-DSA keys from two pairs are refused");
 }
 
 static void heartbeat_cases() {

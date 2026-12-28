@@ -78,9 +78,13 @@ int main() {
   under.parent_credential = grant;
   std::string asked = helper.sign("read_customer", "crm", "customers/7", under);
 
-  // Guard: the function runs only when the call is allowed.
+  // Guard: the function runs only when the call is allowed. Both credentials
+  // carry two proofs, Ed25519 and ML-DSA. A did:key names only the Ed25519
+  // key, so the guard pins each signer's ML-DSA key with trust_key.
   vouch::Guard gate(vouch::Rules("crm")
                         .trusted_root(boss.did())
+                        .trust_key(boss)
+                        .trust_key(helper)
                         .allow("read_customer", "customers/**"));
   std::string row = gate.run(asked, vouch::Call("read_customer", "customers/7"),
                              [] { return std::string("customer 7"); });
@@ -129,6 +133,7 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 ```
 
 - Rules in code: `vouch::Rules("crm").trusted_root(boss_did).allow("read_customer", "customers/**")`. Give it to `vouch::Guard` in place of the policy.
+- Pin each signer's keys with `trust_key(did, ed25519_multikey, mldsa_multikey)`, or `trust_key(identity)` for an identity you hold. A did:key names only the Ed25519 key, so the guard needs the ML-DSA key pinned to check the post-quantum proof. A DID's keys are pinned once.
 - To get the answer without running anything, call `gate.check(credential, call)`. Read `allowed()`. On a no, `help()` says what the caller can do next.
 - For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`. Give it the tool's input schema too, as the last argument, when the tool has one.
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
@@ -272,8 +277,8 @@ server.trust(partner_did, partner_public_key_b64, partner_mldsa_public_key_b64);
 ```
 
 - `AgentIdentity::create` makes an ML-DSA-44 key. `AgentIdentity::create("", 300, "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `vouch::generate_mldsa("ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
-- To sign with the Ed25519 key alone, set `post_quantum = false` in `SignOptions`, `DelegateOptions` or `ReplicaOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone, has to do this.
-- To accept a credential with the Ed25519 proof alone, set `require_post_quantum = false` in `AgentVerifyOptions` or `VerifyOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed.
+- To sign with the Ed25519 key alone, set `post_quantum = false` in `SignOptions`, `DelegateOptions`, `ReplicaOptions`, `CallOptions`, `SignToolsOptions` or `TrustBuildOptions`, or pass `false` to `media::bind_media_identity(identity, members, false)`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone or one whose key is held elsewhere, has to do this.
+- To accept a credential with the Ed25519 proof alone, set `require_post_quantum = false` in `AgentVerifyOptions`, `VerifyOptions` or `IdentityChainOptions`, or `"requirePostQuantum": false` in the options of `verify_delegated_chain` and `media::c2pa_step`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
 ## Audit trail, history and actions that wait
@@ -494,6 +499,8 @@ vouch::McpSession session(
     [](const vouch::ToolRequest& request) { return std::string(R"({"content":[]})"); });
 vouch::CallOptions options;
 options.target = "crm";
+// Each call carries both proofs, Ed25519 and ML-DSA. An identity whose key is
+// held elsewhere sets options.post_quantum = false.
 std::string result = agent.call(session, "read_customer", R"({"id":"7"})", options);
 ```
 
@@ -548,14 +555,18 @@ vouch::attenuation::Verdict wider = vouch::attenuation::validate_chain(
      link("did:web:b.example", "did:web:c.example", "https://depot")},
     at);  // not valid: the second link asks for more
 
-// Follow an agent's identity back to the organization behind it.
+// Follow an agent's identity back to the organization behind it. Each link
+// carries both proofs, Ed25519 and ML-DSA. A did:key names only its Ed25519
+// key, so the verifier pins each issuer's ML-DSA key.
 namespace rot = vouch::root_of_trust;
 auto root = rot::generate_did_key_identity();
 auto bank = rot::generate_did_key_identity();
 auto agent = rot::generate_did_key_identity();
 std::string recognized = rot::build_recognized_issuer(root, bank.did);
 std::string identity = rot::build_agent_identity_credential(bank, agent.did, R"({"owner":"Acme"})");
-vouch::IdentityChainResult found = rot::verify_identity_chain(identity, recognized, root.did);
+vouch::IdentityChainOptions pins;
+pins.mldsa_keys = {{root.did, root.mldsa_public_b64}, {bank.did, bank.mldsa_public_b64}};
+vouch::IdentityChainResult found = rot::verify_identity_chain(identity, recognized, root.did, pins);
 std::cout << found.ok << " " << found.issuer_did << "\n";
 ```
 
@@ -578,15 +589,23 @@ std::string action = device.sign("read", "depot", "shelves/3", under);
 vouch::VouchFleet::DeviceRegistry registry;
 registry.enroll(device.did(), grant);
 
-// Offline: the grant and the action, checked under the fleet's key.
+// Offline: the grant and the action, checked under the fleet's key. Both
+// carry two proofs; a did:key names only its Ed25519 key, so the ML-DSA keys
+// are pinned as "mldsaKeys".
 using vouch::detail::Json;
 Json chain = Json::array();  // each credential as text
 chain.push(Json::text(grant));
 chain.push(Json::text(action));
+Json options = Json::object();
+options.set("nowIso", Json::text(vouch::detail::iso_now()));
+Json mldsa_keys = Json::object();
+for (const vouch::AgentIdentity* who : {&fleet, &device}) {
+  mldsa_keys.set(who->did(), Json::text(vouch::multikey::encode_mldsa_public(
+                                 vouch::detail::base64_bytes(who->mldsa_public_key_b64()))));
+}
+options.set("mldsaKeys", mldsa_keys);
 std::string checked = vouch::verify_delegated_chain(
-    chain.dump(),
-    "{\"" + fleet.did() + "\":\"" + fleet.public_key_b64() + "\"}",
-    "{\"nowIso\":\"" + vouch::detail::iso_now() + "\"}");
+    chain.dump(), "{\"" + fleet.did() + "\":\"" + fleet.public_key_b64() + "\"}", options.dump());
 std::cout << checked << "\n";
 registry.revoke(device.did());
 ```

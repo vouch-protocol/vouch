@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace VouchProtocol.Core;
 
@@ -31,9 +32,13 @@ public static class VouchFleet
     /// parent of its own credential, chaining back to the root. The root
     /// never sees or holds the device's key.
     /// </summary>
+    /// <remarks>
+    /// The grant carries both proofs, Ed25519 and ML-DSA. <paramref name="postQuantum"/>
+    /// false signs it with the Ed25519 key alone.
+    /// </remarks>
     public static string EnrollDevice(
         AgentIdentity root, string deviceDid, string action, string target, string resource,
-        int validSeconds = DefaultValidSeconds)
+        int validSeconds = DefaultValidSeconds, bool postQuantum = true)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         string validFrom = AgentIdentity.Iso(now);
@@ -41,7 +46,7 @@ public static class VouchFleet
         string credentialId = "urn:uuid:" + Guid.NewGuid();
         string unsigned = VouchCredentials.Build(
             root.Did, action, target, resource, deviceDid, validFrom, validUntil, credentialId);
-        return Vouch.AttachProof(unsigned, root.SeedB64, AgentIdentity.SignerMethod(root.Did), validFrom);
+        return root.SignBuilt(JsonNode.Parse(unsigned)!, validFrom, postQuantum, "pass postQuantum: false");
     }
 
     /// <summary>Reports whether an identifier (a device DID or a credential id) has been revoked.</summary>
@@ -101,8 +106,13 @@ public static class VouchFleet
     /// own key. Any other DID given without its key, or a did:key whose key does
     /// not read back, is refused, because a fleet root is always a key you hold:
     /// give its key in the map. With no trusted root, or an empty list, nobody
-    /// is trusted and nothing passes. Each credential is checked with one
-    /// signature (Ed25519).
+    /// is trusted and nothing passes.
+    ///
+    /// Each credential needs both proofs, Ed25519 and ML-DSA, by default. A
+    /// did:key names only its Ed25519 key, so pin each issuer's ML-DSA key in
+    /// <see cref="VerifyDelegatedChainOptions.MldsaKeys"/>. A pinned key's proof
+    /// is always required. <see cref="VerifyDelegatedChainOptions.RequirePostQuantum"/>
+    /// false accepts a chain signed with the Ed25519 key alone.
     /// </summary>
     public static ChainResult VerifyDelegatedChain(IReadOnlyList<string> credentials, VerifyDelegatedChainOptions options)
     {
@@ -136,7 +146,7 @@ public static class VouchFleet
         }
         return VerifyUnderKeys(credentials, keys, options.Revoked, options.ClockSkewSeconds,
             options.RequireAction, options.RequireTarget, options.RequireResource,
-            options.CheckStatus, options.StatusListsJson);
+            options.CheckStatus, options.StatusListsJson, options.MldsaKeys, options.RequirePostQuantum);
     }
 
     private static ChainResult VerifyUnderKeys(
@@ -148,7 +158,9 @@ public static class VouchFleet
         string? requireTarget,
         string? requireResource,
         bool checkStatus,
-        string? statusListsJson)
+        string? statusListsJson,
+        IReadOnlyDictionary<string, string>? mldsaKeys,
+        bool requirePostQuantum)
     {
         // The core takes revoked identifiers as a list: ask the callback about
         // every identifier the check looks at.
@@ -162,7 +174,14 @@ public static class VouchFleet
             ["clockSkewSeconds"] = clockSkewSeconds,
             ["revoked"] = revokedIds,
             ["checkStatus"] = checkStatus,
+            ["requirePostQuantum"] = requirePostQuantum,
         };
+        if (mldsaKeys is not null)
+        {
+            // The core takes each ML-DSA key as its Multikey ("u", base64url).
+            options["mldsaKeys"] = mldsaKeys.ToDictionary(
+                entry => entry.Key, entry => Multikey.EncodeMldsaPublic(Convert.FromBase64String(entry.Value)), StringComparer.Ordinal);
+        }
         if (requireAction is not null) options["requireAction"] = requireAction;
         if (requireTarget is not null) options["requireTarget"] = requireTarget;
         if (requireResource is not null) options["requireResource"] = requireResource;

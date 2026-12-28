@@ -753,6 +753,8 @@ struct McpSession;
 struct CallOptions;
 namespace detail {
 struct CallAccess;
+// Defined in vouch_media.hpp: binding an identity to a file.
+struct MediaAccess;
 }  // namespace detail
 
 // An identity bundled with its signer.
@@ -1180,6 +1182,7 @@ class AgentIdentity {
 
  private:
   friend struct detail::CallAccess;
+  friend struct detail::MediaAccess;
 
   AgentIdentity(std::string did, std::string seed_b64, std::string public_b64, int64_t default_expiry)
       : did_(std::move(did)),
@@ -2011,7 +2014,11 @@ inline bool verify_chain_time_bound(const std::string& chain_json, const std::st
 // A fleet chain (credential texts as a JSON array, root first), with the
 // trusted root (who may issue the first credential, as {DID: base64 Ed25519
 // key}; an empty object trusts nobody) and options: {"ok", "reason", "leaf",
-// "rootDid"}. Each credential is checked with one signature (Ed25519).
+// "rootDid"}. Each credential needs both proofs, Ed25519 and ML-DSA, by
+// default. A did:key names only its Ed25519 key, so pin each issuer's ML-DSA
+// key in the options as "mldsaKeys": {DID: "u..." Multikey}; a pinned key's
+// proof is always required. "requirePostQuantum": false accepts a chain
+// signed with the Ed25519 key alone.
 inline std::string verify_delegated_chain(const std::string& credentials_json,
                                           const std::string& trusted_root_json,
                                           const std::string& options_json) {

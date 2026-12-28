@@ -98,7 +98,10 @@ using System;
 using VouchProtocol.Core;
 
 var agent = AgentIdentity.Create();   // the caller
+// The caller signs with two proofs, Ed25519 and ML-DSA. A did:key names only
+// the Ed25519 key, so the rules pin the caller's ML-DSA key with TrustKey.
 var gate = new Guard(new Rules(target: "crm", issuers: agent.Did)
+    .TrustKey(agent)
     .Allow("read_customer", resource: "customers/**"));
 
 string credential = agent.Sign("read_customer", "crm", "customers/7");   // the caller signs this one call
@@ -109,7 +112,8 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 - To keep the rules in a file, use `new Guard(Policy.Load())`. It reads `vouch-policy.json`.
 - `gate.Run(credential, call, () => ReadCustomer(7))` runs your function only on a yes, and throws `RefusedException` otherwise. `RunAsync` does the same for an async function.
 - `gate.CheckToolCall(paramsJson, resource: "customers/{id}")` checks an MCP `tools/call`. Run the tool with the `Arguments` it gives back: those are what was checked. Hand over the tool's schema as `inputSchema` when it has defaults.
-- To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`.
+- To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`, and pin your ML-DSA key and theirs with `TrustKey`.
+- `TrustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `TrustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once.
 - Used credentials are remembered in this process. When several servers take the same calls, give them one shared `IReplayStore` in `GuardOptions`.
 - The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`CheckAgentCard`), OpenAI tool calls (`CheckOpenAIToolCall`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions.OnSpan`).
 
@@ -267,8 +271,8 @@ server.Trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
 ```
 
 - `AgentIdentity.Create()` makes an ML-DSA-44 key. `AgentIdentity.Create(postQuantumSuite: "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `Vouch.GenerateMldsa("ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
-- To sign with the Ed25519 key alone, set `PostQuantum = false` in `SignOptions`, `DelegateOptions` or `ReplicaOptions`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone, has to do this.
-- To accept a credential with the Ed25519 proof alone, set `RequirePostQuantum = false` in `AgentVerifyOptions` or `VerifyOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed.
+- To sign with the Ed25519 key alone, set `PostQuantum = false` in `SignOptions`, `DelegateOptions`, `ReplicaOptions`, `CallOptions`, `SignToolsOptions` or `RootOfTrust.BuildOptions`, or pass `postQuantum: false` to `VouchFleet.EnrollDevice` and `VouchMedia.BindMediaIdentity`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone or one whose key is held elsewhere, has to do this.
+- To accept a credential with the Ed25519 proof alone, set `RequirePostQuantum = false` in `AgentVerifyOptions`, `VerifyOptions`, `VerifyDelegatedChainOptions` or `RootOfTrust.ChainOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed. Pin a did:key issuer's ML-DSA key with `MldsaKeys` in those options.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
 ## Audit trail, history and actions that wait (new in the next release)
@@ -433,9 +437,19 @@ string deviceGrant = VouchFleet.EnrollDevice(root, device.Did, "read", "sensors"
 devices.Enroll(device.Did, deviceGrant);
 string reading = device.Sign("read", "sensors", "line-1/temp",
     new SignOptions { ParentCredential = deviceGrant });
+// Both carry two proofs; a did:key names only its Ed25519 key, so the
+// ML-DSA keys are pinned.
 VouchFleet.ChainResult chain = VouchFleet.VerifyDelegatedChain(
     new[] { deviceGrant, reading },
-    new Dictionary<string, string> { [root.Did] = root.PublicKeyB64 });
+    new VerifyDelegatedChainOptions
+    {
+        TrustedRoot = new Dictionary<string, string> { [root.Did] = root.PublicKeyB64 },
+        MldsaKeys = new Dictionary<string, string>
+        {
+            [root.Did] = root.MldsaPublicKeyB64!,
+            [device.Did] = device.MldsaPublicKeyB64!,
+        },
+    });
 devices.Revoke(device.Did);
 
 // does each link stay inside the one before it? A link is who, to whom, what and until when.
@@ -476,7 +490,16 @@ string state = Vouch.VerifyAuthorityStateBound(stateJson, request);     // {"val
 // follow an agent back to its organization and a root you trust
 string recognized = RootOfTrust.BuildRecognizedIssuer(rootKey, org.Did);
 string identity = RootOfTrust.BuildAgentIdentityCredential(org, agent.Did, "{\"owner\":\"Acme\"}");
-RootOfTrust.ChainResult trusted = RootOfTrust.VerifyIdentityChain(identity, recognized, rootKey.Did);
+// each link carries two proofs; pin the ML-DSA keys of the root and the organization
+RootOfTrust.ChainResult trusted = RootOfTrust.VerifyIdentityChain(identity, recognized, rootKey.Did,
+    new RootOfTrust.ChainOptions
+    {
+        MldsaKeys = new Dictionary<string, string>
+        {
+            [rootKey.Did] = rootKey.MldsaPublicKeyB64!,
+            [org.Did] = org.MldsaPublicKeyB64!,
+        },
+    });
 
 // check a did:webvh log you downloaded
 string resolved = Vouch.VerifyDidWebvhLog("{\"did\":\"" + webvhDid + "\",\"log\":"
