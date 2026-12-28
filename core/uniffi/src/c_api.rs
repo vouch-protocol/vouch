@@ -6398,6 +6398,7 @@ pub extern "C" fn vouch_identity_store(
 /// - "limits.reasons": every fixed reason, asked for when an object is made;
 /// - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
 /// "budget.spend", "budget.check", "budget.record";
+/// - the call rate of a grant: "rate.take";
 /// - the governor of a task: "governor.request", "governor.levels",
 /// "governor.compile", "governor.prepareCall", "governor.task",
 /// "governor.epoch", "governor.record", "governor.verifyRecord";
