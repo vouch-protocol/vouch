@@ -65,6 +65,11 @@ pub mod trust;
 pub mod vitals;
 
 pub use crate::rules::RuleDecision;
+pub use budget::*;
+pub use governor::*;
+pub use limits::*;
+pub use pacing::*;
+pub use reputation::*;
 pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
 pub use calls::{
     call_resource, sign_tools, CallError, CallOptions, CallResourceError, McpSession,

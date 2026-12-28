@@ -169,6 +169,9 @@ pub mod kernel_rules;
 pub mod key_scan;
 pub mod keys;
 #[cfg(feature = "std")]
+#[cfg(feature = "revoked-file")]
+mod limit_file;
+#[cfg(feature = "std")]
 mod limit_record;
 #[cfg(feature = "std")]
 pub mod limits;
@@ -226,6 +229,8 @@ pub mod provenance;
 #[cfg(feature = "std")]
 mod py_json_line;
 mod py_printable;
+#[cfg(feature = "std")]
+mod python_word;
 mod random;
 pub mod reasoning;
 pub mod reasoning_json;

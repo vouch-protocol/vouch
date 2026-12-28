@@ -5,6 +5,7 @@ httpx>=0.24.0
 
 # Optional: Server dependencies (for running examples)
 fastapi>=0.115.3
+fastapi>=0.165.2; python_version >= "3.11"
 uvicorn>=0.26.0
 
 # Optional: Development dependencies

@@ -804,6 +804,10 @@ struct Call {
   std::optional<std::vector<std::string>> peer_certificate;
 };
 
+namespace guard_detail {
+struct GuardAccess;  // what the task governor uses of a guard (vouch_governor.hpp)
+}  // namespace guard_detail
+
 // The guard's answer. Read allowed() and nothing else to decide. Empty text
 // means there is none.
 class Decision {
@@ -841,6 +845,7 @@ class Decision {
  private:
   friend class Guard;
   friend class HttpGuard;
+  friend struct guard_detail::GuardAccess;
 
   Decision() = default;
 
@@ -861,6 +866,23 @@ class Decision {
     const bool yes = from.at("allowed").as_boolean();
     if (yes && !may_allow) throw VouchError("the core allowed a call at a step that cannot");
     allowed_ = yes;
+  }
+  // A refusal the task governor makes, with the help there is for it.
+  static Decision denied(const std::string& reason, const std::string& detail, const std::string& note) {
+    Decision out;
+    out.reason_ = reason;
+    out.detail_ = detail;
+    out.note_ = note;
+    out.help_ = help_for(reason, detail);
+    out.code_ = code_for(reason, detail);
+    const auto shown = [](std::string text) {
+      for (char& c : text) {
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) c = ' ';  // one line stays one line
+      }
+      return text.empty() ? std::string("-") : text;
+    };
+    out.log_ = "DENY   -  -  -  " + shown(reason) + " (" + shown(detail) + ") [" + shown(note) + "]";
+    return out;
   }
   static std::string member(const guard_detail::Json& from, const char* name) {
     const guard_detail::Json* found = from.find(name);
@@ -1790,11 +1812,16 @@ class Guard {
  private:
   friend class HasuraWebhook;
   friend class HttpGuard;
+  friend struct guard_detail::GuardAccess;
   using Json = guard_detail::Json;
   using Clock = std::chrono::steady_clock;
   using Amount = std::function<std::optional<double>()>;
+  // A check that runs after every other one passed and before the credential
+  // is marked used. A decision refuses. It can never allow.
+  using LastCheck = std::function<std::optional<Decision>(const Decision&)>;
 
-  Decision checked(const std::string& credential, const Call& call, const Amount& amount) const {
+  Decision checked(const std::string& credential, const Call& call, const Amount& amount,
+                   const LastCheck* last = nullptr) const {
     Json named = Json::object();
     try {
       named.set("action", Json::text(call.action));
@@ -1816,7 +1843,7 @@ class Guard {
       } catch (const JsonError&) {
         return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the call is not UTF-8");
       }
-      return ask(input_of(Json::text_or_null(credential), asked), call.consume, amount);
+      return ask(input_of(Json::text_or_null(credential), asked), call.consume, amount, last);
     });
   }
 
@@ -1837,6 +1864,11 @@ class Guard {
     if (const auto id = options_.peer_certificate->read_or_none(*chain, now())) {
       call.set("peerSpiffeId", Json::text(*id));
     }
+  }
+
+  // Record and log a call that was refused before it could be checked.
+  Decision refuse_call(const Call& call, const Decision& refusal) const {
+    return decided("function", Json::object(), trail_call(call), [&]() -> Decision { return refusal; });
   }
 
   // What says which call a step is about.
@@ -2123,7 +2155,8 @@ class Guard {
   // The rounds of one decision. The core says what to do next, and sees all of
   // it again in each round: the same call, and every answer so far. `input` says
   // which call: credential and call, or card and singleUse.
-  Decision ask(const Json& input, bool consume, const Amount& amount = nullptr) const {
+  Decision ask(const Json& input, bool consume, const Amount& amount = nullptr,
+               const LastCheck* last = nullptr) const {
     auto moment = now();
     const Clock::time_point deadline = Clock::now() + fetch_budget_;
     Json request = Json::object();
@@ -2155,6 +2188,14 @@ class Guard {
         }
       }
       // A call that uses its credential up is allowed by "mark" and never here.
+      if (next == "mark" && last != nullptr) {
+        Decision first(step.at("ifFirst"), true);  // what the mark would allow
+        std::optional<Decision> refusal = (*last)(first);
+        if (refusal) {
+          refusal->allowed_ = false;
+          return *refusal;
+        }
+      }
       return next == "mark" ? mark(step, moment) : Decision(step.at("decision"), !consume);
     }
     throw VouchError("the decision took too many rounds");

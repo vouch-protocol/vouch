@@ -165,6 +165,23 @@ public sealed class Decision
         };
     }
 
+    /// <summary>A refusal that a rule beside the guard's worded, with the issuer and passport the guard verified.</summary>
+    internal static Decision Refused(string reason, string? detail, string? note, string? action, Decision? verified)
+    {
+        string? shown = note is null ? null : GuardNative.OneLine(note);
+        return new Decision(false, reason)
+        {
+            Detail = detail,
+            Help = Vouch.HelpFor(reason, detail),
+            Code = Vouch.CodeFor(reason, detail),
+            Note = shown,
+            Issuer = verified?.Issuer,
+            Passport = verified?.Passport ?? default,
+            LogLine = $"DENY   {GuardNative.OneLine(verified?.Issuer)}  {GuardNative.OneLine(action)}  -  {reason}"
+                + (detail is null ? "" : $" ({detail})") + (shown is null ? "" : $" [{shown}]"),
+        };
+    }
+
     /// <summary>The refusal when the policy requires an entry in the audit trail and it could not be written.</summary>
     internal static Decision AuditNotWritten(Decision was)
     {
@@ -360,6 +377,7 @@ public sealed partial class Guard
         _core = core;
         _policy = JsonEncodedText.Encode(policy.Text);
         _fetchBudget = policy.FetchBudget;
+        ClockSkew = policy.ClockSkew;
         _store = options.ReplayStore ?? MemoryReplayStore.Shared;
         _escrowKey = options.EscrowKey;
         _clock = options.Clock ?? (() => DateTimeOffset.UtcNow);
@@ -525,6 +543,24 @@ public sealed partial class Guard
     }
 
     internal CoreRules Core => _core;
+
+    internal TimeSpan ClockSkew { get; }
+
+    internal DateTimeOffset Now() => _clock();
+
+    internal IReplayStore Store => _store;
+
+    /// <summary>
+    /// <see cref="Check"/> with one more rule of this SDK's own, asked when the guard would allow and
+    /// before the credential is marked used. It gives the refusal, or null to go on.
+    /// </summary>
+    internal Decision CheckHooked(string? credential, Call call, JsonElement arguments, Func<Decision, Decision?> last)
+        => Answer("function", call.Action, call.Tier,
+            () => Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, arguments, last: last), Plain(call));
+
+    /// <summary>Record and log a refusal made before the guard was asked.</summary>
+    internal Decision RefuseCall(Call call, Decision refusal)
+        => Answer("function", call.Action, call.Tier, () => refusal, Plain(call));
 
     /// <summary>The policy's target.</summary>
     internal string? Target { get; }
@@ -855,7 +891,8 @@ public sealed partial class Guard
     /// only fetches what it asks for, and marks the credential used when it says so.
     /// </summary>
     /// <param name="input">Says which call: "credential" and "call", or "card" and "singleUse".</param>
-    private Decision Decide(Action<Utf8JsonWriter> input, string? livePass, bool consume, JsonElement arguments, Func<double?>? amount = null)
+    private Decision Decide(Action<Utf8JsonWriter> input, string? livePass, bool consume, JsonElement arguments, Func<double?>? amount = null,
+        Func<Decision, Decision?>? last = null)
     {
         // Read once, so that the whole call is decided on one reading of it.
         string? listed = _revoked?.ForCall();
@@ -886,13 +923,13 @@ public sealed partial class Guard
                     break;
                 case "mark":
                     if (!KeepSeen(answer)) throw new InvalidOperationException(OldLog);
-                    return Mark(answer, now, arguments);
+                    return Mark(answer, now, arguments, last);
                 case "done":
                     bool newest = KeepSeen(answer);
                     Decision decision = Decision.Read(answer.GetProperty("decision"), arguments);
                     if (decision.Allowed && consume) throw new JsonException("a yes that did not go through the replay store");
                     if (decision.Allowed && !newest) throw new InvalidOperationException(OldLog);
-                    return decision;
+                    return decision.Allowed && last?.Invoke(decision) is { } refused ? refused : decision;
                 default:
                     throw new JsonException("an answer this version does not know");
             }
@@ -962,7 +999,7 @@ public sealed partial class Guard
     }
 
     /// <summary>The last step: mark the credential used, and take the decision the core has ready for what the store says.</summary>
-    private Decision Mark(JsonElement answer, DateTimeOffset now, JsonElement arguments)
+    private Decision Mark(JsonElement answer, DateTimeOffset now, JsonElement arguments, Func<Decision, Decision?>? last)
     {
         JsonElement replay = answer.GetProperty("replay");
         string? key = replay.GetProperty("key").GetString();
@@ -974,6 +1011,9 @@ public sealed partial class Guard
         Decision used = Decision.Read(answer.GetProperty("ifUsed"));
         Decision failed = Decision.Read(answer.GetProperty("ifFailed"));
         if (string.IsNullOrEmpty(key) || used.Allowed || failed.Allowed) throw new JsonException("an answer that cannot be used");
+        // A rule of this SDK's own may still refuse, before anything is used up.
+        if (first.Allowed && last?.Invoke(first) is { } refusal)
+            return refusal.Allowed ? throw new JsonException("a refusal that allows") : refusal;
         // A store forgets a credential that has ended, so its "first use" counts only
         // while the credential is good: right before it is asked, and when it has answered.
         now = Later(now);
