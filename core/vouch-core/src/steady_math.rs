@@ -10,12 +10,31 @@
 //! only at the end. Checked against Python's `decimal` at 80 digits on
 //! 239,882 cases, every answer was the nearest double to the true value. A
 //! value that is a double, such as 4 to the power 1.5, comes out exactly (8).
-//! Other languages compare these values within 1e-12.
+//! Python's `vouch/_steady_math.py` works out the same values with `decimal`
+//! at 80 digits, so a value that decides something (a fading trust weight
+//! against a threshold) is compared bit for bit in the test vectors. There
+//! is no `std` here: the `no_std` build gives the same bits.
 //!
 //! Plus, minus, times and divide on doubles give the same bits on every
 //! processor (IEEE 754 asks for it, and Rust never joins a times and a plus
 //! into one step on its own). `round`, `trunc`, `floor`, `%` and `abs` are
 //! exact too.
+
+use crate::float::{floor, trunc};
+
+/// Round to the nearest whole number, halves away from zero, as `f64::round`
+/// (which is not in `core`). `x - trunc(x)` is exact.
+fn round_half_away(x: f64) -> f64 {
+    let t = trunc(x);
+    let rest = x - t;
+    if rest >= 0.5 {
+        t + 1.0
+    } else if rest <= -0.5 {
+        t - 1.0
+    } else {
+        t
+    }
+}
 
 /// A number kept as two doubles: `hi + lo`, with `hi` the nearest double to
 /// the sum.
@@ -153,7 +172,7 @@ fn times_pow2(x: f64, n: i32) -> f64 {
 /// `a.hi` must be from about -746 to 710.
 fn exp_parts(a: Pair) -> (Pair, i32) {
     // a = k ln2 + r, with r from -0.35 to 0.35.
-    let k = (a.hi / LN2.hi).round();
+    let k = round_half_away(a.hi / LN2.hi);
     let r = sub(a, mul_f(LN2, k));
     // e^r = (e^(r/1024))^1024. With s = r/1024 the series below is short.
     let s = scale(r, 1.0 / 1024.0);
@@ -187,7 +206,7 @@ fn round_scaled(y: Pair, k: i32) -> f64 {
         return 0.0;
     }
     let q = scale(y, pow2(t));
-    let whole = q.hi.floor();
+    let whole = floor(q.hi);
     let part = q.hi - whole; // exact: q.hi is below 2^53
     let up = if part > 0.5 {
         true
@@ -279,11 +298,10 @@ pub(crate) fn ln(x: f64) -> f64 {
 
 /// Whether `y` is a whole number and odd. `y` must be finite.
 fn is_odd_whole(y: f64) -> bool {
-    y == y.trunc() && y % 2.0 != 0.0
+    y == trunc(y) && y % 2.0 != 0.0
 }
 
 /// `x` to the power `y`, as C's `pow`, with the special cases of C99.
-#[allow(dead_code)] // for fuse.rs and the reputation score
 pub(crate) fn pow(x: f64, y: f64) -> f64 {
     if y == 0.0 || x == 1.0 {
         return 1.0;
@@ -324,7 +342,7 @@ pub(crate) fn pow(x: f64, y: f64) -> f64 {
     let mut negate = false;
     let mut base = x;
     if x < 0.0 {
-        if y != y.trunc() {
+        if y != trunc(y) {
             return f64::NAN;
         }
         base = -x;
@@ -356,7 +374,7 @@ pub(crate) fn py_pow(x: f64, y: f64) -> Option<f64> {
     if x == 0.0 && y < 0.0 {
         return None;
     }
-    if x.is_finite() && x < 0.0 && y.is_finite() && y != y.trunc() {
+    if x.is_finite() && x < 0.0 && y.is_finite() && y != trunc(y) {
         return None;
     }
     let r = pow(x, y);

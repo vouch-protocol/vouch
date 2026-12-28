@@ -287,7 +287,8 @@ final class VouchRoboticsVectorTests: XCTestCase {
             let want = c["expect"]
             let ok = fn == "validate_safety_summary" || fn == "verify_chain_against_head"
                 ? VJ.same(got["ok"], want?["ok"], 0)
-                : VJ.same(got, want, tol)
+                // An `exact` case's number decides something: no tolerance.
+                : VJ.same(got, want, c["exact"] == .bool(true) ? 0 : tol)
             if !ok { failures.append("\(name): got \(got.text)") }
         }
         XCTAssertEqual(failures, [])

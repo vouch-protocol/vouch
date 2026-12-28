@@ -79,7 +79,7 @@ Some things need an operating system, so they are only in the default `std` buil
 - **Fresh randomness.** Making a new key, a random credential id or a hedged post-quantum signature needs an OS random source. In the no_std build these return an error. Pass in what you have instead: a seed for `Ed25519KeyPair::from_seed`, a host nonce, a `stateKey` for log segments.
 - **The system clock.** `LogClock::System` returns an error. Pass the time in.
 - **Reading gzip.** Bitstring status lists are gzip-compressed, so reading one returns an error, and a check that needs one fails closed. Writing one works in both builds: the compressor is plain Rust, and it gives the same bytes as the std build.
-- **Transcendental math.** Exponential trust decay, two-body orbit propagation and the narrow-beam check use `powf`, `sin` and `acos`. There is no exact version of those without the standard library, so they return an error instead of a value that might differ.
+- **Trigonometry.** Two-body orbit propagation and the narrow-beam check use `sin`, `cos` and `acos`. There is no exact version of those without the standard library, so they return an error instead of a value that might differ. Exponential trust decay and a node's standing work in both builds: their powers are worked out exactly with plain arithmetic, so a microcontroller gets the same bits as a server.
 - **Threshold signing and identity recovery** (FROST and Shamir shares) are left out of the no_std build.
 
 Each of those errors says what is missing, so nothing fails silently.

@@ -369,6 +369,229 @@
    "expect": true
   },
   {
+   "name": "decay weight edge critical, a step below",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.578813478960575,
+    "form": "exponential"
+   },
+   "expect": 0.8999999999999999,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge critical, a step below",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.578813478960575,
+    "tier": "critical"
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge critical, exactly on",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.578813478960582,
+    "form": "exponential"
+   },
+   "expect": 0.9,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge critical, exactly on",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.578813478960582,
+    "tier": "critical"
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge critical, a step above",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.57881347896059,
+    "form": "exponential"
+   },
+   "expect": 0.9000000000000001,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge critical, a step above",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 1,
+    "halfLifeEpochs": 6.57881347896059,
+    "tier": "critical"
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge sensitive, a step below",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 3,
+    "halfLifeEpochs": 2.999999999999999,
+    "form": "exponential"
+   },
+   "expect": 0.49999999999999994,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge sensitive, a step below",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 3,
+    "halfLifeEpochs": 2.999999999999999,
+    "tier": "sensitive"
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge sensitive, exactly on",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 3,
+    "halfLifeEpochs": 3.0,
+    "form": "exponential"
+   },
+   "expect": 0.5,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge sensitive, exactly on",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 3,
+    "halfLifeEpochs": 3.0,
+    "tier": "sensitive"
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge routine, exactly on",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 5,
+    "halfLifeEpochs": 1.505149978319906,
+    "form": "exponential"
+   },
+   "expect": 0.1,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge routine, exactly on",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 5,
+    "halfLifeEpochs": 1.505149978319906,
+    "tier": "routine"
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge near halfway, at its own weight",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 62,
+    "halfLifeEpochs": 333.259,
+    "form": "exponential"
+   },
+   "expect": 0.8790142829354392,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge near halfway, at its own weight",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 62,
+    "halfLifeEpochs": 333.259,
+    "tier": "critical",
+    "thresholdOverride": 0.8790142829354392
+   },
+   "expect": true,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge near halfway, a step above",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 62,
+    "halfLifeEpochs": 333.259,
+    "form": "exponential"
+   },
+   "expect": 0.8790142829354392,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge near halfway, a step above",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 62,
+    "halfLifeEpochs": 333.259,
+    "tier": "critical",
+    "thresholdOverride": 0.8790142829354393
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge near halfway, tiny weight",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 1603,
+    "halfLifeEpochs": 68.004,
+    "form": "exponential"
+   },
+   "expect": 8.018219677522122e-08,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge near halfway, tiny weight",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 1603,
+    "halfLifeEpochs": 68.004,
+    "tier": "routine"
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
+   "name": "decay weight edge near halfway, routine",
+   "fn": "decay_weight",
+   "params": {
+    "elapsedEpochs": 950,
+    "halfLifeEpochs": 300.728,
+    "form": "exponential"
+   },
+   "expect": 0.11195564476586221,
+   "exact": true
+  },
+  {
+   "name": "decay permits edge near halfway, routine",
+   "fn": "decay_permits",
+   "params": {
+    "elapsedEpochs": 950,
+    "halfLifeEpochs": 300.728,
+    "tier": "routine",
+    "thresholdOverride": 0.11195564476586223
+   },
+   "expect": false,
+   "exact": true
+  },
+  {
    "name": "expected range",
    "fn": "expected_range_m",
    "params": {

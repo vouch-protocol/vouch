@@ -21,6 +21,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional, Set, Tuple
 
+from vouch import _steady_math
 from vouch.status.list import (
     CONSEQUENCE_CRITICAL,
     CONSEQUENCE_ROUTINE,
@@ -259,7 +260,9 @@ def decay_weight(
     if not is_finite_number(half_life_epochs) or half_life_epochs <= 0:
         raise RoboticsError("half_life_epochs must be a positive finite number")
     if form == "exponential":
-        return 0.5 ** (elapsed_epochs / half_life_epochs)
+        # Exact, not the system's pow, so a weight near a threshold gets
+        # the same answer on every machine and in every language.
+        return _steady_math.pow(0.5, elapsed_epochs / half_life_epochs)
     if form == "linear":
         return max(0.0, 1.0 - elapsed_epochs / (2.0 * half_life_epochs))
     raise RoboticsError(f"unknown decay form: {form!r}")

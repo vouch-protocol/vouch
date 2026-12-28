@@ -13,7 +13,8 @@ Python reference computed (`expect`), already in the facade's result shape:
 * checks and predicates: a boolean, number, string or small object.
 
 Keys are raw Ed25519 public keys as base64url. Times are fixed. Floats are
-compared with a small tolerance (`floatTolerance`).
+compared with a small tolerance (`floatTolerance`), except in a case marked
+`exact`: its number decides something, so it must match to the last bit.
 
 Run:  PYTHONPATH=<repo> python test-vectors/robotics/edge_generate.py
 """
@@ -59,10 +60,13 @@ def main():
     seeds = {p.did: s for p, s in ((a, 0x61), (bb, 0x62), (c, 0x63), (auth, 0x64))}
     cases = []
 
-    def add(name, fn, params, expect, seed=None, json_number_grammar=False):
+    def add(name, fn, params, expect, seed=None, json_number_grammar=False, exact=False):
         case = {"name": name, "fn": fn, "params": params, "expect": expect}
         if seed is not None:
             case["seed"] = seed
+        if exact:
+            # The number decides something, so it must match to the last bit.
+            case["exact"] = True
         if json_number_grammar:
             # The case needs a JSON reader that keeps 9.0 apart from 9.
             case["jsonNumberGrammar"] = True
@@ -163,6 +167,44 @@ def main():
             freshness.decay_permits(
                 elapsed_epochs=3, half_life_epochs=4.0, tier="routine", form=form
             ),
+        )
+    # Weights a step of the last digit from a threshold, or exactly on it, and
+    # weights near the halfway point between two doubles, where a system's
+    # pow can round the wrong way. Every language must give the same bits.
+    edge_decay = (
+        ("critical, a step below", 1, 6.578813478960575, "critical", None),
+        ("critical, exactly on", 1, 6.578813478960582, "critical", None),
+        ("critical, a step above", 1, 6.57881347896059, "critical", None),
+        ("sensitive, a step below", 3, 2.999999999999999, "sensitive", None),
+        ("sensitive, exactly on", 3, 3.0, "sensitive", None),
+        ("routine, exactly on", 5, 1.505149978319906, "routine", None),
+        ("near halfway, at its own weight", 62, 333.259, "critical", 0.8790142829354392),
+        ("near halfway, a step above", 62, 333.259, "critical", 0.8790142829354393),
+        ("near halfway, tiny weight", 1603, 68.004, "routine", None),
+        ("near halfway, routine", 950, 300.728, "routine", 0.11195564476586223),
+    )
+    for label, elapsed, half_life, tier, override in edge_decay:
+        add(
+            f"decay weight edge {label}",
+            "decay_weight",
+            {"elapsedEpochs": elapsed, "halfLifeEpochs": half_life, "form": "exponential"},
+            freshness.decay_weight(elapsed_epochs=elapsed, half_life_epochs=half_life),
+            exact=True,
+        )
+        params = {"elapsedEpochs": elapsed, "halfLifeEpochs": half_life, "tier": tier}
+        if override is not None:
+            params["thresholdOverride"] = override
+        add(
+            f"decay permits edge {label}",
+            "decay_permits",
+            params,
+            freshness.decay_permits(
+                elapsed_epochs=elapsed,
+                half_life_epochs=half_life,
+                tier=tier,
+                thresholds=None if override is None else {tier: override},
+            ),
+            exact=True,
         )
 
     # --- presence -------------------------------------------------------------

@@ -12,6 +12,7 @@
 
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -344,6 +345,14 @@ static std::string compact(const std::string& s) {
   return out;
 }
 
+// Whether `s` is one whole JSON number, nothing else.
+static bool is_number(const std::string& s) {
+  if (s.empty()) return false;
+  char* end = nullptr;
+  std::strtod(s.c_str(), &end);
+  return end == s.c_str() + s.size();
+}
+
 static std::string read_file(const char* path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
@@ -384,6 +393,8 @@ static void edge_and_binding_checks() {
       {"conditional_revocation_active", r::conditional_revocation_active, false},
       {"preserves_or_narrows", r::preserves_or_narrows, false},
       {"epoch_acceptable", r::epoch_acceptable, false},
+      {"decay_weight", r::decay_weight, false},
+      {"decay_permits", r::decay_permits, false},
   };
   int ran = 0, agreed = 0;
   std::string edge = read_file("../../../test-vectors/robotics/edge_vector.json");
@@ -403,6 +414,10 @@ static void edge_and_binding_checks() {
         } else {
           ok = (expect == "null") == (got == "null");
         }
+      } else if (is_number(expect) && is_number(got)) {
+        // Python writes 8e-08 where the core writes 8e-8: read both, and
+        // compare to the last bit.
+        ok = std::strtod(got.c_str(), nullptr) == std::strtod(expect.c_str(), nullptr);
       } else {
         ok = got == expect;
       }

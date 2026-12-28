@@ -167,6 +167,9 @@ fn edge_vector_matches_python() {
         // Reason texts are language-specific; the verdict is what must agree.
         let ok = if func == "validate_safety_summary" || func == "verify_chain_against_head" {
             got["ok"] == want["ok"]
+        } else if case["exact"] == true {
+            // The number decides something: it must match to the last bit.
+            same(&got, want, 0.0)
         } else {
             same(&got, want, tol)
         };

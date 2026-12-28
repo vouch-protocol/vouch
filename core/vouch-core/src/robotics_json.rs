@@ -5017,19 +5017,6 @@ pub fn node_standing(params_json: &str, host_now: &str) -> Result<String> {
             "now",
         ],
     )?;
-    #[cfg(not(feature = "std"))]
-    {
-        let _ = (p, host_now);
-        Err(CoreError::Json(
-            "node_standing needs the std feature of vouch-core (transcendental math)".into(),
-        ))
-    }
-    #[cfg(feature = "std")]
-    node_standing_std(p, host_now)
-}
-
-#[cfg(feature = "std")]
-fn node_standing_std(p: Value, host_now: &str) -> Result<String> {
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
     // Only a trustedIssuers set names issuers that verify without a key in

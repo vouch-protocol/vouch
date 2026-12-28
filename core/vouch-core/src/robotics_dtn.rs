@@ -474,7 +474,7 @@ pub fn verify_freshness_token(
 }
 
 /// The refusal a `no_std` build gives for a check that needs transcendental
-/// math (`powf`, `acos`, `sin`, `cosh`): `core` has none, and an approximation
+/// math (`acos`, `sin`, `cosh`): `core` has none, and an approximation
 /// could decide a boundary case differently from the `std` build.
 #[cfg(not(feature = "std"))]
 fn needs_std_math(what: &str) -> CoreError {
@@ -496,10 +496,10 @@ pub fn decay_weight(elapsed_epochs: i64, half_life_epochs: f64, form: &str) -> R
     }
     let e = elapsed_epochs as f64;
     match form {
-        #[cfg(feature = "std")]
-        "exponential" => Ok(0.5_f64.powf(e / half_life_epochs)),
-        #[cfg(not(feature = "std"))]
-        "exponential" => Err(needs_std_math("exponential decay")),
+        // Worked out exactly, not with the system's `pow`: a weight a few
+        // steps of the last digit apart could meet a threshold on one
+        // machine and miss it on another. Python works out the same value.
+        "exponential" => Ok(crate::steady_math::pow(0.5, e / half_life_epochs)),
         "linear" => Ok((1.0 - e / (2.0 * half_life_epochs)).max(0.0)),
         _ => Err(CoreError::Json(format!("unknown decay form: {form}"))),
     }
@@ -1976,22 +1976,42 @@ fn table_on_heap() -> Box<DefaultTable> {
     d
 }
 
+/// The default table: shared for the whole process with `std`, built for
+/// the caller without it. Both read as a [`DefaultTable`], so a caller
+/// writes `&defaults()` in either build.
+#[cfg(feature = "std")]
+struct Defaults(&'static DefaultTable);
+#[cfg(not(feature = "std"))]
+struct Defaults(Box<DefaultTable>);
+
+impl core::ops::Deref for Defaults {
+    type Target = DefaultTable;
+    #[cfg(feature = "std")]
+    fn deref(&self) -> &DefaultTable {
+        self.0
+    }
+    #[cfg(not(feature = "std"))]
+    fn deref(&self) -> &DefaultTable {
+        &self.0
+    }
+}
+
 /// Computed once per process with `std`.
 #[cfg(feature = "std")]
-fn defaults() -> &'static DefaultTable {
+fn defaults() -> Defaults {
     use std::sync::OnceLock;
     static DEFAULTS: OnceLock<Box<DefaultTable>> = OnceLock::new();
-    DEFAULTS.get_or_init(table_on_heap)
+    Defaults(DEFAULTS.get_or_init(table_on_heap))
 }
 
 /// Without `std` there is no once-cell that works on every board, so each
 /// root, proof or proof check builds the table once (256 SHA-256 hashes, the
 /// same values) and passes it down.
 #[cfg(not(feature = "std"))]
-fn defaults() -> Box<DefaultTable> {
+fn defaults() -> Defaults {
     #[cfg(test)]
     tests::DEFAULT_TABLES_BUILT.with(|n| n.set(n.get() + 1));
-    table_on_heap()
+    Defaults(table_on_heap())
 }
 
 fn smt_key(credential_id: &str) -> [u8; 32] {
@@ -2069,7 +2089,7 @@ impl SparseMerkleTree {
         self.revoked.contains(&smt_key(credential_id))
     }
     pub fn root(&self) -> [u8; 32] {
-        smt_node(0, &sorted_keys(&self.revoked), defaults())
+        smt_node(0, &sorted_keys(&self.revoked), &defaults())
     }
     pub fn root_multibase(&self) -> String {
         mb64(&self.root())
@@ -2086,11 +2106,11 @@ impl SparseMerkleTree {
         for level in 0..SMT_DEPTH {
             let mid = lo + keys[lo..hi].partition_point(|k| smt_bit(k, level) == 0);
             let sib = if smt_bit(&key, level) == 0 {
-                let sib = smt_node(level + 1, &keys[mid..hi], defaults);
+                let sib = smt_node(level + 1, &keys[mid..hi], &defaults);
                 hi = mid;
                 sib
             } else {
-                let sib = smt_node(level + 1, &keys[lo..mid], defaults);
+                let sib = smt_node(level + 1, &keys[lo..mid], &defaults);
                 lo = mid;
                 sib
             };
@@ -3489,9 +3509,9 @@ pub fn verify_interaction_attestation(
 /// interaction attestation from each DISTINCT neighbor. `verified` holds
 /// `(issuer, subject)` pairs (type `InteractionAttestation`); an attestation
 /// counts only when its signer is in `member_dids`, names itself as
-/// `attestor`, and is not the node itself (no self-attestation). Part of the
-/// `std` build only (exponential decay needs `powf`).
-#[cfg(feature = "std")]
+/// `attestor`, and is not the node itself (no self-attestation). The weights
+/// are added in issuer order, so the sum has the same bits on every run and
+/// every machine.
 pub fn node_standing(
     verified: &[VerifiedPair],
     node_did: &str,
@@ -3527,8 +3547,12 @@ pub fn node_standing(
             })
             .or_insert(e);
     }
+    // A hash map hands its entries out in a different order on each run,
+    // and floating-point sums depend on the order.
+    let mut ages: Vec<(&str, i64)> = freshest.into_iter().collect();
+    ages.sort_unstable();
     let mut total = 0.0;
-    for e in freshest.values() {
+    for (_, e) in ages {
         if let Ok(w) = decay_weight(current_epoch - e, half_life_epochs, "exponential") {
             total += w;
         }
@@ -3845,9 +3869,9 @@ mod tests {
         for level in 0..SMT_DEPTH {
             let (left, right): (Vec<_>, Vec<_>) = keys.iter().partition(|k| smt_bit(k, level) == 0);
             let (sib, next) = if smt_bit(&key, level) == 0 {
-                (smt_node_recursive(level + 1, &right, defaults), left)
+                (smt_node_recursive(level + 1, &right, &defaults), left)
             } else {
-                (smt_node_recursive(level + 1, &left, defaults), right)
+                (smt_node_recursive(level + 1, &left, &defaults), right)
             };
             keys = next;
             if sib != defaults[level + 1] {
@@ -3869,7 +3893,7 @@ mod tests {
                 smt.revoke(&format!("urn:x:{i}"));
             }
             let keys: Vec<[u8; 32]> = smt.revoked.iter().copied().collect();
-            let want = smt_node_recursive(0, &keys, defaults());
+            let want = smt_node_recursive(0, &keys, &defaults());
             assert_eq!(smt.root(), want, "{n} keys");
             for id in ["urn:y", "urn:x:0", "urn:x:5", "urn:z:123"] {
                 assert_eq!(
@@ -4066,7 +4090,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "std"), ignore = "needs transcendental math (std)")]
     fn decay_curve() {
         assert!((decay_weight(0, 10.0, "exponential").unwrap() - 1.0).abs() < 1e-9);
         assert!((decay_weight(10, 10.0, "exponential").unwrap() - 0.5).abs() < 1e-9);
@@ -4939,6 +4962,35 @@ mod tests {
             &["ok", "success", "authenticated"],
         );
         assert!((st - 1.5).abs() < 1e-9);
+    }
+
+    /// Floating-point sums depend on their order, and a hash map's order
+    /// changes from run to run. The standing adds its weights in issuer
+    /// order, so it has the same bits however the attestations arrive.
+    #[test]
+    fn node_standing_has_the_same_bits_in_any_order() {
+        let att = |i: &str, e: i64| -> VerifiedPair {
+            VerifiedPair::for_test(
+                i,
+                json!({"id": "did:web:n", "attestor": i, "outcome": "ok", "epoch": e}),
+            )
+        };
+        let names: Vec<String> = (0..24).map(|i| format!("did:web:p{i:02}")).collect();
+        let mut atts: Vec<VerifiedPair> = names
+            .iter()
+            .enumerate()
+            .map(|(i, d)| att(d, 1000 - (i as i64 * 37) % 500))
+            .collect();
+        let members: HashSet<String> = names.iter().cloned().collect();
+        let mut want = 0.0;
+        for (i, _) in names.iter().enumerate() {
+            want += decay_weight((i as i64 * 37) % 500, 33.3, "exponential").unwrap();
+        }
+        for turn in 0..20 {
+            atts.rotate_left(turn % 7 + 1);
+            let st = node_standing(&atts, "did:web:n", 1000, 33.3, &members, &["ok"]);
+            assert_eq!(st.to_bits(), want.to_bits(), "turn {turn}");
+        }
     }
 
     #[test]

@@ -302,7 +302,10 @@ pub fn time_until_threshold(
     if inputs.decay_lambda == 0.0 {
         return Ok(None);
     }
-    let to_threshold = (inputs.initial_trust / threshold).ln() / inputs.decay_lambda;
+    // The exact log, not the system's: Python works out the same value, so
+    // every machine gives the same time.
+    let to_threshold =
+        crate::steady_math::ln(inputs.initial_trust / threshold) / inputs.decay_lambda;
     // Python holds times to the microsecond, digits past it dropped.
     let from_us = from_ns.div_euclid(1000);
     let elapsed = ((from_us - inputs.issued_at_us) as f64 / 1e6).max(0.0);

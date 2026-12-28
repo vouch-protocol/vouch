@@ -4,9 +4,9 @@
 //! `--no-default-features --features alloc`, where the library is compiled
 //! `no_std` (the same code the Pico and ESP32-C3 builds compile). Everything
 //! here takes its key seed and its time from the caller, as firmware would.
-//! The last tests check what only the `no_std` build does: it refuses, with a
-//! clear message, anything that would need an OS random source, the system
-//! clock or a gzip reader.
+//! Near the end, one test checks what only the `no_std` build does: it
+//! refuses, with a clear message, anything that would need an OS random
+//! source, the system clock or a gzip reader.
 
 use serde_json::{json, Value};
 
@@ -153,14 +153,29 @@ fn no_std_build_refuses_what_needs_std() {
         .now_ns()
         .expect_err("no clock");
     assert!(e.to_string().contains("no system clock"), "{e}");
+}
 
-    let e = vouch_core::robotics_dtn::decay_weight(1, 10.0, "exponential").expect_err("no powf");
-    assert!(e.to_string().contains("std feature"), "{e}");
-    // The linear form is plain arithmetic and works in both builds.
-    assert_eq!(
-        vouch_core::robotics_dtn::decay_weight(10, 10.0, "linear").unwrap(),
-        0.5
-    );
+/// A fading trust weight is worked out with plain arithmetic, so both builds
+/// give the same bits, and the same yes or no at a threshold. The bits are
+/// the nearest double to the true value (Python's `decimal`, 80 digits).
+#[test]
+fn decay_is_the_same_in_both_builds() {
+    use vouch_core::robotics_dtn::{decay_permits, decay_weight};
+    for (elapsed, half_life, bits) in [
+        (1, 10.0, 0x3fed_db68_0117_ab12_u64),
+        (3, 4.0, 0x3fe3_06fe_0a31_b715),
+        (7, 3.0, 0x3fc9_65fe_a53d_6e3c),
+        (1000, 37.5, 0x3e44_28a2_f98d_7286),
+        (10, 10.0, 0x3fe0_0000_0000_0000),
+    ] {
+        let w = decay_weight(elapsed, half_life, "exponential").unwrap();
+        assert_eq!(w.to_bits(), bits, "decay_weight({elapsed}, {half_life})");
+    }
+    // A weight exactly on the critical threshold (0.9), and one step below.
+    assert!(decay_permits(1, 6.578813478960582, "critical", "exponential", None).unwrap());
+    assert!(!decay_permits(1, 6.578813478960575, "critical", "exponential", None).unwrap());
+    // The linear form is plain arithmetic too.
+    assert_eq!(decay_weight(10, 10.0, "linear").unwrap(), 0.5);
 }
 
 /// JSON nested past the no_std limit is refused before serde_json or any

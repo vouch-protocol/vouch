@@ -29,6 +29,9 @@ type edgeCase struct {
 	// JSONNumberGrammar marks a case that needs a JSON reader keeping 9.0
 	// apart from 9.
 	JSONNumberGrammar bool `json:"jsonNumberGrammar"`
+	// Exact marks a case whose number decides something: it must match to
+	// the last bit, with no tolerance.
+	Exact bool `json:"exact"`
 }
 
 type edgeDoc struct {
@@ -539,7 +542,11 @@ func TestEdgeVectorMatchesPython(t *testing.T) {
 			t.Errorf("%s: %v", c.Name, err)
 			continue
 		}
-		if !edgeSame(normal(got), edgeProject(c.Fn, c.Expect), doc.Tol) {
+		tol := doc.Tol
+		if c.Exact {
+			tol = 0
+		}
+		if !edgeSame(normal(got), edgeProject(c.Fn, c.Expect), tol) {
 			t.Errorf("%s: got %v want %v", c.Name, normal(got), c.Expect)
 		}
 	}
