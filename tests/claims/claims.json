@@ -13149,6 +13149,22 @@
       ]
     },
     {
+      "id": "cl-er2-a-call-that-waited-is-checked-again",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "A call that waited for a person is checked again right before the robot moves, so a stop that came in the meantime still refuses it.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_a_stop_that_comes_while_a_person_decides_refuses_the_call",
+        "tests/test_gemini_robotics_live.py::test_a_grant_revoked_while_a_person_decides_refuses_the_call",
+        "tests/test_gemini_robotics_live.py::test_a_person_who_comes_near_while_waiting_is_counted",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a call that waited for a person is checked again: a stop that came meanwhile refuses it"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-er2-a-broken-trail-is-not-exported",
       "source": "CHANGELOG.md",
       "line": 61,
