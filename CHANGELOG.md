@@ -340,6 +340,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Fixed
 
+- `vouch run` no longer says that the process watching the agent ended early when some other process on the machine simply finished while it was looking.
 - **A rule written in Go can leave part of what it allows out**, with `policy.WithExcept("reports/private/**")`. Python already had this, and TypeScript code now type checks when you write `except`.
 - **The C++ build script works on a fresh copy.** It makes the `lib` folder itself.
 - **The Rust examples no longer leave a `vouch-audit.jsonl` file** in the project folder when you run them as tests.
