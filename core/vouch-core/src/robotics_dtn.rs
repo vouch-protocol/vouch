@@ -2069,7 +2069,10 @@ impl SparseMerkleTree {
         self.revoked.contains(&smt_key(credential_id))
     }
     pub fn root(&self) -> [u8; 32] {
-        smt_node(0, &sorted_keys(&self.revoked), defaults())
+        // The borrow is needed without `std`, where defaults() gives a Box.
+        #[allow(clippy::needless_borrow)]
+        let defaults: &DefaultTable = &defaults();
+        smt_node(0, &sorted_keys(&self.revoked), defaults)
     }
     pub fn root_multibase(&self) -> String {
         mb64(&self.root())
@@ -2082,7 +2085,8 @@ impl SparseMerkleTree {
         let (mut lo, mut hi) = (0usize, keys.len());
         let mut bitmap = [0u8; SMT_DEPTH / 8];
         let mut siblings: Vec<String> = Vec::new();
-        let defaults = defaults();
+        #[allow(clippy::needless_borrow)]
+        let defaults: &DefaultTable = &defaults();
         for level in 0..SMT_DEPTH {
             let mid = lo + keys[lo..hi].partition_point(|k| smt_bit(k, level) == 0);
             let sib = if smt_bit(&key, level) == 0 {
@@ -3841,7 +3845,8 @@ mod tests {
         let mut keys: Vec<[u8; 32]> = smt.revoked.iter().copied().collect();
         let mut bitmap = [0u8; SMT_DEPTH / 8];
         let mut siblings: Vec<String> = Vec::new();
-        let defaults = defaults();
+        #[allow(clippy::needless_borrow)]
+        let defaults: &DefaultTable = &defaults();
         for level in 0..SMT_DEPTH {
             let (left, right): (Vec<_>, Vec<_>) = keys.iter().partition(|k| smt_bit(k, level) == 0);
             let (sib, next) = if smt_bit(&key, level) == 0 {
@@ -3869,7 +3874,9 @@ mod tests {
                 smt.revoke(&format!("urn:x:{i}"));
             }
             let keys: Vec<[u8; 32]> = smt.revoked.iter().copied().collect();
-            let want = smt_node_recursive(0, &keys, defaults());
+            #[allow(clippy::needless_borrow)]
+            let table: &DefaultTable = &defaults();
+            let want = smt_node_recursive(0, &keys, table);
             assert_eq!(smt.root(), want, "{n} keys");
             for id in ["urn:y", "urn:x:0", "urn:x:5", "urn:z:123"] {
                 assert_eq!(
