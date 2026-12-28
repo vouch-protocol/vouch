@@ -10,7 +10,7 @@ Cryptographically sign your AI agent's actions. Works with Codex, Claude Code, C
 
 ---
 
-> To let your assistant use a *protected* MCP server, you don't need this page. One command does it: `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp`. It signs each call on the way, and prints the line that adds the server to Codex or to Claude Code.
+> To let your AI assistant use a *protected* MCP server (such as one for your files or GitHub), you don't need this page. One command does it: `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp`. It signs each call on the way, and prints the line that adds the server to Codex or to Claude Code.
 
 ## Setup (3 Minutes)
 
@@ -60,7 +60,7 @@ Two more settings are worth knowing. An `except` list on a rule keeps part of wh
 
 JSON needs nothing extra. A policy written as YAML (`vouch-policy.yaml`) also works once PyYAML is installed (`pip install "vouch-protocol[yaml]"`).
 
-### Step 4: Add it to your assistant
+### Step 4: Add it to your AI assistant
 
 **Codex.** Copy the line that Step 3 printed. It looks like this:
 
@@ -76,7 +76,7 @@ codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vou
 claude mcp add --scope user vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
 ```
 
-**If somebody gave this agent a grant**, put `VOUCH_GRANT=grant.json` in front of the command in Step 3. The lines it prints then include the grant, and the server signs nothing that grant does not cover. The assistant cannot name a wider one.
+**If somebody gave this agent a grant**, put `VOUCH_GRANT=grant.json` in front of the command in Step 3. The lines it prints then include the grant, and the server signs nothing that grant does not cover. The AI assistant cannot name a wider one.
 
 **Claude Desktop.** It has no such command, so edit its config file:
 
@@ -99,7 +99,7 @@ claude mcp add --scope user vouch -- /full/path/to/vouch mcp-signer --policy /fu
 
 Use the full path to your `vouch-policy.json`. To sign as an identity other than the one `vouch init` saved, add an `env` block with `VOUCH_DID` and `VOUCH_KEY` (a key file, or `keyring:<did>`).
 
-### Step 5: Restart your assistant
+### Step 5: Restart your AI assistant
 
 You'll see its tools. These are the ones most people use:
 - **sign** - Sign one action your rules allow

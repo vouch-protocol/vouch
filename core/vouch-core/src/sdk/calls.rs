@@ -86,6 +86,30 @@ pub struct ToolRequest {
 
 /// Your MCP connection to one server. Keep one for the whole session: what the
 /// server published first is remembered in it.
+///
+/// ```
+/// use vouch_core::sdk::calls::{CallOptions, McpSession};
+/// use vouch_core::sdk::AgentIdentity;
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let agent = AgentIdentity::create()?;
+/// // The two functions are your MCP client.
+/// let mut session = McpSession::new(
+///     |_cursor| {
+///         Ok(r#"{"tools": [{"name": "read_customer", "inputSchema": {"type": "object"},
+///             "_meta": {"com.vouch-protocol/intent": {"arguments": "all"}}}]}"#
+///             .to_string())
+///     },
+///     |call| {
+///         assert!(call.meta.contains("com.vouch-protocol/credential"));
+///         Ok(r#"{"content": []}"#.to_string())
+///     },
+/// );
+/// let options = CallOptions { target: Some("crm"), ..Default::default() };
+/// agent.call_with(&mut session, "read_customer", r#"{"id": 7}"#, &options)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct McpSession<'a> {
     list_tools: ListTools<'a>,
     call_tool: CallTool<'a>,

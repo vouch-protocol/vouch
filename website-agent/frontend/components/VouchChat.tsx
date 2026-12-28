@@ -154,7 +154,7 @@ export function VouchChat({
                     onChange={(e) => setDraft(e.target.value)}
                     placeholder={placeholder}
                     disabled={busy}
-                    aria-label="Ask the Vouch assistant"
+                    aria-label="Ask the Vouch Protocol AI Assistant"
                 />
                 <button type="submit" disabled={busy || !draft.trim()} className="vouch-chat__send">
                     {busy ? 'Thinking...' : 'Ask'}
