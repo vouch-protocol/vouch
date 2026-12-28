@@ -180,15 +180,15 @@ openvla = [
 
 # Development dependencies
 dev = [
-    "pytest>=7.0.0",
-    "pytest-asyncio>=0.21.0",
-    "pytest-cov>=4.0.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
     # Runs the tests on several processes at once: pytest -n auto.
-    "pytest-xdist>=3.5",
+    "pytest-xdist>=3.9.0",
     "hypothesis>=6.0.0",
-    "black>=23.0.0",
-    "mypy>=1.0.0",
-    "ruff>=0.1.0",
+    "black>=26.10.1",
+    "mypy>=2.5.0",
+    "ruff>=0.17.8",
     "pydantic>=2.0.0",
     # Builds the Python API reference (scripts/reference/gen_api_docs.py).
     # pdoc 16 needs Python 3.10 or later.
