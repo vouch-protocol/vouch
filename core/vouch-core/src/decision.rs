@@ -2946,6 +2946,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_passport_with_the_old_issuer_name_is_caught() {
+        let p = |v: Value| has_old_issuer(Some(&v));
+        assert!(p(json!({"iss": "did:web:a.example"})));
+        assert!(p(
+            json!({"iss": "did:web:a.example", "issuer": "did:web:a.example"})
+        ));
+        assert!(p(json!({"iss": null})));
+        assert!(!p(json!({"issuer": "did:web:a.example"})));
+        assert!(!p(json!({})));
+        assert!(!p(Value::Null));
+        assert!(!has_old_issuer(None));
+        assert_eq!(RENAMED_ISSUER, "iss was renamed: use issuer");
+    }
+
+    #[test]
     fn a_window_time_is_utc_with_z() {
         let at = |t: &str| protocol_time_ns_to_iso(parse_protocol_time_ns(t).unwrap());
         assert_eq!(at("2026-05-01T12:04:00Z"), "2026-05-01T12:04:00Z");

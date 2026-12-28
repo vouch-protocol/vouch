@@ -5,16 +5,16 @@ The minimal flow mints keys, builds a Signer from two unpacked fields, then
 carries the public key around separately to verify. ``AgentIdentity`` collapses that
 into a single object you pass around::
 
-    agent = vouch.AgentIdentityIdentity("agent.example")  # mints identity, holds signer
+    agent = vouch.AgentIdentity("agent.example")  # mints identity, holds signer
     signed = agent.sign(action="read", target="did:web:files",
                         resource="https://files/x")
     ok, who = agent.verify(signed)                 # knows its own key
     agent.did, agent.public_key_jwk               # plain attributes
 
     # open the identity `vouch init` saved, no new identity minted:
-    agent2 = vouch.AgentIdentityIdentity.load()
+    agent2 = vouch.AgentIdentity.load()
     # or open a key you hold:
-    agent3 = vouch.AgentIdentityIdentity.load(private_key_jwk, did)
+    agent3 = vouch.AgentIdentity.load(private_key_jwk, did)
 
 ``AgentIdentity`` is sugar over the existing :class:`~vouch.signer.Signer`,
 :class:`~vouch.verifier.Verifier`, and :func:`~vouch.keys.generate_identity`.
@@ -52,6 +52,7 @@ from vouch.verifier import (
     VerifyOutcome,
     verify,
 )
+from vouch._renamed import renamed
 
 logger = logging.getLogger(__name__)
 
@@ -545,6 +546,7 @@ class AgentIdentity:
 
     # -- signing --------------------------------------------------------------
 
+    @renamed(parent="parent_credential")
     def sign(
         self,
         intent: Optional[Dict[str, Any]] = None,
@@ -965,6 +967,7 @@ class AgentIdentity:
 
     # -- verification ---------------------------------------------------------
 
+    @renamed(trusted_roots="trusted_root")
     def verify(
         self,
         credential: Any,

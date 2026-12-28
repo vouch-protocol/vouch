@@ -73,7 +73,7 @@ def sign_tools(
 
         from vouch.integrations.crewai import sign_tools
 
-        agent = AgentIdentity(role=..., goal=..., tools=sign_tools([charge_invoice]))
+        agent = Agent(role=..., goal=..., tools=sign_tools([charge_invoice]))
     """
     action = signed_kwargs.pop("action", None)
     options = has_options(signer, parent_credential, action, **signed_kwargs)

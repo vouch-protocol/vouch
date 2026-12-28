@@ -46,6 +46,7 @@ from urllib.parse import SplitResult, urlsplit
 
 from vouch.delegation.grants import ParentCredential
 from vouch.delegation.grants import delegation_links as delegation_links
+from vouch._renamed import renamed
 
 DEFAULT_URL = "http://127.0.0.1:8877"
 TOKEN_ENV = "VOUCH_SIDECAR_TOKEN"
@@ -228,6 +229,7 @@ class SidecarClient:
         ``math.inf`` or None means no time limit.
     """
 
+    @renamed(timeout="timeout_seconds")
     def __init__(
         self,
         url: Optional[str] = None,
@@ -246,6 +248,7 @@ class SidecarClient:
         self.timeout_seconds = timeout_seconds
         _seconds(timeout_seconds)  # a wait that is no number of seconds is refused here
 
+    @renamed(hybrid="post_quantum")
     def sign(
         self,
         intent: Dict[str, Any],

@@ -488,7 +488,7 @@ under := must(helper.Sign(signer.SignOptions{
     Action: "read", Target: "files", Resource: "reports/q4", ParentChain: chain}))
 ok, _, err = signer.VerifyWith(under,
     signer.WithPublicKey(helper.PublicKey()),
-    signer.WithTrustedRoots(owner.DID())) // also spelled WithTrustedRoot from 4.5.0
+    signer.WithTrustedRoot(owner.DID()))
 fmt.Println(ok, err)
 
 // Get JSON from the web safely: HTTPS only, public hosts only, size limits
@@ -892,7 +892,7 @@ fmt.Println(must(signer.VerifyProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA
 // The same on any JSON document, with keys you hold
 edPub, edKey, _ := ed25519.GenerateKey(nil)
 mlPub, mlKey, _ := mldsa44.GenerateKey(nil)
-doc := must(signer.SignDual(map[string]any{"issuer": "did:web:example.com"}, signer.BuildDualProofOptions{
+doc := must(signer.SignDual(map[string]any{"issuer": "did:web:example.com"}, signer.BuildProofSetOptions{
     Ed25519PrivateKey: edKey, MLDSA44PrivateKey: mlKey,
     Ed25519VerificationMethod: "did:web:example.com#key-1", MLDSA44VerificationMethod: "did:web:example.com#key-2"}))
 fmt.Println(must(signer.VerifyDualProof(doc, edPub, mlPub)))

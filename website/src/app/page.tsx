@@ -485,7 +485,7 @@ func main() {
 // VouchCore wraps the one Rust core via UniFFI, so a credential
 // verified on iOS matches the exact bytes from every other SDK.
 let keys = try Vouch.generateEd25519()
-let signed = try Vouch.sign(credentialJson, seed: keys.seed,
+let signed = try Vouch.attachProof(credentialJson, seed: keys.seed,
   verificationMethod: keys.didKey + "#key-1", created: "2026-04-26T10:00:00Z")
 
 let result = try Vouch.verify(
@@ -499,7 +499,7 @@ print(result)
                 code: `import com.vouchprotocol.core.Vouch;
 
 String kp = Vouch.generateEd25519();   // {seed_b64, public_b64, multikey, did_key}
-String signed = Vouch.sign(
+String signed = Vouch.attachProof(
     credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");
 boolean ok = Vouch.verifyProof(signed, publicB64);
 `,
@@ -510,7 +510,7 @@ boolean ok = Vouch.verifyProof(signed, publicB64);
                 code: `using VouchProtocol.Core;
 
 string kp = Vouch.GenerateEd25519();
-string signed = Vouch.Sign(
+string signed = Vouch.AttachProof(
     credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");
 bool ok = Vouch.VerifyProof(signed, publicB64);
 `,
@@ -533,7 +533,7 @@ if (res) vouch_string_free(res); else vouch_string_free(err);
 await init(); // fetches the .wasm next to the module
 
 const kp = JSON.parse(core.generateEd25519());
-const signed = core.sign(JSON.stringify(credential),
+const signed = core.attachProof(JSON.stringify(credential),
   kp.seed_b64, kp.did_key + '#key-1', '2026-04-26T10:00:00Z');
 const ok = core.verifyProof(signed, kp.public_b64);   // true
 `,

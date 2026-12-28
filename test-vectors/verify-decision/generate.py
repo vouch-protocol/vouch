@@ -388,6 +388,11 @@ def build_cases():
     web = Party(4, did="did:web:agent.example")
     pq_web = Party(6, did="did:web:pq.example", ml=ml_web)
     grantor = Party(7, did="did:web:grantor.example")
+    # The same keys as root and other, plus an ML-DSA-44 key, so their status
+    # lists carry a post-quantum proof set. Only their status lists are signed
+    # with these; their grants stay Ed25519.
+    root_lists = Party(2, ml=data_integrity_hybrid.generate_mldsa44_keypair())
+    other_lists = Party(5, ml=data_integrity_hybrid.generate_mldsa44_keypair())
 
     cases = []
 
@@ -849,8 +854,8 @@ def build_cases():
         signed_suspended = agent.signer().sign_status_list(
             suspended, valid_from=_start(-3600), post_quantum=True
         )
-        signed_by_other = other.signer().sign_status_list(
-            lst, valid_from=_start(-3600), post_quantum=False
+        signed_by_other = other_lists.signer().sign_status_list(
+            lst, valid_from=_start(-3600), post_quantum=True
         )
     with_status = sign(agent, credential_status=entry)
     add("status active", with_status, statusLists={url: signed_active})
@@ -906,19 +911,20 @@ def build_cases():
     add("a whole number outside the 64-bit range", big_text)
     rurl = "https://root.example/status/1"
     with frozen_clock():
-        root_list_c = root.signer().sign_status_list(
+        root_list_c = root_lists.signer().sign_status_list(
             status_list.StatusList(status_list_id=rurl),
             valid_from=_start(-3600),
-            post_quantum=False,
+            post_quantum=True,
         )
         revoked_root = status_list.StatusList(status_list_id=rurl)
         revoked_root.revoke(3)
-        root_list_revoked = root.signer().sign_status_list(
-            revoked_root, valid_from=_start(-3600), post_quantum=False
+        root_list_revoked = root_lists.signer().sign_status_list(
+            revoked_root, valid_from=_start(-3600), post_quantum=True
         )
     grant_with_status = sign(
-        root,
+        root_lists,
         grant_intent,
+        hybrid=True,
         seconds=3600,
         offset=-60,
         credential_status=status_list.build_status_list_entry(
@@ -926,19 +932,27 @@ def build_cases():
         ),
     )
     chained_status = sign(agent, parent_credential=grant_with_status)
+    root_pq = {root.did: root_lists.ml_multikey()}
     add(
         "grant status active",
         chained_status,
         trustedRoots=[root.did],
         statusLists={rurl: root_list_c},
+        mldsa44Keys=root_pq,
     )
     add(
         "grant revoked",
         chained_status,
         trustedRoots=[root.did],
         statusLists={rurl: root_list_revoked},
+        mldsa44Keys=root_pq,
     )
-    add("grant status not fetched", chained_status, trustedRoots=[root.did])
+    add(
+        "grant status not fetched",
+        chained_status,
+        trustedRoots=[root.did],
+        mldsa44Keys=root_pq,
+    )
 
     # Replay.
     long_lived = sign(agent, seconds=2 * 24 * 3600)

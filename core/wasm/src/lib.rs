@@ -238,8 +238,10 @@ pub fn build_proof(
     Ok(proof.to_string())
 }
 
-#[wasm_bindgen(js_name = sign)]
-pub fn sign(
+/// Add one Ed25519 proof (eddsa-jcs-2022) to a finished credential and return
+/// the signed credential as a JSON string. A proof already there is replaced.
+#[wasm_bindgen(js_name = attachProof)]
+pub fn attach_proof(
     credential_json: &str,
     seed_b64: &str,
     verification_method: &str,
@@ -261,25 +263,32 @@ pub fn verify_proof(credential_json: &str, public_b64: &str) -> Result<bool, JsE
 // Credentials + verification (with temporal window)
 // --------------------------------------------------------------------------
 
-fn verify_verdict(
-    credential_json: &str,
-    public_b64: &str,
-    now_iso: &str,
-    clock_skew_seconds: i64,
-    roots: Option<&[String]>,
-) -> Result<String, JsError> {
-    verify_keys_verdict(
-        credential_json,
-        public_b64,
-        None,
-        None,
-        now_iso,
-        clock_skew_seconds,
-        roots,
-        false,
-    )
+/// The trusted root a delegation chain must begin from, as the caller gave it:
+/// a JSON array of DIDs, or a JSON object of DID to base64 Ed25519 key. The
+/// keys of an object also resolve chain grants whose issuer is not a did:key.
+struct TrustedRoot {
+    dids: Vec<String>,
+    keys: Option<std::collections::BTreeMap<String, Vec<u8>>>,
 }
 
+fn trusted_root_arg(json_text: &str) -> Result<TrustedRoot, JsError> {
+    const SHAPE: &str =
+        "trustedRoot must be a JSON array of DIDs or a JSON object of DID to base64 key";
+    let value = vouch_core::authority_state::parse_json_no_duplicates(json_text)
+        .map_err(|_| JsError::new(SHAPE))?;
+    if value.is_object() {
+        let keys = key_map(json_text, "trustedRoot")?;
+        let dids = keys.keys().cloned().collect();
+        return Ok(TrustedRoot {
+            dids,
+            keys: Some(keys),
+        });
+    }
+    let dids: Vec<String> = serde_json::from_value(value).map_err(|_| JsError::new(SHAPE))?;
+    Ok(TrustedRoot { dids, keys: None })
+}
+
+#[allow(clippy::too_many_arguments)]
 fn verify_keys_verdict(
     credential_json: &str,
     public_b64: &str,
@@ -287,7 +296,7 @@ fn verify_keys_verdict(
     slhdsa128_public_b64: Option<String>,
     now_iso: &str,
     clock_skew_seconds: i64,
-    roots: Option<&[String]>,
+    root: Option<&TrustedRoot>,
     require_pq: bool,
 ) -> Result<String, JsError> {
     let ml = match mldsa44_public_b64 {
@@ -299,7 +308,8 @@ fn verify_keys_verdict(
         None => None,
     };
     let opts = delegation::ChainOptions {
-        trusted_roots: roots,
+        trusted_roots: root.map(|r| r.dids.as_slice()),
+        grant_keys: root.and_then(|r| r.keys.as_ref()),
         require_pq,
         slhdsa128_key: slh.as_deref(),
         ..Default::default()
@@ -326,7 +336,7 @@ fn verify_keys_verdict(
 /// Verify a credential's proof, validity window and delegation chain. Returns
 /// {proofValid, timeValid, chainValid, valid, chainReason} as a JSON string. A
 /// credential that carries a delegation chain is refused here because no
-/// trusted starting point is named: use verifyWithRoots for those.
+/// trusted starting point is named: use verifyWithKeys for those.
 /// `clockSkewSeconds` is a whole number from 0 to 120. credentialStatus is not
 /// checked here (call checkCredentialStatus), and the core keeps no replay
 /// store: the caller keeps one.
@@ -337,39 +347,15 @@ pub fn verify(
     now_iso: &str,
     clock_skew_seconds: JsValue,
 ) -> Result<String, JsError> {
-    verify_verdict(
+    verify_keys_verdict(
         credential_json,
         public_b64,
+        None,
+        None,
         now_iso,
         skew_arg(&clock_skew_seconds)?,
         None,
-    )
-}
-
-/// verify with the trusted starting points a delegation chain must begin
-/// from: `trusted_roots_json` is a JSON array of root DID strings, for example
-/// '["did:web:yourcompany.com"]' (a bare domain means its did:web); an empty
-/// list trusts nobody. A credential without a chain needs none. Status and
-/// replay are the caller's, as for verify.
-#[wasm_bindgen(js_name = verifyWithRoots)]
-pub fn verify_with_roots(
-    credential_json: &str,
-    public_b64: &str,
-    now_iso: &str,
-    clock_skew_seconds: JsValue,
-    trusted_roots_json: &str,
-) -> Result<String, JsError> {
-    let roots: Vec<String> =
-        vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json)
-            .map_err(|e| e.to_string())
-            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
-            .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
-    verify_verdict(
-        credential_json,
-        public_b64,
-        now_iso,
-        skew_arg(&clock_skew_seconds)?,
-        Some(&roots),
+        false,
     )
 }
 
@@ -382,6 +368,12 @@ pub fn verify_with_roots(
 /// for this credential, and a set member with no key is refused.
 /// `requirePostQuantum` (a real boolean) requires a post-quantum proof of
 /// every grant too.
+/// `trustedRootJson` names the trusted starting points a delegation chain must
+/// begin from: a JSON array of DIDs, for example '["did:web:yourcompany.com"]'
+/// (a bare domain means its did:web), or a JSON object of DID to base64
+/// Ed25519 key, whose keys also resolve chain grants whose issuer is not a
+/// did:key. An empty array or object trusts nobody. A credential without a
+/// chain needs none.
 /// Returns the same verdict as verify; status and replay are the caller's.
 #[wasm_bindgen(js_name = verifyWithKeys)]
 #[allow(clippy::too_many_arguments)]
@@ -391,15 +383,11 @@ pub fn verify_with_keys(
     mldsa44_public_b64: Option<String>,
     now_iso: &str,
     clock_skew_seconds: JsValue,
-    trusted_roots_json: &str,
+    trusted_root_json: &str,
     require_post_quantum: JsValue,
     slhdsa128_public_b64: Option<String>,
 ) -> Result<String, JsError> {
-    let roots: Vec<String> =
-        vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json)
-            .map_err(|e| e.to_string())
-            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
-            .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    let root = trusted_root_arg(trusted_root_json)?;
     verify_keys_verdict(
         credential_json,
         ed25519_public_b64,
@@ -407,7 +395,7 @@ pub fn verify_with_keys(
         slhdsa128_public_b64,
         now_iso,
         skew_arg(&clock_skew_seconds)?,
-        Some(&roots),
+        Some(&root),
         bool_arg(&require_post_quantum, "requirePostQuantum")?,
     )
 }
@@ -713,8 +701,8 @@ pub fn verify_proof_set(
 /// Generate an SLH-DSA-SHA2-128s key pair. Returns a JSON string
 /// {publicKey, secretKey} (standard base64: 32 and 64 bytes) and
 /// publicKeyMultibase (the Multikey: "u" plus base64url).
-#[wasm_bindgen(js_name = slhdsa128Generate)]
-pub fn slhdsa128_generate() -> Result<String, JsError> {
+#[wasm_bindgen(js_name = generateSlhdsa128)]
+pub fn generate_slhdsa128() -> Result<String, JsError> {
     vouch_core::slh::generate_json(&json!({}))
         .map(|v| v.to_string())
         .map_err(jerr)
@@ -3319,45 +3307,6 @@ fn key_map(
         out.insert(did, b64d(&key)?);
     }
     Ok(out)
-}
-
-/// verify the way a fleet verifier checks each presented credential:
-/// `rootKeysJson` is {root DID: base64 Ed25519 key}. Its DIDs are the trusted
-/// starting points an embedded delegation chain must begin from, and its keys
-/// resolve chain grants whose issuer is not a did:key. Returns the same
-/// verdict as verify; status and replay are the caller's.
-#[wasm_bindgen(js_name = verifyWithRootKeys)]
-pub fn verify_with_root_keys(
-    credential_json: &str,
-    public_b64: &str,
-    now_iso: &str,
-    clock_skew_seconds: JsValue,
-    root_keys_json: &str,
-) -> Result<String, JsError> {
-    let grant_keys = key_map(root_keys_json, "rootKeys")?;
-    let roots: Vec<String> = grant_keys.keys().cloned().collect();
-    let opts = delegation::ChainOptions {
-        trusted_roots: Some(&roots),
-        grant_keys: Some(&grant_keys),
-        ..Default::default()
-    };
-    let (r, reason) = credentials::verify_with_keys(
-        &parse_credential(credential_json)?,
-        &b64d(public_b64)?,
-        None,
-        now_iso,
-        skew_arg(&clock_skew_seconds)?,
-        &opts,
-    )
-    .map_err(jerr)?;
-    Ok(json!({
-        "proofValid": r.proof_valid,
-        "timeValid": r.time_valid,
-        "chainValid": r.chain_valid,
-        "valid": r.is_valid(),
-        "chainReason": reason,
-    })
-    .to_string())
 }
 
 /// Why a presented chain (a JSON array of credential texts, root grant first)

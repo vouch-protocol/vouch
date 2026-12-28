@@ -4,9 +4,10 @@ Changelog for package vouch_ros2
 
 Forthcoming
 -----------
+* Each action field has one name, in camelCase: ``actionId``, ``task``, ``forceN``, ``speedMps``, ``nearHumans``, ``zone`` and ``timeHm``. A field sent under its old snake_case name, such as ``speed_mps``, is refused with the name to use. The allowed action passed on to the actuators uses the same camelCase names
 * A request is refused if it, its grant or its status list runs out while the gate is still checking it
 * A safety scope the gate cannot read in full, such as one with a misspelt limit, is now refused
-* A request that says nothing about ``near_humans`` is checked as if a person were near
+* A request that says nothing about ``nearHumans`` is checked as if a person were near
 * Add a quality declaration, the ament linter tests and a license file
 * Add steps for installing from source with rosdep. ``rosdep install`` now runs without extra flags
 * The package website is now https://vouch-protocol.org

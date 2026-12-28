@@ -135,8 +135,8 @@ planner = Signer(private_key=planner_id.private_key_jwk, did=planner_id.did)
 request = sign_action_request(
     planner,
     robot_did="did:web:robot-7.example.com",   # the gate's identity.did
-    action={"action_id": "a-17", "task": "pick up the cup", "force_n": 20.0,
-            "speed_mps": 0.3, "near_humans": True, "zone": "cell-3"},
+    action={"actionId": "a-17", "task": "pick up the cup", "forceN": 20.0,
+            "speedMps": 0.3, "nearHumans": True, "zone": "cell-3"},
     valid_seconds=30,
 )
 publisher.publish(String(data=json.dumps(request)))
@@ -146,32 +146,34 @@ The robot's DID is the gate's `identity.did`. If you leave the gate's identity
 empty for a bench run, it makes a new DID each start; read it from the
 `credentialSubject.id` of the attestation on `/vouch/provenance`.
 
-Each action field can be spelt in `snake_case` or `camelCase`, but not both in
-one message: an action that carries `speed_mps` and `speedMps` is refused, and
-so is an empty string, a number that is not finite (NaN, infinity) or a
-`near_humans` that is not `true` or `false`.
+Each action field has one name, in `camelCase`: `actionId`, `task`, `forceN`,
+`speedMps`, `nearHumans`, `zone` and `timeHm`. A field sent under its old
+`snake_case` name is refused with the name to use, for example
+`speed_mps was renamed: use speedMps`. So is an empty string, a number that is
+not finite (NaN, infinity) or a `nearHumans` that is not `true` or `false`.
 
 A field is optional only when no scope limits it. If the robot's scope or a
 grant sets a cap or a list, the action must say the value it limits: no
-`force_n` under a force cap, no `speed_mps` under a speed cap, no
-`near_humans` under a near-humans speed cap, or no `zone` under a zone list
-is refused with `field_missing: <field>`. An action that says nothing about
+`forceN` under a force cap, no `speedMps` under a speed cap, no
+`nearHumans` under a near-humans speed cap, or no `zone` under a zone list
+is refused with `field_missing: <field>` (for example
+`field_missing: speed_mps`). An action that says nothing about
 its speed is not slow enough, it is unchecked.
 
-`time_hm` comes from the robot's own clock (`stamp_time_from_clock`, on by
+`timeHm` comes from the robot's own clock (`stamp_time_from_clock`, on by
 default). A signed request never chooses the time its shift window is
-checked at; a `time_hm` it carries is ignored.
+checked at; a `timeHm` it carries is ignored.
 
 
 ```json
 {
-  "action_id": "a-17",
+  "actionId": "a-17",
   "task": "pick up the cup",
-  "force_n": 20.0,
-  "speed_mps": 0.3,
-  "near_humans": true,
+  "forceN": 20.0,
+  "speedMps": 0.3,
+  "nearHumans": true,
   "zone": "cell-3",
-  "time_hm": "09:30"
+  "timeHm": "09:30"
 }
 ```
 
@@ -216,8 +218,8 @@ grant = sign_operator_grant(
 )
 # hand the grant to the planner; it signs each request under it
 request = sign_action_request(planner, robot_did="did:web:robot-7.example.com",
-                              action={"task": "pick up the cup", "force_n": 20.0,
-                                      "speed_mps": 0.3, "near_humans": True,
+                              action={"task": "pick up the cup", "forceN": 20.0,
+                                      "speedMps": 0.3, "nearHumans": True,
                                       "zone": "cell-3"},
                               parent_credential=grant)
 ```
@@ -267,25 +269,25 @@ An **allowed** action goes out on `allowed_action_topic`: the action as the
 gate checked it, plus its black-box entry hash, the planner DID and the
 request id (and the operator DID, for a request under a grant).
 
-The top level holds only what the gate checked or set: `action_id`, `task`,
-`force_n`, `speed_mps`, `near_humans`, `zone` and `time_hm` (from the robot's
-clock), each once, in `snake_case`, with the value the gate checked, plus the
+The top level holds only what the gate checked or set: `actionId`, `task`,
+`forceN`, `speedMps`, `nearHumans`, `zone` and `timeHm` (from the robot's
+clock), each once, in `camelCase`, with the value the gate checked, plus the
 `vouch*` keys the gate adds. Every other key the planner sent goes, unchanged,
 under one `extra` object. A key the planner sends that starts with `vouch`, in
 any case, is dropped: only the gate sets those.
 
-**Actuators must read limits only from the top-level `snake_case` fields.**
-Anything under `extra` was not checked. A planner can put `SPEED_MPS`,
-`speed`, `limits.speed_mps` or a look-alike spelling there, and the gate does
+**Actuators must read limits only from the top-level `camelCase` fields.**
+Anything under `extra` was not checked. A planner can put `SPEEDMPS`,
+`speed`, `limits.speedMps` or a look-alike spelling there, and the gate does
 not read any of it.
 
 ```json
 {
   "task": "pick up the cup",
-  "speed_mps": 0.3,
-  "near_humans": true,
+  "speedMps": 0.3,
+  "nearHumans": true,
   "zone": "cell-3",
-  "time_hm": "09:30",
+  "timeHm": "09:30",
   "extra": { "gripper": "soft" },
   "vouchEntryHash": "u3Qy...",
   "vouchPlanner": "did:key:z6Mk...",

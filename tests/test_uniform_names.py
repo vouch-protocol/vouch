@@ -1334,3 +1334,10 @@ def test_the_wait_reaches_the_request(monkeypatch):
     _client(timeout_seconds=4).health()
     _client().health()
     assert waited == [4, 10.0]
+
+
+def test_the_media_verify_url_has_one_name():
+    from vouch.profiles.media import config
+
+    assert config.get_verify_url("abc12345").endswith("/abc12345")
+    assert not hasattr(config, "get_redirect_url")

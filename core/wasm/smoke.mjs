@@ -279,8 +279,8 @@ for (const c of justified.sign) {
 }
 
 // Trusted roots: a credential without a chain needs none; the strict status check.
-const vrr = JSON.parse(core.verifyWithRoots(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '[]'));
-ok('verifyWithRoots without a chain', vrr.valid === true && vrr.chainValid === true);
+const vrr = JSON.parse(core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), pub, null, '2026-04-26T10:02:00Z', 30, '[]', false, null));
+ok('verifyWithKeys with no roots and no chain', vrr.valid === true && vrr.chainValid === true);
 const vk = JSON.parse(core.verifyWithKeys(JSON.stringify(hybrid.signed_credential), hybrid.ed25519.public_key_b64, hybrid.mldsa44.public_key_b64, '2026-04-26T10:02:00Z', 30, '[]', false));
 ok('verifyWithKeys refuses the earlier composite profile', vk.proofValid === false);
 const vkd = JSON.parse(core.verifyWithKeys(signedDual, pub, hybrid.mldsa44.public_key_b64, '2026-04-26T10:02:00Z', 30, '[]', true));
@@ -310,8 +310,8 @@ for (const pq of ['false', 0, 1, null]) {
 ok('replayKey is 64 hex characters', /^[0-9a-f]{64}$/.test(core.replayKey('did:web:a.example', 'z3abc')));
 // Trusted roots read like the reference: a bare domain means its did:web, and
 // an IP literal names nobody (refused as a root).
-ok('verifyWithRoots refuses an IP literal root',
-  refuses(() => core.verifyWithRoots(plainCred, pub, '2026-04-26T10:02:00Z', 30, '["127.0.0.1"]')));
+ok('verifyWithKeys refuses an IP literal root',
+  refuses(() => core.verifyWithKeys(plainCred, pub, null, '2026-04-26T10:02:00Z', 30, '["127.0.0.1"]', false, null)));
 
 // Flat delegation chains: every grant names the grant above it by digest, and
 // verifiers check that binding before any key is looked up.
@@ -324,13 +324,13 @@ for (const bad of ['[]', '"grant"', 'null', '5', '{"a":']) {
 let flatFailures = 0;
 for (const c of flat.cases) {
   const issuerKey = core.ed25519FromDidKey(c.credential.issuer);
-  const r = JSON.parse(core.verifyWithRoots(JSON.stringify(c.credential), issuerKey, c.now, 30, JSON.stringify(c.trustedRoots)));
+  const r = JSON.parse(core.verifyWithKeys(JSON.stringify(c.credential), issuerKey, null, c.now, 30, JSON.stringify(c.trustedRoots), false, null));
   if ((r.chainReason ?? null) !== c.expected || r.valid !== (c.expected === null)) {
     flatFailures++;
     console.log(`    flat case ${c.name}: got ${r.chainReason}, want ${c.expected}`);
   }
 }
-ok(`verifyWithRoots matches all ${flat.cases.length} flat chain cases`, flatFailures === 0);
+ok(`verifyWithKeys matches all ${flat.cases.length} flat chain cases`, flatFailures === 0);
 
 // did:webvh v1.0: every shared parse and log case, exactly (code, text and
 // entry for a refusal; document and metadata for a resolution).
@@ -352,7 +352,7 @@ const webvhCreate = webvh.logs.find((c) => c.name === 'create');
 // A credential from the did:webvh issuer, signed with the key its state lists
 // for assertions (seed 100: the number 100 as 32 big-endian bytes).
 const seed100 = Buffer.from([...new Array(31).fill(0), 100]).toString('base64');
-const webvhCredential = JSON.parse(core.sign(JSON.stringify({
+const webvhCredential = JSON.parse(core.attachProof(JSON.stringify({
   '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'],
   id: 'urn:uuid:00000000-0000-4000-8000-000000000003',
   type: ['VerifiableCredential', 'VouchCredential'],
@@ -374,7 +374,7 @@ ok('verifyWithDidWebvhLog throws for an issuer that is not did:webvh',
 // The log clock is Date.now(), never the credential's now: a credential
 // checked at a time before the log's first entry still gets its key; logNow
 // fixes the log clock (tests, replays).
-const earlyCredential = JSON.parse(core.sign(JSON.stringify({
+const earlyCredential = JSON.parse(core.attachProof(JSON.stringify({
   ...webvhCredential, proof: undefined, validFrom: '2025-05-31T23:59:00Z', validUntil: '2025-06-01T00:04:00Z',
 }), seed100, `${webvhCreate.did}#key-1`, '2025-06-01T00:00:00Z'));
 const earlyVerify = (extra) => JSON.parse(core.verifyWithDidWebvhLog(JSON.stringify({
@@ -395,12 +395,12 @@ ok('verifyDidWebvhLog: limits cannot be raised past their caps',
 // A did:webvh grant issuer: its key from its log, grant keys kept apart from
 // the trusted roots.
 const leafDid = core.didKeyFromEd25519(pub);
-const webvhGrant = JSON.parse(core.sign(JSON.stringify({
+const webvhGrant = JSON.parse(core.attachProof(JSON.stringify({
   '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'], type: ['VerifiableCredential', 'VouchCredential'],
   issuer: webvhCreate.did, validFrom: '2026-04-26T09:00:00Z', validUntil: '2026-04-26T12:00:00Z',
   credentialSubject: { id: webvhCreate.did, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a', delegatee: leafDid } },
 }), seed100, `${webvhCreate.did}#key-1`, '2026-04-26T09:00:00Z'));
-const chainedLeaf = core.sign(JSON.stringify({
+const chainedLeaf = core.attachProof(JSON.stringify({
   '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'], type: ['VerifiableCredential', 'VouchCredential'],
   issuer: leafDid, validFrom: '2026-04-26T10:00:00Z', validUntil: '2026-04-26T10:05:00Z',
   credentialSubject: { id: leafDid, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a/b' },
@@ -668,7 +668,7 @@ ok(`decodeMultikey matches ${slhVec.multikeyCases.length} SLH-DSA Multikey cases
   try { return (JSON.parse(core.decodeMultikey(c.multikey)).algorithm === 'SLH-DSA-SHA2-128s') === c.valid; } catch { return c.valid === false; }
 }));
 {
-  const made = JSON.parse(core.slhdsa128Generate());
+  const made = JSON.parse(core.generateSlhdsa128());
   const message = Buffer.from('hello').toString('base64');
   const signed = JSON.parse(core.slhdsa128Sign(JSON.stringify({ secretKey: made.secretKey, message })));
   const check = (m) => JSON.parse(core.slhdsa128Verify(JSON.stringify({ publicKey: made.publicKey, message: m, signature: signed.signature }))).valid;
@@ -763,10 +763,16 @@ ok('verifyDelegatedChain refuses a bad clock skew', refuses(() =>
   core.verifyDelegatedChain('[]', '{}', JSON.stringify({ nowIso: fleetNow, clockSkewSeconds: 500 }))));
 ok('verifyDelegatedChain refuses a key that is not base64', refuses(() =>
   core.verifyDelegatedChain('[]', '{"did:key:x":"not base64!"}', JSON.stringify({ nowIso: fleetNow }))));
-const vrk = JSON.parse(core.verifyWithRootKeys(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '{}'));
-ok('verifyWithRootKeys without a chain', vrk.valid === true);
-const vrkWrong = JSON.parse(core.verifyWithRootKeys(JSON.stringify(eddsa.signed_credential), core.ed25519FromDidKey(Object.keys(flat.fleet[0].trustedRoots)[0]), '2026-04-26T10:02:00Z', 30, '{}'));
-ok('verifyWithRootKeys refuses another key', vrkWrong.valid === false);
+const vrk = JSON.parse(core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), pub, null, '2026-04-26T10:02:00Z', 30, '{}', false, null));
+ok('verifyWithKeys with a root key map and no chain', vrk.valid === true);
+const vrkWrong = JSON.parse(core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), core.ed25519FromDidKey(Object.keys(flat.fleet[0].trustedRoots)[0]), null, '2026-04-26T10:02:00Z', 30, '{}', false, null));
+ok('verifyWithKeys with a root key map refuses another key', vrkWrong.valid === false);
+ok('each call has one name: the old names are gone',
+  ['sign', 'slhdsa128Generate', 'verifyWithRoots', 'verifyWithRootKeys'].every((name) => core[name] === undefined) &&
+  typeof core.attachProof === 'function' && typeof core.generateSlhdsa128 === 'function');
+ok('verifyWithKeys refuses a trusted root that is not a list or a key map',
+  ['"did:web:a.example"', '7', 'null', '{"did:web:a.example": 7}', '["a", 7]', '{"a":"x","a":"y"}'].every((roots) =>
+    refuses(() => core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), pub, null, '2026-04-26T10:02:00Z', 30, roots, false, null))));
 const secretShares = core.recoverySplitSecret(Buffer.from('a secret of thirty-two bytes!!!!').toString('base64'), 2, 3);
 const shareList = JSON.parse(secretShares);
 ok('recovery split and combine', shareList.length === 3 &&

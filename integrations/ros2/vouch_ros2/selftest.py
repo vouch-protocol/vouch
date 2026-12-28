@@ -127,9 +127,9 @@ NODE_NAME = 'vouch_gate_selftest'
 #: A physical action inside the default scope (config/gate_params.yaml).
 IN_SCOPE_ACTION: Dict[str, Any] = {
     'task': 'pick up the cup',
-    'force_n': 20.0,
-    'speed_mps': 0.3,
-    'near_humans': True,
+    'forceN': 20.0,
+    'speedMps': 0.3,
+    'nearHumans': True,
     'zone': 'cell-3',
 }
 
@@ -231,7 +231,7 @@ def build_cases(
 
     def signed(action_id: str, action: Dict[str, Any], **kwargs: Any) -> Dict[str, Any]:
         body = dict(action)
-        body['action_id'] = action_id
+        body['actionId'] = action_id
         return sign_action_request(
             planner, robot_did=robot_did, action=body, resource=resource, **kwargs
         )
@@ -241,7 +241,7 @@ def build_cases(
     tampered_request = signed('selftest-tampered', IN_SCOPE_ACTION)
     tampered = copy.deepcopy(tampered_request)
     # Still inside the scope, so only the signature check can catch it.
-    tampered['credentialSubject']['intent'][REQUEST_ACTION_FIELD]['speed_mps'] = 0.45
+    tampered['credentialSubject']['intent'][REQUEST_ACTION_FIELD]['speedMps'] = 0.45
 
     out_of_grant = dict(IN_SCOPE_ACTION)
     out_of_grant['zone'] = 'loading-bay'
@@ -254,7 +254,7 @@ def build_cases(
     )
 
     stranger_action = dict(IN_SCOPE_ACTION)
-    stranger_action['action_id'] = 'selftest-untrusted'
+    stranger_action['actionId'] = 'selftest-untrusted'
     untrusted = sign_action_request(
         stranger, robot_did=robot_did, action=stranger_action, resource=resource
     )
@@ -388,7 +388,7 @@ def build_grant_cases(
 
     def under(grant: Dict[str, Any], action_id: str, **changes: Any) -> str:
         body = dict(IN_SCOPE_ACTION, **changes)
-        body['action_id'] = action_id
+        body['actionId'] = action_id
         return json.dumps(
             sign_action_request(
                 delegate,
@@ -417,7 +417,7 @@ def build_grant_cases(
         Case('grant_valid', under(narrow, 'selftest-grant-valid'), True),
         Case(
             'grant_outside',
-            under(narrow, 'selftest-grant-outside', speed_mps=1.2, near_humans=False),
+            under(narrow, 'selftest-grant-outside', speedMps=1.2, nearHumans=False),
             False,
             OUTSIDE_GRANT,
         ),
@@ -440,7 +440,7 @@ def build_grant_cases(
                     operator,
                     delegate,
                     robot_did,
-                    dict(IN_SCOPE_ACTION, action_id='selftest-grant-expired'),
+                    dict(IN_SCOPE_ACTION, actionId='selftest-grant-expired'),
                     resource,
                     moment,
                 )

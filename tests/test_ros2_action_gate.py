@@ -14,6 +14,7 @@ on sys.path for the duration of the test module.
 
 import ast
 import asyncio
+import copy
 import json
 import os
 import re
@@ -79,20 +80,20 @@ SCOPE = {
 EPISODE = [
     {
         "task": "pick up the cup",
-        "force_n": 20.0,
-        "speed_mps": 0.3,
-        "near_humans": True,
+        "forceN": 20.0,
+        "speedMps": 0.3,
+        "nearHumans": True,
         "zone": "cell-3",
     },
     {
         "task": "hand cup to operator",
-        "force_n": 10.0,
-        "speed_mps": 0.2,
-        "near_humans": True,
+        "forceN": 10.0,
+        "speedMps": 0.2,
+        "nearHumans": True,
         "zone": "cell-3",
     },
-    {"task": "sprint to the dock", "speed_mps": 2.5, "near_humans": True, "zone": "cell-3"},
-    {"task": "fetch from loading bay", "force_n": 15.0, "speed_mps": 0.5, "zone": "loading-bay"},
+    {"task": "sprint to the dock", "speedMps": 2.5, "nearHumans": True, "zone": "cell-3"},
+    {"task": "fetch from loading bay", "forceN": 15.0, "speedMps": 0.5, "zone": "loading-bay"},
 ]
 
 ROS_MODULES = {"rclpy", "std_msgs", "rosidl_runtime_py", "launch", "launch_ros", "rclcpp"}
@@ -160,7 +161,7 @@ class TestPackageImportsWithoutRos(unittest.TestCase):
 
 class TestActionParsing(unittest.TestCase):
     def test_parses_json_string_from_a_string_message(self):
-        action = parse_action('{"task": "pick", "speed_mps": 0.3, "zone": "cell-3"}')
+        action = parse_action('{"task": "pick", "speedMps": 0.3, "zone": "cell-3"}')
         self.assertEqual(action.task, "pick")
         self.assertEqual(action.speed_mps, 0.3)
         self.assertEqual(action.zone, "cell-3")
@@ -177,7 +178,7 @@ class TestActionParsing(unittest.TestCase):
         with self.assertRaises(ActionGateError):
             parse_action("[1, 2, 3]")
         with self.assertRaises(ActionGateError):
-            parse_action('{"speed_mps": "fast"}')
+            parse_action('{"speedMps": "fast"}')
 
 
 class TestGating(unittest.TestCase):
@@ -200,7 +201,7 @@ class TestGating(unittest.TestCase):
         self.assertIn("zone_not_allowed: loading-bay", decision.reasons)
 
     def test_over_force_action_is_denied(self):
-        decision = self.core.evaluate({"task": "crush", "force_n": 500.0, "zone": "cell-3"})
+        decision = self.core.evaluate({"task": "crush", "forceN": 500.0, "zone": "cell-3"})
         self.assertFalse(decision.allowed)
         self.assertTrue(any("force_exceeded" in r for r in decision.reasons))
 
@@ -693,7 +694,7 @@ class TestOperatorGrants(unittest.TestCase):
         core, info, operator, delegate, _ = granted_gate()
         grant = grant_for(operator, delegate, info["did"], allowed_tasks=["pick up the cup"])
         fast = core.evaluate(
-            request_under(delegate, info["did"], grant, speed_mps=1.2, near_humans=False)
+            request_under(delegate, info["did"], grant, speedMps=1.2, nearHumans=False)
         )
         self.assertEqual(fast.reasons[0], grant_rules.OUTSIDE_GRANT)
         other_task = core.evaluate(request_under(delegate, info["did"], grant, task="open door"))
@@ -906,41 +907,50 @@ def _resign(signer, credential):
 class TestPayloadIsUnambiguous(unittest.TestCase):
     """What the gate checks is exactly what reaches the actuators."""
 
-    def test_both_spellings_of_one_field_are_refused(self):
-        for payload in (
-            {"speed_mps": 0.1, "speedMps": 9.0},
-            {"near_humans": False, "nearHumans": True},
-            {"force_n": 1.0, "forceN": 900.0},
+    def test_an_old_field_name_is_refused_with_the_new_one(self):
+        for old, new in (
+            ("speed_mps", "speedMps"),
+            ("near_humans", "nearHumans"),
+            ("force_n", "forceN"),
+            ("action_id", "actionId"),
+            ("time_hm", "timeHm"),
         ):
-            with self.assertRaises(ActionGateError, msg=payload):
-                parse_action(payload)
+            for payload in ({old: 0.1}, {old: 0.1, new: 9.0}, {old: None}, {old: ""}):
+                with self.assertRaises(ActionGateError, msg=payload) as caught:
+                    parse_action(payload)
+                self.assertEqual(str(caught.exception), f"{old} was renamed: use {new}")
 
     def test_empty_string_fields_are_refused(self):
-        for payload in ({"speed_mps": ""}, {"speed_mps": "", "speedMps": 5.0}, {"zone": " "}):
+        for payload in ({"speedMps": ""}, {"zone": " "}):
             with self.assertRaises(ActionGateError, msg=payload):
                 parse_action(payload)
 
     def test_non_boolean_near_humans_is_refused(self):
         for value in ("false", 0, 1):
             with self.assertRaises(ActionGateError, msg=value):
-                parse_action({"near_humans": value})
+                parse_action({"nearHumans": value})
 
-    def test_dual_spelling_under_a_grant_never_reaches_the_actuators(self):
+    def test_an_old_field_name_is_refused_when_signing(self):
+        planner, _, _ = new_planner()
+        with self.assertRaises(ActionGateError) as caught:
+            sign_action_request(
+                planner, robot_did="did:web:robot.example", action={"speed_mps": 0.1}
+            )
+        self.assertEqual(str(caught.exception), "speed_mps was renamed: use speedMps")
+
+    def test_an_old_field_name_under_a_grant_never_reaches_the_actuators(self):
         core, info, operator, delegate, _ = granted_gate()
         grant = grant_for(operator, delegate, info["did"], physical_scope={"maxSpeedMps": 0.3})
         robot = info["did"]
-        for changes in (
-            {"speed_mps": 0.1, "speedMps": 9.0},
-            {"speed_mps": "", "speedMps": 5.0},
-        ):
-            decision = core.evaluate(request_under(delegate, robot, grant, **changes))
+        for changes in ({"speed_mps": 0.1, "speedMps": 9.0}, {"speed_mps": 0.1}):
+            request = request_under(delegate, robot, grant)
+            # A planner that signs the old name by hand, around sign_action_request.
+            intent = copy.deepcopy(request["credentialSubject"]["intent"])
+            intent["physicalAction"].update(changes)
+            request = delegate.sign(intent=intent, valid_seconds=30, parent_credential=grant)
+            decision = core.evaluate(request)
             self.assertFalse(decision.allowed, changes)
-            self.assertIn("given twice", decision.reasons[0])
-        both = sign_operator_grant(operator, planner_did=delegate.get_did(), robot_did=robot)
-        decision = core.evaluate(
-            request_under(delegate, robot, both, near_humans=False, nearHumans=True, speed_mps=1.2)
-        )
-        self.assertFalse(decision.allowed)
+            self.assertIn("speed_mps was renamed: use speedMps", decision.reasons[0])
         self.assertEqual(core.verify_chain(), (True, None))
 
     def test_actuators_get_the_checked_values_in_one_spelling(self):
@@ -956,12 +966,12 @@ class TestPayloadIsUnambiguous(unittest.TestCase):
         decision = core.evaluate(sign_action_request(planner, robot_did=info["did"], action=action))
         self.assertTrue(decision.allowed, decision.reasons)
         payload = decision.actuator_payload()
-        self.assertEqual(payload["speed_mps"], 0.3)
-        self.assertEqual(payload["force_n"], 20.0)
-        self.assertIs(payload["near_humans"], True)
+        self.assertEqual(payload["speedMps"], 0.3)
+        self.assertEqual(payload["forceN"], 20.0)
+        self.assertIs(payload["nearHumans"], True)
         self.assertEqual(payload["extra"], {"gripper": "soft"})
-        for camel in ("speedMps", "forceN", "nearHumans"):
-            self.assertNotIn(camel, payload)
+        for old in ("speed_mps", "force_n", "near_humans"):
+            self.assertNotIn(old, payload)
 
 
 class TestMissingFieldsAreRefused(unittest.TestCase):
@@ -971,9 +981,9 @@ class TestMissingFieldsAreRefused(unittest.TestCase):
         core, info, operator, delegate, _ = granted_gate()
         grant = grant_for(operator, delegate, info["did"], physical_scope={"maxSpeedMps": 0.3})
         action = dict(IN_SCOPE_ACTION)
-        action.pop("speed_mps")
+        action.pop("speedMps")
         action.pop("zone")
-        action["speedMps"] = None
+        action["forceN"] = None
         decision = core.evaluate(
             sign_action_request(
                 delegate, robot_did=info["did"], action=action, parent_credential=grant
@@ -986,20 +996,20 @@ class TestMissingFieldsAreRefused(unittest.TestCase):
     def test_omitted_near_humans_is_refused_when_the_scope_caps_it(self):
         core = make_core()
         action = dict(EPISODE[0])
-        action.pop("near_humans")
+        action.pop("nearHumans")
         decision = core.evaluate(action)
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reasons, ["field_missing: near_humans"])
 
     def test_omitted_force_is_refused_when_the_scope_caps_it(self):
         decision = make_core().evaluate(
-            {"task": "t", "speed_mps": 0.1, "near_humans": False, "zone": "cell-3"}
+            {"task": "t", "speedMps": 0.1, "nearHumans": False, "zone": "cell-3"}
         )
         self.assertEqual(decision.reasons, ["field_missing: force_n"])
 
     def test_a_dimension_no_scope_sets_may_be_left_out(self):
         core = make_core(scope={"maxSpeedMps": 1.0})
-        self.assertTrue(core.evaluate({"task": "t", "speed_mps": 0.5}).allowed)
+        self.assertTrue(core.evaluate({"task": "t", "speedMps": 0.5}).allowed)
 
 
 class TestNonFiniteNumbers(unittest.TestCase):
@@ -1008,13 +1018,13 @@ class TestNonFiniteNumbers(unittest.TestCase):
     def test_parse_refuses_non_finite_numbers(self):
         for value in ("nan", "NaN", "inf", "-inf", "1e400", float("nan"), float("inf"), True):
             with self.assertRaises(ActionGateError, msg=repr(value)):
-                parse_action({"speed_mps": value})
+                parse_action({"speedMps": value})
 
     def test_signed_non_finite_speed_is_denied_and_recorded(self):
         core, info, planner, _ = signed_gate()
         for value in ("nan", "inf", "-inf", "1e400"):
             request = sign_action_request(
-                planner, robot_did=info["did"], action=dict(IN_SCOPE_ACTION, speed_mps=value)
+                planner, robot_did=info["did"], action=dict(IN_SCOPE_ACTION, speedMps=value)
             )
             decision = core.evaluate(request)
             self.assertFalse(decision.allowed, value)
@@ -1024,7 +1034,7 @@ class TestNonFiniteNumbers(unittest.TestCase):
 
     def test_unsigned_non_finite_speed_is_denied_and_recorded(self):
         core = make_core()
-        decision = core.evaluate('{"task": "t", "speed_mps": NaN}')
+        decision = core.evaluate('{"task": "t", "speedMps": NaN}')
         self.assertFalse(decision.allowed)
         self.assertTrue(decision.reasons[0].startswith("unparsable_action"))
         self.assertEqual(core.counts(), {"allowed": 0, "denied": 1})
@@ -1073,7 +1083,7 @@ class TestRobotClockDecidesTheTime(unittest.TestCase):
             robot.did,
             physical_scope={"shiftWindows": [{"start": "09:00", "end": "10:00"}]},
         )
-        decision = core.evaluate(request_under(delegate, robot.did, grant, time_hm="09:30"))
+        decision = core.evaluate(request_under(delegate, robot.did, grant, timeHm="09:30"))
         self.assertFalse(decision.allowed)
         self.assertIn("outside_shift_window: 03:00", decision.reasons)
         self.assertEqual(open_entry(core.entries()[-1], core.blackbox.key)["timeHm"], "03:00")
@@ -1104,7 +1114,7 @@ class TestRobotClockDecidesTheTime(unittest.TestCase):
             robot.did,
             physical_scope={"shiftWindows": [{"start": "09:00", "end": "10:00"}]},
         )
-        decision = core.evaluate(request_under(delegate, robot.did, grant, time_hm="09:30"))
+        decision = core.evaluate(request_under(delegate, robot.did, grant, timeHm="09:30"))
         self.assertFalse(decision.allowed)
         self.assertIn("field_missing: time_hm", decision.reasons)
 
@@ -1259,19 +1269,26 @@ class TestOnlyTheGateSpeaksAtTheTopLevel(unittest.TestCase):
             Speed_Mps=9.0,
             speedMPS=9.0,
             speed=9.0,
-            limits={"speed_mps": 9.0},
-            **{"speed-mps": 9.0, "\uff53peed_mps": 9.0, "speed_mps\u200b": 9.0},
+            limits={"speedMps": 9.0},
+            SpeedMps=9.0,
+            speedmps=9.0,
+            **{
+                "speed-mps": 9.0,
+                "\uff53peedMps": 9.0,
+                "speedMps\u200b": 9.0,
+                "\uff53peed_mps": 9.0,
+            },
         )
         decision = core.evaluate(sign_action_request(planner, robot_did=info["did"], action=action))
         self.assertTrue(decision.allowed, decision.reasons)
         payload = decision.actuator_payload()
         top = {k for k in payload if not k.startswith("vouch")}
         self.assertEqual(
-            top, {"task", "force_n", "speed_mps", "near_humans", "zone", "time_hm", "extra"}
+            top, {"task", "forceN", "speedMps", "nearHumans", "zone", "timeHm", "extra"}
         )
-        self.assertEqual(payload["speed_mps"], 0.3)
+        self.assertEqual(payload["speedMps"], 0.3)
         self.assertEqual(payload["extra"]["SPEED_MPS"], 9.0)
-        self.assertEqual(payload["extra"]["limits"], {"speed_mps": 9.0})
+        self.assertEqual(payload["extra"]["limits"], {"speedMps": 9.0})
 
     def test_a_planner_cannot_set_attribution_keys(self):
         core, info, planner, planner_did, operator_did = self._gate()
@@ -1309,7 +1326,7 @@ class TestEveryPayloadIsRecorded(unittest.TestCase):
 
     HOSTILE = (
         ("deep", "[" * 100000 + "]" * 100000),
-        ("bigint", '{"speed_mps": ' + "1" * 5000 + "}"),
+        ("bigint", '{"speedMps": ' + "1" * 5000 + "}"),
         ("bad_utf8", b'{"task":"\xff"}'),
     )
 
@@ -1669,7 +1686,7 @@ class TestUnvouchedTextIsBounded(unittest.TestCase):
         params["request.require_signature"] = False
         core, _ = core_from_params(params)
         decision = core.evaluate(
-            json.dumps({"task": "T" * 100000 + "\n[INFO] x", "zone": "nowhere\n", "speed_mps": 99})
+            json.dumps({"task": "T" * 100000 + "\n[INFO] x", "zone": "nowhere\n", "speedMps": 99})
         )
         self.assertFalse(decision.allowed)
         opened = open_entry(core.entries()[-1], core.blackbox.key)

@@ -3818,7 +3818,7 @@
             },
             {
               "signature": "public Map<String, Object> passport()",
-              "summary": "What the verified credential says: its issuer, intent, dates and chain."
+              "summary": "What the verified credential says: its issuer, intent, dates and chain. The map cannot be changed. Asking it for `\"iss\"`, the old name of `\"issuer\"`, throws, so old code fails loudly instead of reading null."
             },
             {
               "signature": "public Map<String, Object> arguments()",

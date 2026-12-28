@@ -47,6 +47,7 @@ from vouch.verifier import (
     _status_refusal,
     verify,
 )
+from vouch._renamed import renamed
 
 
 def _root_signer(root: Any) -> Signer:
@@ -196,6 +197,7 @@ class FleetResult(_KeepsCode):
         return None if self.ok else self._code_of(self.reason, None)
 
 
+@renamed(trusted_roots="trusted_root")
 def verify_delegated_chain(
     credentials: Iterable[Dict[str, Any]],
     *,

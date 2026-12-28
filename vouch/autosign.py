@@ -79,6 +79,7 @@ from vouch.keys import (
     passphrase_from_env,
 )
 from vouch.signer import ParentCredential, Signer
+from vouch._renamed import renamed
 
 logger = logging.getLogger(__name__)
 
@@ -891,6 +892,7 @@ def current_token_header(header: str = "Vouch-Credential") -> Dict[str, str]:
     return {header: json.dumps(cred)}
 
 
+@renamed(parent="parent_credential")
 def sign_intent(
     action: str,
     *,
@@ -1016,6 +1018,7 @@ def _parent_intent(parent: Optional[ParentCredential]) -> Dict[str, Any]:
     return intent if isinstance(intent, dict) else {}
 
 
+@renamed(parent="parent_credential")
 def delegate(
     *,
     action: str,
@@ -1574,6 +1577,7 @@ def _set_injected(
     return args, kwargs
 
 
+@renamed(parent="parent_credential")
 def signed(
     fn: Optional[Callable] = None,
     *,

@@ -73,7 +73,7 @@ Not ready to write code yet? Two shortcuts:
 
 ## Step 1 - Sign and verify locally
 
-Start on your own machine. No domain, no hosting, no internet. Everything runs inside your Python process. An \`Agent\` holds an identity and signs with it, so one object does both:
+Start on your own machine. No domain, no hosting, no internet. Everything runs inside your Python process. An \`AgentIdentity\` holds an identity and signs with it, so one object does both:
 
 \`\`\`python
 from vouch import AgentIdentity
@@ -557,7 +557,7 @@ import com.vouchprotocol.core.Vouch;
 
 String canon = Vouch.canonicalize("{\\"b\\":1,\\"a\\":2}");   // {"a":2,"b":1}
 String kp = Vouch.generateEd25519();                       // {seed_b64, public_b64, multikey, did_key}
-String signed = Vouch.sign(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature; attachProof from 4.5.0
+String signed = Vouch.attachProof(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature
 boolean ok = Vouch.verifyProof(signed, publicB64);
 \`\`\`
 
@@ -582,7 +582,7 @@ using VouchProtocol.Core;
 
 string canon = Vouch.Canonicalize("{\\"b\\":1,\\"a\\":2}");   // {"a":2,"b":1}
 string kp = Vouch.GenerateEd25519();
-string signed = Vouch.Sign(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature; AttachProof from 4.5.0
+string signed = Vouch.AttachProof(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature
 bool ok = Vouch.VerifyProof(signed, publicB64);
 \`\`\`
 
@@ -661,7 +661,7 @@ await init(); // fetches the .wasm next to the module
 
 core.canonicalize('{"b":1,"a":2}');   // {"a":2,"b":1}
 const kp = JSON.parse(core.generateEd25519());
-const signed = core.sign(JSON.stringify(myCredential), kp.seed_b64, kp.did_key + '#key-1', '2026-04-26T10:00:00Z');
+const signed = core.attachProof(JSON.stringify(myCredential), kp.seed_b64, kp.did_key + '#key-1', '2026-04-26T10:00:00Z');
 const ok = core.verifyProof(signed, kp.public_b64);   // true
 \`\`\`
 
@@ -1455,7 +1455,7 @@ const result = await verify(signed, keys.publicKeyJwk, {
 
 \`sign_post_quantum\` and \`signPostQuantum\` always make the Ed25519 proof and the ML-DSA-44 proof, and add an SLH-DSA proof when the signer holds that key (see below). In Go the call is \`SignPostQuantum\`.
 
-To sign with the same post-quantum key on every run, use an \`Agent\`: \`agent.sign_post_quantum(...)\` in Python, \`agent.signer.signPostQuantum(...)\` in TypeScript. A new \`AgentIdentity\` holds a post-quantum key from the start, and the key is saved with the identity. If an identity has no post-quantum key, signing says so and tells you how to add one: \`agent.add_post_quantum_key()\` in Python, or \`vouch init --did <did> --add-post-quantum-key\`.
+To sign with the same post-quantum key on every run, use an \`AgentIdentity\`: \`agent.sign_post_quantum(...)\` in Python, \`agent.signer.signPostQuantum(...)\` in TypeScript. A new \`AgentIdentity\` holds a post-quantum key from the start, and the key is saved with the identity. If an identity has no post-quantum key, signing says so and tells you how to add one: \`agent.add_post_quantum_key()\` in Python, or \`vouch init --did <did> --add-post-quantum-key\`.
 
 Go sidecar: set \`"signing": {"hybrid": true}\` in its policy file. If the identity is an older one with no post-quantum key, run \`vouch init --did <did> --add-post-quantum-key\` first.
 
@@ -9286,8 +9286,8 @@ from vouch_ros2 import sign_action_request
 request = sign_action_request(
     planner,                                   # the planner's Signer
     robot_did="did:web:robot-7.example.com",   # the gate's identity.did
-    action={"action_id": "a-17", "task": "pick up the cup", "force_n": 20.0,
-            "speed_mps": 0.3, "near_humans": True, "zone": "cell-3"},
+    action={"actionId": "a-17", "task": "pick up the cup", "forceN": 20.0,
+            "speedMps": 0.3, "nearHumans": True, "zone": "cell-3"},
     valid_seconds=30,
 )
 publisher.publish(String(data=json.dumps(request)))
@@ -9295,7 +9295,9 @@ publisher.publish(String(data=json.dumps(request)))
 
 List the planners the robot trusts in \`request.trusted_planners_json\`: a JSON object from each planner DID to its public key (a did:key can have an empty value). The gate refuses to start while it requires signatures (\`request.require_signature\`, on by default) and trusts nobody.
 
-A field is optional only when no limit applies to it. Under a speed cap, an action with no \`speed_mps\` is refused with \`field_missing: speed_mps\`. An action that says nothing about its speed isn't slow. It's unchecked.
+Each action field has one name, in camelCase: \`actionId\`, \`task\`, \`forceN\`, \`speedMps\`, \`nearHumans\`, \`zone\` and \`timeHm\`. A field sent under its old snake_case name is refused, for example \`speed_mps was renamed: use speedMps\`.
+
+A field is optional only when no limit applies to it. Under a speed cap, an action with no \`speedMps\` is refused with \`field_missing: speed_mps\`. An action that says nothing about its speed isn't slow. It's unchecked.
 
 The time a shift window is checked against comes from the robot's own clock, never from the request.
 
@@ -9317,8 +9319,8 @@ grant = sign_operator_grant(
     valid_seconds=8 * 3600,
 )
 request = sign_action_request(planner, robot_did="did:web:robot-7.example.com",
-                              action={"task": "pick up the cup", "speed_mps": 0.3,
-                                      "near_humans": True, "zone": "cell-3"},
+                              action={"task": "pick up the cup", "speedMps": 0.3,
+                                      "nearHumans": True, "zone": "cell-3"},
                               parent_credential=grant)
 \`\`\`
 
@@ -9334,7 +9336,7 @@ Each grant failure has one fixed reason on the denial topic: \`grant_operator_no
 
 An allowed action goes out on the actuator topic. At the top level it holds only what the gate checked or set:
 
-- \`action_id\`, \`task\`, \`force_n\`, \`speed_mps\`, \`near_humans\`, \`zone\` and \`time_hm\`, each once, in \`snake_case\`
+- \`actionId\`, \`task\`, \`forceN\`, \`speedMps\`, \`nearHumans\`, \`zone\` and \`timeHm\`, each once, in \`camelCase\`
 - the \`vouch*\` keys the gate adds
 
 Every other key the planner sent goes, unchanged, under one \`extra\` object. A planner's own key that starts with \`vouch\` is dropped.
@@ -9342,10 +9344,10 @@ Every other key the planner sent goes, unchanged, under one \`extra\` object. A 
 \`\`\`json
 {
   "task": "pick up the cup",
-  "speed_mps": 0.3,
-  "near_humans": true,
+  "speedMps": 0.3,
+  "nearHumans": true,
   "zone": "cell-3",
-  "time_hm": "09:30",
+  "timeHm": "09:30",
   "extra": { "gripper": "soft" },
   "vouchEntryHash": "u3Qy...",
   "vouchPlanner": "did:key:z6Mk...",
@@ -9353,7 +9355,7 @@ Every other key the planner sent goes, unchanged, under one \`extra\` object. A 
 }
 \`\`\`
 
-**Actuators must read limits only from the top-level fields.** Nothing under \`extra\` was checked. A planner can put \`SPEED_MPS\` or \`limits.speed_mps\` there, and the gate doesn't read any of it.
+**Actuators must read limits only from the top-level fields.** Nothing under \`extra\` was checked. A planner can put \`SPEEDMPS\` or \`limits.speedMps\` there, and the gate doesn't read any of it.
 
 A denied action goes to the denial topic with its reasons, and reaches no actuator.
 

@@ -323,7 +323,7 @@ let shape = AgentIdentity.checkStructureOnly(credential)
 
 // One signature on any JSON document, and the check.
 let key = try Vouch.generateEd25519()
-let signed = try Vouch.sign(
+let signed = try Vouch.attachProof(
     #"{"note":"shipped","order":7}"#, seed: key.seed,
     verificationMethod: key.didKey + "#key-1", created: "2026-07-01T00:00:00Z")
 let good = try Vouch.verifyProof(signed, publicKey: key.publicKey)
