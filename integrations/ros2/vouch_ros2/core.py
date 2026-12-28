@@ -622,7 +622,8 @@ _CAMEL_FIELDS = frozenset(_camel(name) for name in ACTION_FIELDS)
 
 
 def refuse_old_field_names(action: Dict[str, Any]) -> None:
-    """Refuse an action field sent under its old snake_case name.
+    """
+    Refuse an action field sent under its old snake_case name.
 
     Each field has one name, in camelCase. ``speed_mps`` is refused with
     ``speed_mps was renamed: use speedMps``, never read and never passed on.
