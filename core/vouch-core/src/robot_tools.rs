@@ -206,6 +206,30 @@ fn time_hm(ms: i64, offset_minutes: i64) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
+/// Whether physical limits have shift windows (times of day the robot may
+/// work), which need the local time's offset from UTC. An empty list allows
+/// nothing at any time, so it needs no offset.
+pub(crate) fn has_shift_windows(scope: &Value) -> bool {
+    match &scope["shiftWindows"] {
+        Value::Null => false,
+        Value::Array(w) => !w.is_empty(),
+        _ => true,
+    }
+}
+
+/// The host's offset from UTC for checking `scope`. Limits with shift
+/// windows need it: without it the local time of day is not known, and UTC
+/// is not a safe guess.
+fn offset_for(o: &Map<String, Value>, scope: &Value) -> Result<i64> {
+    if given(o, "utcOffsetMinutes").is_none() && has_shift_windows(scope) {
+        return Err(bad(
+            "the work area's limits have shift windows, so give utcOffsetMinutes \
+             (the local time's offset from UTC in minutes)",
+        ));
+    }
+    offset_minutes(o)
+}
+
 fn offset_minutes(o: &Map<String, Value>) -> Result<i64> {
     match given(o, "utcOffsetMinutes") {
         None => Ok(0),
@@ -1422,7 +1446,8 @@ fn world_of(got: &Value) -> Option<Value> {
 ///
 /// Request: `{robot: {did, seed}, grant, trust, name, tool (from start, or
 /// null for a name the robot has no tool for), arguments, callId, nowMs,
-/// utcOffsetMinutes?}` and what the host read just now:
+/// utcOffsetMinutes?}` (the offset is needed when the work area's limits
+/// have shift windows) and what the host read just now:
 ///
 /// - `stops` (left out: no stop function; else what it returned, `false`
 ///   when it failed), `stopAuthorities`, `fleet`;
@@ -1643,7 +1668,7 @@ fn check(request: &Value) -> Result<Value> {
         .get("speedMps")
         .cloned()
         .unwrap_or_else(|| amount(&rt["speed"], &args));
-    let hm = time_hm(ms, offset_minutes(o)?);
+    let hm = time_hm(ms, offset_for(o, &scope)?);
     let problems = physical_problems(&scope, &force, &speed, &near, &zone, &hm, &now);
     if !problems.is_empty() {
         let detail = problems.join("; ");
@@ -2006,7 +2031,8 @@ fn signed_record(request: &Value) -> Result<Value> {
 ///
 /// Request: `{order, robot (its DID), robotKey?, trust, point, forceN?,
 /// speedMps?, nearHumans?, zone?, nowMs, utcOffsetMinutes?, stops?,
-/// stopAuthorities?, fleet?, statusFetch, statusLists?}`. `robotKey` is the
+/// stopAuthorities?, fleet?, statusFetch, statusLists?}`. The offset is
+/// needed when the work area's limits have shift windows. `robotKey` is the
 /// robot's public key, needed for a robot whose DID is not a did:key (a
 /// did:web robot, for example): without it the command is refused with
 /// `robot_key_needed`, and a key that does not match gives
@@ -2134,6 +2160,7 @@ fn motor_check(request: &Value) -> Result<Value> {
         return Ok(no("outside_area", instruction));
     }
     if let Some(scope) = area.get("physicalScope").filter(|s| !s.is_null()) {
+        let hm = time_hm(ms, offset_for(o, scope)?);
         let near = match o.get("nearHumans") {
             Some(Value::Bool(b)) => Value::Bool(*b),
             _ => Value::Null,
@@ -2144,7 +2171,7 @@ fn motor_check(request: &Value) -> Result<Value> {
             o.get("speedMps").unwrap_or(&Value::Null),
             &near,
             o.get("zone").unwrap_or(&Value::Null),
-            &time_hm(ms, offset_minutes(o)?),
+            &hm,
             &now,
         );
         if !problems.is_empty() {

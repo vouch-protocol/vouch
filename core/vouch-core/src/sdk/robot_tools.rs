@@ -183,11 +183,7 @@ pub struct RobotToolsOptions {
 /// Whether a work area grant's limits have shift windows (times of day the
 /// robot may work), which need the local time's offset from UTC.
 fn has_shift_windows(area_grant: &Value) -> bool {
-    match &area_grant["credentialSubject"]["physicalScope"]["shiftWindows"] {
-        Value::Null => false,
-        Value::Array(w) => !w.is_empty(),
-        _ => true,
-    }
+    crate::robot_tools::has_shift_windows(&area_grant["credentialSubject"]["physicalScope"])
 }
 
 const GIVE_OFFSET: &str = "the work area's limits have shift windows, so give \
@@ -429,8 +425,9 @@ impl RobotTools {
             "grant": self.grant,
             "trust": self.trust,
             "nowMs": self.now_ms(),
-            // Shift windows refuse a guard with no offset (RobotTools::new).
-            "utcOffsetMinutes": self.options.utc_offset_minutes.unwrap_or(0),
+            // Shift windows need it: the guard is not made without it
+            // (RobotTools::new), and the core refuses the check too.
+            "utcOffsetMinutes": self.options.utc_offset_minutes,
         })
     }
 
@@ -1078,7 +1075,7 @@ pub fn check_motor_command(
         "nearHumans": command.near_humans,
         "zone": command.zone,
         "nowMs": ms,
-        "utcOffsetMinutes": command.utc_offset_minutes.unwrap_or(0),
+        "utcOffsetMinutes": command.utc_offset_minutes,
         "statusFetch": status_lists.is_some(),
     });
     if let Some(key) = &command.robot_key {

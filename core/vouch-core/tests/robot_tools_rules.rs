@@ -1,8 +1,9 @@
 //! The robot tools rules (vouch_core::robot_tools) on their own: a call
 //! checked again must be the call that was signed, an approval that comes
 //! after its wait is refused, a trusted key may be a JWK given as text, the
-//! function declarations are the ones Python gives, and a motor command for
-//! a did:key robot whose DID does not decode is a bad order.
+//! function declarations are the ones Python gives, a motor command for a
+//! did:key robot whose DID does not decode is a bad order, and limits with
+//! shift windows need the local time's offset from UTC.
 #![cfg(feature = "std")]
 
 use serde_json::{json, Value};
@@ -239,4 +240,72 @@ fn a_did_key_that_does_not_decode_is_a_bad_order() {
         motor("did:web:robot.example")["reasons"],
         json!(["robot_key_needed"])
     );
+}
+
+/// A grant whose limits have shift windows, signed by the vector's operator.
+fn shift_grant(v: &Value) -> Value {
+    rules_json(&json!({
+        "fn": "issueGrant",
+        "operator": v["parties"]["operator"],
+        "robot": v["parties"]["robot"]["did"],
+        "tools": ["move_arm", "run_instruction"],
+        "area": {"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]},
+        "validSeconds": 600,
+        "limits": {"maxSpeedMps": 0.5, "shiftWindows": [{"start": "00:00", "end": "23:59"}]},
+        "nowMs": now_ms(),
+    }))
+    .unwrap()
+}
+
+#[test]
+fn shift_windows_need_the_offset_from_utc() {
+    let v = vector();
+    let grant = shift_grant(&v);
+    let s = started(&v, trust(&v));
+    let mut req = json!({
+        "fn": "check",
+        "robot": v["parties"]["robot"],
+        "grant": grant,
+        "trust": trust(&v),
+        "name": "move_arm",
+        "tool": tool(&s, "move_arm"),
+        "arguments": {"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2},
+        "callId": "call-1",
+        "nowMs": now_ms(),
+        "nearHumans": false,
+    });
+    let err = rules_json(&req).unwrap_err().to_string();
+    assert!(err.contains("give utcOffsetMinutes"), "{err}");
+    req["utcOffsetMinutes"] = json!(330);
+    assert!(rules_json(&req).is_ok());
+
+    // The same for a motor command checked against a signed order.
+    let run = tool(&s, "run_instruction");
+    let order = rules_json(&json!({
+        "fn": "check",
+        "robot": v["parties"]["robot"],
+        "grant": grant,
+        "trust": trust(&v),
+        "name": "run_instruction",
+        "tool": run,
+        "arguments": {"instruction": "stack the cups"},
+        "callId": "call-2",
+        "nowMs": now_ms(),
+    }))
+    .unwrap();
+    assert_eq!(order["ok"], true, "{order}");
+    let mut motor = json!({
+        "fn": "motorCheck",
+        "order": order["order"],
+        "robot": v["parties"]["robot"]["did"],
+        "trust": trust(&v),
+        "point": [0.5, 0.5, 0.5],
+        "speedMps": 0.1,
+        "nearHumans": false,
+        "nowMs": now_ms(),
+    });
+    let err = rules_json(&motor).unwrap_err().to_string();
+    assert!(err.contains("give utcOffsetMinutes"), "{err}");
+    motor["utcOffsetMinutes"] = json!(-300);
+    assert!(rules_json(&motor).is_ok());
 }
