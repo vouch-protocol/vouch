@@ -12,9 +12,11 @@
 //!   ID names. So the authority of another trust domain cannot mint IDs for
 //!   this one.
 //!
-//! This module reads no file, clock or network, and it does no RSA or ECDSA.
-//! The host hands over the time and answers "did this key sign these bytes"
-//! (Ed25519 is checked here). Every round starts again from the certificates
+//! This module reads no file, clock or network, and it does no RSA. The host
+//! hands over the time and answers "did this key sign these bytes" (Ed25519 is
+//! checked here). A host with no crypto library of its own asks for the
+//! built-in check instead: ECDSA P-256 with SHA-256 is then checked here too,
+//! and any other signature is refused and named. Every round starts again from the certificates
 //! with all the answers so far, so the last round decides alone. Each answer
 //! names the question it answers, so an answer that lands on another question
 //! refuses the certificate.
@@ -48,6 +50,12 @@ const MAX_SIGNATURE_CHECKS: usize = 64;
 const MAX_CERTIFICATES: usize = 64;
 /// The most remembered certificates one read looks at.
 const MAX_KEPT: usize = 256;
+
+/// id-ecPublicKey, and the curves a certificate key may name.
+const OID_EC_KEY: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
+const OID_P256: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+const OID_P384: &[u8] = &[0x2b, 0x81, 0x04, 0x00, 0x22];
+const OID_P521: &[u8] = &[0x2b, 0x81, 0x04, 0x00, 0x23];
 
 const SEQUENCE: u8 = 0x30;
 const BOOLEAN: u8 = 0x01;
@@ -544,6 +552,60 @@ fn ed25519_key(spki: &[u8]) -> Option<[u8; 32]> {
     key.content.get(1..)?.try_into().ok()
 }
 
+/// The curve and the point of an elliptic curve SubjectPublicKeyInfo.
+fn ec_key(spki: &[u8]) -> Option<(&[u8], &[u8])> {
+    let info = only(spki, SEQUENCE)?;
+    let items = parts(info.content)?;
+    let [(_, algorithm), (_, key)] = items.as_slice() else {
+        return None;
+    };
+    let oids = parts(algorithm.content)?;
+    let [(_, kind), (_, curve)] = oids.as_slice() else {
+        return None;
+    };
+    if kind.content != OID_EC_KEY || curve.tag != OID || key.tag != BIT_STRING {
+        return None;
+    }
+    match key.content.split_first()? {
+        (0, point) => Some((curve.content, point)),
+        _ => None,
+    }
+}
+
+/// The built-in check: ECDSA P-256 with SHA-256, and nothing else. `Err` says
+/// what was found instead, in plain words.
+fn built_in_check(
+    algorithm: &str,
+    spki: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> core::result::Result<bool, String> {
+    use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
+
+    if algorithm.starts_with("rsa-") {
+        return Err(format!("RSA ({algorithm})"));
+    }
+    if algorithm != "ecdsa-sha256" {
+        return Err(algorithm.to_string());
+    }
+    let point = match ec_key(spki) {
+        Some((OID_P256, point)) => point,
+        Some((OID_P384, _)) => return Err("a P-384 key (ecdsa-sha256)".to_string()),
+        Some((OID_P521, _)) => return Err("a P-521 key (ecdsa-sha256)".to_string()),
+        Some(_) => return Err("a key on a curve other than P-256 (ecdsa-sha256)".to_string()),
+        None => return Ok(false),
+    };
+    Ok(
+        match (
+            VerifyingKey::from_sec1_bytes(point),
+            Signature::from_der(signature),
+        ) {
+            (Ok(key), Ok(signature)) => key.verify(message, &signature).is_ok(),
+            _ => false,
+        },
+    )
+}
+
 struct Search<'a> {
     certs: &'a [Cert],
     roots: &'a [Cert],
@@ -553,6 +615,10 @@ struct Search<'a> {
     /// What was answered for each (signed, signer) pair of this run.
     known: Vec<(*const Cert, *const Cert, bool)>,
     budget: usize,
+    /// Check ECDSA P-256 here, and ask the host nothing.
+    built_in: bool,
+    /// The first signature the built-in check does not take.
+    not_taken: Option<String>,
 }
 
 impl<'a> Search<'a> {
@@ -579,6 +645,19 @@ impl<'a> Search<'a> {
                             .is_ok()
                     }),
                 _ => false,
+            }
+        } else if self.built_in {
+            match built_in_check(
+                below.algorithm,
+                &signer.spki,
+                &below.tbs,
+                &below.signature,
+            ) {
+                Ok(yes) => yes,
+                Err(what) => {
+                    self.not_taken.get_or_insert(what);
+                    false
+                }
             }
         } else {
             let ask = Ask {
@@ -726,6 +805,15 @@ fn refused(reason: &str) -> Value {
     json!({ "next": "done", "spiffeId": null, "reason": reason })
 }
 
+/// What [`peer_id_json`] adds to a refusal when the built-in check met a
+/// signature it does not take.
+fn not_taken_detail(what: &str) -> String {
+    format!(
+        "a certificate is signed with {what}. The built-in check takes ECDSA P-256 with \
+         SHA-256, and Ed25519. To accept this one, give PeerCertificate your own signature check"
+    )
+}
+
 /// `{"fn": "peerId", "chain": the client's certificates, leaf first,
 /// "bundles": {trust domain: certificates}, "nowMs": milliseconds since 1970,
 /// "kept": certificates seen on an earlier checked path, "answers":
@@ -739,13 +827,25 @@ fn refused(reason: &str) -> Value {
 /// checks the signature and asks again with every answer so far, each with the
 /// `question` it answers. An answer for another question refuses.
 ///
+/// With `"builtIn": true` nothing is ever asked: ECDSA P-256 with SHA-256 is
+/// checked here, and a chain that needs anything else is refused with a
+/// `"detail"` that names it.
+///
 /// With only `"bundles"` it checks them and says `{"next": "done", "ok":
 /// true}`, so a broken bundle stops a server at start.
 pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
     let members = object(
         request,
-        &["fn", "chain", "bundles", "nowMs", "kept", "answers"],
+        &[
+            "fn", "chain", "bundles", "nowMs", "kept", "answers", "builtIn",
+        ],
     )?;
+    let built_in = match members.get("builtIn") {
+        None => false,
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| bad("\"builtIn\" must be true or false"))?,
+    };
     let bundles = read_bundles(members.get("bundles"))?;
     let chain = match members.get("chain") {
         None => return Ok(json!({ "next": "done", "ok": true })),
@@ -806,6 +906,7 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
     // leaf alone, so a second one adds what was on a path before.
     let mut answered = 0;
     let mut tries = 1;
+    let mut not_taken: Option<String> = None;
     loop {
         let mut search = Search {
             certs: &certs,
@@ -814,9 +915,12 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
             used: 0,
             known: Vec::new(),
             budget: MAX_SIGNATURE_CHECKS,
+            built_in,
+            not_taken: None,
         };
         let found = search.path(now_ms);
         answered += search.used;
+        not_taken = not_taken.or(search.not_taken);
         match found {
             Ok(path) => {
                 // An answer nobody asked for is a mistake somewhere: refuse.
@@ -847,7 +951,11 @@ pub(crate) fn peer_id_json(request: &Value) -> Result<Value> {
                     certs.extend(kept.iter().map(|c| parse(&c.raw).expect("read before")));
                     continue;
                 }
-                return Ok(refused(REASON_UNTRUSTED));
+                let mut reply = refused(REASON_UNTRUSTED);
+                if let Some(what) = &not_taken {
+                    reply["detail"] = json!(not_taken_detail(what));
+                }
+                return Ok(reply);
             }
         }
     }

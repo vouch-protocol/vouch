@@ -1235,9 +1235,12 @@ struct SignatureCheck {
 // Why a certificate names no workload. reason() is a fixed code, the same in
 // every SDK: "svid_unavailable", "svid_malformed", "svid_expired",
 // "svid_not_yet_valid", "svid_untrusted" or "trust_domain_not_accepted".
+// what() adds more in plain words when there is more to say: a signature the
+// built-in check does not take is named there.
 class PeerCertificateError : public VouchError {
  public:
-  explicit PeerCertificateError(const std::string& reason) : VouchError(reason), reason_(reason) {}
+  explicit PeerCertificateError(const std::string& reason, const std::string& detail = "")
+      : VouchError(detail.empty() ? reason : reason + ": " + detail), reason_(reason) {}
   const std::string& reason() const noexcept { return reason_; }
 
  private:
@@ -1281,10 +1284,12 @@ inline std::string from_base64(const std::string& text) {
 // window; and a chain to an authority of the trust domain its own ID names.
 //
 // The certificate comes from your TLS layer, which checked that the client
-// holds its key, never from a header. Ed25519 signatures are checked here. For
-// ECDSA and RSA (what SPIRE uses) give verify, a function that asks your TLS
-// library; without it such a certificate is refused. Give the reader to a
-// guard as GuardOptions::peer_certificate, and set Call::peer_certificate.
+// holds its key, never from a header. Ed25519 signatures, and ECDSA P-256
+// with SHA-256 (what SPIRE uses by default), are checked by the core. For RSA
+// or another curve give verify, a function that asks your TLS library; without
+// it such a certificate is refused, and what() names the algorithm. Your
+// function, once given, checks every signature but Ed25519, P-256 too. Give the
+// reader to a guard as GuardOptions::peer_certificate, and set Call::peer_certificate.
 class PeerCertificate {
  public:
   using Verify = std::function<bool(const SignatureCheck&)>;
@@ -1333,6 +1338,7 @@ class PeerCertificate {
       request.set("nowMs", Json::integer(static_cast<int64_t>(now_ms)));
       request.set("kept", kept);
       request.set("answers", answers);
+      request.set("builtIn", Json::boolean(!verify_));
       const Json answer = guard_detail::ask_core(vouch_guard_rules, "peerId", std::move(request));
       if (answer.at("next").as_text_or_empty() == "verify") {
         // Each answer names the question it answers.
@@ -1343,7 +1349,8 @@ class PeerCertificate {
         continue;
       }
       if (answer.at("spiffeId").is_null()) {
-        throw PeerCertificateError(answer.at("reason").as_text());
+        const Json* more = answer.find("detail");
+        throw PeerCertificateError(answer.at("reason").as_text(), more ? more->as_text() : "");
       }
       const std::string id = answer.at("spiffeId").as_text();
       keep(id, answer.at("kept"));
@@ -1360,7 +1367,7 @@ class PeerCertificate {
     try {
       return read(chain, at);
     } catch (const PeerCertificateError& e) {
-      why = e.reason();
+      why = e.what();
     } catch (const std::exception&) {
       why = "svid_malformed";
     }

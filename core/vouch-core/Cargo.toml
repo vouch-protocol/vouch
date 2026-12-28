@@ -35,6 +35,7 @@ std = [
     "slh-dsa/default",
     "sha2/std",
     "sha3/std",
+    "dep:p256",
     "bs58/std",
     "base64/std",
     "aes-gcm/getrandom",
@@ -88,6 +89,11 @@ fips204 = { version = "0.4", default-features = false, features = ["ml-dsa-44", 
 # `sha2` 0.10 crates this core already uses.
 slh-dsa = { version = "=0.0.3", default-features = false }
 sha2 = { version = "0.10", default-features = false }
+# ECDSA on the NIST P-256 curve with SHA-256, only to check the signatures on a
+# SPIFFE workload certificate (src/peer_cert.rs), which SPIRE signs that way by
+# default. Nothing is signed with it. 0.13 is the RustCrypto release line that
+# builds on the `sha2` 0.10 and `signature` 2 crates this core already uses.
+p256 = { version = "0.13.2", default-features = false, features = ["ecdsa"], optional = true }
 # SHAKE-128 and SHAKE-256, to check that a saved ML-DSA-44 private key belongs to
 # its public key (src/mldsa_check.rs). Already built for fips204; listed here to
 # use it directly.

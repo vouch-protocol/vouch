@@ -29,7 +29,7 @@ pub struct SignatureCheck<'a> {
 /// Why a certificate names no workload. [`Self::reason`] is a fixed code, the
 /// same in every Vouch Protocol SDK.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PeerCertificateError(String);
+pub struct PeerCertificateError(String, Option<String>);
 
 impl PeerCertificateError {
     /// `"svid_unavailable"`, `"svid_malformed"`, `"svid_expired"`,
@@ -38,11 +38,21 @@ impl PeerCertificateError {
     pub fn reason(&self) -> &str {
         &self.0
     }
+
+    /// More in plain words, when there is more to say: a signature the
+    /// built-in check does not take is named here.
+    pub fn detail(&self) -> Option<&str> {
+        self.1.as_deref()
+    }
 }
 
 impl fmt::Display for PeerCertificateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.0)?;
+        match &self.1 {
+            Some(detail) => write!(f, ": {detail}"),
+            None => Ok(()),
+        }
     }
 }
 
@@ -60,9 +70,11 @@ type Verify = Box<dyn Fn(&SignatureCheck<'_>) -> bool + Send + Sync>;
 /// The certificate must come from your TLS layer, which checked that the
 /// client holds its key. Never read it from a header.
 ///
-/// Ed25519 signatures are checked here. For ECDSA and RSA, which SPIRE uses by
-/// default, give [`Self::verify_with`] a function that asks your TLS library;
-/// without one, such a certificate is refused.
+/// Ed25519 signatures, and ECDSA P-256 with SHA-256 (what SPIRE uses by
+/// default), are checked here. For RSA or another curve, give
+/// [`Self::verify_with`] a function that asks your TLS library; without one,
+/// such a certificate is refused, and the refusal names the algorithm. Your
+/// function, once given, checks every signature but Ed25519, P-256 too.
 ///
 /// Give the reader to a guard with
 /// [`GuardOptions::peer_certificate`](super::GuardOptions::peer_certificate),
@@ -92,7 +104,7 @@ impl PeerCertificate {
         }
         let bundles = Value::Object(map);
         rules_json(&json!({"fn": "peerId", "bundles": bundles}))
-            .map_err(|e| PeerCertificateError(e.to_string()))?;
+            .map_err(|e| PeerCertificateError(e.to_string(), None))?;
         Ok(PeerCertificate {
             bundles,
             verify: None,
@@ -102,7 +114,8 @@ impl PeerCertificate {
     }
 
     /// Check ECDSA and RSA signatures with `verify`, which answers true only
-    /// when the key signed the message.
+    /// when the key signed the message. It takes the place of the built-in
+    /// P-256 check.
     pub fn verify_with(
         mut self,
         verify: impl Fn(&SignatureCheck<'_>) -> bool + Send + Sync + 'static,
@@ -123,7 +136,7 @@ impl PeerCertificate {
         chain: &[Vec<u8>],
         at: SystemTime,
     ) -> Result<String, PeerCertificateError> {
-        let failed = |why: &str| PeerCertificateError(why.to_string());
+        let failed = |why: &str| PeerCertificateError(why.to_string(), None);
         let now_ms = at
             .duration_since(UNIX_EPOCH)
             .map_err(|_| failed("svid_malformed"))?
@@ -142,6 +155,7 @@ impl PeerCertificate {
                 "nowMs": now_ms,
                 "kept": domain_kept,
                 "answers": answers,
+                "builtIn": self.verify.is_none(),
             }))
             .map_err(|_| failed("svid_malformed"))?;
             if answer["next"] == "verify" {
@@ -149,8 +163,12 @@ impl PeerCertificate {
                 continue;
             }
             let Some(id) = answer["spiffeId"].as_str() else {
-                return Err(failed(
-                    answer["reason"].as_str().unwrap_or("svid_untrusted"),
+                return Err(PeerCertificateError(
+                    answer["reason"]
+                        .as_str()
+                        .unwrap_or("svid_untrusted")
+                        .to_string(),
+                    answer["detail"].as_str().map(str::to_string),
                 ));
             };
             self.keep(id, &answer["kept"]);
@@ -172,7 +190,7 @@ impl PeerCertificate {
                     .told
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .insert(why.0.clone());
+                    .insert(why.to_string());
                 if new {
                     eprintln!(
                         "Vouch Protocol: a call's client certificate names no workload this \
