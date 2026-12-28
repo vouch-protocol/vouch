@@ -351,11 +351,13 @@ func TestGeoscopedSubGrantKeepsTheParentLimits(t *testing.T) {
 	inner := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 10.0}
 	far := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 500.0}
 	grant := func(id string, region, scope map[string]any) map[string]any {
-		parentID := "p"
+		// The parent lasts longer than its sub-grants, so a second ticking
+		// over between two signatures cannot put a sub-grant outside it.
+		parentID, seconds := "p", 3600
 		if id == "p" {
-			parentID = ""
+			parentID, seconds = "", 7200
 		}
-		g, err := BuildGeoscopedGrant(m, BuildGeoscopedGrantOptions{HolderDID: "did:web:rover", GrantID: id, Region: region, PhysicalScope: scope, ParentGrantID: parentID, ValidSeconds: 3600})
+		g, err := BuildGeoscopedGrant(m, BuildGeoscopedGrantOptions{HolderDID: "did:web:rover", GrantID: id, Region: region, PhysicalScope: scope, ParentGrantID: parentID, ValidSeconds: seconds})
 		if err != nil {
 			t.Fatal(err)
 		}

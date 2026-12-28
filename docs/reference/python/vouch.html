@@ -5821,7 +5821,7 @@ server), the export runs on a short-lived worker thread.</p>
                             <div id="Signer.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Signer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">mldsa44_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_provider</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Signer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">mldsa44_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_provider</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -5832,8 +5832,12 @@ server), the export runs on a short-lived worker thread.</p>
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
-<li><strong>private_key:</strong>  JWK JSON string containing the Ed25519 private key.</li>
-<li><strong>did:</strong>  The Decentralized Identifier (DID) of the signing agent.</li>
+<li><strong>private_key:</strong>  The Ed25519 private key, as a JWK JSON string, the
+text of a key file (what <code>vouch init</code> and <code>vouch keys convert</code>
+write) or a private Multikey (z...). A key file's post-quantum
+keys are used too.</li>
+<li><strong>did:</strong>  The Decentralized Identifier (DID) of the signing agent. It can
+be left out for a key file, which names its own.</li>
 <li><strong>default_expiry_seconds:</strong>  Token validity period (default: 5 minutes).</li>
 <li><strong>mldsa44_keypair:</strong>  The identity's saved ML-DSA-44 key as raw
 (public, secret) bytes, used for post-quantum proofs.</li>
@@ -5848,8 +5852,9 @@ slhdsa128-jcs-2024 proof to its post-quantum proof sets.</li>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  If private_key or did is missing or invalid, the DID is
-a did:key of a different key, or the ML-DSA-44 key is the wrong
+<li><strong>ValueError:</strong>  If private_key or did is missing or invalid, a key file
+names a different DID or is locked or damaged, the DID is a
+did:key of a different key, or the ML-DSA-44 key is the wrong
 size.</li>
 </ul>
 </div>

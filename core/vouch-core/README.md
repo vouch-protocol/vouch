@@ -277,6 +277,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 `issuance::issue_credential` build and sign credentials when you want to set
 every field yourself. `AgentIdentity` uses them.
 
+## Check a credential from the command line (`verify_credential`)
+
+Reads a signed Vouch Protocol credential JSON file, verifies it against a required trusted issuer DID, and prints the verification result and any refusal reason:
+
+```sh
+cargo run --example verify_credential -- credential.json <issuer DID>
+```
+
+For example:
+
+```sh
+cargo run --example verify_credential -- credential.json did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+```
+
+### Example output (valid)
+
+```text
+issuer: did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+valid:  true
+```
+
+### Example output (refused after tampering one character)
+
+```text
+issuer: did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+valid:  false
+reason: the signature does not verify
+```
+
+### Example output (refused for untrusted issuer)
+
+```text
+issuer: did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH
+valid:  false
+reason: the issuer is not one of the trusted keys
+```
+
 ## Guard tool calls
 
 A guard says yes only when a rule allows the call. It takes an MCP
