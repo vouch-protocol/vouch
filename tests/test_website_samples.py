@@ -55,6 +55,9 @@ NEEDS = {
     "spiffe.PeerCertificate(": "the SPIFFE bindings and certificates of a workload",
     "/etc/vouch/agent.json": "the key file the server keeps in /etc",
     "publish_to(tools, vitals)": "the running guards and vitals services of a fleet",
+    'model="gemini-robotics-er-2': "a Gemini API key",
+    "session.receive()": "a Gemini Live session",
+    "session.send_realtime_input(": "a Gemini Live session",
 }
 
 #: text only a faulty sample holds -> the fault, for a fix that waits on another
