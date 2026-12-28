@@ -1,9 +1,10 @@
 //! Limits: budgets, the governor of a task, reputation and pacing, as one
 //! JSON entry.
 //!
-//! Nothing here reads a store, the clock or the network. A rule that keeps a
-//! total says what to read and what to write, and the host's store does it
-//! in one step.
+//! The rules read no store, clock or network. A rule that keeps a total says
+//! what to read and what to write, and the host's store does it in one step.
+//! The one exception is `limits.fileRead` and `limits.fileSwap`, the file
+//! store the SDKs share (see `limit_file`).
 
 use serde_json::{json, Value};
 
@@ -23,6 +24,9 @@ const RULES: &[&str] = &[
     "budget.spend",
     "budget.check",
     "budget.record",
+    "budget.reset",
+    "limits.fileRead",
+    "limits.fileSwap",
     "governor.request",
     "governor.levels",
     "governor.compile",
@@ -71,6 +75,11 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "budget.spend" => budget::spend_json(request),
         "budget.check" => budget::check_json(request),
         "budget.record" => budget::record_json(request),
+        "budget.reset" => budget::reset_json(request),
+        #[cfg(feature = "revoked-file")]
+        "limits.fileRead" => crate::limit_file::read_json(request),
+        #[cfg(feature = "revoked-file")]
+        "limits.fileSwap" => crate::limit_file::swap_json(request),
         "governor.request" => trust_levels::request_json(request),
         "governor.levels" => trust_levels::levels_json(request),
         "governor.compile" => task_policy::compile_json(request),

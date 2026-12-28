@@ -764,6 +764,16 @@ public struct AgentVerifyOptions {
 /// .NET and Java SDKs all use this name.
 public typealias AgentIdentity = VouchAgent
 
+/// An agent signs the records a limit makes.
+extension VouchAgent: RecordSigner {
+    /// The 64-byte Ed25519 signature of `input`.
+    public func signBytes(_ input: Data) throws -> Data {
+        if let refusal = refusal { throw refusal }
+        if let backend = backend { return try backend(input) }
+        return try Vouch.sign(seed: try seedData, message: input)
+    }
+}
+
 /// Builds the unsigned Vouch Protocol credential body in-language and reads it back. The
 /// shape matches the Rust core and the Python/TypeScript/Go SDKs; only the crypto
 /// goes through the core, so credentials verify identically across SDKs.

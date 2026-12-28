@@ -645,7 +645,7 @@ function writable(fs: Fs, folder: string): boolean {
  * @returns what lets the folder go: the lock file is taken away when it is
  *   still ours.
  */
-function oneAtATime(fs: Fs, folder: string): () => void {
+export function oneAtATime(fs: Fs, folder: string): () => void {
   const lock = joinPath(folder, LOCK_NAME);
   const ours = lockText(fs);
   const until = Date.now() + LOCK_WAIT_MS;

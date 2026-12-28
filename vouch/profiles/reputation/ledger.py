@@ -25,7 +25,14 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 from vouch.crypto import data_integrity
 from vouch.crypto.jcs import canonicalize
 from vouch.crypto.merkle import MerkleTree
-from vouch.profiles.reputation.receipts import _in_force, _type_list, receipt_subject
+from vouch.profiles.reputation.receipts import (
+    ReceiptError,
+    _in_force,
+    _type_list,
+    normalize_receipt,
+    _claim_digest,
+    receipt_subject,
+)
 from vouch.profiles.reputation.aggregate import ReputationScore, aggregate_receipts
 from vouch import timefmt
 from vouch._lifetime import check_valid_seconds
@@ -109,6 +116,7 @@ class ReputationLedger:
         self._excluded: Set[str] = set()
         self._excluded_digests: Set[str] = set()
         self._excluded_whole_digests: Set[str] = set()
+        self._excluded_claims: Set[str] = set()
         self._seen_ids: Set[Tuple[str, str]] = set()
         self._seen_digests: Set[str] = set()
 
@@ -137,6 +145,13 @@ class ReputationLedger:
             digest = receipt_digest(receipt)
         except ValueError as exc:
             raise LedgerError("receipt has no canonical form") from exc
+        try:
+            normalize_receipt(receipt)
+            _claim_digest(receipt)
+        except ReceiptError as exc:
+            raise LedgerError(str(exc)) from exc
+        except (TypeError, ValueError, AttributeError, RecursionError) as exc:
+            raise LedgerError("receipt cannot be read") from exc
         receipt_id = receipt.get("id")
         id_key = (str(issuer), receipt_id) if isinstance(receipt_id, str) and receipt_id else None
         if digest in self._seen_digests or (id_key is not None and id_key in self._seen_ids):
@@ -147,17 +162,22 @@ class ReputationLedger:
         self._receipts.setdefault(agent, []).append(receipt)
         return True
 
+    def _is_excluded(self, receipt: Dict[str, Any]) -> bool:
+        return (
+            receipt.get("id") in self._excluded
+            or receipt_digest(receipt) in self._excluded_digests
+            or bool(self._excluded_whole_digests)
+            and _whole_digest(receipt) in self._excluded_whole_digests
+        )
+
     def _active(self, agent: str) -> List[Dict[str, Any]]:
-        return [
-            r
-            for r in self._receipts.get(agent, [])
-            if r.get("id") not in self._excluded
-            and receipt_digest(r) not in self._excluded_digests
-            and (
-                not self._excluded_whole_digests
-                or _whole_digest(r) not in self._excluded_whole_digests
-            )
-        ]
+        held = self._receipts.get(agent, [])
+        # Excluding a receipt excludes what it says: a copy signed again under
+        # a new id or date does not count either, also when the ledger never
+        # held the disputed receipt itself.
+        claims = {_claim_digest(r) for r in held if self._is_excluded(r)}
+        claims |= self._excluded_claims
+        return [r for r in held if not self._is_excluded(r) and _claim_digest(r) not in claims]
 
     def receipts(self, agent: str) -> List[Dict[str, Any]]:
         return list(self._active(agent))
@@ -196,7 +216,9 @@ class ReputationLedger:
         ledger remembers the digest, so a matching receipt that arrives after
         the resolution is excluded too, whatever order the two came in. It
         returns False when the ledger holds no matching receipt yet. One that
-        names only an id excludes by id.
+        names only an id excludes by id. One that names the receipt's claim
+        also excludes a copy signed again under a new id or date, even when the
+        ledger never sees the disputed receipt itself.
         """
         if not _verify(resolution, arbiter_public_key):
             raise LedgerError("dispute resolution did not verify")
@@ -207,6 +229,9 @@ class ReputationLedger:
         receipt_id = named.get("id") if isinstance(named, dict) else None
         if not receipt_id:
             raise LedgerError("resolution names no receipt")
+        claim = named.get("claim")
+        if isinstance(claim, str) and claim:
+            self._excluded_claims.add(claim)
         digest = named.get("digest")
         if isinstance(digest, str) and digest:
             self._excluded_digests.add(digest)

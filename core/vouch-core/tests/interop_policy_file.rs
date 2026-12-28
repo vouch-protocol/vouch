@@ -592,7 +592,7 @@ fn damaged_documents_get_the_same_answer_as_in_python() {
                     })
                     .collect()
             };
-            let policy_differs = got["policy"].to_string() != want["policy"].to_string()
+            let policy_differs = got["policy"] != want["policy"]
                 && (rules || !got["errors"].to_string().contains(": /rules"));
             if lines(&got) != lines(&want) || policy_differs {
                 different += 1;
