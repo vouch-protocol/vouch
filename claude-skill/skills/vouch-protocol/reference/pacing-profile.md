@@ -7,8 +7,8 @@ on signed records and checks anyone can run.
 Picture two labs that agree to slow down together. Each wants proof the other
 really did. The Pacing Profile is a set of verification tools for that.
 
-- It lives in `vouch.profiles.pacing`. Pace records, load permission, the device census and sealed amounts are in every
-  language from the next release.
+- It lives in `vouch.profiles.pacing`. Pace records, load permission and the device census are in every language
+  from the next release.
 - The design document is `docs/pacing-profile.md` in the repository.
 - The disclosures are PAD-125 to PAD-135.
 
@@ -537,12 +537,10 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
 
 - Pace records and load permission (`paceEpoch`, `PaceKeeper`, `checkLoad` and
   the rest) are in every language from the next release.
-- So are the device census (`enrollCensusDevice`, `decommissionCensusDevice`,
-  `buildCensus`, `chainCensus`, `censusDeviceDids`) and sealed amounts
-  (`commitMagnitude`, `aggregateCommitments`, `aggregateBlindings`,
-  `verifyOpening`), each in the language's own style. A sealed amount is a
-  Pedersen commitment: it hides a number, yet sealed numbers can still be added
-  up and the total checked.
+- So is the device census (`enrollCensusDevice`, `decommissionCensusDevice`,
+  `buildCensus`, `chainCensus`, `censusDeviceDids`), each in the language's own
+  style. A record that was changed, signed by another key, or given twice is
+  refused, and the reason says which.
 - The other checks are used from Python (`vouch.profiles.pacing`).
 - These are verification tools. The checks run wherever a verifier chooses to run
   them.

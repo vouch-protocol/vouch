@@ -1202,12 +1202,7 @@ export {
   chainCensus,
   censusDeviceDids,
   Census,
-  commitMagnitude,
-  aggregateCommitments,
-  aggregateBlindings,
-  verifyOpening,
   type CensusAnswer,
-  type MagnitudeCommitment,
 } from './limits/pacing';
 
 // Reputation: a kept score, signed receipts, a ledger and proofs of a score.

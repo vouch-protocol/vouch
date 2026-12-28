@@ -162,8 +162,15 @@ def encode(value: int) -> str:
 
 
 def decode(value: str) -> int:
-    """Inverse of :func:`encode`."""
-    return int.from_bytes(unmb64(value), "big")
+    """
+    Inverse of :func:`encode`. Only the form :func:`encode` writes is read: no
+    padding, no leading zero byte and no stray low bits, so one number has one
+    text, as in the Rust core.
+    """
+    number = int.from_bytes(unmb64(value), "big")
+    if encode(number) != value:
+        raise PacingError("a number must be written in its one shortest form")
+    return number
 
 
 def commit_encoded(magnitude: int, blinding: int) -> Tuple[str, str]:

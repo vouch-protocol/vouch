@@ -553,21 +553,6 @@ public sealed class CensusAnswer
     public IReadOnlyList<string> Reasons { get; }
 }
 
-/// <summary>A sealed amount (a Pedersen commitment) and the secret that opens it (new in the next release).</summary>
-public sealed class MagnitudeCommitment
-{
-    internal MagnitudeCommitment(JsonObject answer)
-    {
-        Commitment = LimitRules.Text(answer["commitment"]);
-        Blinding = LimitRules.Text(answer["blinding"]);
-    }
-
-    public string Commitment { get; }
-
-    /// <summary>Keep this secret: it opens the commitment.</summary>
-    public string Blinding { get; }
-}
-
 public static partial class Pacing
 {
     /// <summary>The operator's signed record that a device joins its census.
@@ -630,37 +615,4 @@ public static partial class Pacing
             ["fn"] = "pacing.census.censusDeviceDids",
             ["enrollments"] = LimitRules.Objects(enrollments, "enrollment"),
         }, "deviceDids"));
-
-    /// <summary>Seal <paramref name="magnitude"/> units, below 2^53. With no blinding a fresh one is drawn.</summary>
-    public static MagnitudeCommitment CommitMagnitude(long magnitude, string? blinding = null)
-        => new(LimitRules.Ask(LimitRules.Request(
-            ("fn", "pacing.commit.commit"), ("magnitude", magnitude), ("blinding", blinding))));
-
-    /// <summary>One commitment to the sum of the sealed amounts.</summary>
-    public static string AggregateCommitments(IEnumerable<string> commitments)
-        => LimitRules.Text(Answer(new JsonObject
-        {
-            ["fn"] = "pacing.commit.aggregate",
-            ["commitments"] = LimitRules.Texts(commitments),
-        }, "commitment"));
-
-    /// <summary>The blinding that opens <see cref="AggregateCommitments"/> of the same records.</summary>
-    public static string AggregateBlindings(IEnumerable<string> blindings)
-        => LimitRules.Text(Answer(new JsonObject
-        {
-            ["fn"] = "pacing.commit.aggregateBlindings",
-            ["blindings"] = LimitRules.Texts(blindings),
-        }, "blinding"));
-
-    /// <summary>Whether the magnitude and blinding open the commitment. <paramref name="recordCount"/> is how
-    /// many records were added up to make it.</summary>
-    public static bool VerifyOpening(string commitment, long magnitude, string blinding, long recordCount = 1)
-        => LimitRules.Bool(Answer(new JsonObject
-        {
-            ["fn"] = "pacing.commit.verifyOpening",
-            ["commitment"] = commitment,
-            ["magnitude"] = magnitude,
-            ["blinding"] = blinding,
-            ["recordCount"] = recordCount,
-        }, "valid"));
 }

@@ -34,27 +34,6 @@ type pacingVector struct {
 			Subject                                     map[string]any `json:"subject"`
 		} `json:"decommission"`
 	} `json:"census"`
-	Commit struct {
-		Commit []struct {
-			Magnitude            uint64
-			Blinding, Commitment string
-		}
-		Refused []struct {
-			Name      string
-			Magnitude uint64
-			Blinding  string
-		}
-		Aggregate struct {
-			Commitments, Blindings []string
-			Commitment, Blinding   string
-		}
-		Openings []struct {
-			Name                   string
-			Commitment, Blinding   string
-			Magnitude, RecordCount uint64
-			Valid                  bool
-		}
-	} `json:"commit"`
 }
 
 func readPacingVector(t *testing.T) pacingVector {
@@ -132,41 +111,5 @@ func TestCensusSignedRecords(t *testing.T) {
 	})
 	if err != nil || next == nil || next.Cardinality != 0 {
 		t.Fatal(next, reasons, err)
-	}
-}
-
-func TestSealedAmountVectors(t *testing.T) {
-	v := readPacingVector(t).Commit
-	for _, one := range v.Commit {
-		sealed, err := CommitMagnitude(one.Magnitude, one.Blinding)
-		if err != nil || sealed.Commitment != one.Commitment || sealed.Blinding != one.Blinding {
-			t.Fatal(one.Magnitude, sealed, err)
-		}
-	}
-	for _, one := range v.Refused {
-		if _, err := CommitMagnitude(one.Magnitude, one.Blinding); err == nil {
-			t.Fatal("accepted", one.Name)
-		}
-	}
-	sum, err := AggregateCommitments(v.Aggregate.Commitments)
-	if err != nil || sum != v.Aggregate.Commitment {
-		t.Fatal(sum, err)
-	}
-	blinding, err := AggregateBlindings(v.Aggregate.Blindings)
-	if err != nil || blinding != v.Aggregate.Blinding {
-		t.Fatal(blinding, err)
-	}
-	for _, one := range v.Openings {
-		valid, err := VerifyOpening(one.Commitment, one.Magnitude, one.Blinding, one.RecordCount)
-		if err != nil || valid != one.Valid {
-			t.Fatal(one.Name, valid, err)
-		}
-	}
-	fresh, err := CommitMagnitude(7, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if valid, err := VerifyOpening(fresh.Commitment, 7, fresh.Blinding, 1); err != nil || !valid {
-		t.Fatal(valid, err)
 	}
 }

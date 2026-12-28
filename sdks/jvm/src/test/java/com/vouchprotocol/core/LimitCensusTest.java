@@ -1,9 +1,7 @@
 package com.vouchprotocol.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -16,7 +14,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-/** The device census and the sealed amounts, against the shared cases. */
+/** The device census, against the shared cases. */
 class LimitCensusTest {
 
     private static Map<String, Object> vector(String part) throws IOException {
@@ -93,33 +91,5 @@ class LimitCensusTest {
         CensusAnswer next = Pacing.chainCensus(census, "2027-01", List.of(), List.of(gone), List.of(record), keys);
         assertTrue(next.reasons().isEmpty(), next.reasons().toString());
         assertEquals(0, next.census().cardinality());
-    }
-
-    @Test
-    void sealedAmountsMatchTheSharedCases() throws IOException {
-        Map<String, Object> commit = vector("commit");
-        for (Object item : list(commit.get("commit"))) {
-            Map<String, Object> one = GuardNative.object(item);
-            MagnitudeCommitment made = Pacing.commitMagnitude(number(one.get("magnitude")), word(one.get("blinding")));
-            assertEquals(one.get("commitment"), made.commitment());
-            assertEquals(one.get("blinding"), made.blinding());
-        }
-        for (Object item : list(commit.get("refused"))) {
-            Map<String, Object> one = GuardNative.object(item);
-            assertThrows(RuntimeException.class,
-                    () -> Pacing.commitMagnitude(number(one.get("magnitude")), word(one.get("blinding"))));
-        }
-        Map<String, Object> sum = GuardNative.object(commit.get("aggregate"));
-        assertEquals(sum.get("commitment"), Pacing.aggregateCommitments(texts(sum.get("commitments"))));
-        assertEquals(sum.get("blinding"), Pacing.aggregateBlindings(texts(sum.get("blindings"))));
-        for (Object item : list(commit.get("openings"))) {
-            Map<String, Object> one = GuardNative.object(item);
-            assertEquals(one.get("valid"), Pacing.verifyOpening(word(one.get("commitment")),
-                    number(one.get("magnitude")), word(one.get("blinding")), number(one.get("recordCount"))),
-                    word(one.get("name")));
-        }
-        MagnitudeCommitment fresh = Pacing.commitMagnitude(7);
-        assertTrue(Pacing.verifyOpening(fresh.commitment(), 7, fresh.blinding(), 1));
-        assertFalse(Pacing.verifyOpening(fresh.commitment(), 8, fresh.blinding(), 1));
     }
 }

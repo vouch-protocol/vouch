@@ -3054,7 +3054,6 @@ language's own style) and the same refusal words.
 | A spending budget | \`BudgetVerifier\` (\`checkAndRecord\`, \`checkPayment\`, \`recordPayment\`, \`resetTotals\`), \`buildBudgetCredential\`, \`verifyMandateWithinBudget\` |
 | A training pace | \`paceEpoch\`, \`verifyEpoch\`, \`selectEpoch\`, \`permits\`, \`PaceKeeper\`, \`loadAuthorization\`, \`checkLoad\` |
 | A list of devices for compute accounting | \`enrollCensusDevice\`, \`decommissionCensusDevice\`, \`buildCensus\`, \`chainCensus\` |
-| A number you can add up without showing it | \`commitMagnitude\`, \`aggregateCommitments\`, \`aggregateBlindings\`, \`verifyOpening\` |
 | A score from signed receipts | \`ReputationEngine\`, \`ReputationLedger\`, \`evaluateReputation\` |
 | Limits on each tool call of a task | \`compileTask\`, \`TaskGrantGuard\`, \`IssuingEpochs\` |
 

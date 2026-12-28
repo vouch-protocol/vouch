@@ -228,4 +228,4 @@ Start with `signer.NewBudgetVerifier`, `signer.NewFileLimitStore`, `signer.NewPa
 
 `signer.NewFileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `signer.NewMemoryLimitStore` there, or keep the file on Linux or macOS.
 
-Also new in the next release: a signed list of an operator's devices, and numbers you can add up without showing them. Start with `signer.EnrollCensusDevice`, `signer.BuildCensus` and `signer.CommitMagnitude`.
+Also new in the next release: a signed list of an operator's devices. Start with `signer.EnrollCensusDevice` and `signer.BuildCensus`.

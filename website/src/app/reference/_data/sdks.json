@@ -1806,23 +1806,6 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "MagnitudeCommitment",
-          "kind": "class",
-          "summary": "A sealed amount (a Pedersen commitment) and the secret that opens it (new in the next release).",
-          "members": [
-            {
-              "signature": "public string Commitment",
-              "summary": ""
-            },
-            {
-              "signature": "public string Blinding",
-              "summary": "Keep this secret: it opens the commitment."
-            }
-          ],
-          "file": "sdks/dotnet/VouchCore/Pacing.cs",
-          "newIn": "4.5.0"
-        },
-        {
           "name": "Pacing",
           "kind": "class",
           "summary": "",
@@ -1846,22 +1829,6 @@
             {
               "signature": "public static IReadOnlyList<string> CensusDeviceDids(IEnumerable<string> enrollments)",
               "summary": "The devices a set of enrollments names, in order."
-            },
-            {
-              "signature": "public static MagnitudeCommitment CommitMagnitude(long magnitude, string? blinding = null)",
-              "summary": "Seal magnitude units, below 2^53. With no blinding a fresh one is drawn."
-            },
-            {
-              "signature": "public static string AggregateCommitments(IEnumerable<string> commitments)",
-              "summary": "One commitment to the sum of the sealed amounts."
-            },
-            {
-              "signature": "public static string AggregateBlindings(IEnumerable<string> blindings)",
-              "summary": "The blinding that opens `AggregateCommitments` of the same records."
-            },
-            {
-              "signature": "public static bool VerifyOpening(string commitment, long magnitude, string blinding, long recordCount = 1)",
-              "summary": "Whether the magnitude and blinding open the commitment. recordCount is how many records were added up to make it."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Pacing.cs",
@@ -4873,8 +4840,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 932,
-      "undocumented": 207
+      "memberCount": 926,
+      "undocumented": 206
     },
     {
       "id": "jvm",
@@ -6033,23 +6000,6 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "MagnitudeCommitment",
-          "kind": "class",
-          "summary": "A sealed amount (a Pedersen commitment) and the secret that opens it (new in the next release).",
-          "members": [
-            {
-              "signature": "public String commitment()",
-              "summary": "The sealed number."
-            },
-            {
-              "signature": "public String blinding()",
-              "summary": "The secret that opens the commitment. Keep it safe."
-            }
-          ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/MagnitudeCommitment.java",
-          "newIn": "4.5.0"
-        },
-        {
           "name": "McpSession",
           "kind": "class",
           "summary": "Your MCP connection to one server. Keep one for the whole session: what the server published first is remembered in it.",
@@ -6352,26 +6302,6 @@
             {
               "signature": "public static List<String> censusDeviceDids(List<String> enrollments)",
               "summary": "The devices a set of enrollments names, in order."
-            },
-            {
-              "signature": "public static MagnitudeCommitment commitMagnitude(long magnitude)",
-              "summary": "Seal a number of units, below 2^53, under a fresh blinding."
-            },
-            {
-              "signature": "public static MagnitudeCommitment commitMagnitude(long magnitude, String blinding)",
-              "summary": "`#commitMagnitude(long)` under a blinding you choose."
-            },
-            {
-              "signature": "public static String aggregateCommitments(List<String> commitments)",
-              "summary": "One commitment to the sum of the sealed amounts."
-            },
-            {
-              "signature": "public static String aggregateBlindings(List<String> blindings)",
-              "summary": "The blinding that opens `#aggregateCommitments` of the same records."
-            },
-            {
-              "signature": "public static boolean verifyOpening(String commitment, long magnitude, String blinding, long recordCount)",
-              "summary": "Whether a magnitude and blinding open a commitment."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Pacing.java",
@@ -9287,7 +9217,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 909,
+      "memberCount": 902,
       "undocumented": 98
     },
     {
@@ -10593,23 +10523,6 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "MagnitudeCommitment",
-          "kind": "struct",
-          "summary": "A sealed amount (a Pedersen commitment) and the secret that opens it.",
-          "members": [
-            {
-              "signature": "public let commitment: String",
-              "summary": ""
-            },
-            {
-              "signature": "public let blinding: String",
-              "summary": "Keep this secret: it opens the commitment."
-            }
-          ],
-          "file": "sdks/swift/Sources/VouchCore/Pacing.swift",
-          "newIn": "4.5.0"
-        },
-        {
           "name": "Pacing",
           "kind": "enum",
           "summary": "The pace and load authorization rules.",
@@ -10713,22 +10626,6 @@
             {
               "signature": "public static func censusDeviceDids(_ enrollments: [String]) throws -> [String]",
               "summary": "The devices a set of enrollments names, in order."
-            },
-            {
-              "signature": "public static func commitMagnitude(_ magnitude: Int, blinding: String? = nil) throws -> MagnitudeCommitment",
-              "summary": "Seal a number of units, below 2^53. With no blinding a fresh one is drawn. Keep the blinding secret: it opens the commitment."
-            },
-            {
-              "signature": "public static func aggregateCommitments(_ commitments: [String]) throws -> String",
-              "summary": "One commitment to the sum of the sealed amounts."
-            },
-            {
-              "signature": "public static func aggregateBlindings(_ blindings: [String]) throws -> String",
-              "summary": "The blinding that opens `aggregateCommitments(_:)` of the same records."
-            },
-            {
-              "signature": "public static func verifyOpening(_ commitment: String, magnitude: Int, blinding: String, recordCount: Int = 1) throws -> Bool",
-              "summary": "Whether a magnitude and blinding open a commitment. `recordCount` is how many records were added up to make it."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Pacing.swift",
@@ -13703,8 +13600,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 834,
-      "undocumented": 246
+      "memberCount": 828,
+      "undocumented": 245
     }
   ],
   "released": {

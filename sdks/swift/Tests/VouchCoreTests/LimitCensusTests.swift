@@ -6,8 +6,6 @@ import XCTest
 final class LimitCensusTests: XCTestCase {
     private func word(_ value: Json?) throws -> String { try XCTUnwrap(value?.string) }
 
-    private func number(_ value: Json?) throws -> Int { try Limits.int(value) }
-
     private func texts(_ value: Json?) throws -> [String] { try XCTUnwrap(value?.strings) }
 
     private func records(_ value: Json?) -> [String] { limitList(value).map(\.text) }
@@ -58,31 +56,5 @@ final class LimitCensusTests: XCTestCase {
             publicKeys: keys)
         XCTAssertEqual(next.reasons, [])
         XCTAssertEqual(next.census?.cardinality, 0)
-    }
-
-    func testSealedAmountsMatchTheSharedCases() throws {
-        let vector = try XCTUnwrap(try limitVector("pacing")["commit"])
-        for one in limitList(vector["commit"]) {
-            let made = try Pacing.commitMagnitude(try number(one["magnitude"]), blinding: try word(one["blinding"]))
-            XCTAssertEqual(made.commitment, try word(one["commitment"]))
-            XCTAssertEqual(made.blinding, try word(one["blinding"]))
-        }
-        for one in limitList(vector["refused"]) {
-            XCTAssertThrowsError(
-                try Pacing.commitMagnitude(try number(one["magnitude"]), blinding: try word(one["blinding"])))
-        }
-        let sum = try XCTUnwrap(vector["aggregate"])
-        XCTAssertEqual(try Pacing.aggregateCommitments(try texts(sum["commitments"])), try word(sum["commitment"]))
-        XCTAssertEqual(try Pacing.aggregateBlindings(try texts(sum["blindings"])), try word(sum["blinding"]))
-        for one in limitList(vector["openings"]) {
-            let valid = try Pacing.verifyOpening(
-                try word(one["commitment"]), magnitude: try number(one["magnitude"]),
-                blinding: try word(one["blinding"]), recordCount: try number(one["recordCount"]))
-            guard case .bool(let wanted)? = one["valid"] else { return XCTFail("valid") }
-            XCTAssertEqual(valid, wanted, one["name"]?.string ?? "")
-        }
-        let fresh = try Pacing.commitMagnitude(7)
-        XCTAssertTrue(try Pacing.verifyOpening(fresh.commitment, magnitude: 7, blinding: fresh.blinding))
-        XCTAssertFalse(try Pacing.verifyOpening(fresh.commitment, magnitude: 8, blinding: fresh.blinding))
     }
 }

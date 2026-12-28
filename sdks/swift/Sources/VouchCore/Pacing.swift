@@ -2,7 +2,7 @@ import Foundation
 
 // Pace control and load authorization. Holders endorse a pace epoch, which sets
 // how fast authority fades, and a load authorization for a set of parameters.
-// The operator's device census and sealed amounts are here too.
+// The operator's device census is here too.
 // Records and credentials are JSON text. The Rust core holds every rule.
 // New in the next release.
 
@@ -79,13 +79,6 @@ public struct Census: Sendable, Equatable {
 public struct CensusAnswer: Sendable, Equatable {
     public let census: Census?
     public let reasons: [String]
-}
-
-/// A sealed amount (a Pedersen commitment) and the secret that opens it.
-public struct MagnitudeCommitment: Sendable, Equatable {
-    public let commitment: String
-    /// Keep this secret: it opens the commitment.
-    public let blinding: String
 }
 
 /// The pace and load authorization rules.
@@ -439,44 +432,6 @@ public enum Pacing {
             census("censusDeviceDids", [("enrollments", try Limits.parseAll(enrollments))])["deviceDids"])
     }
 
-    // MARK: Sealed amounts
-
-    private static func sealed(_ name: String, _ members: [(String, Json?)]) throws -> Json {
-        try Limits.rule("pacing.commit." + name, members)
-    }
-
-    /// Seal a number of units, below 2^53. With no blinding a fresh one is
-    /// drawn. Keep the blinding secret: it opens the commitment.
-    public static func commitMagnitude(_ magnitude: Int, blinding: String? = nil) throws -> MagnitudeCommitment {
-        let answer = try sealed(
-            "commit", [("magnitude", Limits.number(magnitude)), ("blinding", Limits.string(blinding))])
-        return MagnitudeCommitment(
-            commitment: try Limits.text(answer["commitment"]), blinding: try Limits.text(answer["blinding"]))
-    }
-
-    /// One commitment to the sum of the sealed amounts.
-    public static func aggregateCommitments(_ commitments: [String]) throws -> String {
-        try Limits.text(sealed("aggregate", [("commitments", Limits.list(commitments))])["commitment"])
-    }
-
-    /// The blinding that opens ``aggregateCommitments(_:)`` of the same records.
-    public static func aggregateBlindings(_ blindings: [String]) throws -> String {
-        try Limits.text(sealed("aggregateBlindings", [("blindings", Limits.list(blindings))])["blinding"])
-    }
-
-    /// Whether a magnitude and blinding open a commitment. `recordCount` is how
-    /// many records were added up to make it.
-    public static func verifyOpening(
-        _ commitment: String, magnitude: Int, blinding: String, recordCount: Int = 1
-    ) throws -> Bool {
-        try Limits.flag(
-            sealed(
-                "verifyOpening",
-                [
-                    ("commitment", .string(commitment)), ("magnitude", Limits.number(magnitude)),
-                    ("blinding", .string(blinding)), ("recordCount", Limits.number(recordCount)),
-                ])["valid"])
-    }
 }
 
 /// What ``PaceKeeper/accept(_:at:scope:)`` answered. A refusal never means "use

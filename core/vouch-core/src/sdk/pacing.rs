@@ -6,10 +6,10 @@
 //! force in a [`LimitStore`], so an older or slower
 //! pace never comes back after a restart.
 //!
-//! The operator's device census and the sealed amounts are here too.
+//! The operator's device census is here too.
 //!
-//! The rules are those of `vouch.profiles.pacing.pace`, `load_auth`, `census`
-//! and `_pedersen` in Python. Records are JSON values. An error is a
+//! The rules are those of `vouch.profiles.pacing.pace`, `load_auth` and
+//! `census` in Python. Records are JSON values. An error is a
 //! refusal.
 //!
 //! New in the next release.
@@ -573,64 +573,6 @@ pub fn census_device_dids(enrollments: &[Value]) -> Result<Vec<String>> {
     texts(&ask("census.censusDeviceDids", params, "deviceDids")?)
 }
 
-// ---------------------------------------------------------------------------
-// Sealed amounts
-// ---------------------------------------------------------------------------
-
-/// A sealed amount (a Pedersen commitment) and the secret that opens it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct MagnitudeCommitment {
-    pub commitment: String,
-    pub blinding: String,
-}
-
-/// The blinding is secret, so it is not printed.
-impl std::fmt::Debug for MagnitudeCommitment {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MagnitudeCommitment")
-            .field("commitment", &self.commitment)
-            .finish_non_exhaustive()
-    }
-}
-
-/// Seal `magnitude` units, below 2^53. With no `blinding`, a fresh one is
-/// drawn. Keep the blinding secret: it opens the commitment.
-pub fn commit_magnitude(magnitude: u64, blinding: Option<&str>) -> Result<MagnitudeCommitment> {
-    let params = given(json!({"magnitude": magnitude, "blinding": blinding}));
-    let answer = rule(&Value::Object(named("pacing.commit.commit", &params)?))?;
-    Ok(MagnitudeCommitment {
-        commitment: text(answer["commitment"].clone())?,
-        blinding: text(answer["blinding"].clone())?,
-    })
-}
-
-/// One commitment to the sum of the sealed amounts.
-pub fn aggregate_commitments(commitments: &[&str]) -> Result<String> {
-    let params = json!({"commitments": commitments});
-    text(ask("commit.aggregate", params, "commitment")?)
-}
-
-/// The blinding that opens [`aggregate_commitments`] of the same records.
-pub fn aggregate_blindings(blindings: &[&str]) -> Result<String> {
-    let params = json!({"blindings": blindings});
-    text(ask("commit.aggregateBlindings", params, "blinding")?)
-}
-
-/// Whether `magnitude` and `blinding` open `commitment`. `record_count` is how
-/// many records were added up to make it, 1 for a single record.
-pub fn verify_opening(
-    commitment: &str,
-    magnitude: u64,
-    blinding: &str,
-    record_count: u64,
-) -> Result<bool> {
-    let params = json!({
-        "commitment": commitment, "magnitude": magnitude, "blinding": blinding,
-        "recordCount": record_count,
-    });
-    yes(ask("commit.verifyOpening", params, "valid")?)
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -728,7 +670,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_vectors() {
+    fn the_shared_census_vectors() {
         let vector: Value =
             serde_json::from_str(include_str!("../../../../test-vectors/pacing/vector.json"))
                 .unwrap();
@@ -768,54 +710,10 @@ mod tests {
                 texts(&one["deviceDids"]).unwrap()
             );
         }
-
-        let commit = &vector["commit"];
-        let word = |v: &Value| v.as_str().unwrap().to_owned();
-        for one in list(&commit["commit"]) {
-            let made = commit_magnitude(
-                one["magnitude"].as_u64().unwrap(),
-                Some(&word(&one["blinding"])),
-            )
-            .unwrap();
-            assert_eq!(made.commitment, word(&one["commitment"]));
-            assert_eq!(made.blinding, word(&one["blinding"]));
-        }
-        for one in list(&commit["refused"]) {
-            let magnitude = one["magnitude"].as_u64().unwrap();
-            assert!(
-                commit_magnitude(magnitude, Some(&word(&one["blinding"]))).is_err(),
-                "{}",
-                one["name"]
-            );
-        }
-        let sum = &commit["aggregate"];
-        let all = |v: &Value| texts(v).unwrap();
-        let (commitments, blindings) = (all(&sum["commitments"]), all(&sum["blindings"]));
-        fn refs(v: &[String]) -> Vec<&str> {
-            v.iter().map(String::as_str).collect()
-        }
-        assert_eq!(
-            aggregate_commitments(&refs(&commitments)).unwrap(),
-            word(&sum["commitment"])
-        );
-        assert_eq!(
-            aggregate_blindings(&refs(&blindings)).unwrap(),
-            word(&sum["blinding"])
-        );
-        for one in list(&commit["openings"]) {
-            let valid = verify_opening(
-                &word(&one["commitment"]),
-                one["magnitude"].as_u64().unwrap(),
-                &word(&one["blinding"]),
-                one["recordCount"].as_u64().unwrap(),
-            )
-            .unwrap();
-            assert_eq!(valid, one["valid"].as_bool().unwrap(), "{}", one["name"]);
-        }
     }
 
     #[test]
-    fn a_device_signed_record_builds_a_census_and_a_fresh_blinding_opens() {
+    fn a_device_signed_record_builds_a_census() {
         let operator = AgentIdentity::create().unwrap();
         let key = crate::multikey::encode_ed25519_public(&operator.public_key()).unwrap();
         let mut keys = Map::new();
@@ -852,10 +750,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(next.census.expect("a census").cardinality, 0);
-
-        let sealed = commit_magnitude(7, None).unwrap();
-        assert!(verify_opening(&sealed.commitment, 7, &sealed.blinding, 1).unwrap());
-        assert!(!verify_opening(&sealed.commitment, 8, &sealed.blinding, 1).unwrap());
     }
 
     #[test]

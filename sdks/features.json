@@ -1730,7 +1730,7 @@
     },
     {
       "id": "profile.pacing.census",
-      "what": "Keep a signed list of every device, so none can appear or vanish from the count, and seal the amounts each one reports.",
+      "what": "Keep a signed list of every device, so none can appear or vanish from the count.",
       "names": {
         "python": "vouch.profiles.pacing.census.build_census",
         "typescript": "buildCensus",
@@ -1745,14 +1745,11 @@
         "Census", "Census.contains", "Census.commitment", "Census.commitment_json",
         "Census.commitmentJson", "Census.cardinality", "Census.commitmentDigest",
         "Census.deviceDids", "Census.operator", "Census.root", "CensusAnswer",
-        "CensusAnswer.census", "CensusAnswer.reasons", "MagnitudeCommitment",
-        "MagnitudeCommitment.commitment", "MagnitudeCommitment.blinding", "pacing.Census",
+        "CensusAnswer.census", "CensusAnswer.reasons", "pacing.Census",
         "pacing.Census.contains", "pacing.Census.commitment_json", "enrollCensusDevice",
-        "decommissionCensusDevice", "chainCensus", "censusDeviceDids", "commitMagnitude",
-        "aggregateCommitments", "aggregateBlindings", "verifyOpening",
+        "decommissionCensusDevice", "chainCensus", "censusDeviceDids",
         "pacing.enroll_census_device", "pacing.decommission_census_device", "pacing.chain_census",
-        "pacing.census_device_dids", "pacing.commit_magnitude", "pacing.aggregate_commitments",
-        "pacing.aggregate_blindings", "pacing.verify_opening"
+        "pacing.census_device_dids"
       ]
     },
     {

@@ -6,16 +6,12 @@ import { describe, expect, it } from 'vitest';
 import {
   Census,
   Signer,
-  aggregateBlindings,
-  aggregateCommitments,
   buildCensus,
   censusDeviceDids,
   chainCensus,
-  commitMagnitude,
   decommissionCensusDevice,
   enrollCensusDevice,
   generateDidKeyIdentity,
-  verifyOpening,
 } from '../src';
 
 const vector = JSON.parse(
@@ -83,31 +79,5 @@ describe('device census', () => {
     });
     expect(next.reasons).toEqual([]);
     expect(next.census!.cardinality).toBe(0);
-  });
-});
-
-describe('sealed amounts', () => {
-  const { commit, refused, aggregate, openings } = vector.commit;
-
-  it('seals, adds and opens as Python does', () => {
-    for (const one of commit) {
-      const made = commitMagnitude(BigInt(one.magnitude), one.blinding);
-      expect(made).toEqual({ commitment: one.commitment, blinding: one.blinding });
-    }
-    for (const one of refused) {
-      expect(() => commitMagnitude(BigInt(one.magnitude), one.blinding), one.name).toThrow();
-    }
-    expect(aggregateCommitments(aggregate.commitments)).toBe(aggregate.commitment);
-    expect(aggregateBlindings(aggregate.blindings)).toBe(aggregate.blinding);
-    for (const one of openings) {
-      const valid = verifyOpening(one.commitment, BigInt(one.magnitude), one.blinding, one.recordCount);
-      expect(valid, one.name).toBe(one.valid);
-    }
-  });
-
-  it('draws a fresh blinding', () => {
-    const made = commitMagnitude(7);
-    expect(commitMagnitude(7).commitment).not.toBe(made.commitment);
-    expect(verifyOpening(made.commitment, 7, made.blinding)).toBe(true);
   });
 });
