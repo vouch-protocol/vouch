@@ -275,6 +275,57 @@ def test_a_tool_grant_with_an_added_tool_no_longer_verifies(world):
     assert hw.calls == []
 
 
+def _web_world(world):
+    """The same world with did:web identities for the operator and the robot."""
+    from vouch import Signer
+    from vouch.keys import generate_identity
+
+    operator = Signer.from_keypair(generate_identity(domain="operator.example"))
+    robot = Signer.from_keypair(generate_identity(domain="robot.example"))
+    web = dict(world)
+    web["robot"] = robot
+    web["operator"] = operator
+    web["trust"] = {operator.get_did(): operator.get_public_key_jwk()}
+    web["grant"] = issue_robot_grant(
+        operator,
+        robot=robot.get_did(),
+        tools=["move_arm", "grip", "open_gripper"],
+        area=AREA,
+        limits=LIMITS,
+        valid_seconds=3600,
+    )
+    return web
+
+
+def test_a_did_web_robot_moves_under_a_did_web_operator_grant(world):
+    hw = Robot()
+    rt = guard(_web_world(world), hw)
+    assert rt.call("move_arm", MOVE) == {"output": "moved"}
+    assert len(hw.calls) == 1
+
+
+def test_a_did_web_grant_from_an_operator_the_robot_does_not_trust_is_refused(world):
+    from vouch import Signer
+    from vouch.keys import generate_identity
+
+    hw = Robot()
+    web = _web_world(world)
+    stranger = Signer.from_keypair(generate_identity(domain="stranger.example"))
+    web["grant"] = issue_robot_grant(
+        stranger,
+        robot=web["robot"].get_did(),
+        tools=["move_arm"],
+        area=AREA,
+        limits=LIMITS,
+        valid_seconds=3600,
+    )
+    rt = guard(web, hw)
+    assert rt.call("move_arm", MOVE)["error"] == robot_refusal_words(
+        "move_arm", "grant_not_verified"
+    )
+    assert hw.calls == []
+
+
 def test_a_grant_from_someone_the_robot_does_not_trust_is_refused(world):
     hw = Robot()
     stranger = AgentIdentity(persist=False)

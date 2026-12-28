@@ -704,6 +704,7 @@ def check_motor_command(
     robot: str,
     trust: Mapping[str, Any],
     point: Sequence[float],
+    robot_key: Optional[Any] = None,
     force_n: Optional[float] = None,
     speed_mps: Optional[float] = None,
     near_humans: Optional[bool] = None,
@@ -725,7 +726,11 @@ def check_motor_command(
       of an order that was already signed, and stops that cannot be read
       count as a stop;
     - the order is signed by ``robot`` under a tool grant from someone in
-      ``trust``, and still holds at ``now``;
+      ``trust``, and still holds at ``now``. A did:key robot carries its key
+      in its DID; for any other robot (did:web, for example) pass its public
+      key as ``robot_key``, or the order cannot be checked and is refused.
+      ``robot_key`` only checks the robot's own signature: it never lets the
+      robot start a grant;
     - neither the tool grant nor the work area has been revoked. A grant that
       can be revoked needs ``status_lists`` (fetches a signed status list by
       its URL); without it, or when the list cannot be read, the command is
@@ -752,6 +757,7 @@ def check_motor_command(
     try:
         outcome = vouch.verify(
             order,
+            public_key=robot_key,
             trusted_root=dict(trust),
             allow_did_resolution=False,
             replay_store=False,
@@ -1299,11 +1305,17 @@ class RobotTools:
         return None, credential
 
     def _signed_call_holds(self, credential: Dict[str, Any]) -> bool:
-        """The signed call verifies in the core, under the grant, at this moment."""
+        """The signed call verifies in the core, under the grant, at this moment.
+
+        The robot signed the call itself, so its own key checks that signature;
+        any robot DID works, did:web included. Only ``trust`` can start the
+        grant chain: the robot never becomes a trusted issuer of its own grant.
+        """
         import vouch
 
         outcome = vouch.verify(
             credential,
+            public_key=self._signer.get_public_key_jwk(),
             trusted_root=self._trust,
             allow_did_resolution=False,
             replay_store=False,

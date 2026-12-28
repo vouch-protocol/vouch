@@ -520,6 +520,39 @@ def test_a_hand_off_tool_gets_a_signed_order_the_controller_checks(world):
     assert current_robot_order() is None
 
 
+def test_a_did_web_robot_hands_off_and_its_controller_checks_with_its_key(world):
+    from vouch import Signer
+    from vouch.keys import generate_identity
+
+    operator = Signer.from_keypair(generate_identity(domain="operator.example"))
+    robot = Signer.from_keypair(generate_identity(domain="robot.example"))
+    trust = {operator.get_did(): operator.get_public_key_jwk()}
+    grant = issue_robot_grant(
+        operator, robot=robot.get_did(), tools=TOOLS, area=AREA, limits=LIMITS, valid_seconds=3600
+    )
+    hw = Hardware()
+    rt = guard_robot_tools(
+        [t for t in hw.tools() if t.__name__ == "run_instruction"],
+        robot=robot,
+        grant=grant,
+        trust=trust,
+    )
+    assert rt.call("run_instruction", {"instruction": "wipe the table"}) == {"output": "started"}
+    (order,) = hw.orders
+    args = dict(point=[0.4, 0.5, 0.2], force_n=5, speed_mps=0.3, near_humans=False)
+    checked = check_motor_command(
+        order, robot=robot.get_did(), robot_key=robot.get_public_key_jwk(), trust=trust, **args
+    )
+    assert checked.ok
+    # Without the robot's key a did:web order cannot be checked, so it is refused.
+    assert not check_motor_command(order, robot=robot.get_did(), trust=trust, **args).ok
+    # The robot's key checks only its own signature: it never starts a grant.
+    alone = {robot.get_did(): robot.get_public_key_jwk()}
+    assert not check_motor_command(
+        order, robot=robot.get_did(), robot_key=robot.get_public_key_jwk(), trust=alone, **args
+    ).ok
+
+
 def test_an_order_that_was_changed_or_is_not_for_this_robot_is_refused(world):
     hw = Hardware()
     rt = guard(world, hw)

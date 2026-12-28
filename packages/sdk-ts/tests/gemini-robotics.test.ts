@@ -542,6 +542,31 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     expect(ran).toEqual(['pick']);
   });
 
+  it('a did:web robot moves under a did:web operator grant, and its controller checks with its key', async () => {
+    const seed = () => crypto.randomBytes(32).toString('base64');
+    const operator = party(seed(), 'did:web:operator.example');
+    const robot = party(seed(), 'did:web:robot.example');
+    const stranger = party(seed(), 'did:web:stranger.example');
+    const robotKey = await robot.signer.getPublicKeyMultikey();
+    const make = (by: typeof operator) =>
+      issueRobotGrant(by.signer, { robot: robot.did, tools: ['move_arm', 'run_instruction'], area: AREA, limits: LIMITS, validSeconds: 600 });
+    const w = { operator, robot, person: (await setup()).person, stranger, grant: await make(operator), trust: { [operator.did]: operator.publicJwk } };
+    const ran: string[] = [];
+    const orders: unknown[] = [];
+    const rt = await guard(w as never, ran, {}, orders);
+    expect(await rt.call('move_arm', { x: 0.5, y: 0.5, z: 0.5, speed_mps: 0.2 })).toEqual({ output: 'moved to 0.5' });
+    expect(await rt.call('run_instruction', { instruction: 'wipe the table' })).toEqual({ output: 'started' });
+    const base = { robot: robot.did, trust: w.trust, point: [0.4, 0.5, 0.2], forceN: 5, speedMps: 0.3, nearHumans: false };
+    expect((await checkMotorCommand(orders[0], { ...base, robotKey })).ok).toBe(true);
+    expect((await checkMotorCommand(orders[0], base)).ok).toBe(false);
+    expect((await checkMotorCommand(orders[0], { ...base, robotKey, trust: { [robot.did]: robot.publicJwk } })).ok).toBe(false);
+    const fromStranger = await guard({ ...w, grant: await make(stranger) } as never, ran);
+    expect(await fromStranger.call('move_arm', { x: 0.5, y: 0.5, z: 0.5, speed_mps: 0.2 })).toEqual({
+      error: robotRefusalWords('move_arm', 'grant_not_verified'),
+    });
+    expect(ran.filter((r) => r.startsWith('move'))).toEqual(['move 0.5']);
+  });
+
   it('a hand-off tool gets a signed order the controller checks on each motor command', async () => {
     const w = await setup();
     const ran: string[] = [];
