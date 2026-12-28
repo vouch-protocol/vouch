@@ -831,7 +831,7 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
       },
       {
         q: 'How do I keep Pacing Profile totals over a restart?',
-        a: `Save them and pass them back. Give \`AdmissionController\` the saved \`tally\` and \`admitted\`, \`NonceLedger\` the saved \`remaining\` and \`consumed\`, and \`LivenessChain\` the saved \`commitment\` and \`last_seen\`. A new \`LivenessChain\` has not lapsed, so pass the saved state. This is in Python.`,
+        a: `Save them and pass them back. Give \`AdmissionController\` the saved \`tally\` and \`admitted\`, \`NonceLedger\` the saved \`remaining\` and \`consumed\`, and \`LivenessChain\` the saved \`commitment\` and \`last_seen\`. A new \`LivenessChain\` has not lapsed, so pass the saved state. In the other languages the state goes in and comes back out of each call: \`admitWorkload\` takes and returns \`tally\` and \`admitted\`, and \`authorizeOversightStep\` returns the new \`ledger\`. Save them and pass them back.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
       {

@@ -157,10 +157,9 @@ fn concern_object_json(request: &Value) -> Result<Value> {
         ("maxGapSeconds", gap),
     ] {
         if let Some(value) = value {
-            let number = crate::recursion::py_int(value)?;
-            let number = i64::try_from(number)
+            let number = crate::rule_text::whole_number(crate::rule_text::py_int(value)?)
                 .map_err(|_| refused(format!("{name} is outside the 64-bit range")))?;
-            concern.insert(name.into(), number.into());
+            concern.insert(name.into(), number);
         }
     }
     Ok(json!({ "concern": concern }))
@@ -719,7 +718,7 @@ fn unseal(sealed: &Value, escrow_private_key: &[u8]) -> Result<Value> {
         sealed
             .get(name)
             .and_then(Value::as_str)
-            .and_then(crate::fuse::unmb64)
+            .and_then(crate::log_order::unmb64)
             .ok_or_else(closed)
     };
     let shared = exchange(escrow_private_key, &part("ephemeralPublicKey")?)?;

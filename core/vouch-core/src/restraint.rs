@@ -1362,15 +1362,41 @@ fn verify_openings(
 }
 
 fn verdict(reasons: Vec<&'static str>, seed_basis: Option<&str>) -> Value {
-    json!({ "reasons": reasons, "seedBasis": seed_basis })
+    json!({ "reasons": reasons, "seedBasis": seed_basis, "proofCheck": null })
+}
+
+/// What an external-proof backend is asked to check: the attestation's proof
+/// and the verifier's own aggregates, ceiling and quota, as Python's
+/// `verify_restraint` hands them to the backend, with the `key` its answer is
+/// given under. The key is the digest of the rest, so an answer counts only
+/// for this proof over these numbers.
+fn proof_check(name: &str, proof: &Value, buckets: &Buckets, ceiling: u64, quota: u64) -> Value {
+    let mut check = json!({
+        "backend": name,
+        "proof": proof,
+        "params": {
+            "aggregates": buckets.aggregates_json(),
+            "ceiling": ceiling,
+            "quota": quota,
+        },
+    });
+    // An object always has a leaf.
+    let key = log_order::leaf(&check).map(|digest| mb64(&digest));
+    check["key"] = key.into();
+    check
 }
 
 /// `{"attestation", "operatorPublicKey", "accounting", "policy"?,
 /// "sampleSeed"?, "log"?, "logEntries"?, "digestEntries"?,
-/// "devicePublicKeys"?, "proofResults"?}` to `{"reasons", "seedBasis"}`.
-/// With `log` and `logEntries` the period is read from the log, and
-/// `accounting` gives only the census and the period. `proofResults` maps each
-/// backend the host has to what it answered.
+/// "devicePublicKeys"?, "proofResults"?}` to `{"reasons", "seedBasis",
+/// "proofCheck"}`. With `log` and `logEntries` the period is read from the
+/// log, and `accounting` gives only the census and the period.
+///
+/// In external-proof mode with an allowed backend, `proofCheck` is
+/// `{"key", "backend", "proof", "params"}`: the host runs that backend on
+/// `proof` and `params`, then asks again with `proofResults` mapping `key` to
+/// what it answered. An answer under any other key is not counted, so an
+/// answer for one proof, or for other numbers, never accepts another.
 fn verify_restraint_json(request: &Value) -> Result<Value> {
     let members = object(
         request,
@@ -1395,7 +1421,7 @@ fn verify_restraint_json(request: &Value) -> Result<Value> {
     };
     let mut results: BTreeMap<&str, bool> = BTreeMap::new();
     if let Some(given) = present(members, "proofResults") {
-        let words = "proofResults must map a backend name to true or false";
+        let words = "proofResults must map a proof check key to true or false";
         for (name, accepted) in given.as_object().ok_or_else(|| refused(words))? {
             results.insert(name, accepted.as_bool().ok_or_else(|| refused(words))?);
         }
@@ -1532,7 +1558,8 @@ fn verify_restraint_json(request: &Value) -> Result<Value> {
             _ => reasons.push(REASON_SAMPLE_MISMATCH),
         }
     } else {
-        let name = match subject.get("predicateProof").and_then(Value::as_object) {
+        let proof = subject.get("predicateProof").and_then(Value::as_object);
+        let name = match proof {
             Some(proof) => match proof.get("backend") {
                 None => Some(""),
                 Some(name) => name.as_str(),
@@ -1541,11 +1568,25 @@ fn verify_restraint_json(request: &Value) -> Result<Value> {
         };
         match name.filter(|n| terms.allowed_backends.contains(n)) {
             None => reasons.push(REASON_BACKEND_NOT_ALLOWED),
-            Some(name) => match results.get(name) {
-                None => reasons.push(REASON_NO_PROOF_BACKEND),
-                Some(false) => reasons.push(REASON_PROOF_REJECTED),
-                Some(true) => {}
-            },
+            Some(name) => {
+                // Python hands the backend `dict(proof or {})`. Text or a list
+                // there has no `dict` form, so Python counts it as rejected.
+                let given = subject.get("predicateProof");
+                if proof.is_none() && truthy(given) {
+                    reasons.push(REASON_PROOF_REJECTED);
+                    return Ok(verdict(reasons, seed_basis));
+                }
+                let proof = Value::Object(proof.cloned().unwrap_or_default());
+                let check = proof_check(name, &proof, &buckets, ceiling, quota);
+                match check["key"].as_str().and_then(|key| results.get(key)) {
+                    None => reasons.push(REASON_NO_PROOF_BACKEND),
+                    Some(false) => reasons.push(REASON_PROOF_REJECTED),
+                    Some(true) => {}
+                }
+                let mut answer = verdict(reasons, seed_basis);
+                answer["proofCheck"] = check;
+                return Ok(answer);
+            }
         }
     }
     Ok(verdict(reasons, seed_basis))

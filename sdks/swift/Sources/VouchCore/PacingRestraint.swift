@@ -154,6 +154,10 @@ public enum PacingRestraint {
     }
 
     /// Why an attestation does not hold, and where its sample seed came from.
+    /// In external-proof mode the answer's `proofCheck` holds `backend`,
+    /// `proof`, `params` and `key`: run the backend on `proof` and `params`,
+    /// then call again with `proofResults` mapping `key` to what it answered.
+    /// An answer under any other key is not counted.
     public static func verifyRestraint(
         attestation: String, operatorPublicKey: String, accounting: String, policy: String? = nil, sampleSeed: String? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, devicePublicKeys: [String: String]? = nil, proofResults: String? = nil
     ) throws -> String {
@@ -169,6 +173,6 @@ public enum PacingRestraint {
                 ("devicePublicKeys", Limits.map(devicePublicKeys)),
                 ("proofResults", try Limits.parse(proofResults)),
             ])
-        .object(["reasons", "seedBasis"])
+        .object(["reasons", "seedBasis", "proofCheck"])
     }
 }

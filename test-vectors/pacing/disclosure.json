@@ -2340,6 +2340,160 @@
    }
   },
   {
+   "name": "collect: committed twice, with a large float",
+   "request": {
+    "fn": "pacing.disclosure.collectRound",
+    "descriptor": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchDisclosureRoundDescriptor"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+     "issuer": "did:web:convenor.example",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "credentialSubject": {
+      "id": "round-1",
+      "convenor": "did:web:convenor.example",
+      "participants": [
+       "did:web:alice.example",
+       "did:web:bob.example",
+       "did:web:carol.example"
+      ],
+      "schema": {
+       "unit": "score"
+      },
+      "closingIndex": 10,
+      "revealIndex": 20,
+      "predicate": "maximum",
+      "mode": "absolute"
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:convenor.example#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4rmadQtzFicJ6cH79Acrq8rrCVU9DCiK72zeSo5Q3DS3Px8m4PTzjJY8xgCx2UrVJMqSvtFFosR5uVMt5WWHtzH6"
+     }
+    },
+    "commitments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDisclosureCommitment"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:alice.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "round-1#did:web:alice.example",
+       "round": "round-1",
+       "descriptor": "uZcCyEdRpfUiusqEkN2f-pEqeq24U_A_mDBmcY9P4cwQ",
+       "participant": "did:web:alice.example",
+       "commitment": "uvtdEHX7XugJ25f3NaTri2nYzDjxwDmzjA5d8DMbTPMM",
+       "logIndex": 1,
+       "pad": 1e+20
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:alice.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z54wP7L6Zu47hmEZqzS2ftx2utGJyKqxDECJ29iMK2629WPWsxmbm57WKUPVamNRUgKKPBq3z9kDJagc52um4uaYA"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDisclosureCommitment"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000004",
+      "issuer": "did:web:alice.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "round-1#did:web:alice.example",
+       "round": "round-1",
+       "descriptor": "uZcCyEdRpfUiusqEkN2f-pEqeq24U_A_mDBmcY9P4cwQ",
+       "participant": "did:web:alice.example",
+       "commitment": "upiZONu6w9LMGl9F4ZkICHLTvmit0xVRq1V-YEbeuNcQ",
+       "logIndex": 3,
+       "pad": 1e+20
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:alice.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z44U368ptDFKh5AWnd2Vehx1TgNmbdw9zHci8q5K1HjbX9NN5mjPvXJrLGZfz6FwcqK5B2dGoSXagy6xgMQXLCh12"
+      }
+     }
+    ],
+    "reveals": [],
+    "participantPublicKeys": {
+     "did:web:alice.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"7WpHo52oabVEYVXkCy2T8ePwFnviZzK656PvnY46P9M\"}",
+     "did:web:bob.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"XkSa1vpLLWV0bozU-WjjjFqWefhJXbEU7gYxf3L3F9s\"}",
+     "did:web:carol.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"gUZkDwJJOvT7xU_jM4jnXcLJN64LdyfMKyr7G3UZmj4\"}"
+    },
+    "convenorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"a3NKjv8kb-c0s41ARsFI7uXwT-h7OgpCOVWneVbeBms\"}",
+    "allowAssertedOrdering": true,
+    "logSize": 30
+   },
+   "answer": {
+    "roundId": "round-1",
+    "committed": {},
+    "revealed": {},
+    "states": {
+     "did:web:alice.example": "disqualified",
+     "did:web:bob.example": "not-committed",
+     "did:web:carol.example": "not-committed"
+    },
+    "reasons": [
+     "duplicate_commitment"
+    ],
+    "ordering": "asserted",
+    "nonCommitters": [
+     "did:web:bob.example",
+     "did:web:carol.example"
+    ],
+    "unrevealed": [],
+    "disqualified": [
+     "did:web:alice.example"
+    ]
+   }
+  },
+  {
    "name": "collect: one commitment in two forms",
    "request": {
     "fn": "pacing.disclosure.collectRound",

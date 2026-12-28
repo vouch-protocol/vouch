@@ -24,6 +24,7 @@ use crate::merkle::{self, Hash};
 use crate::pace::{py_eq, verify_credential};
 use crate::robotics::mb64;
 use crate::rule_request::{object, refuse, refused, unknown_rule};
+use crate::rule_text::py_str;
 
 const POLICY_TYPE: &str = "VouchThresholdPolicyCommitment";
 const MEASUREMENT_TYPE: &str = "VouchMeasurementRecord";
@@ -106,22 +107,9 @@ fn member<'a>(members: &'a Map<String, Value>, name: &str) -> &'a Value {
 
 /// Python's `float()` of a value read from JSON, when the result is finite.
 fn py_float(value: &Value) -> Result<f64> {
-    match value {
-        Value::Bool(b) => Some(f64::from(u8::from(*b))),
-        Value::Number(n) => n.as_f64(),
-        Value::String(text) => text.trim().parse().ok(),
-        _ => None,
-    }
-    .filter(|f| f.is_finite())
-    .ok_or_else(|| refused("a finite number was expected"))
-}
-
-/// Python's `str()`.
-fn py_str(value: Option<&Value>) -> String {
-    match value {
-        Some(Value::String(text)) => text.clone(),
-        other => py_repr(other),
-    }
+    crate::rule_text::py_float(value)
+        .filter(|f| f.is_finite())
+        .ok_or_else(|| refused("a finite number was expected"))
 }
 
 fn subject_of(credential: &Value) -> Result<&Map<String, Value>> {

@@ -1038,19 +1038,36 @@ final class PacingVectorsTests: XCTestCase {
         let key = try VouchAgent.create()
         var called: Set<String> = []
         var inVectors: Set<String> = []
+        var refusals = 0
         for part in pacingParts {
             let file = try vector(part)
-            for one in limitList(file["cases"]) where one["error"] == nil {
+            for one in limitList(file["cases"]) {
                 let request = try XCTUnwrap(one["request"])
                 let rule = try XCTUnwrap(request["fn"]?.string)
-                inVectors.insert(rule)
                 let call: () throws -> Json
                 do {
                     let found = try wrapper(part, rule, PacingCase(request: request, key: key))
                     call = try XCTUnwrap(found, "no wrapper for \(rule)")
                 } catch is OtherType {
                     continue
+                } catch where one["error"] != nil {
+                    // A refused case may hold a value Swift's types cannot take.
+                    continue
                 }
+                if one["error"] != nil {
+                    // true: refused, with no fixed words.
+                    let words = one["error"]?.string ?? ""
+                    // A refusal comes out of the wrapper as an error, with Python's words.
+                    let name = "\(rule): \(one["name"]?.string ?? "")"
+                    XCTAssertThrowsError(try call(), name) { error in
+                        var text = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+                        if case CoreError.Core(let message) = error { text = message }
+                        XCTAssertTrue(text.contains(words), "\(name): \(text)")
+                    }
+                    refusals += 1
+                    continue
+                }
+                inVectors.insert(rule)
                 do {
                     try same(rule, file, one, try call())
                 } catch {
@@ -1060,6 +1077,7 @@ final class PacingVectorsTests: XCTestCase {
             }
         }
         XCTAssertEqual(called, inVectors)
+        XCTAssertGreaterThan(refusals, 0, "no refusal was played through a wrapper")
         // Two rules make fresh randomness, so the vectors hold no answer for them.
         XCTAssertEqual(
             Set(pacingAnswers.keys).subtracting(called),

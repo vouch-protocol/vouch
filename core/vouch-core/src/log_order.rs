@@ -357,13 +357,13 @@ impl<'a> TrustedLog<'a> {
 // ---------------------------------------------------------------------------
 
 /// The exact log entry (32 bytes) for an object or a string. For an object it
-/// is also Python's `digest_of`.
+/// is also Python's `digest_of`. A float such as `1e20` is hashed as RFC 8785
+/// writes it, in full digits, as Python's `exact_canonical_text(floats=False)`
+/// does: a whole number past 64 bits never gets this far, because the request
+/// reader refuses it.
 pub(crate) fn leaf(entry: &Value) -> Option<Hash> {
     match entry {
-        Value::Object(_) => {
-            crate::jcs::check_whole_numbers(&crate::jcs::canonicalize_to_string(entry)).ok()?;
-            Some(Sha256::digest(crate::jcs::canonicalize(entry)).into())
-        }
+        Value::Object(_) => Some(Sha256::digest(crate::jcs::canonicalize(entry)).into()),
         Value::String(text) => Some(Sha256::digest(text.as_bytes()).into()),
         _ => None,
     }

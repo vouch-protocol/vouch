@@ -20,9 +20,9 @@ use crate::error::Result;
 use crate::grant_chain::{py_repr, truthy};
 use crate::log_order::{self, unmb64, TrustedLog};
 use crate::pace::verify_credential;
-use crate::prereg::{int_of, written};
 use crate::robotics::mb64;
 use crate::rule_request::{object, refuse, refused, unknown_rule};
+use crate::rule_text::{py_int, py_str, whole_number};
 
 const DESCRIPTOR_TYPE: &str = "VouchDisclosureRoundDescriptor";
 const COMMITMENT_TYPE: &str = "VouchDisclosureCommitment";
@@ -143,21 +143,8 @@ fn finite(value: f64) -> Result<f64> {
 
 /// Python's `float()` of a value read from JSON, when the result is finite.
 fn py_float(value: &Value) -> Result<f64> {
-    let read = match value {
-        Value::Bool(b) => Some(f64::from(u8::from(*b))),
-        Value::Number(n) => n.as_f64(),
-        Value::String(text) => text.trim().parse().ok(),
-        _ => None,
-    };
+    let read = crate::rule_text::py_float(value);
     finite(read.ok_or_else(|| refused("a number was expected"))?)
-}
-
-/// Python's `str()`.
-fn py_str(value: Option<&Value>) -> String {
-    match value {
-        Some(Value::String(text)) => text.clone(),
-        other => py_repr(other),
-    }
 }
 
 fn subject_of(credential: &Value) -> Result<&Map<String, Value>> {
@@ -188,9 +175,9 @@ fn commitment_payload(round: &Value, participant: &Value, descriptor: &Value, va
 fn is_closed(descriptor: &Value, log_size: &Value) -> Result<bool> {
     let closing = match subject_of(descriptor)?.get("closingIndex") {
         None => 0,
-        Some(value) => int_of(value)?,
+        Some(value) => py_int(value)?,
     };
-    Ok(int_of(log_size)? > closing)
+    Ok(py_int(log_size)? > closing)
 }
 
 // ---------------------------------------------------------------------------
@@ -294,8 +281,8 @@ fn open_round(request: &Value) -> Result<Value> {
     subject.insert("convenor".into(), convenor.into());
     subject.insert("participants".into(), participants.into());
     subject.insert("schema".into(), schema.clone());
-    subject.insert("closingIndex".into(), written(int_of(closing)?)?);
-    subject.insert("revealIndex".into(), written(int_of(reveal)?)?);
+    subject.insert("closingIndex".into(), whole_number(py_int(closing)?)?);
+    subject.insert("revealIndex".into(), whole_number(py_int(reveal)?)?);
     subject.insert("predicate".into(), predicate.clone());
     subject.insert("mode".into(), mode.into());
     if !reference.is_null() {
@@ -353,7 +340,7 @@ fn measurement(request: &Value, commit: bool) -> Result<Value> {
     }
     let index = member(members, "logIndex");
     if !index.is_null() {
-        subject.insert("logIndex".into(), written(int_of(index)?)?);
+        subject.insert("logIndex".into(), whole_number(py_int(index)?)?);
     }
     let kind = if commit { COMMITMENT_TYPE } else { REVEAL_TYPE };
     credential(members, participant, kind, subject)
@@ -740,7 +727,7 @@ fn closure_record(request: &Value) -> Result<Value> {
         state.get("roundId").cloned().unwrap_or_default(),
     );
     subject.insert("descriptor".into(), descriptor_digest(descriptor)?.into());
-    subject.insert("logSize".into(), written(int_of(log_size)?)?);
+    subject.insert("logSize".into(), whole_number(py_int(log_size)?)?);
     subject.insert("committed".into(), json!(committed));
     subject.insert("nonCommitters".into(), named(STATE_NOT_COMMITTED).into());
     subject.insert("unrevealed".into(), named(STATE_UNREVEALED).into());

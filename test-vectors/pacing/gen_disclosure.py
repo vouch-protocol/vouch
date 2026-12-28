@@ -21,7 +21,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from generate import SIGNED_AT, _Signer, _sign
+from generate import SIGNED_AT, _Signer, _sign, _sign_large_float
 
 from vouch.accountability import transparency
 from vouch.crypto import data_integrity
@@ -324,6 +324,13 @@ def _rounds() -> None:
     collect("one never opened", [a, b], [ra])
     collect("nobody", [], [])
     collect("committed twice", [a, commitment(ALICE, 4.0, 3, number=4), b], [ra, rb])
+    # A float RFC 8785 writes in full digits still gives each commitment its own key.
+    def wide(value, index, number):
+        made = commitment(ALICE, value, index, number=number)
+        subject = dict(made["credentialSubject"], pad=1e20)
+        return _sign_large_float(ALICE, d.COMMITMENT_TYPE, subject, number)
+
+    collect("committed twice, with a large float", [wide(3.0, 1, 2), wide(4.0, 3, 4)], [])
     context = dict(a, proof=dict(a["proof"], **{"@context": a["@context"]}))
     collect("one commitment in two forms", [a, context, a], [ra])
     collect("late commitment", [commitment(ALICE, 3.0, 10)], [ra])

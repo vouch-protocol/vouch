@@ -21,7 +21,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from generate import SIGNED_AT, _Signer, _sign
+from generate import SIGNED_AT, _Signer, _sign, _sign_large_float
 
 from vouch.accountability import transparency
 from vouch.crypto import data_integrity
@@ -480,6 +480,26 @@ def _ordering_cases() -> None:
     allow = {"allowAssertedOrdering": True}
     check("asserted", first, after, policyHistory=[first, "x"], **allow)
     check("asserted, superseded", first, after, policyHistory=[between], **allow)
+    # A float RFC 8785 writes in full digits still gives each record its own key.
+    def wide(number: int, index: int) -> dict:
+        subject = {
+            "id": f"uRoot{number}",
+            "operator": OPERATOR.did,
+            "root": f"uRoot{number}",
+            "cardinality": 3,
+            "logIndex": index,
+            "pad": 1e20,
+        }
+        return _sign_large_float(OPERATOR, r.POLICY_TYPE, subject, number)
+
+    wide_first, wide_between = wide(9, 0), wide(10, 3)
+    check(
+        "asserted, superseded, with a large float",
+        wide_first,
+        after,
+        policyHistory=[wide_first, wide_between],
+        **allow,
+    )
     check("asserted, one outside", second, after, policyHistory=[between], **allow)
     check("asserted, one with no index", first, after, policyHistory=[unnumbered], **allow)
     check("asserted, no history", first, after, **allow)

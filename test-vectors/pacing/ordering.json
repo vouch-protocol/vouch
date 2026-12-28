@@ -14192,6 +14192,77 @@
    }
   },
   {
+   "name": "as record: a float written in full digits",
+   "request": {
+    "fn": "pacing.ordering.asRecord",
+    "entry": {
+     "a": 1e+20,
+     "proof": {}
+    }
+   },
+   "answer": {
+    "record": {
+     "a": 1e+20,
+     "proof": {}
+    }
+   }
+  },
+  {
+   "name": "is opaque: a float written in full digits",
+   "request": {
+    "fn": "pacing.ordering.isOpaque",
+    "entry": {
+     "a": 1e+20,
+     "proof": {}
+    }
+   },
+   "answer": {
+    "opaque": false
+   }
+  },
+  {
+   "name": "signed form: a float written in full digits",
+   "request": {
+    "fn": "pacing.ordering.signedForm",
+    "record": {
+     "a": 1e+20,
+     "proof": {}
+    }
+   },
+   "answer": {
+    "record": {
+     "a": 1e+20,
+     "proof": {}
+    }
+   }
+  },
+  {
+   "name": "position key: a float written in full digits",
+   "request": {
+    "fn": "pacing.ordering.positionKey",
+    "record": {
+     "a": 1e+20,
+     "proof": {}
+    }
+   },
+   "answer": {
+    "key": "uEEvcWrt9NejgccOtwSu-GZAU9EAnuxktlw7CCCGm6DE"
+   }
+  },
+  {
+   "name": "content key: a float written in full digits",
+   "request": {
+    "fn": "pacing.ordering.contentKey",
+    "record": {
+     "a": 1e+20,
+     "proof": {}
+    }
+   },
+   "answer": {
+    "key": "uwSWCjneX-W7WKLFlEKADYL-36hnqCPADtDyWaPGV8Ic"
+   }
+  },
+  {
    "name": "as record: canonical text",
    "request": {
     "fn": "pacing.ordering.asRecord",

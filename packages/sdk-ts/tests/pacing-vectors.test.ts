@@ -223,6 +223,16 @@ async function check(one: any, run: () => unknown): Promise<void> {
   }
 }
 
+/** Whether the core, given `request` as it is, answers or refuses as Python did. */
+async function answersAsPython(one: any, request: string): Promise<boolean> {
+  try {
+    await check(one, () => JSON.parse(core().limitsRules(request)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 describe.each(PARTS)('pacing.%s vectors', (part) => {
   const cases = vector(part).cases as any[];
   const marked = JSON.parse(text(part).replace(WRITTEN, (_m, str, num) => str ?? `"#num:${num}"`)).cases;
@@ -244,6 +254,14 @@ describe.each(PARTS)('pacing.%s vectors', (part) => {
       } catch (error) {
         // A case that JavaScript cannot say goes to the core as Python wrote it.
         if (raw === null && !noSigner) throw error;
+        // A number JavaScript holds only as a whole number past 64 bits, such
+        // as 1e30, cannot be sent at all. Any other failure counts only when
+        // the request as JavaScript writes it does not get Python's answer
+        // either: then the spelling of a number is why, not the function.
+        const unsayable = String(error).includes('WholeNumberError');
+        if (!noSigner && !unsayable && (await answersAsPython(one, JSON.stringify(one.request)))) {
+          throw error;
+        }
         await check(one, () => JSON.parse(core().limitsRules(raw ?? JSON.stringify(one.request))));
       }
     }

@@ -355,6 +355,7 @@ def _forms() -> None:
         ("numbers equal as Python counts them", numbers),
         ("a null context and none", {"a": 1, "proof": {"@context": None}}),
         ("floats", {"a": 1.0, "b": 1e30, "c": -0.0}),
+        ("a float written in full digits", {"a": 1e20, "proof": {}}),
         ("canonical text", A_TEXT),
         ("canonical text with the proof context", _common._exact_bytes(A_CONTEXT).decode()),
         ("spaced text", SPACED),

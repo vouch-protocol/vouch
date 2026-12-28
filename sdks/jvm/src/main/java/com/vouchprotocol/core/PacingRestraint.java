@@ -377,7 +377,11 @@ public final class PacingRestraint {
             return this;
         }
 
-        /** The {@code proofResults} member. Left out: not sent. */
+        /**
+         * What the proof backend answered, under the {@code key} of the {@code proofCheck} an
+         * earlier call gave back, such as {@code {"<key>": true}}. An answer under any other key
+         * is not counted. Left out: not sent.
+         */
         public VerifyRestraintOptions proofResults(String proofResults) {
             this.proofResults = proofResults;
             return this;
@@ -403,6 +407,6 @@ public final class PacingRestraint {
                 .put("digestEntries", o.digestEntries)
                 .put("devicePublicKeys", o.devicePublicKeys)
                 .json("proofResults", o.proofResults)
-                .object("reasons", "seedBasis");
+                .object("reasons", "seedBasis", "proofCheck");
     }
 }

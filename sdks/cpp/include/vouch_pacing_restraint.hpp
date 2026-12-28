@@ -219,7 +219,10 @@ struct VerifyRestraintOptions {
   std::string proof_results_json;
 };
 
-// Check a restraint attestation.
+// Check a restraint attestation. In external-proof mode the answer's
+// proofCheck holds backend, proof, params and key: run the backend on proof
+// and params, then call again with proof_results_json mapping key to what it
+// answered. An answer under any other key is not counted.
 inline std::string verify_restraint(
     const std::string& attestation_json,
     const std::string& operator_public_key,
@@ -237,7 +240,7 @@ inline std::string verify_restraint(
   request.maybe_json("devicePublicKeys", options.device_public_keys_json);
   request.maybe_json("proofResults", options.proof_results_json);
   const auto answer = request.secret("pacing.restraint.verifyRestraint");
-  return pacing_detail::whole_answer(answer, {"reasons", "seedBasis"});
+  return pacing_detail::whole_answer(answer, {"reasons", "seedBasis", "proofCheck"});
 }
 
 }  // namespace pacing

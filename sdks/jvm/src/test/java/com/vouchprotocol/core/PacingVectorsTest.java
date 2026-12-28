@@ -3,6 +3,7 @@ package com.vouchprotocol.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -1165,22 +1166,38 @@ class PacingVectorsTest {
 
     @Test
     void theWrappersGiveTheSharedAnswers() throws IOException {
+        int refusals = 0;
         Set<String> called = new LinkedHashSet<>();
         Set<String> inVectors = new LinkedHashSet<>();
         for (String part : PARTS) {
             Map<String, Object> file = vector(part);
             for (Object item : LimitRules.array(file.get("cases"))) {
                 Map<String, Object> one = GuardNative.object(item);
-                if (one.containsKey("error")) continue;
                 Map<String, Object> request = GuardNative.object(one.get("request"));
                 String rule = (String) request.get("fn");
-                inVectors.add(rule);
                 Supplier<Object> call;
                 try {
                     call = wrapper(rule, new Case(request));
                 } catch (OtherType other) {
                     continue;
+                } catch (RuntimeException unreadable) {
+                    // A refused case may hold a value Java's types cannot take,
+                    // such as a time with no zone.
+                    if (one.containsKey("error")) continue;
+                    throw unreadable;
                 }
+                if (one.containsKey("error")) {
+                    // A refusal comes out of the wrapper as an exception, with Python's words.
+                    String name = rule + ": " + one.get("name");
+                    Vouch.VouchException refused =
+                            assertThrows(Vouch.VouchException.class, call::get, name);
+                    // true: refused, with no fixed words.
+                    String words = one.get("error") instanceof String ? (String) one.get("error") : "";
+                    assertTrue(refused.getMessage().contains(words), name + ": " + refused.getMessage());
+                    refusals++;
+                    continue;
+                }
+                inVectors.add(rule);
                 Object got;
                 try {
                     got = call.get();
@@ -1192,6 +1209,7 @@ class PacingVectorsTest {
             }
         }
         assertEquals(inVectors, called);
+        assertTrue(refusals > 0, "no refusal was played through a wrapper");
         // Two rules make fresh randomness, so the vectors hold no answer for them.
         Set<String> rest = new LinkedHashSet<>(ANSWERS.keySet());
         rest.removeAll(called);

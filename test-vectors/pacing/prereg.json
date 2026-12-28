@@ -252,6 +252,45 @@
    }
   },
   {
+   "name": "configuration digest: a float written in full digits",
+   "request": {
+    "fn": "pacing.prereg.configurationDigest",
+    "configuration": {
+     "evaluations": "bio",
+     "pad": 1e+20
+    }
+   },
+   "answer": {
+    "digest": "uXTGEkz9V6pIFlzwcnRwrE6YcW3kfqAIl3ynFDcqoEOU"
+   }
+  },
+  {
+   "name": "plan digest: a float written in full digits",
+   "request": {
+    "fn": "pacing.prereg.evaluationPlanDigest",
+    "evaluationPlan": {
+     "evaluations": "bio",
+     "pad": 1e+20
+    }
+   },
+   "answer": {
+    "digest": "uXTGEkz9V6pIFlzwcnRwrE6YcW3kfqAIl3ynFDcqoEOU"
+   }
+  },
+  {
+   "name": "registration digest: a float written in full digits",
+   "request": {
+    "fn": "pacing.prereg.registrationDigest",
+    "registration": {
+     "evaluations": "bio",
+     "pad": 1e+20
+    }
+   },
+   "answer": {
+    "digest": "uXTGEkz9V6pIFlzwcnRwrE6YcW3kfqAIl3ynFDcqoEOU"
+   }
+  },
+  {
    "name": "register: plain",
    "request": {
     "fn": "pacing.prereg.registerStep",

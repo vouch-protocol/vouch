@@ -143,6 +143,7 @@ def _digests() -> None:
         ("no evaluations", {"evaluations": []}),
         ("evaluations that are zero", {"evaluations": 0}),
         ("one evaluation", {"evaluations": "bio", "note": 1.0}),
+        ("a float written in full digits", {"evaluations": "bio", "pad": 1e20}),
     ]
     for name, value in values:
         case(

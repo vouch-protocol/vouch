@@ -17,7 +17,7 @@ use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, truthy};
 use crate::pace::{unsigned_credential, verify_credential};
 use crate::rule_request::{object, present, refuse, refused, text_member, unknown_rule};
-use crate::rule_text::py_str;
+use crate::rule_text::{py_int, py_str, whole_number};
 
 const REASON_INVALID_PROOF: &str = "invalid_proof";
 const REASON_UNKNOWN_ARTIFACT: &str = "unknown_artifact";
@@ -232,14 +232,14 @@ fn step_credential_json(request: &Value) -> Result<Value> {
     subject.insert("maxHumanDistance".into(), largest.into());
     subject.insert(
         "declaredBound".into(),
-        signed_int(members.get("bound").unwrap_or(&Value::Null))?,
+        whole_number(py_int(members.get("bound").unwrap_or(&Value::Null))?)?,
     );
     subject.insert("finiteInputCount".into(), finite.into());
     match members.get("classBounds") {
         Some(Value::Object(bounds)) if !bounds.is_empty() => {
             let bounds = bounds
                 .iter()
-                .map(|(class, bound)| Ok((class.clone(), signed_int(bound)?)))
+                .map(|(class, bound)| Ok((class.clone(), whole_number(py_int(bound)?)?)))
                 .collect::<Result<Map<_, _>>>()?;
             subject.insert("classBounds".into(), bounds.into());
         }
@@ -548,51 +548,6 @@ fn exceeds(measured: u64, limit: &Value) -> Result<bool> {
         Some(limit) => Ok(measured as f64 > limit),
         None => refuse("a class bound must be a number"),
     }
-}
-
-/// Python's `int()` of a JSON value: a boolean is 0 or 1, a float is cut
-/// toward zero, and text holds ASCII digits with single underscores between.
-pub(crate) fn py_int(value: &Value) -> Result<i128> {
-    let bad = || refused("not a whole number");
-    match value {
-        Value::Bool(b) => Ok(i128::from(*b)),
-        Value::Number(n) => n
-            .as_i64()
-            .map(i128::from)
-            .or_else(|| n.as_u64().map(i128::from))
-            // `as` stops at the ends of i128, which no count here reaches.
-            .or_else(|| n.as_f64().map(|f| f as i128))
-            .ok_or_else(bad),
-        Value::String(text) => {
-            let text = text.trim_matches(crate::rule_text::py_isspace);
-            let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-            let well_formed = digits.len() <= 4300
-                && digits
-                    .split('_')
-                    .all(|run| !run.is_empty() && run.bytes().all(|b| b.is_ascii_digit()));
-            if !well_formed {
-                return Err(bad());
-            }
-            let size = digits
-                .bytes()
-                .filter(u8::is_ascii_digit)
-                .fold(0i128, |n, d| {
-                    n.saturating_mul(10).saturating_add(i128::from(d - b'0'))
-                });
-            Ok(if text.starts_with('-') { -size } else { size })
-        }
-        _ => Err(bad()),
-    }
-}
-
-/// [`py_int`] for a number that is signed into a record, which holds whole
-/// numbers of 64 bits.
-fn signed_int(value: &Value) -> Result<Value> {
-    let number = py_int(value)?;
-    i64::try_from(number)
-        .map(Value::from)
-        .or_else(|_| u64::try_from(number).map(Value::from))
-        .map_err(|_| refused("a whole number is outside the 64-bit range"))
 }
 
 /// The subject of a credential, which must be an object.

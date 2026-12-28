@@ -122,7 +122,7 @@ func PulseLivenessChain(opts PulseLivenessChainOptions) (map[string]any, error) 
 type LivenessLapsedOptions struct {
 	Chain         map[string]any `json:"chain"`
 	MaxGapSeconds int64          `json:"maxGapSeconds"`
-	AtTime        time.Time      `json:"atTime"`
+	AtTime        time.Time      `json:"atTime,now"`
 }
 
 // LivenessLapsed: true when the chain has been quiet for longer than the
@@ -135,12 +135,12 @@ func LivenessLapsed(opts LivenessLapsedOptions) (bool, error) {
 type EvaluateConcernReleaseOptions struct {
 	Concern              any            `json:"concern"`
 	AuthorReleased       *bool          `json:"authorReleased,omitempty"`
-	EscrowQuorumReleased *int64         `json:"escrowQuorumReleased,omitempty"`
+	EscrowQuorumReleased *bool          `json:"escrowQuorumReleased,omitempty"`
 	RegistryEntries      []any          `json:"registryEntries,omitempty"`
 	Tag                  string         `json:"tag,omitempty"`
 	Liveness             map[string]any `json:"liveness,omitempty"`
 	MaxGapSeconds        *int64         `json:"maxGapSeconds,omitempty"`
-	AtTime               time.Time      `json:"atTime"`
+	AtTime               time.Time      `json:"atTime,now"`
 	RegistryAuthors      map[string]any `json:"registryAuthors,omitempty"`
 }
 

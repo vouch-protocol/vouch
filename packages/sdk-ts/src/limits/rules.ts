@@ -16,7 +16,7 @@ export type PacingTime = Date | string;
  * What an answer member must be: text, a whole number, a number, true or
  * false, an object, a list, a list of text, or anything. `?` allows null.
  */
-export type Kind = 's' | 's?' | 'i' | 'i?' | 'n' | 'b' | 'o' | 'o?' | 'a' | 'la' | 'ls';
+export type Kind = 's' | 's?' | 'i' | 'i?' | 'n' | 'n?' | 'b' | 'o' | 'o?' | 'a' | 'la' | 'ls';
 
 function fits(value: unknown, kind: Kind): boolean {
   if (kind === 'a') return true;

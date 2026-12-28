@@ -260,8 +260,11 @@ pub struct VerifyRestraintOptions<'a> {
     pub proof_results: Option<&'a Value>,
 }
 
-/// Check an attestation: `{"reasons", "seedBasis"}`. No reasons means it holds.
-/// `proof_results` maps each proof backend you have to what it answered.
+/// Check an attestation: `{"reasons", "seedBasis", "proofCheck"}`. No reasons
+/// means it holds. In external-proof mode `proofCheck` holds `backend`,
+/// `proof`, `params` and `key`: run the backend on `proof` and `params`, then
+/// call again with `proof_results` mapping `key` to what it answered. An answer
+/// under any other key is not counted.
 pub fn verify_restraint(
     attestation: &Value,
     operator_public_key: &Value,
@@ -283,6 +286,6 @@ pub fn verify_restraint(
     whole_secret(
         "restraint.verifyRestraint",
         given(params),
-        &["reasons", "seedBasis"],
+        &["reasons", "seedBasis", "proofCheck"],
     )
 }

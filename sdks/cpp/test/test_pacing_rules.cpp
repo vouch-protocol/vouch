@@ -27,6 +27,14 @@ static int failures = 0;
     }                                                                                \
   } while (0)
 
+// A named check, so the claims index can point at it.
+static void check(bool ok, const char* title) {
+  if (!ok) {
+    std::cerr << "check failed: " << title << "\n";
+    ++failures;
+  }
+}
+
 // The items of a JSON array or object, each as its own text (an object's as
 // name and value). One case nests deeper than the SDK reads, so a file is taken
 // apart and its parts are read one by one.
@@ -396,6 +404,7 @@ int main(int, char** argv) {
       ++failures;
     }
   }
+  check(failures == 0, "every pacing case holds through the public functions");
   std::cout << cases << " cases, " << through << " through the public functions, " << answered.size() << " of "
             << kCalls.size() << " rules, " << failures << " failures\n";
   return failures == 0 ? 0 : 1;

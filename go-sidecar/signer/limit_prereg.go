@@ -30,7 +30,7 @@ type RegisterStepOptions struct {
 	EvaluationPlan       map[string]any `json:"evaluationPlan"`
 	MinSeconds           float64        `json:"minSeconds"`
 	ObjectionAuthorities []string       `json:"objectionAuthorities"`
-	OpensAt              time.Time      `json:"opensAt"`
+	OpensAt              time.Time      `json:"opensAt,now"`
 	Supersedes           string         `json:"supersedes,omitempty"`
 	LogReference         map[string]any `json:"logReference,omitempty"`
 	ID                   string         `json:"id,omitempty"`

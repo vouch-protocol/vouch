@@ -13186,7 +13186,8 @@
         "go-sidecar/signer::TestPacingRuleVectors",
         "sdks/dotnet/VouchCore.Tests/PacingRulesTests.cs::EveryPacingCaseHoldsThroughThePublicFunctions",
         "sdks/jvm/src/test/java/com/vouchprotocol/core/PacingVectorsTest.java::theWrappersGiveTheSharedAnswers",
-        "sdks/swift/Tests/VouchCoreTests/PacingVectorsTests.swift::testTheWrappersGiveTheSharedAnswers"
+        "sdks/swift/Tests/VouchCoreTests/PacingVectorsTests.swift::testTheWrappersGiveTheSharedAnswers",
+        "sdks/cpp/test/test_pacing_rules.cpp::every pacing case holds through the public functions"
       ],
       "languages": [
         "python",
@@ -13195,7 +13196,8 @@
         "go",
         "dotnet",
         "jvm",
-        "swift"
+        "swift",
+        "cpp"
       ]
     },
     {

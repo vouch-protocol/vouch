@@ -21,6 +21,7 @@ use crate::log_order::{self, TrustedLog};
 use crate::pace::{py_eq, verify_credential};
 use crate::robotics::mb64;
 use crate::rule_request::{object, refuse, refused, unknown_rule};
+use crate::rule_text::{py_int, whole_number};
 
 const REGISTRATION_TYPE: &str = "VouchStepRegistrationCredential";
 const OBJECTION_TYPE: &str = "VouchStepObjectionCredential";
@@ -191,32 +192,6 @@ fn did_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a str
         .ok_or_else(|| refused(format!("\"{name}\" is required and must be a string")))
 }
 
-/// Python's `int()` of a number: a float loses its fraction.
-pub(crate) fn int_of(value: &Value) -> Result<i128> {
-    let whole = match value {
-        Value::Bool(b) => Some(i128::from(*b)),
-        Value::Number(n) => n
-            .as_i64()
-            .map(i128::from)
-            .or_else(|| n.as_u64().map(i128::from))
-            .or_else(|| {
-                n.as_f64()
-                    .filter(|f| f.abs() < 1e19)
-                    .map(|f| f.trunc() as i128)
-            }),
-        _ => None,
-    };
-    whole.ok_or_else(|| refused("a whole number was expected"))
-}
-
-/// A whole number Python's signer can write.
-pub(crate) fn written(value: i128) -> Result<Value> {
-    i64::try_from(value)
-        .map(Value::from)
-        .or_else(|_| u64::try_from(value).map(Value::from))
-        .map_err(|_| refused("a whole number is outside the 64-bit range"))
-}
-
 /// `{"operator", "stepId", "configuration", "evaluationPlan", "minSeconds",
 /// "objectionAuthorities", "opensAt", "supersedes"?, "logReference"?, "id"?}`
 /// to `{"credential"}`.
@@ -276,7 +251,7 @@ fn register_step(request: &Value) -> Result<Value> {
     subject.insert(
         "challengeWindow".into(),
         json!({
-            "minSeconds": written(int_of(minimum)?)?,
+            "minSeconds": whole_number(py_int(minimum)?)?,
             "opensAt": opens_at,
             "objectionAuthorities": authorities,
         }),
@@ -367,7 +342,7 @@ fn issue_execution(request: &Value) -> Result<Value> {
     ] {
         let value = member(members, given);
         if !value.is_null() {
-            subject.insert(name.into(), written(int_of(value)?)?);
+            subject.insert(name.into(), whole_number(py_int(value)?)?);
         }
     }
     match member(members, "inclusionProof") {
@@ -439,7 +414,7 @@ fn window_closes_at(request: &Value) -> Result<Value> {
     })?;
     let seconds = match window.and_then(|w| w.get("minSeconds")) {
         None => 0,
-        Some(value) => int_of(value)?,
+        Some(value) => py_int(value)?,
     };
     let closes = plus_seconds(opened, seconds)?;
     Ok(json!({ "closesAt": time_text(closes)? }))

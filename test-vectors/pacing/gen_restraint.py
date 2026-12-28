@@ -608,7 +608,10 @@ def attestation(number=200, spec=None, args=None, **change) -> dict:
     return _sign(OPERATOR, r.RESTRAINT_TYPE, subject, number)
 
 
-def verify(name, made, spec=None, *, policy=None, seed=None, entries=None, proofs=None):
+def verify(name, made, spec=None, *, policy=None, seed=None, entries=None, proofs=None, raw=None):
+    """A verifyRestraint case. ``proofs`` maps a backend name to what it
+    answers; the request carries each answer under the key of the proof check
+    the backend was given. ``raw`` is a ``proofResults`` sent as it is."""
     spec = spec or accounting()
     request = {
         "fn": "pacing.restraint.verifyRestraint",
@@ -620,30 +623,56 @@ def verify(name, made, spec=None, *, policy=None, seed=None, entries=None, proof
         request["policy"] = policy
     if seed is not None:
         request["sampleSeed"] = seed
-    if proofs is not None:
-        request["proofResults"] = proofs
     log = None
     if entries is not None:
         log = log_spec(entries)
         request.update(log=log, logEntries=entries, devicePublicKeys=DEVICE_KEYS)
 
+    def check(backends):
+        r.clear_proof_backends()
+        for backend, answer in backends.items():
+            r.register_proof_backend(backend, answer)
+        try:
+            return r.verify_restraint(
+                made,
+                OPERATOR.jwk,
+                view_of(spec)[0],
+                policy=None if policy is None else policy_of(policy),
+                sample_seed=seed,
+                log=None if log is None else trusted(log),
+                log_entries=entries,
+                device_public_keys=None if log is None else DEVICE_KEYS,
+            )
+        finally:
+            r.clear_proof_backends()
+
+    # What the attestation's backend is asked, when Python reaches it: the
+    # core gives it back as proofCheck, under the digest of the rest.
+    asked = []
+    proof = made.get("credentialSubject", {}).get("predicateProof") if isinstance(made, dict) else None
+    named = proof.get("backend", "") if isinstance(proof, dict) else ""
+    try:
+        if isinstance(named, str):
+            check({named: lambda p, params, n=named: asked.append((n, p, params)) or False})
+    except (_common.PacingError, CanaryChainError, TypeError, ValueError, AttributeError):
+        pass
+    proof_check = None
+    if asked:
+        backend, given, params = asked[0]
+        proof_check = {"backend": backend, "proof": given, "params": params}
+        proof_check["key"] = _common.digest_of(proof_check)
+    if raw is not None:
+        request["proofResults"] = raw
+    elif proofs is not None:
+        key = proof_check["key"] if proof_check else None
+        request["proofResults"] = {key: ok for backend, ok in proofs.items() if key and backend == named}
+
     def run():
-        r.clear_proof_backends()
+        backends = {}
         for backend, accepted in (proofs or {}).items():
-            r.register_proof_backend(backend, lambda proof, params, ok=accepted: ok)
-        view = view_of(spec)[0]
-        found = r.verify_restraint(
-            made,
-            OPERATOR.jwk,
-            view,
-            policy=None if policy is None else policy_of(policy),
-            sample_seed=seed,
-            log=None if log is None else trusted(log),
-            log_entries=entries,
-            device_public_keys=None if log is None else DEVICE_KEYS,
-        )
-        r.clear_proof_backends()
-        return {"reasons": list(found), "seedBasis": found.seed_basis}
+            backends[backend] = lambda p, params, ok=accepted: ok
+        found = check(backends)
+        return {"reasons": list(found), "seedBasis": found.seed_basis, "proofCheck": proof_check}
 
     case(f"verifyRestraint: {name}", request, run)
 
@@ -773,7 +802,11 @@ def _verify() -> None:
     )
     verify("the log does not match", sampled, seed=SEED, entries=ENTRIES)
     CASES[-1]["request"]["logEntries"] = ENTRIES[:3]
-    CASES[-1]["answer"] = {"reasons": [ordering.REASON_LOG_SCAN_MISMATCH], "seedBasis": None}
+    CASES[-1]["answer"] = {
+        "reasons": [ordering.REASON_LOG_SCAN_MISMATCH],
+        "seedBasis": None,
+        "proofCheck": None,
+    }
 
     proof = {"backend": "range", "bytes": "uAA"}
     external = attestation(
@@ -788,7 +821,27 @@ def _verify() -> None:
     verify("a backend not allowed", external, proofs={"range": True})
     verify("no backend registered", external, policy=allowed)
     verify("a proof accepted", external, policy=allowed, proofs={"range": True})
+    reused = CASES[-1]["request"]["proofResults"]
     verify("a proof rejected", external, policy=allowed, proofs={"range": False})
+    # An answer counts only under the key of this proof over these numbers: a
+    # bare answer for the backend name, or one for another proof, is no answer.
+    verify("an answer for the backend name", external, policy=allowed, raw={"range": True})
+    other = attestation(
+        210,
+        args=attest_args(
+            mode="external-proof",
+            externalProof={**proof, "proof": "uAnother"},
+            totalOpening=external["credentialSubject"]["totalOpening"],
+        ),
+    )
+    verify("an answer for another proof", other, policy=allowed, raw=reused)
+    verify(
+        "an answer for other numbers",
+        external,
+        accounting((A, B), ()),
+        policy=allowed,
+        raw=reused,
+    )
     verify(
         "a proof that is text",
         attestation(209, predicateProof="x", disclosureMode="external-proof"),

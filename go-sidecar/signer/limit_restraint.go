@@ -176,6 +176,10 @@ type VerifyRestraintOptions struct {
 }
 
 // VerifyRestraint: check an attestation against your own view of the period.
+// In external-proof mode the answer's proofCheck holds backend, proof, params
+// and key: run the backend on proof and params, then call again with
+// ProofResults mapping key to what it answered. An answer under any other key
+// is not counted.
 func VerifyRestraint(opts VerifyRestraintOptions) (map[string]any, error) {
-	return pacedObject("restraint.verifyRestraint", pacedRequest(opts), "reasons", "seedBasis?")
+	return pacedObject("restraint.verifyRestraint", pacedRequest(opts), "reasons", "seedBasis?", "proofCheck?")
 }

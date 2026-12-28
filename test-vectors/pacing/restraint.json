@@ -8800,7 +8800,8 @@
       },
       "answer": {
         "reasons": [],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -9040,7 +9041,8 @@
         "reasons": [
           "invalid_proof"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -9211,7 +9213,8 @@
           "bad_total_opening",
           "bad_commitment_opening"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -9452,7 +9455,8 @@
           "wrong_census_commitment",
           "wrong_period"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -9691,7 +9695,8 @@
         "reasons": [
           "unknown_disclosure_mode"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -9931,7 +9936,8 @@
         "reasons": [
           "unknown_disclosure_mode"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -10176,7 +10182,8 @@
           "ceiling_above_policy",
           "quota_above_policy"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -10418,7 +10425,8 @@
       },
       "answer": {
         "reasons": [],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -10658,7 +10666,8 @@
         "reasons": [
           "unknown_disclosure_mode"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -10897,7 +10906,8 @@
         "reasons": [
           "unknown_disclosure_mode"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -11377,7 +11387,8 @@
         "reasons": [
           "disclosure_mode_not_allowed"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -11617,7 +11628,8 @@
         "reasons": [
           "ceiling_exceeded"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -11857,7 +11869,8 @@
         "reasons": [
           "quota_exceeded"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -12093,7 +12106,8 @@
         "reasons": [
           "bad_total_opening"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -12333,7 +12347,8 @@
         "reasons": [
           "bad_total_opening"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -12573,7 +12588,8 @@
         "reasons": [
           "bad_total_opening"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -12812,7 +12828,8 @@
         "reasons": [
           "bad_total_opening"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -13053,7 +13070,8 @@
           "bad_commitment_opening",
           "bad_commitment_opening"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -13288,7 +13306,8 @@
         "reasons": [
           "bad_commitment_opening"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -13517,7 +13536,8 @@
         "reasons": [
           "bad_commitment_opening"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -13790,7 +13810,8 @@
           "bad_commitment_opening",
           "bad_commitment_opening"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -13882,7 +13903,8 @@
           "bad_commitment_opening",
           "bad_commitment_opening"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -14312,7 +14334,8 @@
       },
       "answer": {
         "reasons": [],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -14556,7 +14579,8 @@
           "sample_seed_not_bound",
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -14799,7 +14823,8 @@
           "sample_seed_not_supplied",
           "sample_mismatch"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -15045,7 +15070,8 @@
           "sample_seed_static",
           "sample_mismatch"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -15288,7 +15314,8 @@
       },
       "answer": {
         "reasons": [],
-        "seedBasis": "operator-chosen"
+        "seedBasis": "operator-chosen",
+        "proofCheck": null
       }
     },
     {
@@ -15533,7 +15560,8 @@
         "reasons": [
           "sample_mismatch"
         ],
-        "seedBasis": "operator-chosen"
+        "seedBasis": "operator-chosen",
+        "proofCheck": null
       }
     },
     {
@@ -16205,7 +16233,8 @@
           "log_scan_incomplete",
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -16638,7 +16667,8 @@
           "sample_seed_not_committed",
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -17066,7 +17096,8 @@
           "sample_seed_not_committed",
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -17498,7 +17529,8 @@
           "sample_seed_committed_late",
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -17936,7 +17968,8 @@
           "sample_seed_reused",
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -18371,7 +18404,8 @@
       },
       "answer": {
         "reasons": [],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -18799,7 +18833,8 @@
           "sample_seed_reveal_not_logged",
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -19232,7 +19267,8 @@
           "sample_seed_committed_late",
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -19664,7 +19700,8 @@
           "record_after_seed_reveal",
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -20096,7 +20133,8 @@
         "reasons": [
           "sample_seed_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -20523,7 +20561,8 @@
         "reasons": [
           "sample_below_policy_minimum"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -20951,7 +20990,8 @@
       },
       "answer": {
         "reasons": [],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -21386,7 +21426,8 @@
         "reasons": [
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -21806,7 +21847,8 @@
         "reasons": [
           "sample_mismatch"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -22229,7 +22271,8 @@
           "sample_mismatch",
           "bad_commitment_opening"
         ],
-        "seedBasis": "verifier-supplied"
+        "seedBasis": "verifier-supplied",
+        "proofCheck": null
       }
     },
     {
@@ -22588,7 +22631,8 @@
         "reasons": [
           "log_scan_mismatch"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -22815,15 +22859,14 @@
             }
           ]
         },
-        "proofResults": {
-          "range": true
-        }
+        "proofResults": {}
       },
       "answer": {
         "reasons": [
           "proof_backend_not_allowed"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     },
     {
@@ -23060,7 +23103,23 @@
         "reasons": [
           "no_proof_backend_registered"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": {
+          "backend": "range",
+          "proof": {
+            "backend": "range",
+            "bytes": "uAA"
+          },
+          "params": {
+            "aggregates": {
+              "ueBnQlxv_zjquveNNLgVnZf69-M7QGOctGIgZbosziMI": "uTQgPXqpCGnd7_9DDG3fAQCb0TYzlGS25J_4HS98FTunegbvUsZ9ozRWNKT8euNVPmG5MWpvjnfCJO_dbP3-NQxMOT2Dk-SdZWIpaGooV1KmcHERVAkC2PdSwWTSxlKRsRaXbHA-apbmV92SEZMdDpwR8zGNbzHM4MS1OCUNDGvJI3eRAdQU0Vb0A9I-d25F0Bad9Gf0kxpxTktPjJoD7tfP2h87A4kOGmuhkyUvyMWa2m7CQxCnbDoYmzkI-bIny5zxdqXt7omcf8anXOxe_wPggEc0N0qU8ZU9NxH1riLQ70QjcqBD0eGXMX80W2NcxL9bDF--y7doy6U6xKh2ccg",
+              "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0": "u8fnTPA8hT8dr3lEMhcgBX2HvN34gUzLE48C3LVC61gzmtageP5D_4GOq3p13-ys_AvZN3jymBufxgjiGwZ_7QF-7UUIpWZgD-5YZHbOVF0FVJGwGh5xWasG6Zc5b_DN2mYujzQrSI03nDrRdgcTl0iZUzVGK7i1C_vy8AyBQXuWtwpnn6Td8KJutLJL5jMpXlbs20ggDYohtsEf2yjCgtBqc-01E5wdnRNcDHOBv9qA0bSXlkMUa8P0B6ObmVm3XF1rs2gI3iLjI7POUIcF7IzoyYdX4CoQTUowU9I54H_ebCkOdWhLlEJXRsONey7vOfabV-Dk_a9amRyTdeX_b1w"
+            },
+            "ceiling": 50,
+            "quota": 100
+          },
+          "key": "uyo2hYLHoIheupgc-TQy0TLTvdipwmJrwe50JoNN8BS0"
+        }
       }
     },
     {
@@ -23293,12 +23352,28 @@
           ]
         },
         "proofResults": {
-          "range": true
+          "uyo2hYLHoIheupgc-TQy0TLTvdipwmJrwe50JoNN8BS0": true
         }
       },
       "answer": {
         "reasons": [],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": {
+          "backend": "range",
+          "proof": {
+            "backend": "range",
+            "bytes": "uAA"
+          },
+          "params": {
+            "aggregates": {
+              "ueBnQlxv_zjquveNNLgVnZf69-M7QGOctGIgZbosziMI": "uTQgPXqpCGnd7_9DDG3fAQCb0TYzlGS25J_4HS98FTunegbvUsZ9ozRWNKT8euNVPmG5MWpvjnfCJO_dbP3-NQxMOT2Dk-SdZWIpaGooV1KmcHERVAkC2PdSwWTSxlKRsRaXbHA-apbmV92SEZMdDpwR8zGNbzHM4MS1OCUNDGvJI3eRAdQU0Vb0A9I-d25F0Bad9Gf0kxpxTktPjJoD7tfP2h87A4kOGmuhkyUvyMWa2m7CQxCnbDoYmzkI-bIny5zxdqXt7omcf8anXOxe_wPggEc0N0qU8ZU9NxH1riLQ70QjcqBD0eGXMX80W2NcxL9bDF--y7doy6U6xKh2ccg",
+              "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0": "u8fnTPA8hT8dr3lEMhcgBX2HvN34gUzLE48C3LVC61gzmtageP5D_4GOq3p13-ys_AvZN3jymBufxgjiGwZ_7QF-7UUIpWZgD-5YZHbOVF0FVJGwGh5xWasG6Zc5b_DN2mYujzQrSI03nDrRdgcTl0iZUzVGK7i1C_vy8AyBQXuWtwpnn6Td8KJutLJL5jMpXlbs20ggDYohtsEf2yjCgtBqc-01E5wdnRNcDHOBv9qA0bSXlkMUa8P0B6ObmVm3XF1rs2gI3iLjI7POUIcF7IzoyYdX4CoQTUowU9I54H_ebCkOdWhLlEJXRsONey7vOfabV-Dk_a9amRyTdeX_b1w"
+            },
+            "ceiling": 50,
+            "quota": 100
+          },
+          "key": "uyo2hYLHoIheupgc-TQy0TLTvdipwmJrwe50JoNN8BS0"
+        }
       }
     },
     {
@@ -23531,14 +23606,730 @@
           ]
         },
         "proofResults": {
-          "range": false
+          "uyo2hYLHoIheupgc-TQy0TLTvdipwmJrwe50JoNN8BS0": false
         }
       },
       "answer": {
         "reasons": [
           "predicate_proof_rejected"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": {
+          "backend": "range",
+          "proof": {
+            "backend": "range",
+            "bytes": "uAA"
+          },
+          "params": {
+            "aggregates": {
+              "ueBnQlxv_zjquveNNLgVnZf69-M7QGOctGIgZbosziMI": "uTQgPXqpCGnd7_9DDG3fAQCb0TYzlGS25J_4HS98FTunegbvUsZ9ozRWNKT8euNVPmG5MWpvjnfCJO_dbP3-NQxMOT2Dk-SdZWIpaGooV1KmcHERVAkC2PdSwWTSxlKRsRaXbHA-apbmV92SEZMdDpwR8zGNbzHM4MS1OCUNDGvJI3eRAdQU0Vb0A9I-d25F0Bad9Gf0kxpxTktPjJoD7tfP2h87A4kOGmuhkyUvyMWa2m7CQxCnbDoYmzkI-bIny5zxdqXt7omcf8anXOxe_wPggEc0N0qU8ZU9NxH1riLQ70QjcqBD0eGXMX80W2NcxL9bDF--y7doy6U6xKh2ccg",
+              "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0": "u8fnTPA8hT8dr3lEMhcgBX2HvN34gUzLE48C3LVC61gzmtageP5D_4GOq3p13-ys_AvZN3jymBufxgjiGwZ_7QF-7UUIpWZgD-5YZHbOVF0FVJGwGh5xWasG6Zc5b_DN2mYujzQrSI03nDrRdgcTl0iZUzVGK7i1C_vy8AyBQXuWtwpnn6Td8KJutLJL5jMpXlbs20ggDYohtsEf2yjCgtBqc-01E5wdnRNcDHOBv9qA0bSXlkMUa8P0B6ObmVm3XF1rs2gI3iLjI7POUIcF7IzoyYdX4CoQTUowU9I54H_ebCkOdWhLlEJXRsONey7vOfabV-Dk_a9amRyTdeX_b1w"
+            },
+            "ceiling": 50,
+            "quota": 100
+          },
+          "key": "uyo2hYLHoIheupgc-TQy0TLTvdipwmJrwe50JoNN8BS0"
+        }
+      }
+    },
+    {
+      "name": "verifyRestraint: an answer for the backend name",
+      "request": {
+        "fn": "pacing.restraint.verifyRestraint",
+        "attestation": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchRestraintAttestation"
+          ],
+          "id": "urn:uuid:00000000-0000-0000-0000-0000000000d0",
+          "issuer": "did:web:operator.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:operator.example",
+            "period": "2026-02",
+            "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+            "censusCardinality": 4,
+            "periodRoot": "ucHAmglwTrHC41jpFc0_fb_kuhWBUCu5dhjJv53C477s",
+            "recordCount": 3,
+            "absenceCount": 1,
+            "ceiling": 50,
+            "quota": 100,
+            "disclosureMode": "external-proof",
+            "predicateProof": {
+              "backend": "range",
+              "bytes": "uAA"
+            },
+            "totalOpening": {
+              "magnitude": 57,
+              "blinding": "uW2222222222jPITwwsn8N2rZIzHSl8EmIO6JlVYAf-BJ35-EgtAlHoq_AwbXW7iYZ9nSUoAnF_dsoahL1o-rypyHSfA5VA6GrQsuhbVq5CJ70hflu10d71-2oRzE3dP5i--UR3vDb9--XWhPYz9m0j6y__iwCGm6oLcH-MvsxDjbKWLuwPoUtyWH8ioRRADrQTZ8sWEV4pEKI1bn5wsLQwHeahTxWlpLpM2AwIhn7SZWO91w2nZVGhIO_RkQgUmnrLiYRprgnZOS10FMeN4nxZxYxh8DLYtIGH1bITVWUWQUkL7RLzVdCKxdVr-kWUrzdV_FIFYZGEoSSSSSSSSTdw"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:operator.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2HDRXDVV7DwBj9D8bjrr6SfcqGApsqnS3S4A2stCnoyNMhk2i3P8NmBDmbcXt3Gu3y5aLbrvzF3SEwihRuvUhF5H"
+          }
+        },
+        "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"-kg0FH9uaQw2k-_2EzYEZAPNiuKhTzGzxAc1hWkjlWU\"}",
+        "accounting": {
+          "census": {
+            "operator": "did:web:operator.example",
+            "root": "ur33QswUQOw_CWeMJkgY8DxKuMIk2zBMKnU_z-jZpC_0",
+            "cardinality": 4,
+            "deviceDids": [
+              "did:web:gpu-a.example",
+              "did:web:gpu-b.example",
+              "did:web:gpu-c.example",
+              "did:web:gpu-d.example"
+            ],
+            "commitment": {
+              "operator": "did:web:operator.example",
+              "root": "ur33QswUQOw_CWeMJkgY8DxKuMIk2zBMKnU_z-jZpC_0",
+              "cardinality": 4
+            },
+            "commitmentDigest": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8"
+          },
+          "period": "2026-02",
+          "records": [
+            {
+              "record": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1",
+                  "https://vouch-protocol.com/pacing/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchWorkUnitRecord"
+                ],
+                "id": "urn:uuid:00000000-0000-0000-0000-000000000065",
+                "issuer": "did:web:gpu-a.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:gpu-a.example",
+                  "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+                  "period": "2026-02",
+                  "workload": "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0",
+                  "magnitudeCommitment": "uvQg9Yx429jC-SSwXjsp9CS0J1fN7WMTB4AVqw8lR5R4WFx_tPHLVAiK8Id1BOZBnL6vZDxYQRgVZ7jMs0qnObRO4kMm83nwim4PoDexa6i21qrfgZcLSvcPNUFtV4i-mNjon9m-xbhbbV2tBOyJEAGYnvaSPUdrXQW-38nh7885tS6ubstDXQYm_f7oAT6QqOmUAVrg6UdAPa_BZek-8gZoOIKPE_YMKwoa7ob6Ie8sAIJrFGQOLje_d-nCFkf92VSe2rYLknPS6mlFDnGNfTpTPDSmiofJxe0ijO11OUOl-rgkUwSZPCnJgxhKiVy2qh5tx5mCXShyQoydYKlo10A",
+                  "chainReveal": "uBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1",
+                    "https://vouch-protocol.com/pacing/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:gpu-a.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z5oTCJb2EAxqk7L2VheT38MrdgPxkhEeDCX7eY2AzQ66yFwPsrFKHHUNbdqc5En7FgRpN4nsXZUq49cfHMG4NuMvn"
+                }
+              },
+              "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"4oqJcHUzMr1y_vQT5rCy7xtKrdp6osFB8jNxKmh2s1E\"}"
+            },
+            {
+              "record": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1",
+                  "https://vouch-protocol.com/pacing/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchWorkUnitRecord"
+                ],
+                "id": "urn:uuid:00000000-0000-0000-0000-000000000066",
+                "issuer": "did:web:gpu-b.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:gpu-b.example",
+                  "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+                  "period": "2026-02",
+                  "workload": "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0",
+                  "magnitudeCommitment": "u0wFP4Ir2mWaC7Sxj7g2ZUJLPPF1iw-zxDfRwEyGkyIeTbCZsW3Tx07VB_1vnYRTUYnglrShgI8-ub_aqrZssQLxQ7wEbXpyYA8Z5pyeItO62ATy4T3Cbf6WZZjhy2tNqTScIwfyJBMmJhnM4HCXqIDMyObywZArlLCbVvbjxRCkaZdLCf7VYcvpdteg6dh2L1IUXDI6LmYtcT6R3pHkbFm1dZuvE3VxJl51mvgbaAy13gqKo7WgudYNOqAkvXzhyuQeP7Iab_tzmwJqaCJPtzsvm2049eYhYUc3Spw83AbyvXrjtg9h-x7kMYUgY_heuljtjqM-ekF70bSyUWXy6VQ"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1",
+                    "https://vouch-protocol.com/pacing/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:gpu-b.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z3syZut4g8E53vyhX6bA5H1HYwPygh2DxXTuF53pCeEPw7foacC2arDsWbBzAbWRbu6WzZengSLneWp2qTQipkCoA"
+                }
+              },
+              "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"1O7Bhp-xuKToF1Fq1akxVXy1aAXD6xbo86gD1kffeGk\"}"
+            },
+            {
+              "record": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1",
+                  "https://vouch-protocol.com/pacing/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchWorkUnitRecord"
+                ],
+                "id": "urn:uuid:00000000-0000-0000-0000-000000000067",
+                "issuer": "did:web:gpu-c.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:gpu-c.example",
+                  "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+                  "period": "2026-02",
+                  "workload": "ueBnQlxv_zjquveNNLgVnZf69-M7QGOctGIgZbosziMI",
+                  "magnitudeCommitment": "uTQgPXqpCGnd7_9DDG3fAQCb0TYzlGS25J_4HS98FTunegbvUsZ9ozRWNKT8euNVPmG5MWpvjnfCJO_dbP3-NQxMOT2Dk-SdZWIpaGooV1KmcHERVAkC2PdSwWTSxlKRsRaXbHA-apbmV92SEZMdDpwR8zGNbzHM4MS1OCUNDGvJI3eRAdQU0Vb0A9I-d25F0Bad9Gf0kxpxTktPjJoD7tfP2h87A4kOGmuhkyUvyMWa2m7CQxCnbDoYmzkI-bIny5zxdqXt7omcf8anXOxe_wPggEc0N0qU8ZU9NxH1riLQ70QjcqBD0eGXMX80W2NcxL9bDF--y7doy6U6xKh2ccg"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1",
+                    "https://vouch-protocol.com/pacing/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:gpu-c.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z3serCddiGp2rw8ydF2KjEvvQ9fEkgsqj3ucKWUiqTzQvb4Cq5E1pvUVCiW2QF4zGCUd8PKA55qF4do7Kn6cRXrZP"
+                }
+              },
+              "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"dyyKRCt9sG4WbPvBzLy83m8-unak6Y7z_8UZUCI31u8\"}"
+            }
+          ],
+          "absences": [
+            {
+              "record": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1",
+                  "https://vouch-protocol.com/pacing/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchDeviceDecommissionCredential"
+                ],
+                "id": "urn:uuid:00000000-0000-0000-0000-000000000068",
+                "issuer": "did:web:operator.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:gpu-d.example",
+                  "operator": "did:web:operator.example",
+                  "period": "2026-02",
+                  "reason": "retired"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1",
+                    "https://vouch-protocol.com/pacing/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:operator.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4FXJ71CCUCwerPSP9LCjTgXpsuN5DQ8MK63nHiswQr9935iF7eM4GhuFXcqVJA92RnNU9YT3iy85UGG7r6zazfsA"
+                }
+              },
+              "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"-kg0FH9uaQw2k-_2EzYEZAPNiuKhTzGzxAc1hWkjlWU\"}"
+            }
+          ]
+        },
+        "policy": {
+          "allowedBackends": [
+            "range"
+          ]
+        },
+        "proofResults": {
+          "range": true
+        }
+      },
+      "answer": {
+        "reasons": [
+          "no_proof_backend_registered"
+        ],
+        "seedBasis": null,
+        "proofCheck": {
+          "backend": "range",
+          "proof": {
+            "backend": "range",
+            "bytes": "uAA"
+          },
+          "params": {
+            "aggregates": {
+              "ueBnQlxv_zjquveNNLgVnZf69-M7QGOctGIgZbosziMI": "uTQgPXqpCGnd7_9DDG3fAQCb0TYzlGS25J_4HS98FTunegbvUsZ9ozRWNKT8euNVPmG5MWpvjnfCJO_dbP3-NQxMOT2Dk-SdZWIpaGooV1KmcHERVAkC2PdSwWTSxlKRsRaXbHA-apbmV92SEZMdDpwR8zGNbzHM4MS1OCUNDGvJI3eRAdQU0Vb0A9I-d25F0Bad9Gf0kxpxTktPjJoD7tfP2h87A4kOGmuhkyUvyMWa2m7CQxCnbDoYmzkI-bIny5zxdqXt7omcf8anXOxe_wPggEc0N0qU8ZU9NxH1riLQ70QjcqBD0eGXMX80W2NcxL9bDF--y7doy6U6xKh2ccg",
+              "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0": "u8fnTPA8hT8dr3lEMhcgBX2HvN34gUzLE48C3LVC61gzmtageP5D_4GOq3p13-ys_AvZN3jymBufxgjiGwZ_7QF-7UUIpWZgD-5YZHbOVF0FVJGwGh5xWasG6Zc5b_DN2mYujzQrSI03nDrRdgcTl0iZUzVGK7i1C_vy8AyBQXuWtwpnn6Td8KJutLJL5jMpXlbs20ggDYohtsEf2yjCgtBqc-01E5wdnRNcDHOBv9qA0bSXlkMUa8P0B6ObmVm3XF1rs2gI3iLjI7POUIcF7IzoyYdX4CoQTUowU9I54H_ebCkOdWhLlEJXRsONey7vOfabV-Dk_a9amRyTdeX_b1w"
+            },
+            "ceiling": 50,
+            "quota": 100
+          },
+          "key": "uyo2hYLHoIheupgc-TQy0TLTvdipwmJrwe50JoNN8BS0"
+        }
+      }
+    },
+    {
+      "name": "verifyRestraint: an answer for another proof",
+      "request": {
+        "fn": "pacing.restraint.verifyRestraint",
+        "attestation": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchRestraintAttestation"
+          ],
+          "id": "urn:uuid:00000000-0000-0000-0000-0000000000d2",
+          "issuer": "did:web:operator.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:operator.example",
+            "period": "2026-02",
+            "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+            "censusCardinality": 4,
+            "periodRoot": "ucHAmglwTrHC41jpFc0_fb_kuhWBUCu5dhjJv53C477s",
+            "recordCount": 3,
+            "absenceCount": 1,
+            "ceiling": 50,
+            "quota": 100,
+            "disclosureMode": "external-proof",
+            "predicateProof": {
+              "backend": "range",
+              "bytes": "uAA",
+              "proof": "uAnother"
+            },
+            "totalOpening": {
+              "magnitude": 57,
+              "blinding": "uW2222222222jPITwwsn8N2rZIzHSl8EmIO6JlVYAf-BJ35-EgtAlHoq_AwbXW7iYZ9nSUoAnF_dsoahL1o-rypyHSfA5VA6GrQsuhbVq5CJ70hflu10d71-2oRzE3dP5i--UR3vDb9--XWhPYz9m0j6y__iwCGm6oLcH-MvsxDjbKWLuwPoUtyWH8ioRRADrQTZ8sWEV4pEKI1bn5wsLQwHeahTxWlpLpM2AwIhn7SZWO91w2nZVGhIO_RkQgUmnrLiYRprgnZOS10FMeN4nxZxYxh8DLYtIGH1bITVWUWQUkL7RLzVdCKxdVr-kWUrzdV_FIFYZGEoSSSSSSSSTdw"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:operator.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5YvnhfdLES5Wz9skBQ1kGEP7yUoczPCikTRXmdNZ311d2cDEzqmfV1UBDPLQZXwegaBxFNbzrTTU1aHnLLyxAS2z"
+          }
+        },
+        "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"-kg0FH9uaQw2k-_2EzYEZAPNiuKhTzGzxAc1hWkjlWU\"}",
+        "accounting": {
+          "census": {
+            "operator": "did:web:operator.example",
+            "root": "ur33QswUQOw_CWeMJkgY8DxKuMIk2zBMKnU_z-jZpC_0",
+            "cardinality": 4,
+            "deviceDids": [
+              "did:web:gpu-a.example",
+              "did:web:gpu-b.example",
+              "did:web:gpu-c.example",
+              "did:web:gpu-d.example"
+            ],
+            "commitment": {
+              "operator": "did:web:operator.example",
+              "root": "ur33QswUQOw_CWeMJkgY8DxKuMIk2zBMKnU_z-jZpC_0",
+              "cardinality": 4
+            },
+            "commitmentDigest": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8"
+          },
+          "period": "2026-02",
+          "records": [
+            {
+              "record": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1",
+                  "https://vouch-protocol.com/pacing/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchWorkUnitRecord"
+                ],
+                "id": "urn:uuid:00000000-0000-0000-0000-000000000065",
+                "issuer": "did:web:gpu-a.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:gpu-a.example",
+                  "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+                  "period": "2026-02",
+                  "workload": "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0",
+                  "magnitudeCommitment": "uvQg9Yx429jC-SSwXjsp9CS0J1fN7WMTB4AVqw8lR5R4WFx_tPHLVAiK8Id1BOZBnL6vZDxYQRgVZ7jMs0qnObRO4kMm83nwim4PoDexa6i21qrfgZcLSvcPNUFtV4i-mNjon9m-xbhbbV2tBOyJEAGYnvaSPUdrXQW-38nh7885tS6ubstDXQYm_f7oAT6QqOmUAVrg6UdAPa_BZek-8gZoOIKPE_YMKwoa7ob6Ie8sAIJrFGQOLje_d-nCFkf92VSe2rYLknPS6mlFDnGNfTpTPDSmiofJxe0ijO11OUOl-rgkUwSZPCnJgxhKiVy2qh5tx5mCXShyQoydYKlo10A",
+                  "chainReveal": "uBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1",
+                    "https://vouch-protocol.com/pacing/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:gpu-a.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z5oTCJb2EAxqk7L2VheT38MrdgPxkhEeDCX7eY2AzQ66yFwPsrFKHHUNbdqc5En7FgRpN4nsXZUq49cfHMG4NuMvn"
+                }
+              },
+              "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"4oqJcHUzMr1y_vQT5rCy7xtKrdp6osFB8jNxKmh2s1E\"}"
+            },
+            {
+              "record": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1",
+                  "https://vouch-protocol.com/pacing/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchWorkUnitRecord"
+                ],
+                "id": "urn:uuid:00000000-0000-0000-0000-000000000066",
+                "issuer": "did:web:gpu-b.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:gpu-b.example",
+                  "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+                  "period": "2026-02",
+                  "workload": "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0",
+                  "magnitudeCommitment": "u0wFP4Ir2mWaC7Sxj7g2ZUJLPPF1iw-zxDfRwEyGkyIeTbCZsW3Tx07VB_1vnYRTUYnglrShgI8-ub_aqrZssQLxQ7wEbXpyYA8Z5pyeItO62ATy4T3Cbf6WZZjhy2tNqTScIwfyJBMmJhnM4HCXqIDMyObywZArlLCbVvbjxRCkaZdLCf7VYcvpdteg6dh2L1IUXDI6LmYtcT6R3pHkbFm1dZuvE3VxJl51mvgbaAy13gqKo7WgudYNOqAkvXzhyuQeP7Iab_tzmwJqaCJPtzsvm2049eYhYUc3Spw83AbyvXrjtg9h-x7kMYUgY_heuljtjqM-ekF70bSyUWXy6VQ"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1",
+                    "https://vouch-protocol.com/pacing/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:gpu-b.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z3syZut4g8E53vyhX6bA5H1HYwPygh2DxXTuF53pCeEPw7foacC2arDsWbBzAbWRbu6WzZengSLneWp2qTQipkCoA"
+                }
+              },
+              "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"1O7Bhp-xuKToF1Fq1akxVXy1aAXD6xbo86gD1kffeGk\"}"
+            },
+            {
+              "record": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1",
+                  "https://vouch-protocol.com/pacing/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchWorkUnitRecord"
+                ],
+                "id": "urn:uuid:00000000-0000-0000-0000-000000000067",
+                "issuer": "did:web:gpu-c.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:gpu-c.example",
+                  "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+                  "period": "2026-02",
+                  "workload": "ueBnQlxv_zjquveNNLgVnZf69-M7QGOctGIgZbosziMI",
+                  "magnitudeCommitment": "uTQgPXqpCGnd7_9DDG3fAQCb0TYzlGS25J_4HS98FTunegbvUsZ9ozRWNKT8euNVPmG5MWpvjnfCJO_dbP3-NQxMOT2Dk-SdZWIpaGooV1KmcHERVAkC2PdSwWTSxlKRsRaXbHA-apbmV92SEZMdDpwR8zGNbzHM4MS1OCUNDGvJI3eRAdQU0Vb0A9I-d25F0Bad9Gf0kxpxTktPjJoD7tfP2h87A4kOGmuhkyUvyMWa2m7CQxCnbDoYmzkI-bIny5zxdqXt7omcf8anXOxe_wPggEc0N0qU8ZU9NxH1riLQ70QjcqBD0eGXMX80W2NcxL9bDF--y7doy6U6xKh2ccg"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1",
+                    "https://vouch-protocol.com/pacing/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:gpu-c.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z3serCddiGp2rw8ydF2KjEvvQ9fEkgsqj3ucKWUiqTzQvb4Cq5E1pvUVCiW2QF4zGCUd8PKA55qF4do7Kn6cRXrZP"
+                }
+              },
+              "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"dyyKRCt9sG4WbPvBzLy83m8-unak6Y7z_8UZUCI31u8\"}"
+            }
+          ],
+          "absences": [
+            {
+              "record": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1",
+                  "https://vouch-protocol.com/pacing/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchDeviceDecommissionCredential"
+                ],
+                "id": "urn:uuid:00000000-0000-0000-0000-000000000068",
+                "issuer": "did:web:operator.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:gpu-d.example",
+                  "operator": "did:web:operator.example",
+                  "period": "2026-02",
+                  "reason": "retired"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1",
+                    "https://vouch-protocol.com/pacing/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:operator.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4FXJ71CCUCwerPSP9LCjTgXpsuN5DQ8MK63nHiswQr9935iF7eM4GhuFXcqVJA92RnNU9YT3iy85UGG7r6zazfsA"
+                }
+              },
+              "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"-kg0FH9uaQw2k-_2EzYEZAPNiuKhTzGzxAc1hWkjlWU\"}"
+            }
+          ]
+        },
+        "policy": {
+          "allowedBackends": [
+            "range"
+          ]
+        },
+        "proofResults": {
+          "uyo2hYLHoIheupgc-TQy0TLTvdipwmJrwe50JoNN8BS0": true
+        }
+      },
+      "answer": {
+        "reasons": [
+          "no_proof_backend_registered"
+        ],
+        "seedBasis": null,
+        "proofCheck": {
+          "backend": "range",
+          "proof": {
+            "backend": "range",
+            "bytes": "uAA",
+            "proof": "uAnother"
+          },
+          "params": {
+            "aggregates": {
+              "ueBnQlxv_zjquveNNLgVnZf69-M7QGOctGIgZbosziMI": "uTQgPXqpCGnd7_9DDG3fAQCb0TYzlGS25J_4HS98FTunegbvUsZ9ozRWNKT8euNVPmG5MWpvjnfCJO_dbP3-NQxMOT2Dk-SdZWIpaGooV1KmcHERVAkC2PdSwWTSxlKRsRaXbHA-apbmV92SEZMdDpwR8zGNbzHM4MS1OCUNDGvJI3eRAdQU0Vb0A9I-d25F0Bad9Gf0kxpxTktPjJoD7tfP2h87A4kOGmuhkyUvyMWa2m7CQxCnbDoYmzkI-bIny5zxdqXt7omcf8anXOxe_wPggEc0N0qU8ZU9NxH1riLQ70QjcqBD0eGXMX80W2NcxL9bDF--y7doy6U6xKh2ccg",
+              "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0": "u8fnTPA8hT8dr3lEMhcgBX2HvN34gUzLE48C3LVC61gzmtageP5D_4GOq3p13-ys_AvZN3jymBufxgjiGwZ_7QF-7UUIpWZgD-5YZHbOVF0FVJGwGh5xWasG6Zc5b_DN2mYujzQrSI03nDrRdgcTl0iZUzVGK7i1C_vy8AyBQXuWtwpnn6Td8KJutLJL5jMpXlbs20ggDYohtsEf2yjCgtBqc-01E5wdnRNcDHOBv9qA0bSXlkMUa8P0B6ObmVm3XF1rs2gI3iLjI7POUIcF7IzoyYdX4CoQTUowU9I54H_ebCkOdWhLlEJXRsONey7vOfabV-Dk_a9amRyTdeX_b1w"
+            },
+            "ceiling": 50,
+            "quota": 100
+          },
+          "key": "uDCTD855zpyASefTQXtbKBPSgVVGAE-N_fGlNZ2yI3S8"
+        }
+      }
+    },
+    {
+      "name": "verifyRestraint: an answer for other numbers",
+      "request": {
+        "fn": "pacing.restraint.verifyRestraint",
+        "attestation": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchRestraintAttestation"
+          ],
+          "id": "urn:uuid:00000000-0000-0000-0000-0000000000d0",
+          "issuer": "did:web:operator.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:operator.example",
+            "period": "2026-02",
+            "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+            "censusCardinality": 4,
+            "periodRoot": "ucHAmglwTrHC41jpFc0_fb_kuhWBUCu5dhjJv53C477s",
+            "recordCount": 3,
+            "absenceCount": 1,
+            "ceiling": 50,
+            "quota": 100,
+            "disclosureMode": "external-proof",
+            "predicateProof": {
+              "backend": "range",
+              "bytes": "uAA"
+            },
+            "totalOpening": {
+              "magnitude": 57,
+              "blinding": "uW2222222222jPITwwsn8N2rZIzHSl8EmIO6JlVYAf-BJ35-EgtAlHoq_AwbXW7iYZ9nSUoAnF_dsoahL1o-rypyHSfA5VA6GrQsuhbVq5CJ70hflu10d71-2oRzE3dP5i--UR3vDb9--XWhPYz9m0j6y__iwCGm6oLcH-MvsxDjbKWLuwPoUtyWH8ioRRADrQTZ8sWEV4pEKI1bn5wsLQwHeahTxWlpLpM2AwIhn7SZWO91w2nZVGhIO_RkQgUmnrLiYRprgnZOS10FMeN4nxZxYxh8DLYtIGH1bITVWUWQUkL7RLzVdCKxdVr-kWUrzdV_FIFYZGEoSSSSSSSSTdw"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:operator.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2HDRXDVV7DwBj9D8bjrr6SfcqGApsqnS3S4A2stCnoyNMhk2i3P8NmBDmbcXt3Gu3y5aLbrvzF3SEwihRuvUhF5H"
+          }
+        },
+        "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"-kg0FH9uaQw2k-_2EzYEZAPNiuKhTzGzxAc1hWkjlWU\"}",
+        "accounting": {
+          "census": {
+            "operator": "did:web:operator.example",
+            "root": "ur33QswUQOw_CWeMJkgY8DxKuMIk2zBMKnU_z-jZpC_0",
+            "cardinality": 4,
+            "deviceDids": [
+              "did:web:gpu-a.example",
+              "did:web:gpu-b.example",
+              "did:web:gpu-c.example",
+              "did:web:gpu-d.example"
+            ],
+            "commitment": {
+              "operator": "did:web:operator.example",
+              "root": "ur33QswUQOw_CWeMJkgY8DxKuMIk2zBMKnU_z-jZpC_0",
+              "cardinality": 4
+            },
+            "commitmentDigest": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8"
+          },
+          "period": "2026-02",
+          "records": [
+            {
+              "record": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1",
+                  "https://vouch-protocol.com/pacing/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchWorkUnitRecord"
+                ],
+                "id": "urn:uuid:00000000-0000-0000-0000-000000000065",
+                "issuer": "did:web:gpu-a.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:gpu-a.example",
+                  "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+                  "period": "2026-02",
+                  "workload": "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0",
+                  "magnitudeCommitment": "uvQg9Yx429jC-SSwXjsp9CS0J1fN7WMTB4AVqw8lR5R4WFx_tPHLVAiK8Id1BOZBnL6vZDxYQRgVZ7jMs0qnObRO4kMm83nwim4PoDexa6i21qrfgZcLSvcPNUFtV4i-mNjon9m-xbhbbV2tBOyJEAGYnvaSPUdrXQW-38nh7885tS6ubstDXQYm_f7oAT6QqOmUAVrg6UdAPa_BZek-8gZoOIKPE_YMKwoa7ob6Ie8sAIJrFGQOLje_d-nCFkf92VSe2rYLknPS6mlFDnGNfTpTPDSmiofJxe0ijO11OUOl-rgkUwSZPCnJgxhKiVy2qh5tx5mCXShyQoydYKlo10A",
+                  "chainReveal": "uBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1",
+                    "https://vouch-protocol.com/pacing/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:gpu-a.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z5oTCJb2EAxqk7L2VheT38MrdgPxkhEeDCX7eY2AzQ66yFwPsrFKHHUNbdqc5En7FgRpN4nsXZUq49cfHMG4NuMvn"
+                }
+              },
+              "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"4oqJcHUzMr1y_vQT5rCy7xtKrdp6osFB8jNxKmh2s1E\"}"
+            },
+            {
+              "record": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1",
+                  "https://vouch-protocol.com/pacing/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchWorkUnitRecord"
+                ],
+                "id": "urn:uuid:00000000-0000-0000-0000-000000000066",
+                "issuer": "did:web:gpu-b.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:gpu-b.example",
+                  "censusCommitment": "usFeKmKJGta3PDSP3UhIiaQDpSbQ8l4ez_Ay5HhVjbA8",
+                  "period": "2026-02",
+                  "workload": "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0",
+                  "magnitudeCommitment": "u0wFP4Ir2mWaC7Sxj7g2ZUJLPPF1iw-zxDfRwEyGkyIeTbCZsW3Tx07VB_1vnYRTUYnglrShgI8-ub_aqrZssQLxQ7wEbXpyYA8Z5pyeItO62ATy4T3Cbf6WZZjhy2tNqTScIwfyJBMmJhnM4HCXqIDMyObywZArlLCbVvbjxRCkaZdLCf7VYcvpdteg6dh2L1IUXDI6LmYtcT6R3pHkbFm1dZuvE3VxJl51mvgbaAy13gqKo7WgudYNOqAkvXzhyuQeP7Iab_tzmwJqaCJPtzsvm2049eYhYUc3Spw83AbyvXrjtg9h-x7kMYUgY_heuljtjqM-ekF70bSyUWXy6VQ"
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1",
+                    "https://vouch-protocol.com/pacing/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:gpu-b.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z3syZut4g8E53vyhX6bA5H1HYwPygh2DxXTuF53pCeEPw7foacC2arDsWbBzAbWRbu6WzZengSLneWp2qTQipkCoA"
+                }
+              },
+              "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"1O7Bhp-xuKToF1Fq1akxVXy1aAXD6xbo86gD1kffeGk\"}"
+            }
+          ],
+          "absences": []
+        },
+        "policy": {
+          "allowedBackends": [
+            "range"
+          ]
+        },
+        "proofResults": {
+          "uyo2hYLHoIheupgc-TQy0TLTvdipwmJrwe50JoNN8BS0": true
+        }
+      },
+      "answer": {
+        "reasons": [
+          "period_root_mismatch",
+          "unexplained_device_absence",
+          "unexplained_device_absence",
+          "incomplete_census",
+          "bad_total_opening",
+          "no_proof_backend_registered"
+        ],
+        "seedBasis": null,
+        "proofCheck": {
+          "backend": "range",
+          "proof": {
+            "backend": "range",
+            "bytes": "uAA"
+          },
+          "params": {
+            "aggregates": {
+              "uujq3xDiG7Vl938LoRaEZpp8yDOpI4pKCBIgcSyKX-x0": "u8fnTPA8hT8dr3lEMhcgBX2HvN34gUzLE48C3LVC61gzmtageP5D_4GOq3p13-ys_AvZN3jymBufxgjiGwZ_7QF-7UUIpWZgD-5YZHbOVF0FVJGwGh5xWasG6Zc5b_DN2mYujzQrSI03nDrRdgcTl0iZUzVGK7i1C_vy8AyBQXuWtwpnn6Td8KJutLJL5jMpXlbs20ggDYohtsEf2yjCgtBqc-01E5wdnRNcDHOBv9qA0bSXlkMUa8P0B6ObmVm3XF1rs2gI3iLjI7POUIcF7IzoyYdX4CoQTUowU9I54H_ebCkOdWhLlEJXRsONey7vOfabV-Dk_a9amRyTdeX_b1w"
+            },
+            "ceiling": 50,
+            "quota": 100
+          },
+          "key": "u8MSliRcu5nVoB5mpdIPosTArwNXeEjOH0YOhmbrhRoc"
+        }
       }
     },
     {
@@ -23784,7 +24575,8 @@
         "reasons": [
           "proof_backend_not_allowed"
         ],
-        "seedBasis": null
+        "seedBasis": null,
+        "proofCheck": null
       }
     }
   ]

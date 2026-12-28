@@ -363,11 +363,20 @@ export interface VerifyRestraintOptions {
   logEntries?: readonly unknown[];
   digestEntries?: readonly number[];
   devicePublicKeys?: Record<string, BudgetPublicKey>;
+  /**
+   * What your proof backend answered, under the `key` of the `proofCheck` an
+   * earlier call gave back: `{ [proofCheck.key]: true }`. An answer under any
+   * other key is not counted.
+   */
   proofResults?: Json | null;
 }
 
 /**
  * Check an attestation against your own view of the period.
+ *
+ * In external-proof mode the answer's `proofCheck` holds `backend`, `proof`,
+ * `params` and `key`. Run your backend on `proof` and `params`, then call again
+ * with `proofResults: { [key]: answer }`.
  *
  * @example
  * ```ts
@@ -404,5 +413,5 @@ export interface VerifyRestraintOptions {
  * ```
  */
 export function verifyRestraint(options: VerifyRestraintOptions): Json {
-  return askAll('restraint.verifyRestraint', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey), devicePublicKeys: keyMap(options.devicePublicKeys) }, { reasons: 'ls', seedBasis: 's?' });
+  return askAll('restraint.verifyRestraint', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey), devicePublicKeys: keyMap(options.devicePublicKeys) }, { reasons: 'ls', seedBasis: 's?', proofCheck: 'o?' });
 }

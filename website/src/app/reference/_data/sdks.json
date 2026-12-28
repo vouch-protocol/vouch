@@ -2330,7 +2330,7 @@
             },
             {
               "signature": "public static string VerifyRestraint(string attestation, string operatorPublicKey, string accounting, string? policy = null, string? sampleSeed = null, string? log = null, IEnumerable<string>? logEntries = null, IEnumerable<long>? digestEntries = null, IReadOnlyDictionary<string, string>? devicePublicKeys = null, string? proofResults = null)",
-              "summary": "Check a restraint attestation."
+              "summary": "Check a restraint attestation. In external-proof mode the answer's proofCheck holds backend, proof, params and key: run the backend on proof and params, then call again with proofResults mapping key to what it answered. An answer under any other key is not counted."
             }
           ],
           "file": "sdks/dotnet/VouchCore/PacingRestraint.cs",
@@ -12625,7 +12625,7 @@
             },
             {
               "signature": "public static func verifyRestraint(attestation: String, operatorPublicKey: String, accounting: String, policy: String? = nil, sampleSeed: String? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, devicePublicKeys: [String: String]? = nil, proofResults: String? = nil) throws -> String",
-              "summary": "Why an attestation does not hold, and where its sample seed came from."
+              "summary": "Why an attestation does not hold, and where its sample seed came from. In external-proof mode the answer's `proofCheck` holds `backend`, `proof`, `params` and `key`: run the backend on `proof` and `params`, then call again with `proofResults` mapping `key` to what it answered. An answer under any other key is not counted."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/PacingRestraint.swift",

@@ -150,7 +150,11 @@ disclosure modes:
 
 - open the totals
 - open a sample
-- hand a range proof to a backend registered with `register_proof_backend`
+- hand a range proof to a backend registered with `register_proof_backend`.
+  In the other languages, `verifyRestraint` gives back a `proofCheck`. Run your
+  range-proof checker on its `proof` and `params`, then call again with
+  `proofResults` set to `{ [key]: answer }`. An answer counts only for that
+  proof and those numbers.
 
 **How the sample seed works.** The sample comes from a one-time seed the operator
 couldn't know while it was still choosing its workloads and which records to log.
@@ -418,6 +422,12 @@ and pass it back when your service starts again:
 
 Saved state of the wrong shape, or totals that do not add up, are refused with a
 `PacingError`.
+
+In the other languages the same state goes in and comes back out of each call.
+`admitWorkload` takes and returns `tally` and `admitted`,
+`authorizeOversightStep` returns the new oversight `ledger`, and
+`livenessChain` gives a `chain` with its `commitment` and `lastSeen`. Save what
+comes back and pass it to the next call.
 
 **Threads may share one `AdmissionController` or one `NonceLedger`.** Every
 admission is counted. `authorize_step` checks the ratio and the class floors and

@@ -49,7 +49,7 @@ pub struct RegisterStepOptions<'a> {
 }
 
 /// The operator's signed registration of a step. The objection window opens at
-/// `opens_at`.
+/// `opens_at` (now unless given), or at the signing time when that is later.
 #[allow(clippy::too_many_arguments)]
 pub fn register_step(
     signer: &dyn RecordSigner,
@@ -75,7 +75,9 @@ pub fn register_step(
         "id": options.id,
     });
     let unsigned = ask("prereg.registerStep", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(opens_at))
+    // Signed now, as Python signs it: the objection window starts at the later
+    // of `opens_at` and the signing time, so a past `opens_at` never shortens it.
+    with_proof(signer, unsigned, None)
 }
 
 /// A signed objection to a registered step.

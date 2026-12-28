@@ -16,10 +16,10 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
 use crate::grant_chain::truthy;
+use crate::log_order::unmb64;
 use crate::pace::{unsigned_credential, verify_credential};
-use crate::recursion::py_int;
 use crate::rule_request::{object, present, refuse, refused, text_member, unknown_rule};
-use crate::rule_text::{py_b64decode, py_isspace, py_str};
+use crate::rule_text::{py_float, py_int, py_str};
 
 const REASON_INVALID_PROOF: &str = "invalid_proof";
 const REASON_SEED_MISMATCH: &str = "seed_mismatch";
@@ -492,38 +492,6 @@ fn verify_chain(seed: &[u8], steps: i128, proof: &Value) -> Result<bool> {
         remaining -= segment;
     }
     Ok(remaining == 0)
-}
-
-/// Python's `unmb64`: base64url after a `u`, read as leniently as
-/// `base64.urlsafe_b64decode` reads it.
-pub(crate) fn unmb64(value: &str) -> Option<Vec<u8>> {
-    let body = value.strip_prefix('u')?;
-    let mut text = body.replace('-', "+").replace('_', "/");
-    for _ in 0..(4 - body.chars().count() % 4) % 4 {
-        text.push('=');
-    }
-    py_b64decode(&text, false).map(|bytes| bytes.to_vec())
-}
-
-/// Python's `float()` of a JSON value: a number, a boolean, or text that
-/// spells one.
-fn py_float(value: &Value) -> Option<f64> {
-    match value {
-        Value::Number(n) => n.as_f64(),
-        Value::Bool(b) => Some(f64::from(u8::from(*b))),
-        Value::String(text) => {
-            let text = text.trim_matches(py_isspace);
-            // An underscore may stand only between two digits.
-            let bytes = text.as_bytes();
-            let digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
-            let placed = bytes
-                .iter()
-                .enumerate()
-                .all(|(at, byte)| *byte != b'_' || (at > 0 && digit(at - 1) && digit(at + 1)));
-            placed.then(|| text.replace('_', "").parse().ok())?
-        }
-        _ => None,
-    }
 }
 
 /// A number that is not a boolean, as Python's `_finite` allows.

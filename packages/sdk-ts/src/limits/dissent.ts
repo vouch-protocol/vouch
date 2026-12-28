@@ -224,7 +224,7 @@ export function livenessLapsed(options: LivenessLapsedOptions): boolean {
 export interface EvaluateConcernReleaseOptions {
   concern: unknown;
   authorReleased?: boolean;
-  escrowQuorumReleased?: number;
+  escrowQuorumReleased?: boolean;
   registryEntries?: readonly unknown[];
   tag?: string | null;
   liveness?: Json | null;

@@ -1976,7 +1976,7 @@
       "id": "profile.pacing.prereg",
       "what": "Register a step before running it, and let others object in time.",
       "names": {
-        "python": "vouch.profiles.pacing.prereg.check_admission",
+        "python": "vouch.profiles.pacing.prereg.decide_admission",
         "typescript": "decideStepAdmission",
         "go": "signer.DecideStepAdmission",
         "rust": "sdk::decide_step_admission",

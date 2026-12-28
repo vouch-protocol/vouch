@@ -153,7 +153,10 @@ public static partial class Pacing
         return Signed(operatorIdentity, Member(answer, "credential"), when);
     }
 
-    /// <summary>Check a restraint attestation.</summary>
+    /// <summary>Check a restraint attestation. In external-proof mode the answer's
+    /// <c>proofCheck</c> holds <c>backend</c>, <c>proof</c>, <c>params</c> and <c>key</c>: run the
+    /// backend on <c>proof</c> and <c>params</c>, then call again with <paramref name="proofResults"/>
+    /// mapping <c>key</c> to what it answered. An answer under any other key is not counted.</summary>
     public static string VerifyRestraint(string attestation, string operatorPublicKey, string accounting,
         string? policy = null, string? sampleSeed = null, string? log = null, IEnumerable<string>? logEntries = null,
         IEnumerable<long>? digestEntries = null, IReadOnlyDictionary<string, string>? devicePublicKeys = null,
@@ -170,6 +173,6 @@ public static partial class Pacing
             ("digestEntries", digestEntries is null ? null : Wholes(digestEntries)),
             ("devicePublicKeys", devicePublicKeys is null ? null : LimitRules.Map(devicePublicKeys)),
             ("proofResults", Maybe(proofResults, "proofResults")));
-        return Complete(answer, "reasons", "seedBasis");
+        return Complete(answer, "reasons", "seedBasis", "proofCheck");
     }
 }
