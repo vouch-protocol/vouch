@@ -783,34 +783,27 @@ fn verify_authorization_json(request: &Value) -> Result<Value> {
     else {
         return refuse("credential has no credentialSubject object");
     };
-    let figure = |name: &str| subject.get(name).map_or(Ok(0.0), |v| python_float(v, name));
-    // A figure that reads as NaN or an infinity, such as the text "nan" or
-    // "-inf", cannot show the ratio is met.
-    let ratio = figure("requiredRatio")?;
-    if !ratio.is_finite() {
+    // Each figure must be a plain number, finite and zero or more; a missing
+    // one counts as zero. Text, a boolean, null or a negative number cannot
+    // show the ratio is met.
+    let figure = |name: &str| subject.get(name).map_or(Some(0.0), |v| amount(Some(v)));
+    let (Some(oversight), Some(compute_measure), Some(ratio)) = (
+        figure("oversightMeasure"),
+        figure("computeMeasure"),
+        figure("requiredRatio"),
+    ) else {
         return answer(&[REASON_RATIO_NOT_MET]);
-    }
+    };
     if let Some(expected) = present(members, "expectedRatio") {
-        let expected = python_float(expected, "expectedRatio")?;
-        if !expected.is_finite() || (ratio - expected).abs() > SLACK {
-            return answer(&[REASON_RATIO_NOT_MET]);
+        match amount(Some(expected)) {
+            Some(expected) if (ratio - expected).abs() <= SLACK => {}
+            _ => return answer(&[REASON_RATIO_NOT_MET]),
         }
-    }
-    let compute_measure = figure("computeMeasure")?;
-    let oversight = figure("oversightMeasure")?;
-    if !compute_measure.is_finite() || !oversight.is_finite() {
-        return answer(&[REASON_RATIO_NOT_MET]);
     }
     if oversight + SLACK < ratio * compute_measure {
         return answer(&[REASON_RATIO_NOT_MET]);
     }
     answer(&[])
-}
-
-/// Python's `float()` of a figure: a number, a boolean, or text that spells
-/// one, "nan" and "inf" included. An error where Python raises.
-fn python_float(value: &Value, name: &str) -> Result<f64> {
-    crate::rule_text::py_float(value).ok_or_else(|| refused(format!("{name} must be a number")))
 }
 
 /// `{"receipts"}` to `{"nonces"}`: the nonces the receipts carry, in order.

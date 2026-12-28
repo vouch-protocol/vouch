@@ -7,7 +7,7 @@ import TryIt from '../TryIt';
 export const metadata: Metadata = {
   title: 'Pacing interactive demos',
   description:
-    'See Vouch Protocol pacing checks run in the browser: a wait before a step up in capability that anyone can check, safety lines a lab commits to before testing and opens one at a time, and a training step allowed only with enough signed human review behind it.',
+    'See Vouch Protocol pacing checks run in the browser: a wait before a step up in capability that anyone can check, safety thresholds a lab commits to before testing and opens one at a time, and a training step allowed only with enough signed human review behind it.',
 };
 
 export default function PacingDemosPage() {
@@ -28,8 +28,8 @@ export default function PacingDemosPage() {
           <p className="footnote mt-5">
             These demos run the same checks as
             {' '}<code className="font-mono text-[0.85em]">vouch.profiles.pacing</code> in Python, through the Vouch
-            Protocol core compiled to WebAssembly. The pacing checks are in every SDK: Python, TypeScript, Go, Rust,
-            C++, .NET, Java and Swift.
+            Protocol core compiled to WebAssembly. The pacing checks are in every SDK from the next release: Python,
+            TypeScript, Go, Rust, C++, .NET, Java and Swift.
           </p>
         </div>
       </section>
@@ -42,7 +42,8 @@ export default function PacingDemosPage() {
             <p className="text-ink-soft text-[0.95rem] leading-relaxed">
               <strong className="text-ink">Run it yourself.</strong> This page calls one function of the WebAssembly
               package <code className="font-mono text-[0.85em]">@vouch-protocol-official/core-wasm</code>,
-              {' '}<code className="font-mono text-[0.85em]">limitsRules</code>, with the rule&apos;s name, such as
+              {' '}<code className="font-mono text-[0.85em]">limitsRules</code> (in the package from the next release),
+              with the rule&apos;s name, such as
               {' '}<code className="font-mono text-[0.85em]">pacing.fuse.verify</code>. The MCP server can run three of
               these checks too. See the <a href="/help/#pacing-profile-overview" className="prose-link">guide</a> for
               the whole Pacing Profile.

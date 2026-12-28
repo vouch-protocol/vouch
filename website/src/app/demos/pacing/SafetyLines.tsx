@@ -9,7 +9,7 @@ import own from './PacingDemos.module.css';
 import { keyholder, refusal, rule, signAs, type Keyholder } from './pacing';
 
 /**
- * Safety lines fixed before testing: the lab commits to its lines and signs
+ * Safety thresholds fixed before testing: the lab commits to its lines and signs
  * the commitment, then opens one while the rest stay hidden. Runs the core's
  * pacing.redline rules.
  */
@@ -74,9 +74,9 @@ export default function SafetyLines() {
   return (
     <div className={styles.demo}>
       <p className={styles.said}>
-        Before testing a new model, the lab writes down the lines that mean &ldquo;stop&rdquo;. It publishes a signed
-        commitment to them, which shows nobody the numbers. Later it can open one line, and anyone can check that this
-        line is the one it committed to. Your browser made the lab&apos;s throwaway key and does every step here.
+        Before testing a new model, the lab writes down its safety thresholds: the lines that mean
+        &ldquo;stop&rdquo;. It publishes a signed commitment to them, which shows nobody the numbers. Later it can
+        open one line, and anyone can check that this line is the one it committed to. Your browser made the lab&apos;s throwaway key and does every step here.
       </p>
       <CoreStatus {...state} />
       {core && (

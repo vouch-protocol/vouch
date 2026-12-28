@@ -33,7 +33,7 @@ from __future__ import annotations
 import contextlib
 import math
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from vouch.profiles.pacing._common import (
     finite_non_negative,
@@ -506,6 +506,21 @@ def _spend_for_step(book: NonceLedger, accumulation: Accumulation, required: flo
         book.spend(key, spend)
 
 
+def authorization_figures(subject: Dict[str, Any]) -> Optional[Tuple[float, float, float]]:
+    """The oversight measure, compute measure and required ratio of an authorization.
+
+    A missing figure counts as zero. None when any figure is not a plain
+    number that is finite and zero or more: text such as "5.0" or "nan", a
+    boolean, null, NaN, an infinity or a negative number.
+    """
+    oversight = finite_non_negative(subject.get("oversightMeasure", 0.0))
+    compute_measure = finite_non_negative(subject.get("computeMeasure", 0.0))
+    ratio = finite_non_negative(subject.get("requiredRatio", 0.0))
+    if oversight is None or compute_measure is None or ratio is None:
+        return None
+    return oversight, compute_measure, ratio
+
+
 def verify_authorization(
     authorization: Dict[str, Any],
     operator_public_key: Any,
@@ -514,23 +529,21 @@ def verify_authorization(
 ) -> List[str]:
     """Re-check a published authorization against the ratio in force.
 
-    A figure that reads as NaN or an infinity (such as the text "nan" or
-    "-inf") cannot show the ratio is met, so the authorization is refused.
+    Each figure must be a plain number, finite and zero or more, and so must
+    ``expected_ratio`` when given. Anything else (text, a boolean, null, NaN,
+    an infinity or a negative number) cannot show the ratio is met, so the
+    authorization is refused.
     """
     if not verify_credential(authorization, operator_public_key, AUTHORIZATION_TYPE):
         return [REASON_INVALID_PROOF]
-    subject = subject_of(authorization)
-    ratio = float(subject.get("requiredRatio", 0.0))
-    if not math.isfinite(ratio):
+    figures = authorization_figures(subject_of(authorization))
+    if figures is None:
         return [REASON_RATIO_NOT_MET]
+    oversight, compute_measure, ratio = figures
     if expected_ratio is not None:
-        expected = float(expected_ratio)
-        if not math.isfinite(expected) or abs(ratio - expected) > 1e-9:
+        expected = finite_non_negative(expected_ratio)
+        if expected is None or abs(ratio - expected) > 1e-9:
             return [REASON_RATIO_NOT_MET]
-    compute_measure = float(subject.get("computeMeasure", 0.0))
-    oversight = float(subject.get("oversightMeasure", 0.0))
-    if not (math.isfinite(compute_measure) and math.isfinite(oversight)):
-        return [REASON_RATIO_NOT_MET]
     if oversight + 1e-9 < ratio * compute_measure:
         return [REASON_RATIO_NOT_MET]
     return []

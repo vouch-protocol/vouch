@@ -7985,6 +7985,14 @@ Saved state of the wrong shape, or totals that do not add up, are refused with a
 - \`concern_object(..., max_gap_seconds=...)\` sets how long the author's "still alive" chain may go quiet before the concern is released.
 - The fuse increment is the operator's own figure, unless the verifier passes the one it expects. Author classes, custody classes and oversight work classes are the signer's own labels.
 
+## Try it yourself {#try-pacing}
+
+The [pacing demo](/demos/pacing/) shows three of these checks step by step in your browser: a wait before a step up in capability, safety thresholds fixed before testing, and enough human review behind a step. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/pacing.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/pacing.py), which runs on every change to the repo.
+
+{{demo-snippet:pacing}}
+
+An AI assistant connected to the Vouch Protocol MCP signer can run the same three checks: \`pacing_check_advancement\`, \`pacing_verify_threshold\` and \`pacing_verify_oversight\`.
+
 ## Where to read more
 
 See [the Pacing Profile design document](https://github.com/vouch-protocol/vouch/blob/main/docs/pacing-profile.md) and PAD-125 to PAD-135 in \`docs/disclosures/\`. For laws and audits, see the [compliance page](/compliance/). For vehicles, see the [autonomous vehicles guides](https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md).

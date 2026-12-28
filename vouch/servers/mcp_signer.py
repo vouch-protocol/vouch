@@ -3745,6 +3745,11 @@ def robot_verify_credential(
 
 # Pacing tools: the verify-side surface of the vouch.profiles.pacing rules.
 
+#: The longest wait-proof chain pacing_check_advancement redoes by default.
+#: The chain is redone on the server's event loop, so this bounds how long one
+#: untrusted record can hold the server (about two seconds here).
+PACING_TOOL_MAX_STEPS = 10_000_000
+
 
 @mcp.tool()
 def pacing_check_advancement(
@@ -3753,6 +3758,7 @@ def pacing_check_advancement(
     log_root: str,
     registration_digest: str,
     expected_increment: Optional[float] = None,
+    max_steps: int = PACING_TOOL_MAX_STEPS,
 ) -> str:
     """Check that a step up in capability waited as long as it had to.
 
@@ -3771,6 +3777,9 @@ def pacing_check_advancement(
         registration_digest: The digest of this step's own registration.
         expected_increment: The capability increment you measured or trust.
             When given, the record must declare the same one.
+        max_steps: The longest chain this tool will redo. A record that asks
+            for more is refused before any hashing. The default, ten million
+            steps, takes about two seconds; raise it to check a longer wait.
 
     Returns:
         'ALLOW' when the record passes, or 'DENY' with the reasons.
@@ -3795,6 +3804,13 @@ def pacing_check_advancement(
         signed, refusal = _held_to_the_pin(credential, operator_public_key)
         if refusal is not None:
             return f"DENY: {refusal}"
+        subject = signed.get("credentialSubject")
+        steps = subject.get("requiredSteps") if isinstance(subject, dict) else None
+        if isinstance(steps, int) and not isinstance(steps, bool) and steps > max_steps:
+            return (
+                f"DENY: the wait proof asks for {steps} steps, more than this tool's limit of "
+                f"{max_steps}. Pass a higher max_steps to check it."
+            )
         reasons = check_advancement(
             signed,
             operator_public_key,
@@ -3904,8 +3920,8 @@ def pacing_verify_oversight(
     pass `expected_ratio` from your own configuration, and take the key from
     there too. The record's dates are not checked.
     """
-    from vouch.profiles.pacing._common import finite_non_negative, subject_of
-    from vouch.profiles.pacing.oversight import verify_authorization
+    from vouch.profiles.pacing._common import subject_of
+    from vouch.profiles.pacing.oversight import authorization_figures, verify_authorization
 
     try:
         authorization = _load_json(authorization_json)
@@ -3913,8 +3929,6 @@ def pacing_verify_oversight(
         return f"Error: authorization_json is not valid JSON ({e})"
     if not isinstance(authorization, dict):
         return "INVALID: the authorization must be a JSON object."
-    if expected_ratio is not None and finite_non_negative(expected_ratio) is None:
-        return "INVALID: expected_ratio must be a finite number, zero or more."
 
     try:
         signed, refusal = _held_to_the_pin(authorization, operator_public_key)
@@ -3923,16 +3937,11 @@ def pacing_verify_oversight(
         reasons = verify_authorization(signed, operator_public_key, expected_ratio=expected_ratio)
         if reasons:
             return "INVALID: " + "; ".join(reasons)
-        subject = subject_of(authorization)
-        figures = [
-            subject.get(name) for name in ("oversightMeasure", "computeMeasure", "requiredRatio")
-        ]
+        figures = authorization_figures(subject_of(signed))
     except Exception as e:
         return f"Error checking oversight: {e}"
-    # The reference refuses figures that read as NaN or an infinity. This
-    # tool also wants plain numbers, zero or more, before it repeats them.
-    if any(finite_non_negative(figure) is None for figure in figures):
-        return "INVALID: the measures and the ratio must be finite numbers, zero or more."
+    if figures is None:  # verify_authorization has already refused this case
+        return "INVALID: oversight_ratio_not_met"
     stopped = _stopped_here(authorization)
     if stopped is not None:
         return f"INVALID: {stopped[1]}."

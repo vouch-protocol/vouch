@@ -150,6 +150,19 @@ def test_advancement_refuses(server, operator):
         assert check(other, key, LOG_ROOT, REGISTRATION).startswith("DENY:")
 
 
+def test_advancement_refuses_a_wait_longer_than_the_tool_redoes(server, operator):
+    """A record that asks for a very long chain is refused before any hashing."""
+    signer, pair = operator
+    record = _advancement(signer)
+    steps = record["credentialSubject"]["requiredSteps"]
+    text, key = json.dumps(record), pair.public_key_jwk
+    said = server.pacing_check_advancement(text, key, LOG_ROOT, REGISTRATION, max_steps=steps - 1)
+    assert said.startswith("DENY:") and "limit" in said, said
+    said = server.pacing_check_advancement(text, key, LOG_ROOT, REGISTRATION, max_steps=steps)
+    assert said.startswith("ALLOW:"), said
+    assert server.PACING_TOOL_MAX_STEPS < fuse.DEFAULT_PARAMETERS["maxSteps"]
+
+
 # --- pacing_verify_threshold -----------------------------------------------
 
 
@@ -220,6 +233,31 @@ def test_oversight_refuses_a_figure_that_is_not_a_number(server, operator, field
     record = base_credential(signer, oversight.AUTHORIZATION_TYPE, subject)
     said = server.pacing_verify_oversight(json.dumps(record), pair.public_key_jwk, 2.0)
     assert said.startswith("INVALID:"), said
+
+
+def test_oversight_gives_the_reference_verdict_on_every_vector():
+    """The tool and the shared vectors (so every SDK) agree on each record."""
+    from pathlib import Path
+
+    from vouch.servers import mcp_signer
+
+    path = Path(__file__).resolve().parent.parent / "test-vectors/pacing/oversight.json"
+    cases = [
+        case
+        for case in json.loads(path.read_text())["cases"]
+        if case["name"].startswith("verifyAuthorization:")
+        and isinstance(case["request"]["authorization"], dict)
+    ]
+    assert len(cases) > 20
+    for case in cases:
+        request = case["request"]
+        said = mcp_signer.pacing_verify_oversight(
+            json.dumps(request["authorization"]),
+            request["publicKey"],
+            request.get("expectedRatio"),
+        )
+        holds = case["answer"]["reasons"] == []
+        assert said.startswith("VALID:") == holds, (case["name"], said)
 
 
 def test_the_tools_answer_through_the_server(server, operator):

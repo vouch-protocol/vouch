@@ -5,7 +5,7 @@ import SafetyLines from './SafetyLines';
 import Wait from './Wait';
 
 /**
- * Three pacing demos: a wait anyone can check, safety lines fixed before
+ * Three pacing demos: a wait anyone can check, safety thresholds fixed before
  * testing, and human review behind machine work. Each runs the Vouch Protocol
  * core in the browser.
  */
@@ -28,7 +28,7 @@ export default function PacingDemos() {
         <div className="container-wide py-16">
           <div className="section-heading">
             <span className="num">§ II</span>
-            <h2>Safety lines fixed before testing</h2>
+            <h2>Safety thresholds fixed before testing</h2>
           </div>
           <p className="eyebrow mb-6">Commit to the lines first, open one later, keep the rest hidden · vouch.profiles.pacing.redline</p>
           <SafetyLines />

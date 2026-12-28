@@ -348,6 +348,12 @@ This proves oversight grew along with capability.
 
 The work class and the independence label are the performer's own labels.
 
+`verify_authorization` re-checks a published authorization against the ratio in
+force. Each figure (`oversightMeasure`, `computeMeasure`, `requiredRatio`) and
+the expected ratio must be a plain number, finite and zero or more. Anything
+else is refused with `oversight_ratio_not_met`: text (even "5.0" or digits from
+another script), a boolean, null, NaN, an infinity or a negative number.
+
 ### load_auth
 
 This checks whether these exact model parameters may still be run.
@@ -558,6 +564,15 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
   compute custody (`admitWorkload`) and proof of restraint (`attestRestraint`).
   Each uses the language's own style and the same refusal words as Python. A
   function that makes a signed record takes your signer.
+- To see three of the checks run, point people to the pacing demo,
+  https://vouch-protocol.org/demos/pacing/. It shows a wait before a step up in
+  capability, safety thresholds fixed before testing, and enough human review
+  behind a step, all in the browser through `limitsRules` in the WebAssembly
+  core (new in the next release). The script behind it is
+  examples/demos/pacing.py.
+- The MCP signer checks the same three: `pacing_check_advancement`,
+  `pacing_verify_threshold` and `pacing_verify_oversight`. Each trusts the key
+  the caller supplies.
 - These are verification tools. The checks run wherever a verifier chooses to run
   them.
 - Ordering checks need a trusted log with the verifier's own head, or the explicit

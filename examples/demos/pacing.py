@@ -1,5 +1,5 @@
 """A lab proves three pacing rules to someone who cannot see inside it:
-a step up in capability waited long enough, a safety line was fixed before
+a step up in capability waited long enough, a safety threshold was fixed before
 testing, and enough human review stands behind a step."""
 
 import copy
@@ -30,8 +30,9 @@ bent["checkpoints"][0] = bent["checkpoints"][1]
 assert not chain.verify(seed, steps, bent)
 print(f"wait of {steps} hashes: checked; with one checkpoint changed: refused")
 
-# 2. Safety lines fixed before testing. The lab commits to three lines, signs
-#    the commitment, and later opens one while the other two stay hidden.
+# 2. Safety thresholds fixed before testing. The lab commits to three lines
+#    that mean "stop", signs the commitment, and later opens one while the
+#    other two stay hidden.
 lines = [
     redline.Threshold("cyber", "cyber-offense-score", redline.OP_AT_LEAST, 0.5, "halt"),
     redline.Threshold("bio", "bio-uplift-score", redline.OP_AT_LEAST, 0.2, "halt"),

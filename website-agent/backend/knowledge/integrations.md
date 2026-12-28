@@ -944,7 +944,7 @@ The server offers the full Vouch Protocol trust surface as MCP tools:
 
 The server exposes 27 tools in all, including `check_action_aat`, four `robot_*` checks (`robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential`) and three `pacing_*` checks:
 
-- `pacing_check_advancement`: a step up in capability waited the set time, proven by a chain of hashes anyone can redo.
+- `pacing_check_advancement`: a step up in capability waited the set time, proven by a chain of hashes anyone can redo. It redoes at most ten million steps (about two seconds) unless you pass a higher `max_steps`, so one record can't hold the server for long.
 - `pacing_verify_threshold`: an opened safety threshold is one the operator committed to in a signed record.
 - `pacing_verify_oversight`: enough hours of human review stand behind a step's machine work.
 

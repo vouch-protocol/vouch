@@ -228,7 +228,7 @@ server to sign, delegate or open sessions.
 | `robot_check_conformance(credentials_json, profile_id)` | Check the credentials a robot presents against a built-in regulatory profile and report per clause: `CONFORMS` or the gaps. |
 | `robot_verify_conformance_attestation(attestation_json, issuer_public_key_jwk)` | Verify a signed robot conformance attestation offline, including that the embedded report matches its bound digest. |
 | `robot_verify_credential(credential_json, ed25519_public_key_jwk, mldsa44_public_key=None)` | Verify a robot credential, classical or post-quantum, auto-detected. |
-| `pacing_check_advancement(credential_json, operator_public_key, log_root, registration_digest, expected_increment=None)` | Check that a step up in capability waited the set time, proven by a chain of hashes anyone can redo. Answers `ALLOW`, or `DENY` with the reasons. |
+| `pacing_check_advancement(credential_json, operator_public_key, log_root, registration_digest, expected_increment=None, max_steps=10000000)` | Check that a step up in capability waited the set time, proven by a chain of hashes anyone can redo. A record that asks for more than `max_steps` steps is refused before any hashing. Answers `ALLOW`, or `DENY` with the reasons. |
 | `pacing_verify_threshold(reveal_json, policy_json, operator_public_key)` | Check an opened safety threshold against the operator's signed commitment, while the other thresholds stay hidden. |
 | `pacing_verify_oversight(authorization_json, operator_public_key, expected_ratio=None)` | Re-check a signed oversight authorization: enough hours of human review stand behind the step's machine work. |
 

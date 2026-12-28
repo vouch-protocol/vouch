@@ -989,7 +989,7 @@ class TestOversightReceipts:
 
 
 class TestOversightAuthorizationFigures:
-    """A figure that reads as NaN or an infinity never shows the ratio is met."""
+    """Only a plain number, finite and zero or more, can show the ratio is met."""
 
     def _authorization(self, signer, **figures):
         from vouch.profiles.pacing._common import base_credential
@@ -1008,16 +1008,28 @@ class TestOversightAuthorizationFigures:
             {"oversightMeasure": "Infinity"},
             {"computeMeasure": "-inf"},
             {"computeMeasure": "NaN"},
+            # Text that spells a number is refused too, in any digits.
+            {"oversightMeasure": "5.0"},
+            {"requiredRatio": "\u0660.\u0665"},
+            {"computeMeasure": "\uff11\uff10"},
+            {"oversightMeasure": True},
+            {"requiredRatio": None},
+            # A negative figure would let zero review pass.
+            {"computeMeasure": -100.0, "oversightMeasure": 0.0},
+            {"requiredRatio": -0.5, "oversightMeasure": 0.0},
+            {"oversightMeasure": -1.0, "computeMeasure": 0.0},
         ],
     )
-    def test_a_non_finite_figure_is_refused(self, figures):
+    def test_a_figure_that_is_not_a_plain_number_is_refused(self, figures):
         keypair, signer = identity("operator.example.org")
         authorization = self._authorization(signer, **figures)
         reasons = oversight_mod.verify_authorization(authorization, keypair.public_key_jwk)
         assert reasons == [oversight_mod.REASON_RATIO_NOT_MET]
 
-    @pytest.mark.parametrize("expected", [float("nan"), float("inf"), "nan", "-inf"])
-    def test_a_non_finite_expected_ratio_is_refused(self, expected):
+    @pytest.mark.parametrize(
+        "expected", [float("nan"), float("inf"), "nan", "-inf", "0.5", True, -0.5, 0.6]
+    )
+    def test_an_expected_ratio_that_is_not_a_plain_number_is_refused(self, expected):
         keypair, signer = identity("operator.example.org")
         authorization = self._authorization(signer)
         assert oversight_mod.verify_authorization(authorization, keypair.public_key_jwk) == []

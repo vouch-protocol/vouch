@@ -406,8 +406,8 @@ def _checks() -> None:
         ("a figure that is null", signed(33, requiredRatio=None), None),
         ("changed after signing", {**signed(30), "id": "urn:other"}, None),
         ("not a credential", "text", None),
-        # Python's float() reads these texts as NaN and the infinities. None of
-        # them can show the ratio is met.
+        # A figure must be a plain number, finite and zero or more. Text never
+        # counts, even text that spells a number in any digits.
         ("a ratio that is nan", signed(34, requiredRatio="nan"), None),
         ("a ratio that is NaN, at the expected ratio", signed(35, requiredRatio="NaN"), 0.5),
         ("an oversight measure that is inf", signed(36, oversightMeasure="inf"), None),
@@ -418,6 +418,32 @@ def _checks() -> None:
         ("a ratio that is -nan", signed(41, requiredRatio="-nan"), None),
         ("a figure written as text", signed(42, oversightMeasure="5.0"), None),
         ("a figure that is not a number", signed(43, oversightMeasure="lots"), None),
+        ("a ratio in Arabic-Indic digits", signed(44, requiredRatio="\u0660.\u0665"), 0.5),
+        ("a compute measure in fullwidth digits", signed(45, computeMeasure="\uff11\uff10"), None),
+        (
+            "an oversight measure in mathematical digits",
+            signed(46, oversightMeasure="\U0001d7d3"),
+            None,
+        ),
+        ("a figure mixing digit scripts", signed(47, oversightMeasure="1\u0665"), None),
+        ("a figure that is a boolean", signed(48, oversightMeasure=True), None),
+        # A negative figure would let zero review pass.
+        (
+            "a negative compute measure",
+            signed(49, computeMeasure=-100.0, oversightMeasure=0.0),
+            0.5,
+        ),
+        ("a negative ratio", signed(50, requiredRatio=-0.5, oversightMeasure=0.0), None),
+        (
+            "a negative oversight measure",
+            signed(51, oversightMeasure=-1.0, computeMeasure=0.0),
+            None,
+        ),
+        (
+            "a negative expected ratio",
+            signed(52, requiredRatio=0.0, oversightMeasure=0.0),
+            -0.0000000001,
+        ),
     ):
         request = {
             "fn": "pacing.oversight.verifyAuthorization",

@@ -5500,7 +5500,7 @@ The server offers the full Vouch Protocol trust surface as MCP tools:
 
 The server exposes 27 tools in all, including `check_action_aat`, four `robot_*` checks (`robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential`) and three `pacing_*` checks:
 
-- `pacing_check_advancement`: a step up in capability waited the set time, proven by a chain of hashes anyone can redo.
+- `pacing_check_advancement`: a step up in capability waited the set time, proven by a chain of hashes anyone can redo. It redoes at most ten million steps (about two seconds) unless you pass a higher `max_steps`, so one record can't hold the server for long.
 - `pacing_verify_threshold`: an opened safety threshold is one the operator committed to in a signed record.
 - `pacing_verify_oversight`: enough hours of human review stand behind a step's machine work.
 
@@ -12474,6 +12474,12 @@ This proves oversight grew along with capability.
 
 The work class and the independence label are the performer's own labels.
 
+`verify_authorization` re-checks a published authorization against the ratio in
+force. Each figure (`oversightMeasure`, `computeMeasure`, `requiredRatio`) and
+the expected ratio must be a plain number, finite and zero or more. Anything
+else is refused with `oversight_ratio_not_met`: text (even "5.0" or digits from
+another script), a boolean, null, NaN, an infinity or a negative number.
+
 #### load_auth
 
 This checks whether these exact model parameters may still be run.
@@ -12684,6 +12690,15 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
   compute custody (`admitWorkload`) and proof of restraint (`attestRestraint`).
   Each uses the language's own style and the same refusal words as Python. A
   function that makes a signed record takes your signer.
+- To see three of the checks run, point people to the pacing demo,
+  https://vouch-protocol.org/demos/pacing/. It shows a wait before a step up in
+  capability, safety thresholds fixed before testing, and enough human review
+  behind a step, all in the browser through `limitsRules` in the WebAssembly
+  core (new in the next release). The script behind it is
+  examples/demos/pacing.py.
+- The MCP signer checks the same three: `pacing_check_advancement`,
+  `pacing_verify_threshold` and `pacing_verify_oversight`. Each trusts the key
+  the caller supplies.
 - These are verification tools. The checks run wherever a verifier chooses to run
   them.
 - Ordering checks need a trusted log with the verifier's own head, or the explicit
@@ -16287,13 +16302,13 @@ check("disclosure edited to cover the new text", edited, forged, False)
 
 ### Step 16: Prove you kept to an agreed pace
 
-Wait before a step up in capability, fix the safety lines before testing, and show enough people reviewed each step.
+Wait before a step up in capability, fix the safety thresholds before testing, and show enough people reviewed each step.
 
 Demo: https://vouch-protocol.org/demos/pacing/ . Example file: `examples/demos/pacing.py`.
 
 ```python
 """A lab proves three pacing rules to someone who cannot see inside it:
-a step up in capability waited long enough, a safety line was fixed before
+a step up in capability waited long enough, a safety threshold was fixed before
 testing, and enough human review stands behind a step."""
 
 import copy
@@ -16324,8 +16339,9 @@ bent["checkpoints"][0] = bent["checkpoints"][1]
 assert not chain.verify(seed, steps, bent)
 print(f"wait of {steps} hashes: checked; with one checkpoint changed: refused")
 
-# 2. Safety lines fixed before testing. The lab commits to three lines, signs
-#    the commitment, and later opens one while the other two stay hidden.
+# 2. Safety thresholds fixed before testing. The lab commits to three lines
+#    that mean "stop", signs the commitment, and later opens one while the
+#    other two stay hidden.
 lines = [
     redline.Threshold("cyber", "cyber-offense-score", redline.OP_AT_LEAST, 0.5, "halt"),
     redline.Threshold("bio", "bio-uplift-score", redline.OP_AT_LEAST, 0.2, "halt"),

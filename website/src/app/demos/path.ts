@@ -109,7 +109,7 @@ export const PATH: Part[] = [
       },
       {
         title: 'Prove you kept to an agreed pace',
-        line: 'Wait before a step up in capability, fix the safety lines before testing, and show enough people reviewed each step.',
+        line: 'Wait before a step up in capability, fix the safety thresholds before testing, and show enough people reviewed each step.',
         href: '/demos/pacing/',
       },
     ],
