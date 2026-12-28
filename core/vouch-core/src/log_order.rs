@@ -622,7 +622,6 @@ pub(crate) fn claimed_index_conflicts(subject: &Value, proven: u64, field: &str)
 pub(crate) struct LogScan<'a> {
     pub(crate) size: u64,
     pub(crate) logged_by: String,
-    pub(crate) logged_by_us: i128,
     entries: &'a [Value],
     digests: BTreeSet<u64>,
     first: BTreeMap<String, u64>,
@@ -681,7 +680,7 @@ pub(crate) fn read_log<'a>(
     if merkle::tree_hash(&leaves)[..] != root[..] {
         return Err(mismatch);
     }
-    let (logged_by, logged_by_us) = head_time(log.head).ok_or(mismatch)?;
+    let (logged_by, _) = head_time(log.head).ok_or(mismatch)?;
     let mut first = BTreeMap::new();
     let mut opaque = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
@@ -697,7 +696,6 @@ pub(crate) fn read_log<'a>(
     Ok(LogScan {
         size: head.size,
         logged_by: logged_by.to_string(),
-        logged_by_us,
         entries,
         digests,
         first,
@@ -711,22 +709,8 @@ impl LogScan<'_> {
         self.first.get(&position_key(record)?).copied()
     }
 
-    /// The record's first position, logged by the verifier head's time.
-    pub(crate) fn position(&self, record: &Value) -> Option<LogPosition> {
-        Some(LogPosition {
-            index: self.first_index(record)?,
-            tree_size: self.size,
-            logged_by: self.logged_by.clone(),
-            logged_by_us: self.logged_by_us,
-        })
-    }
-
     pub(crate) fn opaque_below(&self, index: u64) -> bool {
         self.opaque.iter().any(|&found| found < index)
-    }
-
-    pub(crate) fn opaque_between(&self, low: u64, high: u64) -> bool {
-        self.opaque.iter().any(|&found| low < found && found < high)
     }
 
     /// Every entry that is a JSON object, with its index, in its signed form.

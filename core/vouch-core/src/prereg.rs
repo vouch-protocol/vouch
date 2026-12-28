@@ -192,7 +192,7 @@ fn did_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a str
 }
 
 /// Python's `int()` of a number: a float loses its fraction.
-fn int_of(value: &Value) -> Result<i128> {
+pub(crate) fn int_of(value: &Value) -> Result<i128> {
     let whole = match value {
         Value::Bool(b) => Some(i128::from(*b)),
         Value::Number(n) => n
@@ -210,7 +210,7 @@ fn int_of(value: &Value) -> Result<i128> {
 }
 
 /// A whole number Python's signer can write.
-fn written(value: i128) -> Result<Value> {
+pub(crate) fn written(value: i128) -> Result<Value> {
     i64::try_from(value)
         .map(Value::from)
         .or_else(|_| u64::try_from(value).map(Value::from))
