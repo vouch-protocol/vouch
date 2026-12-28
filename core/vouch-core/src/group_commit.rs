@@ -472,7 +472,7 @@ impl Group {
     }
 
     /// `x / R mod p`.
-    #[allow(clippy::wrong_self_convention)]
+    #[allow(clippy::wrong_self_convention)] // the pair of to_mont
     fn from_mont(&self, x: &Limbs) -> Limbs {
         self.mul(x, &number(1))
     }
