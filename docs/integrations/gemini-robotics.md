@@ -171,8 +171,10 @@ def run_instruction(instruction: str) -> str:
     """Hand one plain-language step to the robot's controller."""
     controller.start(instruction, current_robot_order())
 
-# in the controller, for every motor command:
-check = check_motor_command(order, robot=robot_did, trust={operator_did: operator_key},
+# in the controller, for every motor command. robot_key is the robot's public
+# key from the controller's own configuration; a did:key robot can leave it out.
+check = check_motor_command(order, robot=robot_did, robot_key=robot_public_key,
+                            trust={operator_did: operator_key},
                             point=[x, y, z], force_n=force, speed_mps=speed, near_humans=people_near,
                             stops=read_stops, stop_authorities={safety_did: safety_key},
                             status_lists=fetch_status_list)
@@ -286,7 +288,7 @@ session.sendToolResponse({ functionResponses: await robotTools.respond(message.t
 robotTools.supersede(); // whenever the app sends new text or speech, and after a reconnect
 ```
 
-Every feature above is in TypeScript too, under the same names in camelCase: `resolve`, `repeatWindowSeconds`, `stops` and `stopAuthorities`, `statusLists`, `heartbeat`, `peers` with `readPeerMessage` and `robotPeerMessage`, and `currentRobotOrder` with `checkMotorCommand` for hand-off tools. A resolver returns `{point, forceN, speedMps}`, the same keys as in Python.
+Every feature above is in TypeScript too, under the same names in camelCase: `resolve`, `repeatWindowSeconds`, `stops` and `stopAuthorities`, `statusLists`, `heartbeat`, `peers` with `readPeerMessage` and `robotPeerMessage`, and `currentRobotOrder` with `checkMotorCommand` (and its `robotKey`) for hand-off tools. A resolver returns `{point, forceN, speedMps}`, the same keys as in Python.
 
 The refusal words and reason codes are the same in both languages. The shared vectors in `test-vectors/gemini-robotics/` hold them, and both SDKs play them.
 
@@ -314,7 +316,7 @@ The refusal words and reason codes are the same in both languages. The shared ve
 | `superseded` | New text or speech, a reconnect or a cancel message replaced the call before it ran. |
 | `not_recorded` | The decision could not be written to the trail, so the call did not run. |
 
-On the robot side, `check_motor_command` gives `stopped`, `order_not_verified`, `revoked`, `status_unknown`, `area_not_verified`, `outside_area` or `over_limits`.
+On the robot side, `check_motor_command` gives `stopped`, `order_not_verified`, `robot_key_needed`, `revoked`, `status_unknown`, `area_not_verified`, `outside_area` or `over_limits`.
 
 ## Loading the record into BigQuery
 
@@ -329,7 +331,7 @@ The export checks the trail's hash chain first, and refuses a broken one. Each r
 
 It protects against a model, a prompt injection or a bug asking the robot for a tool, a place, a force or a speed its operator did not sign for, and against a risky step happening without a person's approval. A grant or work area that was changed, has ended, was revoked, or was made for another robot is refused, and so is an approval for another call, or one that arrives after the call was replaced. A message from another robot that is unsigned, changed, old or sent again is dropped.
 
-It assumes the robot's own key and the guard process are not compromised, that `where`, `near_humans`, `zone` and the resolver report the truth, that the work area and the robot's positions use the same frame in meters, and that the tool functions and the controller do what they say. The guard runs on the robot's side: the hardware is reached only through the guarded tools, and for hand-off tools only through a controller that runs `check_motor_command`. The call count and the "already done" memory live in the guard process, so they start again when it restarts. So do the messages already read from other robots, unless you give `peer_replay_store` a store on disk or in Redis. It does not avoid collisions and does not replace the robot's safety controller.
+It assumes the robot's own key and the guard process are not compromised, that a controller checking a robot that is not a did:key gets the robot's public key from its own configuration (never from the order or a message), that `where`, `near_humans`, `zone` and the resolver report the truth, that the work area and the robot's positions use the same frame in meters, and that the tool functions and the controller do what they say. The guard runs on the robot's side: the hardware is reached only through the guarded tools, and for hand-off tools only through a controller that runs `check_motor_command`. The call count and the "already done" memory live in the guard process, so they start again when it restarts. So do the messages already read from other robots, unless you give `peer_replay_store` a store on disk or in Redis. It does not avoid collisions and does not replace the robot's safety controller.
 
 ## Try it
 

@@ -9443,7 +9443,7 @@ This guide helps you put a permission check between Gemini Robotics-ER 2 and you
 
 Think of a work permit. The operator writes down which jobs the robot may do, where, and how hard. A guard reads the permit before every move.
 
-Vouch Protocol is the permission and record layer. It is not collision avoidance and it is not a safety controller, so keep the robot's own stop, limits and safety controller in place. It works in Python and TypeScript, new in the next release.
+Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python and TypeScript, new in the next release.
 
 ## Install {#robotics-gemini-install}
 
@@ -9532,7 +9532,7 @@ The waiting call is refused, and an approval that arrives later does not move th
 
 - **Stops and revocation.** Give \`stops=\` with \`stop_authorities=\`, and \`status_lists=\` for grants you may revoke.
 - **Image points.** For a tool marked \`image_points=True\`, give a \`resolve=\` function that turns the points into meters. Only its answer is checked.
-- **Robot's own controller.** A tool marked \`instruction=\` gets a signed order. The controller checks each motor command with \`check_motor_command\`.
+- **Robot's own controller.** A tool marked \`instruction=\` gets a signed order. The controller checks each motor command with \`check_motor_command\`. For a robot with a did:web identity, give it the robot's public key from the controller's own settings with \`robot_key=\`.
 
 ## Send the record to BigQuery {#robotics-gemini-bigquery}
 

@@ -1319,7 +1319,7 @@ The tool has to be in the robot's signed grant, from an operator the robot trust
 
 A refused call never reaches the hardware. The model is told why in plain words, so it can plan another step, and every decision goes into a record.
 
-This is the permission and record layer. It is not collision avoidance or a safety controller, so keep the robot's own stop and safety controller in place. It works in Python and TypeScript, new in the next release.`,
+This is the permission and record layer. It works alongside the robot's own stop and safety controller, which stay in place. It works in Python and TypeScript, new in the next release.`,
         helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
       },
       {

@@ -62,8 +62,8 @@ stop and safety controller in place.
 
     python3 gemini_er2_bridge.py --config bridge.json < calls.jsonl
 
-``bridge.json`` holds ``robotDid`` and ``robotKey`` (the robot's DID and
-private JWK), ``grant`` (from
+``bridge.json`` holds ``robotDid`` and ``robotPrivateKey`` (the robot's DID
+and private JWK), ``grant`` (from
 ``issue_robot_grant``), ``trust`` and ``approvers`` (``{did: public key}``).
 It may also hold ``stopAuthorities`` and ``peers`` (``{did: public key}``),
 ``fleet`` (names a stop may use for this robot), ``trail`` and
@@ -111,9 +111,10 @@ def _wait(future, seconds):
 class Er2Bridge(Node):
     """Turns checked ER 2 function calls into ROS 2 action goals."""
 
-    def __init__(self, robot_did, trust, stop_authorities, fleet):
+    def __init__(self, robot_did, robot_key, trust, stop_authorities, fleet):
         super().__init__('vouch_er2_bridge')
         self.robot_did = robot_did
+        self.robot_key = robot_key  # the robot's public key, from this config
         self.trust = trust
         self.stop_authorities = stop_authorities
         self.fleet = fleet
@@ -222,6 +223,7 @@ class Er2Bridge(Node):
             check = check_motor_command(
                 self.order,
                 robot=self.robot_did,
+                robot_key=self.robot_key,
                 trust=self.trust,
                 point=command['point'],
                 force_n=command.get('force_n'),
@@ -274,12 +276,13 @@ def main():
     args = parser.parse_args()
     with open(args.config, encoding='utf-8') as f:
         config = json.load(f)
-    key = config['robotKey']
+    key = config['robotPrivateKey']
     robot = Signer(private_key=json.dumps(key), did=config['robotDid'])
 
     rclpy.init()
     bridge = Er2Bridge(
         config['robotDid'],
+        robot.get_public_key_jwk(),
         config['trust'],
         config.get('stopAuthorities', {}),
         config.get('fleet', []),

@@ -252,7 +252,6 @@ def test_a_reconnect_drops_the_waiting_call_but_not_the_next_one(world):
 
 
 def test_a_cancel_message_drops_only_the_calls_it_names(world):
-    pytest.importorskip("google.genai.types")
     hw = Hardware()
     rt, thread, answer_now, out = _waiting_grip(world, hw)
 
@@ -546,12 +545,33 @@ def test_a_did_web_robot_hands_off_and_its_controller_checks_with_its_key(world)
     )
     assert checked.ok
     # Without the robot's key a did:web order cannot be checked, so it is refused.
-    assert not check_motor_command(order, robot=robot.get_did(), trust=trust, **args).ok
+    unkeyed = check_motor_command(order, robot=robot.get_did(), trust=trust, **args)
+    assert unkeyed.reasons == ["robot_key_needed"]
+    # Someone else's key, or the operator's, does not stand in for the robot's.
+    for wrong in (world["stranger"].signer.get_public_key_jwk(), operator.get_public_key_jwk()):
+        assert check_motor_command(
+            order, robot=robot.get_did(), robot_key=wrong, trust=trust, **args
+        ).reasons == ["order_not_verified"]
     # The robot's key checks only its own signature: it never starts a grant.
     alone = {robot.get_did(): robot.get_public_key_jwk()}
     assert not check_motor_command(
         order, robot=robot.get_did(), robot_key=robot.get_public_key_jwk(), trust=alone, **args
     ).ok
+
+
+def test_a_did_key_robot_order_with_another_key_is_refused(world):
+    hw = Hardware()
+    rt = guard(world, hw)
+    rt.call("run_instruction", {"instruction": "wipe the table"})
+    order = hw.orders[0]
+    args = dict(point=[0.4, 0.5, 0.2], force_n=5, speed_mps=0.3, near_humans=False)
+    robot = world["robot"]
+    own = robot.signer.get_public_key_jwk()
+    other = world["stranger"].signer.get_public_key_jwk()
+    trust = world["trust"]
+    assert check_motor_command(order, robot=robot.did, trust=trust, **args).ok
+    assert check_motor_command(order, robot=robot.did, robot_key=own, trust=trust, **args).ok
+    assert not check_motor_command(order, robot=robot.did, robot_key=other, trust=trust, **args).ok
 
 
 def test_an_order_that_was_changed_or_is_not_for_this_robot_is_refused(world):
