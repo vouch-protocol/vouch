@@ -32,6 +32,7 @@ Closes #
 
 - [ ] My code follows the project's code style
 - [ ] I have added/updated documentation as needed
+- [ ] A change users will notice has its own file in `changelog.d/` (see `changelog.d/README.md`); `CHANGELOG.md` stays as it is
 - [ ] I have added tests for new functionality
 - [ ] All tests pass locally
 - [ ] My commits are signed off (DCO)

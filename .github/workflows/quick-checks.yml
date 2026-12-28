@@ -72,6 +72,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tests/claims/check_claims.py
 
+      # A change's changelog entry is its own file in changelog.d/, so two pull
+      # requests never edit the same lines of CHANGELOG.md. HEAD is the merge of
+      # this pull request into main; HEAD^1 is main. A release branch gathers
+      # the files into CHANGELOG.md, so it may edit the Unreleased part.
+      - name: Changelog entries are files in changelog.d
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && 'HEAD^1' || '' }}
+        run: python scripts/changelog/gather.py --check ${BASE:+--base "$BASE"}
+
       # Every feature goes into every language, or the list says why not. This
       # reads the source of all eight languages and builds nothing.
       - name: Check that every feature reaches every language

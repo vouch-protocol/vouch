@@ -238,3 +238,47 @@ def test_a_stored_line_number_or_an_unsorted_index_is_refused_and_write_fixes_bo
     assert [e["id"] for e in entries] == ["a-nonce", "b-key"]
     assert all("line" not in e for e in entries)
     assert check_claims.check(index_path=index, root=tmp_path) == []
+
+
+def test_a_changelog_d_entry_is_read_like_changelog_md_and_needs_an_entry(tmp_path):
+    entries = [
+        _entry("a-nonce", "A reused nonce is rejected."),
+        _entry("b-key", "A stale key is refused."),
+    ]
+    index = _small_project(tmp_path, entries)
+    (tmp_path / "changelog.d").mkdir()
+    (tmp_path / "changelog.d" / "README.md").write_text("# Guide\n\n- This is never refused.\n")
+    (tmp_path / "changelog.d" / "old-token.md").write_text(
+        "Fixed\n**An old token is refused.** It\nwraps onto a second line.\n"
+    )
+    (tmp_path / "changelog.d" / "notes.md").write_text("Added\n- A new command prints the key.\n")
+    problems = check_claims.check(index_path=index, root=tmp_path)
+    assert problems == [
+        "changelog.d/old-token.md:2: claim has no entry in claims.json: "
+        "**An old token is refused.** It wraps onto a second line."
+    ]
+    # The source is CHANGELOG.md, the same as after the release folds it in.
+    entries.append(_entry("c-token", "**An old token is refused.** It wraps onto a second line."))
+    index.write_text(json.dumps({"description": "", "claims": entries}))
+    check_claims.check(write=True, index_path=index, root=tmp_path)
+    assert check_claims.check(index_path=index, root=tmp_path) == []
+    entries[-1]["tests"] = ["a_test.py::test_gone"]
+    index.write_text(json.dumps({"description": "", "claims": entries}))
+    check_claims.check(write=True, index_path=index, root=tmp_path)
+    assert check_claims.check(index_path=index, root=tmp_path) == [
+        "c-token (changelog.d/old-token.md:2): test not found: a_test.py::test_gone"
+    ]
+
+
+def test_a_changelog_d_file_with_no_known_section_is_a_problem(tmp_path):
+    index = _small_project(
+        tmp_path,
+        [
+            _entry("a-nonce", "A reused nonce is rejected."),
+            _entry("b-key", "A stale key is refused."),
+        ],
+    )
+    (tmp_path / "changelog.d").mkdir()
+    (tmp_path / "changelog.d" / "x.md").write_text("Security\n- A key is never sent.\n")
+    problems = check_claims.check(index_path=index, root=tmp_path)
+    assert len(problems) == 1 and problems[0].startswith("changelog.d/x.md: the first line")
