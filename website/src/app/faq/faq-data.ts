@@ -1417,7 +1417,10 @@ So you can start signing post-quantum credentials today without waiting for ever
 An issuer can add a third proof, \`slhdsa128-jcs-2024\` (SLH-DSA, the hash-based signature of FIPS 205), or use it in place of the ML-DSA-44 proof. Add the key with \`vouch init --add-post-quantum-key --slh-dsa\`. The Ed25519 proof is always there, and every proof in the set must verify. A verifier can name the suites it requires with \`credential.requireSuites\` in \`vouch-policy.json\`.
 
 Older credentials: the earlier \`mldsa44-jcs-2026\` identifier still verifies. The earlier composite \`hybrid-eddsa-mldsa44-jcs-2026\` proof is refused by every verifier as of 4.0, so issue those credentials again as a proof set.`,
-        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+        helpLinks: [
+          { label: 'Post-quantum signing', href: '/help/#hybrid-pq' },
+          { label: 'Try it in your browser', href: '/demos/post-quantum/' },
+        ],
       },
       {
         q: 'What is SLH-DSA, and why offer it?',
@@ -1428,7 +1431,10 @@ ML-DSA-44 rests on lattice maths. If lattices ever turn out weaker than we think
 It's an option. A proof set can carry an \`slhdsa128-jcs-2024\` proof next to the ML-DSA-44 proof, or in its place, and the Ed25519 proof is always there. Add the key with \`vouch init --add-post-quantum-key --slh-dsa\`.
 
 Its signature is large, so a credential that carries it grows by about 10.5 KB.`,
-        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+        helpLinks: [
+          { label: 'Post-quantum signing', href: '/help/#hybrid-pq' },
+          { label: 'Try it in your browser', href: '/demos/post-quantum/' },
+        ],
       },
       {
         q: 'Can my service insist on post-quantum proofs?',
