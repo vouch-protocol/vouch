@@ -252,6 +252,7 @@ def test_a_reconnect_drops_the_waiting_call_but_not_the_next_one(world):
 
 
 def test_a_cancel_message_drops_only_the_calls_it_names(world):
+    pytest.importorskip("google.genai.types")
     hw = Hardware()
     rt, thread, answer_now, out = _waiting_grip(world, hw)
 
