@@ -16260,7 +16260,7 @@ forged["credentialSubject"]["intent"]["resource"] = digest(edited)
 check("disclosure edited to cover the new text", edited, forged, False)
 ```
 
-### Step 16: Robots that check before they act
+### Step 17: Robots that check before they act
 
 A door that checks a robot's grant offline, a worn robot that slows itself down, consent from bystanders, and more.
 
@@ -16324,7 +16324,7 @@ ask("Robot B presents Robot A's grant", robot_b, "open", grant, False)
 ask("Robot A's open request sent a second time", robot_a, "open", grant, False, request=opened)
 ```
 
-### Step 17: A robot’s safety black box
+### Step 18: A robot’s safety black box
 
 Record a robot's safety events, seal them, and watch a tampered record get refused.
 
