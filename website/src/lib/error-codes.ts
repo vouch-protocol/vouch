@@ -1,5 +1,5 @@
 /**
- * Vouch Assistant error codes (client-side, frontend-only for now).
+ * Vouch Protocol AI Assistant error codes (client-side, frontend-only for now).
  *
  * Each code is stable and append-only. Once a code ships, its meaning does
  * not change. New conditions get new numbers. This is what makes the system
@@ -45,7 +45,7 @@ export const ERROR_CODES: Record<string, VouchError> = {
         code: 'VCH-NET-001',
         title: 'Hosted backend unreachable',
         description: 'The chat backend could not be reached from your browser.',
-        hint: 'The hosted assistant may not be live yet. You can self-host the backend (see Guides), or try again later.',
+        hint: 'The hosted AI assistant may not be live yet. You can self-host the backend (see Guides), or try again later.',
     },
     'VCH-NET-002': {
         code: 'VCH-NET-002',
@@ -69,7 +69,7 @@ export const ERROR_CODES: Record<string, VouchError> = {
         code: 'VCH-CFG-001',
         title: 'No LLM key configured on backend',
         description: 'The chat backend is running but has no API key for the configured LLM provider.',
-        hint: 'If you are self-hosting, set VOUCH_LLM_PROVIDER and the matching key in .env, then restart. If this is the hosted assistant, this is a deployment bug; open a GitHub issue.',
+        hint: 'If you are self-hosting, set VOUCH_LLM_PROVIDER and the matching key in .env, then restart. If this is the hosted AI assistant, this is a deployment bug; open a GitHub issue.',
     },
     'VCH-CFG-002': {
         code: 'VCH-CFG-002',
@@ -81,13 +81,13 @@ export const ERROR_CODES: Record<string, VouchError> = {
         code: 'VCH-VAL-001',
         title: 'Required intent field missing',
         description: 'A signing request was sent with a missing action, target, or resource.',
-        hint: 'This is a frontend bug; the assistant should never propose an intent missing required fields. Open a GitHub issue with the question you asked.',
+        hint: 'This is a frontend bug; the AI assistant should never propose an intent missing required fields. Open a GitHub issue with the question you asked.',
     },
     'VCH-VAL-002': {
         code: 'VCH-VAL-002',
         title: 'Action not allowed by this deployment\'s rules',
-        description: 'The assistant attempted to sign an action that is not permitted by the rules in this deployment\'s policy file.',
-        hint: 'This is expected for actions outside the assistant\'s scope. Rephrase your question, or open a GitHub issue if you believe the action should be allowed.',
+        description: 'The AI assistant attempted to sign an action that is not permitted by the rules in this deployment\'s policy file.',
+        hint: 'This is expected for actions outside the AI assistant\'s scope. Rephrase your question, or open a GitHub issue if you believe the action should be allowed.',
     },
     'VCH-LLM-001': {
         code: 'VCH-LLM-001',
@@ -98,7 +98,7 @@ export const ERROR_CODES: Record<string, VouchError> = {
     'VCH-UNK-001': {
         code: 'VCH-UNK-001',
         title: 'Unexpected error',
-        description: 'Something went wrong that the assistant does not recognize.',
+        description: 'Something went wrong that the AI assistant does not recognize.',
         hint: 'Reload the page and try again. If it recurs, please open a GitHub issue with this code and the message below.',
     },
 };

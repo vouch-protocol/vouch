@@ -305,6 +305,13 @@ pub fn safe_fetch_did_log(
 
 /// A JSON object at an https address, such as a status list, as text. At most
 /// 5 MiB.
+///
+/// ```
+/// use vouch_core::sdk::{safe_fetch_json, Network};
+///
+/// // Only public addresses are fetched. This one is this machine.
+/// assert!(safe_fetch_json("https://127.0.0.1/status.json", &Network::new()).is_err());
+/// ```
 pub fn safe_fetch_json(url: &str, network: &Network) -> Result<String, BoxError> {
     let request = json!({"fn": "fetchUrl", "kind": "statusList", "url": url});
     fetch(request, "statusList", network)

@@ -157,9 +157,9 @@ codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vou
 claude mcp add --scope user vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
 ```
 
-**Calling a guarded server.** To let an assistant call a server that already
-checks signatures, use `vouch connect URL` instead. It signs each call on the
-way, and the assistant sees ordinary tools.
+**Calling a guarded server.** To let an AI assistant call an MCP server that already
+checks signatures (such as one for your files or GitHub), use `vouch connect URL` instead. It signs each call on the
+way, and the AI assistant sees ordinary tools.
 
 **Under a grant.** If somebody gave this agent a grant, name its file in
 `VOUCH_GRANT` where the server runs. The server then signs nothing that grant
