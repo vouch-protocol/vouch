@@ -306,10 +306,6 @@ pub mod tool_listing;
 pub mod tool_rules;
 #[cfg(feature = "trail-file")]
 pub mod trail_file;
-/// The owner and access list of a file on Windows. Also built for tests on
-/// any system, as judging a list is plain reading of its bytes.
-#[cfg(all(feature = "revoked-file", any(windows, test)))]
-mod windows_acl;
 #[cfg(feature = "std")]
 pub mod transparency;
 #[cfg(feature = "std")]
@@ -325,6 +321,10 @@ pub mod verification_method;
 pub mod verify_steps;
 #[cfg(feature = "std")]
 mod web_address;
+/// The owner and access list of a file on Windows. Also built for tests on
+/// any system, as judging a list is plain reading of its bytes.
+#[cfg(all(feature = "revoked-file", any(windows, test)))]
+mod windows_acl;
 pub mod zdeflate;
 
 pub use error::{CoreError, Result};

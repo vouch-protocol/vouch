@@ -1702,7 +1702,7 @@ An identity like this can sign and delegate. It cannot sign post-quantum or save
       },
       {
         q: 'Do spending totals survive a restart?',
-        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. New in the next release.`,
+        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. On Windows it opens in Go, Rust, C++, .NET and Java, and makes a new file for your user only. In TypeScript it does not open on Windows. New in the next release.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
       {

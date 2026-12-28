@@ -141,8 +141,8 @@ public sealed class MemoryLimitStore : ILimitStore
 /// users may change, or that cannot be read, is an error, which a limit answers
 /// with a refusal. It keeps every record.
 /// A program keeps to the file it used: one that went away, or a folder put
-/// in its folder's place, is refused. It does not open on Windows, where it
-/// cannot check who else may change the file.
+/// in its folder's place, is refused. On Windows the owner and
+/// access list are checked, and a new file is for your user alone.
 /// </summary>
 public sealed class FileLimitStore : ILimitStore
 {

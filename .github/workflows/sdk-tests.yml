@@ -134,6 +134,23 @@ jobs:
       - name: Build the WebAssembly facade
         run: cargo build --manifest-path core/wasm/Cargo.toml --target wasm32-unknown-unknown
 
+  rust-windows:
+    name: Rust core on Windows
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust-windows
+          path: |
+            core/vouch-core/target
+      # Who may change the limit file is read from Windows itself.
+      - name: Test the Rust core and SDK
+        run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk
+
   microcontrollers:
     name: Rust core without std (microcontrollers)
     needs: changes

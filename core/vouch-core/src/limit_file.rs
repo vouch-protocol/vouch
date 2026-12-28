@@ -112,8 +112,8 @@ mod place {
     use std::sync::{Mutex, OnceLock, PoisonError};
 
     use super::*;
-    pub(super) use system::{check_file, create, open, replace};
     use system::{check_above, check_folder};
+    pub(super) use system::{check_file, create, open, replace};
 
     const MAX_LINKS: u32 = 40;
 
@@ -194,10 +194,7 @@ mod place {
         let folder = real.parent().unwrap_or(Path::new("/"));
         let id = check_folder(folder)?;
         check_above(folder)?;
-        let place = Place {
-            folder: id,
-            real,
-        };
+        let place = Place { folder: id, real };
         if kept().get(path).is_some_and(|before| *before != place) {
             return Err(replaced(path));
         }
@@ -357,10 +354,12 @@ mod system {
     fn problem(file: &File, path: &Path, rights: Rights) -> std::io::Result<Option<String>> {
         let user = acl::current_user()?;
         let (owner, list) = acl::owner_and_list(file)?;
-        Ok(acl::judge(&owner, list.as_deref(), &user, rights).map(|why| {
-            let fix = acl::fix(&shown(path), &user, &owner, list.as_deref(), rights);
-            format!("{why}. To fix it, run: {fix}")
-        }))
+        Ok(
+            acl::judge(&owner, list.as_deref(), &user, rights).map(|why| {
+                let fix = acl::fix(&shown(path), &user, &owner, list.as_deref(), rights);
+                format!("{why}. To fix it, run: {fix}")
+            }),
+        )
     }
 
     fn folder(path: &Path) -> std::io::Result<(File, Metadata)> {

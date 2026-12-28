@@ -1481,6 +1481,7 @@ dependencies = [
  "sha2",
  "sha3",
  "slh-dsa",
+ "windows-sys",
  "zeroize",
 ]
 

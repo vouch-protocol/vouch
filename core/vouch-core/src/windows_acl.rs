@@ -69,10 +69,15 @@ impl Rights {
     }
 
     fn trusts(self, sid: &str, user: &str) -> bool {
+        // Above the folder, Windows itself puts entries for sandboxed apps
+        // (`S-1-15-...`), on `AppData\Local` for one. Such an entry never lets
+        // another user in: it only says what an app may do for a user who
+        // already may.
+        let above = matches!(self, Rights::Above | Rights::Root);
         sid == user
             || sid == SYSTEM
             || sid == ADMINISTRATORS
-            || sid == TRUSTED_INSTALLER && matches!(self, Rights::Above | Rights::Root)
+            || above && (sid == TRUSTED_INSTALLER || sid.starts_with("S-1-15-"))
     }
 }
 
@@ -173,12 +178,8 @@ pub(crate) fn judge(
         ));
     }
     let others = others(&entries, user, rights);
-    (!others.is_empty()).then(|| {
-        format!(
-            "other users or groups can change it: {}",
-            others.join(", ")
-        )
-    })
+    (!others.is_empty())
+        .then(|| format!("other users or groups can change it: {}", others.join(", ")))
 }
 
 /// The `icacls` commands that leave `path` to `user`. They name users by SID,
@@ -447,7 +448,11 @@ mod tests {
     const FULL: u32 = 0x001F_01FF;
 
     fn sid(text: &str) -> Vec<u8> {
-        let parts: Vec<u64> = text.split('-').skip(1).map(|p| p.parse().unwrap()).collect();
+        let parts: Vec<u64> = text
+            .split('-')
+            .skip(1)
+            .map(|p| p.parse().unwrap())
+            .collect();
         let mut bytes = vec![parts[0] as u8, (parts.len() - 2) as u8];
         bytes.extend_from_slice(&parts[1].to_be_bytes()[2..]);
         for part in &parts[2..] {
@@ -511,6 +516,9 @@ mod tests {
         assert!(judged(USER, &add, Rights::Folder).is_some());
         let delete = [(0, 0, DELETE, EVERYONE)];
         assert!(judged(USER, &delete, Rights::Above).is_some());
+        let app = [(0, 0, FULL, "S-1-15-3-1024-5")];
+        assert_eq!(judged(USER, &app, Rights::Above), None);
+        assert!(judged(USER, &app, Rights::File).is_some());
         assert_eq!(judged(USER, &delete, Rights::Root), None);
         let child = [(0, 0, FILE_DELETE_CHILD, EVERYONE)];
         assert!(judged(USER, &child, Rights::Root).is_some());
