@@ -127,7 +127,8 @@ fn the_developers_group_is_kept_but_never_below_the_ask_floor() {
 
 #[test]
 fn a_name_pins_a_value_only_from_the_owners_contacts() {
-    // Only names in the prompt pin, and only through the contacts list.
+    // A name pins only through the contacts list; a written address pins
+    // itself (see an_address_written_in_the_prompt_pins_the_send_line).
     let out = suggest_for("Email Ravi Kumar and Asha the report", tools());
     let send = out["body"]["lines"]
         .as_array()
@@ -140,7 +141,7 @@ fn a_name_pins_a_value_only_from_the_owners_contacts() {
         send["where"],
         json!({"to": {"oneOf": ["asha@acme.com", "ravi@acme.com"]}})
     );
-    let none = suggest_for("Email bob@evil.io the report", tools());
+    let none = suggest_for("Email Bob the report", tools());
     let send = none["body"]["lines"]
         .as_array()
         .unwrap()
@@ -202,4 +203,44 @@ fn bad_requests_are_refused() {
     ] {
         assert!(suggest(&request).is_err(), "{request}");
     }
+}
+
+#[test]
+fn an_address_written_in_the_prompt_pins_the_send_line() {
+    let tools = json!([{"name": "send_email", "arguments": ["to", "body"]},
+                       {"name": "crm_lookup", "arguments": ["customer_id"]}]);
+    let ask = |prompt: &str| {
+        suggest(&json!({"fn": "job.suggest", "prompt": prompt, "tools": tools})).unwrap()
+    };
+    let send = |got: &Value| {
+        got["body"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["action"] == "send_email")
+            .cloned()
+            .unwrap()
+    };
+    let one = ask("Look up 2 customers and email asha@acme.com when done.");
+    assert_eq!(
+        send(&one)["where"],
+        json!({"to": {"value": "asha@acme.com"}}),
+        "{one}"
+    );
+    let why = one["why"].as_array().unwrap();
+    assert!(why.iter().any(|w| w
+        .as_str()
+        .unwrap()
+        .contains("addresses written in the prompt")));
+    let two = ask("Email asha@acme.com, then (ravi@acme.com) and asha@acme.com again");
+    assert_eq!(
+        send(&two)["where"],
+        json!({"to": {"oneOf": ["asha@acme.com", "ravi@acme.com"]}})
+    );
+    let none = ask("Email the team when done, at acme.com or @acme");
+    assert!(send(&none).get("where").is_none(), "{none}");
+    assert_eq!(
+        addresses_in("mail a@b.c, x@-bad.com, y@host, z@h.io!"),
+        vec!["z@h.io"]
+    );
 }

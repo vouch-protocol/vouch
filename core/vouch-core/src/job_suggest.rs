@@ -14,7 +14,9 @@
 //! 4. Numbers in the prompt ("20 customers") limit the tool whose argument or
 //!    name the next word names.
 //! 5. A contact named in the prompt pins its value on a send tool's
-//!    recipient argument. The value comes only from the owner's contacts.
+//!    recipient argument, and so does an email address written in the prompt
+//!    itself. A value comes only from the owner's contacts or the owner's own
+//!    words.
 //! 6. A tool whose id or label reads like deleting, deploying, publishing or
 //!    moving money is put in ask-first. This is a floor for the suggestion,
 //!    never a guarantee: the owner reads the card before signing it.
@@ -582,6 +584,47 @@ fn named_contacts<'a>(prompt_words: &[String], contacts: &'a [Contact]) -> Vec<&
         .collect()
 }
 
+/// The email addresses written in the prompt itself (`name@host.tld`), as
+/// written, in the order they first appear. A send tool's recipient is
+/// pinned to them, as it is to a named contact's address.
+pub fn addresses_in(prompt: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let split = |c: char| c.is_whitespace() || ",;<>()[]{}\"'`".contains(c);
+    for token in prompt.split(split) {
+        let token = token.trim_matches(|c: char| ".:!?".contains(c));
+        if is_address(token) && !out.iter().any(|a| a == token) {
+            out.push(token.to_string());
+        }
+    }
+    out
+}
+
+/// A plain email address: letters, digits and `._%+-` before the `@`, and a
+/// host of two or more labels ending in letters.
+fn is_address(text: &str) -> bool {
+    let Some((local, host)) = text.split_once('@') else {
+        return false;
+    };
+    if local.is_empty() || local.len() > 64 || host.len() > 253 || host.contains('@') {
+        return false;
+    }
+    let local_ok = local
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "._%+-".contains(c));
+    let labels: Vec<&str> = host.split('.').collect();
+    let label_ok = |l: &&str| {
+        !l.is_empty()
+            && l.len() <= 63
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
+    let tld_ok = labels
+        .last()
+        .is_some_and(|t| t.len() >= 2 && t.chars().all(|c| c.is_ascii_alphabetic()));
+    local_ok && labels.len() >= 2 && labels.iter().all(label_ok) && tld_ok
+}
+
 /// The value a contact gives for an argument: the value named for it, else
 /// the contact's email.
 fn contact_value(contact: &Contact, argument: &str) -> Option<Value> {
@@ -758,14 +801,15 @@ fn apply_count(placed: &mut [Placed], tools: &[Tool], count: &Count) {
     }
 }
 
-fn pin(placed: &mut Placed, tool: &Tool, named: &[&Contact]) {
-    if named.is_empty() {
+fn pin(placed: &mut Placed, tool: &Tool, named: &[&Contact], written: &[String]) {
+    if named.is_empty() && written.is_empty() {
         return;
     }
     for argument in tool.recipient_arguments() {
         let mut values: Vec<Value> = named
             .iter()
             .filter_map(|c| contact_value(c, argument))
+            .chain(written.iter().map(|a| Value::String(a.clone())))
             .collect();
         values.sort_by_key(crate::jcs::canonicalize);
         values.dedup();
@@ -777,9 +821,14 @@ fn pin(placed: &mut Placed, tool: &Tool, named: &[&Contact]) {
         placed.line.wheres.retain(|(a, _)| a != argument);
         placed.line.wheres.push((argument.clone(), rule));
         placed.line.wheres.sort_by(|a, b| a.0.cmp(&b.0));
-        placed.why.push_str(&format!(
-            ", only to the contacts the prompt names ({argument})"
-        ));
+        let whom = match (named.is_empty(), written.is_empty()) {
+            (false, true) => "the contacts the prompt names",
+            (true, false) => "the addresses written in the prompt",
+            _ => "the contacts and addresses the prompt names",
+        };
+        placed
+            .why
+            .push_str(&format!(", only to {whom} ({argument})"));
     }
 }
 
@@ -847,8 +896,9 @@ pub fn suggest(request: &Value) -> Result<Value> {
     for count in counts(&prompt_words) {
         apply_count(&mut placed, &tools, &count);
     }
+    let written = addresses_in(&prompt);
     for (p, tool) in placed.iter_mut().zip(&tools) {
-        pin(p, tool, &named);
+        pin(p, tool, &named, &written);
     }
     let body = body_json(&title_of(&prompt), seconds.0, &placed);
     // What comes out is a body the card reader takes.

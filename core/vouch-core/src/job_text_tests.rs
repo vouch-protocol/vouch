@@ -164,7 +164,7 @@ fn the_text_vector_holds() {
 fn the_suggest_vector_holds() {
     let v = vector("suggest.json");
     let cases = v["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 20);
+    assert_eq!(cases.len(), 22);
     for case in cases {
         let mut request = case["request"].clone();
         request["fn"] = json!("job.suggest");
