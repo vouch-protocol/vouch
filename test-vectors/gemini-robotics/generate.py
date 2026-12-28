@@ -46,8 +46,6 @@ from vouch.profiles.robotics import (
 from vouch.profiles.robotics.blackbox import build_killswitch_credential
 from vouch.status.list import StatusList
 
-logging.getLogger("vouch").setLevel(logging.ERROR)
-
 HERE = Path(__file__).resolve().parent
 VECTOR = HERE / "vector.json"
 TWENTY_YEARS = 20 * 365 * 24 * 3600
@@ -717,4 +715,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    logging.getLogger("vouch").setLevel(logging.ERROR)
     main()

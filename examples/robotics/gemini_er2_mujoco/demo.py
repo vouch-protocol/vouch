@@ -49,8 +49,6 @@ from vouch.integrations.gemini_robotics import (
 )
 from vouch.profiles.robotics import build_action_approval
 
-logging.getLogger("vouch").setLevel(logging.ERROR)
-
 DEFAULT_MODEL = "gemini-robotics-er-2-preview"
 
 # The cell: the arm may work inside this box (meters), no faster than 0.5 m/s
@@ -367,4 +365,5 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    logging.getLogger("vouch").setLevel(logging.ERROR)  # only the demo's own lines
     sys.exit(main())
