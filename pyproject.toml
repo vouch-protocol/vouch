@@ -140,7 +140,7 @@ metrics = ["prometheus-client>=0.17.0"]
 # 1.45.2 so it fits next to the FastAPI extras (see above).
 tracing = [
     "opentelemetry-api==1.45.2; python_version == '3.10'",
-    "opentelemetry-sdk==1.45.2; python_version == '3.10'",
+    "opentelemetry-sdk==1.46.2; python_version == '3.10'",
     "opentelemetry-api==1.46.2; python_version >= '3.11'",
     "opentelemetry-sdk==1.46.2; python_version >= '3.11'",
     "opentelemetry-instrumentation-httpx>=0.40b0",
