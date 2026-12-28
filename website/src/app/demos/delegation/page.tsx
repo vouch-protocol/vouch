@@ -7,7 +7,7 @@ import TryIt from '../TryIt';
 export const metadata: Metadata = {
   title: 'Delegation chain interactive demo',
   description:
-    'Watch a delegation chain verify in the browser: Alice grants an assistant read and update with a spend cap, the assistant passes a narrower grant to a sub-agent, and every attempt to go beyond a grant is refused with a reason. Every signature is a real eddsa-jcs-2022 proof checked by the Vouch Protocol core.',
+    'Watch a delegation chain verify in the browser: Alice grants an AI assistant read and update with a spend cap, the AI assistant passes a narrower grant to a sub-agent, and every attempt to go beyond a grant is refused with a reason. Every signature is a real eddsa-jcs-2022 proof checked by the Vouch Protocol core.',
 };
 
 export default function DelegationDemosPage() {

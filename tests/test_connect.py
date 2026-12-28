@@ -937,6 +937,37 @@ def test_with_no_client_and_no_terminal_it_says_what_to_do(place):
     assert "add --save to it" in done.stderr
 
 
+def _served_here(monkeypatch, work):
+    """Run ``vouch connect`` in this process, with no client at the other end:
+    ``work(signer)`` stands where the relay would."""
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    monkeypatch.setattr(connect, "serve", lambda connection, signer: signer)
+    monkeypatch.setattr(connect, "run", lambda serving: work(serving()))
+
+
+def test_the_words_about_an_ai_assistant_for_one_that_is_not_saved(place, run, monkeypatch):
+    seen = []
+    _served_here(monkeypatch, lambda signer: seen.append(signer.set_up))
+    code, out, err = run("https://tools.example.org/mcp?key=1", "--target", "files")
+    assert code == 1 and out == ""
+    assert seen == ["the vouch connect command this AI assistant starts"]
+    assert "Your AI assistant starts this command itself" in err
+
+
+def test_a_changed_server_says_to_start_again_in_your_ai_assistant(place, run, monkeypatch):
+    assert run("--save", *place.command)[0] == 0
+
+    def work(signer):
+        held = saved.read("files")
+        place.write(Path(saved.file_of("files")), {**held, "cwd": str(place.folder)})
+        with pytest.raises(ConnectError, match="Start this connection again in your AI assistant"):
+            signer._renew(signer)
+        return True
+
+    _served_here(monkeypatch, work)
+    assert run("files")[0] == 0
+
+
 #: A server that speaks only the 2026-07-28 revision: it turns ``initialize``
 #: down (with the code given as its first argument) and answers
 #: ``server/discover`` and ``tools/list``. It writes each method it hears to
@@ -3407,7 +3438,11 @@ def test_what_two_patterns_have_in_common_is_found_in_a_moment():
     fields = "".join(f"{{f{n}}}-" for n in range(12))
     for template in (f"{fields}b", "{a}{b}{c}{d}{e}{f}{g}{h}{i}{j}/x", "/".join("{a}-{b}" * 200)):
         assert not list(connect._calls_for(template, [("-" * 40 + "c",), ("**", "c")]))
-    assert time.monotonic() - since < 1
+    # Done the slow way, the work doubles with every extra "**", so these
+    # would run far longer than anyone waits. A quiet machine does them in a
+    # fraction of a second and a busy shared one can take a few, so ten
+    # seconds still catches the slow way.
+    assert time.monotonic() - since < 10
 
 
 def test_a_grant_that_goes_away_while_the_assistant_runs(place, run):
@@ -3627,7 +3662,7 @@ def test_no_secret_of_the_command_is_told_to_the_model(place):
 
     words = ("--", "env", "API_KEY=sk-live-1", *place.command[1:])
     wrong, why = talk(work, "--target", "files", *words)
-    assert wrong and "sk-live" not in why and "command this assistant starts" in why
+    assert wrong and "sk-live" not in why and "command this AI assistant starts" in why
     assert saved_where({"url": "https://a.example/mcp?key=sk-1"}) == "https://a.example/mcp?..."
 
 

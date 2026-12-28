@@ -33,7 +33,7 @@ point of running the same scene twice.
 
 ## Codex and Claude Code
 
-One command stands between the assistant and this server, and signs each call.
+One command stands between the AI assistant and this server, and signs each call.
 Run it in this folder:
 
 ```bash
