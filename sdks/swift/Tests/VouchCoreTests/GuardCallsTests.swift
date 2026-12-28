@@ -25,8 +25,8 @@ final class GuardCallsTests: XCTestCase {
         return []
     }
 
-    private func bundles() throws -> [String: String] {
-        let members = try vector("spiffe/peer-certificates.json")["bundles"]!.members!
+    private func bundles(_ file: String = "spiffe/peer-certificates.json") throws -> [String: String] {
+        let members = try vector(file)["bundles"]!.members!
         return Dictionary(uniqueKeysWithValues: members.map { ($0.name, $0.value.strings!.joined()) })
     }
 
@@ -55,6 +55,17 @@ final class GuardCallsTests: XCTestCase {
             #endif
             // A reader of its own: it remembers the intermediates it has seen.
             let got = read(try PeerCertificate(bundles: bundles()), der(item["chain"]), GuardCallsTests.vectorNow)
+            XCTAssertEqual(got, item["spiffeId"]?.string ?? item["reason"]?.string, item["name"]!.string!)
+        }
+    }
+
+    func testP256CertificatesAsTheVectorSays() throws {
+        let file = "spiffe/p256-certificates.json"
+        for item in try vector(file)["cases"]!.array {
+            #if !canImport(Security)
+            if item["spiffeId"]?.string != nil { continue }
+            #endif
+            let got = read(try PeerCertificate(bundles: bundles(file)), der(item["chain"]), GuardCallsTests.vectorNow)
             XCTAssertEqual(got, item["spiffeId"]?.string ?? item["reason"]?.string, item["name"]!.string!)
         }
     }

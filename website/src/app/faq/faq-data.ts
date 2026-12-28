@@ -1640,7 +1640,7 @@ The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the 
 - In TypeScript, it's the \`peerCertificate\` option on \`checkRequest\`, and on \`McpServer\` and \`guardServer\` from \`@vouch-protocol-official/mcp-guard\`, for servers on \`@modelcontextprotocol/sdk\` 1.x. There each request comes with its TLS connection.
 - In Go, it's \`spiffe.NewPeerReader\`.
 
-- In Rust, C++, .NET, Java and Swift (new in the next release), it's a \`PeerCertificate\` given to the guard, and you pass each call the certificate chain your TLS layer checked. Rust, C++ and Swift on Linux need a small function of yours to check ECDSA and RSA certificates.
+- In Rust, C++, .NET, Java and Swift (new in the next release), it's a \`PeerCertificate\` given to the guard, and you pass each call the certificate chain your TLS layer checked. ECDSA P-256 certificates, SPIRE's default, work as they are, except in Swift on Linux. For RSA or another curve, Rust and C++ need a small function of yours, and so does Swift on Linux for any ECDSA or RSA certificate.
 
 Each one feeds the SPIFFE bridge.
 

@@ -5238,7 +5238,7 @@ var guard = new Guard(policy, new GuardOptions {
 var decision = guard.Check(credential, new Call("read", resource) { PeerCertificate = chain });
 \`\`\`
 
-Ed25519 certificates work everywhere. ECDSA and RSA certificates, SPIRE's default among them, work as they are in .NET, Java and Swift on Apple platforms. In Rust, C++ and Swift on Linux, give \`PeerCertificate\` a function that checks those signatures; without one, they are refused.
+Ed25519 certificates work everywhere. ECDSA P-256 certificates, SPIRE's default, work as they are in Rust, C++, .NET, Java and Swift on Apple platforms. RSA and other curves work as they are in .NET, Java and Swift on Apple platforms; in Rust and C++, give \`PeerCertificate\` a function that checks those signatures, or they are refused by name. Swift on Linux needs that function for every ECDSA and RSA certificate.
 
 The bridge relies on SPIFFE to hand each workload's SVID only to that workload. Mutual TLS relies on the same thing.
 `,

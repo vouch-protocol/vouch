@@ -1,10 +1,10 @@
 """Make p256-certificates.json: ECDSA P-256 workload certificates, good and bad.
 
 Each case is judged by ``vouch.identity.spiffe.PeerCertificate``, the Python
-reference. .NET, Java and Swift read the same answers. Rust and C++ check ECDSA
-P-256 with SHA-256 in the core and take no other ECDSA or RSA signature unless
-you give them your own check, so a case signed another way also says what their
-built-in check answers (``builtIn``).
+reference. .NET, Java and Swift read the same answers. The SDKs differ on one
+thing for now: Rust and C++ check ECDSA P-256 with SHA-256 in the core and take
+no other ECDSA or RSA signature unless you give them your own check. A case
+signed another way also says what those two answer (``builtIn``).
 
 The certificates use fresh keys on each run, so the file is written once. Run it
 again only to add or change cases.
@@ -32,7 +32,7 @@ from peer_certificates_generate import (  # noqa: E402
 )
 
 from cryptography import x509  # noqa: E402
-from cryptography.hazmat.primitives import serialization  # noqa: E402
+from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec, rsa  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.utils import (  # noqa: E402
     decode_dss_signature,
@@ -116,6 +116,7 @@ def build():
 
     # p384 signs with SHA-256 too: the algorithm name alone does not tell the curve.
     by_p384 = certificate("workload", p256(), "P-384 root", p384_key, uris=(AGENT,))
+    by_sha384 = certificate_sha384("P-384 root", p384_key)
     by_rsa = certificate("workload", p256(), "RSA root", rsa_key, uris=(AGENT,))
 
     cases = [
@@ -137,6 +138,7 @@ def build():
         ),
         ("signed with RSA", [pem(by_rsa)], "RSA (rsa-sha256)"),
         ("signed with P-384", [pem(by_p384)], "a P-384 key (ecdsa-sha256)"),
+        ("signed with P-384 and SHA-384", [pem(by_sha384)], "ecdsa-sha384"),
     ]
     return bundles, cases
 
@@ -151,20 +153,42 @@ def certificate_with_serial(label, key):
         x509.random_serial_number = random
 
 
+def certificate_sha384(label, key):
+    """A leaf signed with SHA-384, as a P-384 authority usually signs."""
+    builder = x509.CertificateBuilder()
+    model = leaf(label, p256())
+    builder = (
+        builder.subject_name(model.subject)
+        .issuer_name(model.issuer)
+        .public_key(model.public_key())
+        .serial_number(model.serial_number)
+        .not_valid_before(model.not_valid_before_utc)
+        .not_valid_after(model.not_valid_after_utc)
+    )
+    for extension in model.extensions:
+        builder = builder.add_extension(extension.value, extension.critical)
+    return builder.sign(key, hashes.SHA384())
+
+
 def vector(bundles, built):
     cases = []
     for name, chain, named in built:
         case = {"name": name, "chain": chain, **judge(bundles, chain, NOW)}
         if named is not None:
-            case["builtIn"] = {"spiffeId": None, "reason": "svid_untrusted", "names": named}
+            case["builtIn"] = {
+                "languages": ["rust", "cpp"],
+                "spiffeId": None,
+                "reason": "svid_untrusted",
+                "names": named,
+            }
         cases.append(case)
     return {
         "description": (
             "ECDSA P-256 workload certificates, and what a server reads from each: the SPIFFE "
             "ID, or the reason there is none. Made by p256_certificates_generate.py with "
-            "vouch.identity.spiffe.PeerCertificate. builtIn: what the Rust and C++ built-in "
-            "check answers, where it takes less than the reference; names is what its refusal "
-            "says the certificate is signed with."
+            "vouch.identity.spiffe.PeerCertificate. builtIn marks a case the languages differ "
+            "on: the ones it lists check only ECDSA P-256 and Ed25519 by themselves, and "
+            "answer this instead; names is what their refusal says the certificate is signed with."
         ),
         "now": TEXT_NOW,
         "bundles": bundles,

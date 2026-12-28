@@ -23,8 +23,8 @@ public class GuardCallsTests
         => Vector("spiffe/peer-certificates.json")["cases"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == name)!
             ["chain"]!.AsArray().Select(p => Der(p!.GetValue<string>())).ToArray();
 
-    private static Dictionary<string, string> Bundles()
-        => Vector("spiffe/peer-certificates.json")["bundles"]!.AsObject().ToDictionary(
+    private static Dictionary<string, string> Bundles(string file = "spiffe/peer-certificates.json")
+        => Vector(file)["bundles"]!.AsObject().ToDictionary(
             b => b.Key, b => string.Concat(b.Value!.AsArray().Select(p => p!.GetValue<string>())));
 
     [Fact]
@@ -43,14 +43,16 @@ public class GuardCallsTests
     }
 
     // Real signatures: ECDSA, RSA and RSA-PSS are checked with .NET's own cryptography.
-    [Fact]
-    public void CertificatesAsTheVectorSays()
+    [Theory]
+    [InlineData("spiffe/peer-certificates.json")]
+    [InlineData("spiffe/p256-certificates.json")]
+    public void CertificatesAsTheVectorSays(string file)
     {
         var wrong = new List<string>();
-        foreach (JsonNode? one in Vector("spiffe/peer-certificates.json")["cases"]!.AsArray())
+        foreach (JsonNode? one in Vector(file)["cases"]!.AsArray())
         {
             // A reader of its own: it remembers the intermediates it has seen.
-            var reader = new PeerCertificate(Bundles());
+            var reader = new PeerCertificate(Bundles(file));
             string name = one!["name"]!.GetValue<string>();
             byte[][] chain = one["chain"]!.AsArray().Select(p => Der(p!.GetValue<string>())).ToArray();
             string got;

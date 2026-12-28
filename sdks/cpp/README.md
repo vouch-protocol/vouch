@@ -190,7 +190,7 @@ options.peer_certificate = std::make_shared<vouch::PeerCertificate>(
 call.peer_certificate = chain;  // DER or PEM, leaf first, from your TLS layer
 ```
 
-`verify` is your function that checks ECDSA and RSA signatures. Leave it out for Ed25519 certificates only.
+Leave `verify` out for Ed25519 and ECDSA P-256 certificates (SPIRE's default). It is your function that checks signatures of other kinds, such as RSA or P-384. Without it those are refused, and the refusal names the algorithm. When you give it, it checks every ECDSA and RSA signature.
 `vouch::call_resource(arguments_json, "reports/{path}")` gives what a call must name as its resource.
 
 ## Trust data

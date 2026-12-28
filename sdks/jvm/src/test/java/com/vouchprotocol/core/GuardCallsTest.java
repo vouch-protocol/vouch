@@ -46,8 +46,12 @@ class GuardCallsTest {
     }
 
     private static Map<String, String> bundles() throws IOException {
+        return bundles("spiffe/peer-certificates.json");
+    }
+
+    private static Map<String, String> bundles(String file) throws IOException {
         Map<String, String> out = new LinkedHashMap<>();
-        GuardNative.object(vectors("spiffe/peer-certificates.json").get("bundles"))
+        GuardNative.object(vectors(file).get("bundles"))
                 .forEach((domain, pems) -> out.put(domain, String.join("", GuardNative.texts(pems))));
         return out;
     }
@@ -78,11 +82,13 @@ class GuardCallsTest {
     @Test
     void certificatesAsTheVectorSays() throws IOException {
         List<String> wrong = new ArrayList<>();
-        for (Map<String, Object> one : list(vectors("spiffe/peer-certificates.json").get("cases"))) {
-            // A reader of its own: it remembers the intermediates it has seen.
-            String got = read(new PeerCertificate(bundles()), der(one.get("chain")), VECTOR_NOW);
-            Object expected = one.get("spiffeId") != null ? one.get("spiffeId") : one.get("reason");
-            if (!got.equals(expected)) wrong.add(one.get("name") + ": " + got + ", not " + expected);
+        for (String file : new String[] {"spiffe/peer-certificates.json", "spiffe/p256-certificates.json"}) {
+            for (Map<String, Object> one : list(vectors(file).get("cases"))) {
+                // A reader of its own: it remembers the intermediates it has seen.
+                String got = read(new PeerCertificate(bundles(file)), der(one.get("chain")), VECTOR_NOW);
+                Object expected = one.get("spiffeId") != null ? one.get("spiffeId") : one.get("reason");
+                if (!got.equals(expected)) wrong.add(one.get("name") + ": " + got + ", not " + expected);
+            }
         }
         assertEquals("", String.join("\n", wrong));
     }

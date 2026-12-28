@@ -270,7 +270,7 @@ A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from 
 
 - The certificate must hold exactly one `spiffe://` URI, chain to the authority of the trust domain that URI names, and be inside its validity window.
 - When a certificate is involved, a SPIFFE ID your code passes in does not count.
-- Ed25519 certificates work everywhere. ECDSA and RSA certificates (SPIRE's default is ECDSA) work as they are in .NET, Java and Swift on Apple platforms. In Rust, C++ and Swift on Linux, give a function that checks those signatures (`verify_with` in Rust, the second argument in C++, `verify:` in Swift). Without one, such a certificate is refused.
+- Ed25519 certificates work everywhere. ECDSA P-256 certificates (SPIRE's default) work as they are in Rust, C++, .NET, Java and Swift on Apple platforms. RSA and other curves work as they are in .NET, Java and Swift on Apple platforms. In Rust and C++, give a function that checks those signatures (`verify_with` in Rust, the second argument in C++). Without one, such a certificate is refused, and the refusal names the algorithm. Swift on Linux needs a `verify:` function for every ECDSA and RSA certificate.
 
 The same five languages also work out what a call must name as its resource, from its arguments and an optional template such as `"reports/{path}"`: `sdk::call_resource`, `vouch::call_resource`, `Guard.CallResource` and `Guard.callResource`.
 

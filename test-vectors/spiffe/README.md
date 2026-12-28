@@ -10,6 +10,7 @@ files.
 | `svid-chains.json` | Certificate chains that every SDK takes or refuses alike. Made by `generate.py`. |
 | `bindings.json` | IDs, bindings and files of bindings. Made by `bindings_generate.py`. |
 | `peer-certificates.json` | TLS client certificates, and the SPIFFE ID or refusal each SDK reads from them. Made by `peer_certificates_generate.py`. |
+| `p256-certificates.json` | ECDSA P-256 workload certificates, good and bad. `builtIn` marks where Rust and C++, which check only P-256 and Ed25519 by themselves, answer differently. Made by `p256_certificates_generate.py`. |
 
 ```
 PYTHONPATH=. python test-vectors/spiffe/bindings_generate.py          # write bindings.json

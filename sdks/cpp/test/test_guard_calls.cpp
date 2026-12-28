@@ -113,12 +113,19 @@ static void certificate_vectors(const fs::path& vectors) {
   }
   check(checked > 20, "the certificate cases ran");
 
-  // Without a signature check, ECDSA and RSA certificates are refused; Ed25519
-  // ones are checked by the core.
+  // Without a signature check of yours, the core checks Ed25519 and ECDSA
+  // P-256, and names what it does not take.
   const vouch::PeerCertificate plain(bundles_of(vector));
   check(plain.read(chain_of(vector, "a long-lived workload")) == AGENT, "Ed25519 needs no check");
+  check(plain.read(chain_of(vector, "a long-lived ECDSA workload"), now) == AGENT, "ECDSA P-256 needs no check");
+  try {
+    plain.read(chain_of(vector, "a long-lived RSA workload"), now);
+    check(false, "RSA needs a check of yours");
+  } catch (const vouch::PeerCertificateError& e) {
+    check(e.reason() == "svid_untrusted" && std::string(e.what()).find("RSA (rsa-sha256)") != std::string::npos,
+          "the refusal names RSA");
+  }
   for (const char* name : {"a long-lived ECDSA workload", "a long-lived RSA workload"}) {
-    check(reason_of(plain, chain_of(vector, name), now) == "svid_untrusted", std::string("no check: ") + name);
     int asked = 0;
     const vouch::PeerCertificate counted(bundles_of(vector), [&asked](const vouch::SignatureCheck& q) {
       ++asked;
@@ -128,6 +135,36 @@ static void certificate_vectors(const fs::path& vectors) {
     check(reason_of(counted, chain_of(vector, name), now) == "svid_untrusted" && asked > 0,
           std::string("a no refuses: ") + name);
   }
+
+  const Json p256 = read_json(vectors / "spiffe/p256-certificates.json");
+  int p256_checked = 0;
+  for (const Json& each : p256.at("cases").as_list()) {
+    const std::string name = each.at("name").as_text();
+    const Json* differs = each.find("builtIn");
+    const Json& expected = differs != nullptr ? *differs : each;
+    const vouch::PeerCertificate reader(bundles_of(p256));
+    std::vector<std::string> chain;
+    for (const Json& pem : each.at("chain").as_list()) chain.push_back(pem.as_text());
+    std::string id, reason, said;
+    try {
+      id = reader.read(chain, now);
+    } catch (const vouch::PeerCertificateError& e) {
+      reason = e.reason();
+      said = e.what();
+    }
+    if (expected.at("spiffeId").is_null()) {
+      check(id.empty() && reason == expected.at("reason").as_text(), "p256: " + name);
+      if (differs != nullptr) {
+        check(said.find("is signed with " + differs->at("names").as_text() + ".") != std::string::npos,
+              "p256 names it: " + name);
+      }
+    } else {
+      check(id == expected.at("spiffeId").as_text(), "p256: " + name);
+    }
+    ++p256_checked;
+  }
+  check(p256_checked >= 15, "the P-256 cases ran");
+
   check(reason_of(plain, {}, now) == "svid_unavailable", "no certificate");
   check(!plain.read_or_none({"junk"}).has_value(), "junk is no certificate");
   try {

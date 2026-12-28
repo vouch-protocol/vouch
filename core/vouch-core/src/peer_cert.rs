@@ -647,12 +647,7 @@ impl<'a> Search<'a> {
                 _ => false,
             }
         } else if self.built_in {
-            match built_in_check(
-                below.algorithm,
-                &signer.spki,
-                &below.tbs,
-                &below.signature,
-            ) {
+            match built_in_check(below.algorithm, &signer.spki, &below.tbs, &below.signature) {
                 Ok(yes) => yes,
                 Err(what) => {
                     self.not_taken.get_or_insert(what);
