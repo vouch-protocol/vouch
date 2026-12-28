@@ -493,6 +493,12 @@ func TestRobotToolsHandOffOrderIsCheckedByTheRobotController(t *testing.T) {
 	if err != nil || !ok.Ok || ok.Instruction != "pick up the cup" {
 		t.Fatalf("want ok, got %+v %v", ok, err)
 	}
+	// A did:key robot with another key given: refused.
+	otherKey := inside
+	otherKey.RobotKey = vectorParty(t, v, "stranger").key.Public().(ed25519.PublicKey)
+	if got, _ := CheckMotorCommand(order, robot.did, operatorTrust(t), otherKey, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
+		t.Fatalf("did:key robot, other key: %+v", got)
+	}
 	outside := inside
 	outside.Point = []float64{2, 0.5, 0.5}
 	if got, _ := CheckMotorCommand(order, robot.did, operatorTrust(t), outside, nil); !reflect.DeepEqual(got.Reasons, []string{"outside_area"}) {
@@ -753,13 +759,15 @@ func TestRobotToolsDidWebRobotHandsOffAndItsControllerChecksWithItsKey(t *testin
 	}
 	// Without the robot's key a did:web order cannot be checked.
 	command.RobotKey = nil
-	if got, _ := CheckMotorCommand(order, robot.did, trust, command, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
+	if got, _ := CheckMotorCommand(order, robot.did, trust, command, nil); !reflect.DeepEqual(got.Reasons, []string{"robot_key_needed"}) {
 		t.Fatalf("no key: %+v", got)
 	}
-	// Another key: refused.
-	command.RobotKey = webParty(t, "robot.example").key.Public().(ed25519.PublicKey)
-	if got, _ := CheckMotorCommand(order, robot.did, trust, command, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
-		t.Fatalf("other key: %+v", got)
+	// Another key (a stranger's, the operator's): refused.
+	for _, key := range []ed25519.PrivateKey{webParty(t, "robot.example").key, operator.key} {
+		command.RobotKey = key.Public().(ed25519.PublicKey)
+		if got, _ := CheckMotorCommand(order, robot.did, trust, command, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
+			t.Fatalf("other key: %+v", got)
+		}
 	}
 	// The robot's key never lets the robot start a grant.
 	command.RobotKey = robot.key.Public().(ed25519.PublicKey)

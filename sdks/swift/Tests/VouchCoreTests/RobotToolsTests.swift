@@ -409,6 +409,11 @@ final class RobotToolsTests: XCTestCase {
         let ok = try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust, command: inside)
         XCTAssert(ok.ok, "\(ok)")
         XCTAssertEqual(ok.instruction, "pick up the cup")
+        // A did:key robot with another key given: refused.
+        var otherKey = inside
+        otherKey.robotKey = try XCTUnwrap(Data(base64Encoded: try vectorParty("stranger").pub))
+        XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
+                                                           command: otherKey).reasons, ["order_not_verified"])
         var outside = inside
         outside.point = [2, 0.5, 0.5]
         XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
@@ -576,11 +581,13 @@ final class RobotToolsTests: XCTestCase {
         // Without the robot's key a did:web order cannot be checked.
         command.robotKey = nil
         XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
-                                                           command: command).reasons, ["order_not_verified"])
-        // Another key: refused.
-        command.robotKey = try XCTUnwrap(Data(base64Encoded: try webParty("robot.example").pub))
-        XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
-                                                           command: command).reasons, ["order_not_verified"])
+                                                           command: command).reasons, ["robot_key_needed"])
+        // Another key (a stranger's, the operator's): refused.
+        for key in [try webParty("robot.example").pub, operatorParty.pub] {
+            command.robotKey = try XCTUnwrap(Data(base64Encoded: key))
+            XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
+                                                               command: command).reasons, ["order_not_verified"])
+        }
         // The robot's key never lets the robot start a grant.
         command.robotKey = try XCTUnwrap(Data(base64Encoded: robot.pub))
         XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trustOf(robot),

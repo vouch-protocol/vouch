@@ -219,9 +219,11 @@ public sealed class MotorCommand
 
     /// <summary>
     /// The robot's 32-byte Ed25519 public key, for a robot whose DID is not a
-    /// did:key (a did:web robot, for example). Without it such an order is
-    /// refused. It only checks the robot's own signature: it never lets the
-    /// robot start a grant.
+    /// did:key (a did:web robot, for example). Without it such a command is
+    /// refused with <c>robot_key_needed</c>. Take it from the controller's own
+    /// configuration, never from the order or a message: it is what ties the
+    /// order to the robot. It only checks the robot's own signature: it never
+    /// lets the robot start a grant.
     /// </summary>
     public byte[]? RobotKey { get; init; }
 

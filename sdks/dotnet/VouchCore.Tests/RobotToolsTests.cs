@@ -402,6 +402,9 @@ public class RobotToolsTests
         var ok = RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle));
         Assert.True(ok.Ok, string.Join(",", ok.Reasons));
         Assert.Equal("pick up the cup", ok.Instruction);
+        // A did:key robot with another key given: refused.
+        Assert.Equal(new[] { "order_not_verified" },
+            RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, robotKey: VectorParty(v, "stranger").PublicKey)).Reasons);
         Assert.Equal(new[] { "outside_area" }, RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(new[] { 2, 0.5, 0.5 })).Reasons);
         Assert.False(RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(new[] { double.NaN, 0.5, 0.5 })).Ok);
         var fast = RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, speed: 3));
@@ -573,10 +576,13 @@ public class RobotToolsTests
         var got = RobotTools.CheckMotorCommand(order!, robot.Did, trust, Command(Middle, robotKey: robot.PublicKey));
         Assert.True(got.Ok, string.Join(",", got.Reasons));
         // Without the robot's key a did:web order cannot be checked.
-        Assert.Equal(new[] { "order_not_verified" }, RobotTools.CheckMotorCommand(order!, robot.Did, trust, Command(Middle)).Reasons);
-        // Another key: refused.
-        Assert.Equal(new[] { "order_not_verified" },
-            RobotTools.CheckMotorCommand(order!, robot.Did, trust, Command(Middle, robotKey: WebParty("robot.example").PublicKey)).Reasons);
+        Assert.Equal(new[] { "robot_key_needed" }, RobotTools.CheckMotorCommand(order!, robot.Did, trust, Command(Middle)).Reasons);
+        // Another key (a stranger's, the operator's): refused.
+        foreach (var key in new[] { WebParty("robot.example").PublicKey, op.PublicKey })
+        {
+            Assert.Equal(new[] { "order_not_verified" },
+                RobotTools.CheckMotorCommand(order!, robot.Did, trust, Command(Middle, robotKey: key)).Reasons);
+        }
         // The robot's key never lets the robot start a grant.
         var self = new JsonObject { [robot.Did] = robot.Public };
         Assert.Equal(new[] { "order_not_verified" },

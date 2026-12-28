@@ -421,6 +421,9 @@ class RobotToolsTest {
         MotorCheck ok = RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside());
         assertTrue(ok.ok(), ok.reasons().toString());
         assertEquals("pick up the cup", ok.instruction());
+        // A did:key robot with another key given: refused.
+        assertEquals(List.of("order_not_verified"), RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(),
+                inside().robotKey(vectorParty(v, "stranger").publicKey())).reasons());
         assertEquals(List.of("outside_area"),
                 RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().point(2, 0.5, 0.5)).reasons());
         assertFalse(RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(),
@@ -579,11 +582,13 @@ class RobotToolsTest {
         MotorCheck got = RobotTools.checkMotorCommand(order.get(), robot.did(), trust, inside().robotKey(robot.publicKey()));
         assertTrue(got.ok(), got.reasons().toString());
         // Without the robot's key a did:web order cannot be checked.
-        assertEquals(List.of("order_not_verified"),
+        assertEquals(List.of("robot_key_needed"),
                 RobotTools.checkMotorCommand(order.get(), robot.did(), trust, inside()).reasons());
-        // Another key: refused.
-        assertEquals(List.of("order_not_verified"), RobotTools.checkMotorCommand(order.get(), robot.did(), trust,
-                inside().robotKey(webParty("robot.example").publicKey())).reasons());
+        // Another key (a stranger's, the operator's): refused.
+        for (byte[] key : List.of(webParty("robot.example").publicKey(), operator.publicKey())) {
+            assertEquals(List.of("order_not_verified"), RobotTools.checkMotorCommand(order.get(), robot.did(), trust,
+                    inside().robotKey(key)).reasons());
+        }
         // The robot's key never lets the robot start a grant.
         Map<String, Object> self = obj(robot.did(), robot.pub());
         assertEquals(List.of("order_not_verified"), RobotTools.checkMotorCommand(order.get(), robot.did(), self,

@@ -1933,8 +1933,12 @@ fn signed_record(request: &Value) -> Result<Value> {
 /// speedMps?, nearHumans?, zone?, nowMs, utcOffsetMinutes?, stops?,
 /// stopAuthorities?, fleet?, statusFetch, statusLists?}`. `robotKey` is the
 /// robot's public key, needed for a robot whose DID is not a did:key (a
-/// did:web robot, for example): it only checks the robot's own signature
-/// and never lets the robot start a grant. Answers `{"next": "fetch", "urls"}`
+/// did:web robot, for example): without it the command is refused with
+/// `robot_key_needed`, and a key that does not match gives
+/// `order_not_verified`. The host takes it from the controller's own
+/// configuration, never from the order or a message: it is what ties the
+/// order to the robot. It only checks the robot's own signature and never
+/// lets the robot start a grant. Answers `{"next": "fetch", "urls"}`
 /// (fetch these status lists, then ask again with `statusLists` `{url: list
 /// | null}`) or `{"next": "done", "ok", "reasons", "instruction"}`. Send the
 /// command only when `ok` is true.
@@ -1983,7 +1987,7 @@ fn motor_check(request: &Value) -> Result<Value> {
         }
         (Some(own), _) => own.to_vec(),
         (None, Some(given)) => given,
-        (None, None) => return Ok(no("order_not_verified", "")),
+        (None, None) => return Ok(no("robot_key_needed", "")),
     };
     if !signed_call_holds(order, robot, &robot_key, &trust, &now) {
         return Ok(no("order_not_verified", ""));

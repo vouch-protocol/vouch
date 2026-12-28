@@ -521,6 +521,14 @@ fn a_hand_off_order_is_checked_by_the_robot_controller() {
     let ok = check_motor_command(&order, &robot.did, &operator_trust(), &inside, None).unwrap();
     assert!(ok.ok, "{:?}", ok.reasons);
     assert_eq!(ok.instruction, "pick up the cup");
+    // A did:key robot with another key given: refused.
+    let stranger = party(&v, "stranger");
+    let other_key = MotorCommand {
+        robot_key: Some(stranger.identity.public_key().to_vec()),
+        ..inside.clone()
+    };
+    let no = check_motor_command(&order, &robot.did, &operator_trust(), &other_key, None).unwrap();
+    assert_eq!(no.reasons, vec!["order_not_verified"]);
     let outside = MotorCommand {
         point: vec![2.0, 0.5, 0.5],
         ..inside.clone()
@@ -760,12 +768,14 @@ fn a_did_web_robot_hands_off_and_its_controller_checks_with_its_key() {
     // Without the robot's key a did:web order cannot be checked.
     inside.robot_key = None;
     let no = check_motor_command(&order, robot.did(), &trust, &inside, None).unwrap();
-    assert_eq!(no.reasons, vec!["order_not_verified"]);
-    // Another key: refused.
+    assert_eq!(no.reasons, vec!["robot_key_needed"]);
+    // Another key (a stranger's, the operator's): refused.
     let other = AgentIdentity::create_for_domain("robot.example").unwrap();
-    inside.robot_key = Some(other.public_key().to_vec());
-    let no = check_motor_command(&order, robot.did(), &trust, &inside, None).unwrap();
-    assert_eq!(no.reasons, vec!["order_not_verified"]);
+    for key in [other.public_key(), operator.public_key()] {
+        inside.robot_key = Some(key.to_vec());
+        let no = check_motor_command(&order, robot.did(), &trust, &inside, None).unwrap();
+        assert_eq!(no.reasons, vec!["order_not_verified"]);
+    }
     // The robot's key never lets the robot start a grant: with only the
     // robot in trust, its order is refused.
     inside.robot_key = Some(robot.public_key().to_vec());

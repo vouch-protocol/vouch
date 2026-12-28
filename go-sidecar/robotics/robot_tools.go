@@ -993,9 +993,11 @@ type MotorCommand struct {
 	StopAuthorities map[string]any
 	Fleet           []string
 	// RobotKey is the robot's public key, for a robot whose DID is not a
-	// did:key (a did:web robot, for example). Without it such an order is
-	// refused. It only checks the robot's own signature: it never lets the
-	// robot start a grant.
+	// did:key (a did:web robot, for example). Without it such a command is
+	// refused with robot_key_needed. Take it from the controller's own
+	// configuration, never from the order or a message: it is what ties the
+	// order to the robot. It only checks the robot's own signature: it never
+	// lets the robot start a grant.
 	RobotKey ed25519.PublicKey
 	// Now is the time to check at (zero: now).
 	Now time.Time

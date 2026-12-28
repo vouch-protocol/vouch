@@ -1102,9 +1102,11 @@ struct MotorCommand {
   Json stop_authorities;
   std::optional<std::vector<std::string>> fleet;
   // The robot's Ed25519 public key in standard base64, for a robot whose DID
-  // is not a did:key (a did:web robot, for example). Without it such an order
-  // is refused. It only checks the robot's own signature: it never lets the
-  // robot start a grant.
+  // is not a did:key (a did:web robot, for example). Without it such a
+  // command is refused with robot_key_needed. Take it from the controller's
+  // own configuration, never from the order or a message: it is what ties
+  // the order to the robot. It only checks the robot's own signature: it
+  // never lets the robot start a grant.
   std::string robot_key;
   // The time to check at (the system clock when not given).
   std::optional<std::chrono::system_clock::time_point> now;

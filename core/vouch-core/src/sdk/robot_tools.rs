@@ -962,9 +962,11 @@ pub struct MotorCommand {
     /// The fleet names the robot answers to.
     pub fleet: Option<Vec<String>>,
     /// The robot's public key (32 bytes), for a robot whose DID is not a
-    /// did:key (a did:web robot, for example). Without it such an order is
-    /// refused. It only checks the robot's own signature: it never lets the
-    /// robot start a grant.
+    /// did:key (a did:web robot, for example). Without it such a command is
+    /// refused with `robot_key_needed`. Take it from the controller's own
+    /// configuration, never from the order or a message: it is what ties the
+    /// order to the robot. It only checks the robot's own signature: it
+    /// never lets the robot start a grant.
     pub robot_key: Option<Vec<u8>>,
     /// The time to check at (default: now).
     pub now: Option<SystemTime>,

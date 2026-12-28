@@ -465,6 +465,12 @@ static void hand_off_order_is_checked_by_the_robot_controller() {
   inside.near_humans = false;
   const rb::MotorCheck ok = rb::check_motor_command(*order, robot.did, operator_trust(), inside);
   check(ok.ok && ok.instruction == "pick up the cup", "a command inside the order is ok");
+  // A did:key robot with another key given: refused.
+  rb::MotorCommand other_key = inside;
+  other_key.robot_key = vector_party("stranger").pub;
+  check(rb::check_motor_command(*order, robot.did, operator_trust(), other_key).reasons ==
+            std::vector<std::string>{"order_not_verified"},
+        "a did:key robot's order with another key is refused");
   rb::MotorCommand outside = inside;
   outside.point = {2, 0.5, 0.5};
   check(rb::check_motor_command(*order, robot.did, operator_trust(), outside).reasons ==
@@ -648,13 +654,15 @@ static void did_web_robot_hands_off_and_its_controller_checks_with_its_key() {
   // Without the robot's key a did:web order cannot be checked.
   command.robot_key = "";
   check(rb::check_motor_command(*order, robot.did, trust, command).reasons ==
-            std::vector<std::string>{"order_not_verified"},
-        "a did:web order without the robot's key is refused");
-  // Another key: refused.
-  command.robot_key = web_party("robot.example").pub;
-  check(rb::check_motor_command(*order, robot.did, trust, command).reasons ==
-            std::vector<std::string>{"order_not_verified"},
-        "a did:web order with another key is refused");
+            std::vector<std::string>{"robot_key_needed"},
+        "a did:web order without the robot's key needs the key");
+  // Another key (a stranger's, the operator's): refused.
+  for (const std::string& key : {web_party("robot.example").pub, op.pub}) {
+    command.robot_key = key;
+    check(rb::check_motor_command(*order, robot.did, trust, command).reasons ==
+              std::vector<std::string>{"order_not_verified"},
+          "a did:web order with another key is refused");
+  }
   // The robot's key never lets the robot start a grant.
   command.robot_key = robot.pub;
   check(rb::check_motor_command(*order, robot.did, trust_of(robot), command).reasons ==
