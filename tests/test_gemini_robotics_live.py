@@ -8,6 +8,7 @@ function never ran and that the decision is in the audit trail.
 from __future__ import annotations
 
 import copy
+import hashlib
 import logging
 import threading
 import time
@@ -16,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch import AgentIdentity
+from vouch.crypto.jcs import canonicalize
 from vouch.integrations.gemini_robotics import (
     check_motor_command,
     current_robot_order,
@@ -984,3 +986,194 @@ def test_a_rate_used_from_many_threads_lets_only_its_limit_through(world):
         t.join(30)
     assert sum("output" in o for o in out) == 3
     assert len(hw.calls) == 3
+
+
+# --- the robot's controller honors stops and revocation ------------------------
+
+
+def _order(world, grant=None, **options):
+    hw = Hardware()
+    rt = guard_robot_tools(
+        [t for t in hw.tools() if t.__name__ == "run_instruction"],
+        robot=world["robot"],
+        grant=grant or world["grant"],
+        trust=world["trust"],
+        **options,
+    )
+    assert rt.call("run_instruction", {"instruction": "wipe the table"}) == {"output": "started"}
+    return hw.orders[0]
+
+
+MOTOR = dict(point=[0.4, 0.5, 0.2], force_n=5, speed_mps=0.3, near_humans=False)
+
+
+def test_a_stop_halts_the_motor_commands_of_an_order_already_signed(world):
+    order, robot, trust = _order(world), world["robot"].did, world["trust"]
+    signer = world["operator"].signer
+    stops = []
+    check = dict(robot=robot, trust=trust, stops=lambda: list(stops), stop_authorities=trust)
+    assert check_motor_command(order, **check, **MOTOR).ok
+    stops.append(build_killswitch_credential(signer, target=robot, reason="person in cell"))
+    assert check_motor_command(order, **check, **MOTOR).reasons == ["stopped"]
+
+    fleet_stop = build_killswitch_credential(signer, target="fleet:cell-1", reason="drill")
+    by_fleet = dict(check, stops=lambda: [fleet_stop], fleet=["fleet:cell-1"])
+    assert check_motor_command(order, **by_fleet, **MOTOR).reasons == ["stopped"]
+    prank = build_killswitch_credential(world["stranger"].signer, target=robot, reason="prank")
+    assert check_motor_command(order, **dict(check, stops=lambda: [prank]), **MOTOR).ok
+
+    def broken():
+        raise OSError("stop channel down")
+
+    one_stop = stops[0]
+    for unreadable in (broken, lambda: one_stop, lambda: None):
+        assert check_motor_command(order, **dict(check, stops=unreadable), **MOTOR).reasons == [
+            "stopped"
+        ]
+    with pytest.raises(ValueError, match="stop_authorities"):
+        check_motor_command(order, robot=robot, trust=trust, stops=lambda: [], **MOTOR)
+
+
+def test_a_revoked_grant_halts_the_motor_commands_of_its_orders(world):
+    clear, revoked = _list(world["operator"].signer, False), _list(world["operator"].signer, True)
+    grant = _revocable(world)
+    order = _order(world, grant, status_lists=lambda url: clear)
+    robot, trust = world["robot"].did, world["trust"]
+    assert check_motor_command(
+        order, robot=robot, trust=trust, status_lists=lambda url: clear, **MOTOR
+    ).ok
+    assert check_motor_command(
+        order, robot=robot, trust=trust, status_lists=lambda url: revoked, **MOTOR
+    ).reasons == ["revoked"]
+
+    def offline(url):
+        raise OSError("status server down")
+
+    for fetch in (None, offline, lambda url: _list(world["stranger"].signer, False)):
+        assert check_motor_command(
+            order, robot=robot, trust=trust, status_lists=fetch, **MOTOR
+        ).reasons == ["status_unknown"]
+
+
+def test_a_revoked_work_area_halts_motor_commands_too(world):
+    grant = copy.deepcopy(world["grant"])
+    attach_credential_status(
+        grant["areaGrant"],
+        world["operator"].signer,
+        status_list_credential=LIST_URL,
+        status_list_index=7,
+    )
+    clear, revoked = _list(world["operator"].signer, False), _list(world["operator"].signer, True)
+    order = _order(world, grant, status_lists=lambda url: clear)
+    robot, trust = world["robot"].did, world["trust"]
+    assert check_motor_command(
+        order, robot=robot, trust=trust, status_lists=lambda url: revoked, **MOTOR
+    ).reasons == ["revoked"]
+
+
+def test_an_order_without_its_grant_is_refused(world):
+    order, robot, trust = _order(world), world["robot"].did, world["trust"]
+    stripped = copy.deepcopy(order)
+    for link in stripped["credentialSubject"]["delegationChain"]:
+        link.pop("parentCredential", None)
+    assert check_motor_command(stripped, robot=robot, trust=trust, **MOTOR).reasons == [
+        "order_not_verified"
+    ]
+
+
+def test_one_stop_given_alone_instead_of_a_list_refuses_the_call(world):
+    hw = Hardware()
+    stop = build_killswitch_credential(
+        world["operator"].signer, target=world["robot"].did, reason="person in cell"
+    )
+    rt = guard(world, hw, stops=lambda: stop, stop_authorities=world["trust"])
+    rt.call("move_arm", MOVE)
+    assert refused_for(rt, "stopped") and hw.calls == []
+
+
+# --- messages already read are remembered across a restart ---------------------
+
+
+def _file_store(path):
+    import sys
+    from pathlib import Path
+
+    ros2 = str(Path(__file__).resolve().parent.parent / "integrations" / "ros2")
+    if ros2 not in sys.path:
+        sys.path.insert(0, ros2)
+    from vouch_ros2.replaystore import FileReplayStore
+
+    return FileReplayStore(str(path))
+
+
+def test_a_message_sent_again_after_a_restart_is_dropped(world, tmp_path):
+    peer = AgentIdentity(persist=False)
+    peers = {peer.did: peer.signer.get_public_key_jwk()}
+    folder = tmp_path / "robot"
+    folder.mkdir(mode=0o700)
+    message = robot_peer_message(peer, to=world["robot"].did, text="the shelf is clear")
+
+    store = _file_store(folder / "peers.replay")
+    before = guard(world, Hardware(), peers=peers, peer_replay_store=store)
+    assert before.read_peer_message(message) == "the shelf is clear"
+    store.close()  # the robot restarts
+
+    store = _file_store(folder / "peers.replay")
+    after = guard(world, Hardware(), peers=peers, peer_replay_store=store)
+    assert after.read_peer_message(copy.deepcopy(message)) is None
+    assert last(after).decision == "refused"
+    fresh = robot_peer_message(peer, to=world["robot"].did, text="the shelf is clear")
+    assert after.read_peer_message(fresh) == "the shelf is clear"
+    store.close()
+
+
+def test_a_message_is_remembered_for_a_bounded_time(world):
+    from vouch.replay import MemoryReplayStore
+
+    class Recording(MemoryReplayStore):
+        asked = []
+
+        def check_and_mark_sync(self, key, expires_at, now=None):
+            self.asked.append((key, expires_at))
+            return super().check_and_mark_sync(key, expires_at, now)
+
+    peer = AgentIdentity(persist=False)
+    store = Recording()
+    rt = guard(
+        world,
+        Hardware(),
+        peers={peer.did: peer.signer.get_public_key_jwk()},
+        peer_replay_store=store,
+    )
+    message = robot_peer_message(peer, to=world["robot"].did, text="go")
+    assert rt.read_peer_message(message) == "go"
+    signed = datetime.fromisoformat(message["release"]["validFrom"].replace("Z", "+00:00"))
+    ((key, until),) = store.asked
+    # Kept until four minutes after it was signed, for this robot and this sender.
+    assert until == signed.timestamp() + 240
+    task = (
+        "urn:vouch:robot-message:"
+        + hashlib.sha256(canonicalize({"text": "go", "nonce": message["nonce"]})).hexdigest()
+    )
+    said = f"robot-message:{world['robot'].did}:{peer.did}:{task}"
+    assert key == hashlib.sha256(said.encode("utf-8")).hexdigest()
+
+
+def test_a_replay_store_that_cannot_answer_drops_the_message(world):
+    from vouch.replay import NonceStoreError
+
+    class Down:
+        def check_and_mark_sync(self, key, expires_at, now=None):
+            raise NonceStoreError("disk full")
+
+    peer = AgentIdentity(persist=False)
+    rt = guard(
+        world,
+        Hardware(),
+        peers={peer.did: peer.signer.get_public_key_jwk()},
+        peer_replay_store=Down(),
+    )
+    message = robot_peer_message(peer, to=world["robot"].did, text="go")
+    assert rt.read_peer_message(message) is None
+    with pytest.raises(ValueError, match="peer_replay_store"):
+        guard(world, Hardware(), peer_replay_store=object())

@@ -477,6 +477,18 @@ limits) and passes it on to `vouch/motor_command` only when it fits. Send
 `{"supersede": true}` on stdin when the app gives ER 2 new text or speech, or
 reconnects: a call still waiting for approval is then dropped.
 
+Emergency stops arrive on `vouch/emergency_stop` and signed status lists on
+`vouch/status_list`. A stop from one of the `stopAuthorities` in the config
+halts every call and every motor command, including the commands of an order
+that was signed before the stop. A revoked grant halts them too, and so does a
+revocable grant whose status list has not arrived yet.
+
+A signed message from another robot comes in as a `{"peerMessage": ...}` line
+on stdin. Its text is printed only when it is from a robot in `peers`, is
+addressed to this robot, is fresh and was not read before. The messages already
+read are kept in a file (`peerReplayStore` in the config, a `FileReplayStore`),
+so a message sent again after the bridge restarts is still dropped.
+
 Vouch Protocol is the permission and record layer. It is not collision
 avoidance and not a safety-rated controller, so keep the robot's own
 emergency stop and safety controller in place.

@@ -57,6 +57,7 @@ import { geoscopePermits, verifyGeoscopedGrant } from '../robotics/dtn';
 import { isLive, verifyRobotHeartbeat } from '../robotics/liveness';
 import { verifyActionAuthorization } from '../robotics/physical_quorum';
 import { checkRobotCredentialStatus } from '../robotics/revocation';
+import { MemoryReplayStore, type ReplayStore } from '../replay';
 import type { Signer } from '../signer';
 import type { VouchCredential } from '../types';
 import { verify } from '../verifier';
@@ -188,6 +189,13 @@ export interface GuardRobotToolsOptions {
   heartbeat?: () => Obj | undefined | Promise<Obj | undefined>;
   /** `{did: key}` of robots that may send this one messages. */
   peers?: Record<string, unknown>;
+  /**
+   * Where messages already read are kept, until four minutes after they were
+   * signed (default: in memory). Give a store that keeps them on disk or in
+   * Redis to remember them across a restart. A store that cannot answer drops
+   * the message.
+   */
+  peerReplayStore?: ReplayStore;
   /** Seconds in which the same call, sent again, is answered from the first run instead of moving twice (default 0: off). */
   repeatWindowSeconds?: number;
   /** The clock (default: now). */
@@ -222,6 +230,8 @@ const WHY: Record<string, string> = {
   bad_resolution: 'its image points could not be turned into a place in the room',
   outside_area: "the point is outside the robot's allowed work area",
   rate_limited: "the robot's grant allows no more calls right now",
+  rate_not_counted:
+    "the robot's grant sets a call rate and the installed Vouch Protocol core cannot count call rates yet, so every call under this grant is refused until a newer core is installed",
   no_approval: 'no person approved it in time',
   approval_not_valid: 'the approval does not hold for this exact call',
   superseded: 'a newer instruction replaced it',
@@ -314,6 +324,27 @@ function coerce(name: string, kind: string | undefined, value: unknown): unknown
 }
 
 /**
+ * The installed @vouch-protocol-official/core-wasm is older than the call rate
+ * rule (`rate.take`). Until a core with it is released, a grant with a rate
+ * refuses every call, with words that say why.
+ */
+class RateNotCounted extends Error {
+  constructor() {
+    super(
+      'the installed Vouch Protocol core (@vouch-protocol-official/core-wasm) cannot count call rates yet. Install a newer core, or leave the rate out of the grant',
+    );
+  }
+}
+
+/** The core's answer says it has no `rate.take` rule at all. */
+function coreCannotCountRates(text: string): boolean {
+  return (
+    (text.startsWith('"fn" must be one of') && !text.includes('rate.take')) ||
+    text.startsWith('the installed core has no limitsRules')
+  );
+}
+
+/**
  * Whether one more call may run now under `rate`, counted in the core
  * (`rate.take`), and the call times to keep. Throws for a rate that cannot be read.
  */
@@ -322,7 +353,9 @@ function takeRate(rate: unknown, usedMs: number[], atMs: number): [boolean, numb
   try {
     answer = ruleCall('limitsRules', { fn: 'rate.take', rate, usedMs, atMs });
   } catch (e) {
-    throw new Error(`rate must look like {limit: 30, window: "PT1M"}: ${stripKind(coreMessage(e))}`);
+    const text = stripKind(coreMessage(e));
+    if (coreCannotCountRates(text)) throw new RateNotCounted();
+    throw new Error(`rate must look like {limit: 30, window: "PT1M"}: ${text}`);
   }
   return [answer.allowed === true, Array.isArray(answer.usedMs) ? (answer.usedMs as number[]) : []];
 }
@@ -425,17 +458,36 @@ export interface CheckMotorCommandOptions {
   nearHumans?: boolean;
   zone?: string;
   now?: Date;
+  /**
+   * Returns the emergency stops seen so far. Give it with `stopAuthorities`.
+   * A stop halts the commands of an order that was already signed, and stops
+   * that cannot be read count as a stop.
+   */
+  stops?: () => Obj[] | Promise<Obj[]>;
+  /** `{did: key}` of those allowed to stop this robot. */
+  stopAuthorities?: Record<string, unknown>;
+  /** Fleet or zone names a stop may name instead of the robot's DID. */
+  fleet?: string[];
+  /**
+   * Fetches a signed status list by its URL. Needed when a grant can be
+   * revoked: without it, or when the list cannot be read, the command is refused.
+   */
+  statusLists?: (url: string) => Obj | Promise<Obj>;
 }
 
 /**
  * Check one motor command on the robot's side, against a signed order. Run
  * it in the robot's controller for every command it is about to send, when
  * the plan came from a hand-off tool. It checks, in the Vouch Protocol core,
- * that the order is signed by the robot under a tool grant from someone it
- * trusts and still holds; that the work area it carries is signed for this
- * robot and holds; that the point is inside it; and that force, speed,
- * people near, zone and time of day fit the limits (a value the limits need
- * but the command leaves out is refused). Send the command only when `ok`.
+ * that no trusted emergency stop names the robot (when `stops` is given, so a
+ * stop halts an order that was already signed); that the order is signed by
+ * the robot under a tool grant from someone it trusts and still holds; that
+ * neither grant was revoked (a grant that can be revoked needs `statusLists`,
+ * and a status that cannot be read refuses); that the work area it carries
+ * is signed for this robot and holds; that the point is inside it; and that
+ * force, speed, people near, zone and time of day fit the limits (a value the
+ * limits need but the command leaves out is refused). Send the command only
+ * when `ok`.
  *
  * @example
  * ```ts
@@ -482,8 +534,11 @@ export interface CheckMotorCommandOptions {
  * ```
  */
 export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandOptions): Promise<MotorCheck> {
+  checkStopOptions(opts.stops, opts.stopAuthorities);
   const moment = opts.now ?? new Date();
   const no = (reasons: string[], instruction = ''): MotorCheck => ({ ok: false, reasons, instruction });
+  const targets = new Set([opts.robot, ...(opts.fleet ?? [])]);
+  if (await stopInForce(opts.stops, opts.stopAuthorities ?? {}, targets, moment)) return no(['stopped']);
   if (!isObj(order) || order.issuer !== opts.robot) return no(['order_not_verified']);
   let valid = false;
   try {
@@ -501,7 +556,13 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
   const intent = isObj(order.credentialSubject) ? order.credentialSubject.intent : undefined;
   const instruction = isObj(intent) ? intent.instruction : undefined;
   const areaGrant = isObj(intent) ? intent.areaGrant : undefined;
-  if (!valid || typeof instruction !== 'string' || !isObj(areaGrant)) return no(['order_not_verified']);
+  const chain = isObj(order.credentialSubject) ? order.credentialSubject.delegationChain : undefined;
+  const grants = Array.isArray(chain) ? chain.map((link) => (isObj(link) ? link.parentCredential : undefined)) : [];
+  if (!valid || typeof instruction !== 'string' || !isObj(areaGrant) || grants.length === 0 || !grants.every(isObj)) {
+    return no(['order_not_verified']);
+  }
+  const status = await revocationCode([...grants, areaGrant], opts.trust, opts.statusLists, moment);
+  if (status) return no([status], instruction);
   const subject = verifyGeoscopedGrant(areaGrant, opts.trust as never, undefined, moment);
   if (!isObj(subject) || subject.id !== opts.robot) return no(['area_not_verified'], instruction);
   const point = Array.isArray(opts.point) ? opts.point : [];
@@ -525,11 +586,89 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
 }
 
 // ---------------------------------------------------------------------------
+// Stops and revocation, for the guard and for the robot's controller
+// ---------------------------------------------------------------------------
+
+function checkStopOptions(stops: unknown, authorities: unknown): void {
+  const hasAuthorities = isObj(authorities) && Object.keys(authorities).length > 0;
+  if ((stops === undefined) === hasAuthorities) {
+    throw new Error(
+      'give stops (returns the emergency stops seen so far) together with stopAuthorities (the DIDs and keys allowed to stop this robot)',
+    );
+  }
+}
+
+/** True when a trusted emergency stop names one of `targets`, or when the stops cannot be read. */
+async function stopInForce(
+  stops: (() => Obj[] | Promise<Obj[]>) | undefined,
+  authorities: Record<string, unknown>,
+  targets: Set<string>,
+  now: Date,
+): Promise<boolean> {
+  if (!stops) return false;
+  let seen: unknown;
+  try {
+    seen = await stops();
+  } catch {
+    return true;
+  }
+  if (!Array.isArray(seen)) return true;
+  for (const credential of seen) {
+    let answer: { ok: boolean; subject?: Obj };
+    try {
+      answer = verifyKillswitchCredential(credential as Obj, authorities as never, {
+        trustedAuthorities: new Set(Object.keys(authorities)),
+        now,
+      });
+    } catch {
+      continue;
+    }
+    const subject = answer.subject;
+    if (answer.ok && isObj(subject) && subject.command === EMERGENCY_STOP && typeof subject.id === 'string' && targets.has(subject.id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** undefined when none of `credentials` is revoked; `revoked`, or `status_unknown` when a status cannot be read. */
+async function revocationCode(
+  credentials: unknown[],
+  trust: Record<string, unknown>,
+  statusLists: ((url: string) => Obj | Promise<Obj>) | undefined,
+  now: Date,
+): Promise<string | undefined> {
+  for (const credential of credentials) {
+    if (!isObj(credential)) return 'status_unknown';
+    const raw = credential.credentialStatus;
+    if (raw === undefined || raw === null) continue;
+    if (!statusLists) return 'status_unknown';
+    const entries = Array.isArray(raw) ? raw : [raw];
+    const urls = new Set(entries.map((e) => (isObj(e) ? e.statusListCredential : undefined)));
+    if (urls.size === 0 || ![...urls].every((u) => typeof u === 'string' && u)) return 'status_unknown';
+    for (const url of [...urls].sort() as string[]) {
+      try {
+        const list = await statusLists(url);
+        if (checkRobotCredentialStatus(credential, list, { keys: trust as never, now })) return 'revoked';
+      } catch {
+        return 'status_unknown';
+      }
+    }
+  }
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------
 // Messages from one robot to another
 // ---------------------------------------------------------------------------
 
 function peerTaskId(text: string, nonce: string): string {
   return `urn:vouch:robot-message:${sha256Jcs({ text, nonce })}`;
+}
+
+/** Where a message already read is kept: 64 hex characters, the same in every SDK. */
+function peerReplayKey(robot: string, sender: string, taskId: string): string {
+  return crypto.createHash('sha256').update(`robot-message:${robot}:${sender}:${taskId}`, 'utf8').digest('hex');
 }
 
 /**
@@ -694,7 +833,7 @@ export class RobotTools {
   private readonly waiting = new Set<() => void>();
   private usedMs: number[] = [];
   private lastRun: Run | undefined;
-  private readonly seenPeers = new Map<string, number>();
+  private readonly peerStore: ReplayStore;
 
   constructor(tools: RobotToolDefinition[], opts: GuardRobotToolsOptions) {
     const did = opts?.robot && typeof opts.robot.getDid === 'function' ? opts.robot.getDid() : undefined;
@@ -715,12 +854,12 @@ export class RobotTools {
     const timeout = opts.approvalTimeoutSeconds ?? 60;
     if (!finite(timeout) || timeout <= 0) throw new Error('approvalTimeoutSeconds must be a positive number of seconds');
     if (opts.trail === undefined || opts.trail === null) throw new Error('trail must name the audit trail file');
-    const hasAuthorities = isObj(opts.stopAuthorities) && Object.keys(opts.stopAuthorities).length > 0;
-    if ((opts.stops === undefined) === hasAuthorities) {
-      throw new Error(
-        'give stops (returns the emergency stops seen so far) together with stopAuthorities (the DIDs and keys allowed to stop this robot)',
-      );
+    checkStopOptions(opts.stops, opts.stopAuthorities);
+    const peerStore = opts.peerReplayStore ?? new MemoryReplayStore();
+    if (!peerStore || typeof (peerStore as ReplayStore).checkAndMark !== 'function') {
+      throw new Error('peerReplayStore must be a replay store with checkAndMark, for example MemoryReplayStore');
     }
+    this.peerStore = peerStore;
     const repeat = opts.repeatWindowSeconds ?? 0;
     if (!finite(repeat) || repeat < 0) throw new Error('repeatWindowSeconds must be a number of seconds, zero or more');
     this.opts = opts;
@@ -909,7 +1048,10 @@ export class RobotTools {
    * The text of a signed message from another robot, or undefined. The
    * message (from {@link robotPeerMessage}) is accepted only when it comes
    * from a robot in `peers`, is addressed to this robot, was signed in the
-   * last two minutes, was not seen before and its text was not changed. The
+   * last two minutes, was not seen before and its text was not changed.
+   * Messages already read are kept in `peerReplayStore` (in memory by
+   * default; give one that keeps them on disk or in Redis to remember them
+   * across a restart). A store that cannot answer drops the message. The
    * robot then signs its own acceptance (a custody hand-off, checked in the
    * core with `verifyHandoff`). Every message goes into the audit trail. Pass
    * the text on to the Live session only when this returns it.
@@ -950,12 +1092,10 @@ export class RobotTools {
         now,
       }).ok;
       if (!ok) throw new Error('not verified');
-      const moment = this.seconds();
-      for (const [seen, at] of [...this.seenPeers]) {
-        if (moment - at > 2 * PEER_MESSAGE_SECONDS) this.seenPeers.delete(seen);
-      }
-      if (this.seenPeers.has(taskId)) throw new Error('seen before');
-      this.seenPeers.set(taskId, moment);
+      // Kept well past the two minutes a message is read in, and no longer.
+      const until = signedAt + 2 * PEER_MESSAGE_SECONDS * 1000;
+      const key = peerReplayKey(this.robotDid, sender, taskId);
+      if (!(await this.peerStore.checkAndMark(key, until, now.getTime()))) throw new Error('seen before');
     } catch {
       this.tryPeerRecord(sender, 'refused', text);
       return undefined;
@@ -1051,33 +1191,8 @@ export class RobotTools {
   }
 
   /** True when a trusted emergency stop names this robot (or its fleet), or when the stops cannot be read. */
-  private async stopped(): Promise<boolean> {
-    if (!this.opts.stops) return false;
-    let seen: unknown;
-    try {
-      seen = await this.opts.stops();
-    } catch {
-      return true;
-    }
-    if (!Array.isArray(seen)) return true;
-    const authorities = this.opts.stopAuthorities ?? {};
-    const now = this.now();
-    for (const credential of seen) {
-      let answer: { ok: boolean; subject?: Obj };
-      try {
-        answer = verifyKillswitchCredential(credential as Obj, authorities as never, {
-          trustedAuthorities: new Set(Object.keys(authorities)),
-          now,
-        });
-      } catch {
-        continue;
-      }
-      const subject = answer.subject;
-      if (answer.ok && isObj(subject) && subject.command === EMERGENCY_STOP && this.stopTargets.has(String(subject.id))) {
-        return true;
-      }
-    }
-    return false;
+  private stopped(): Promise<boolean> {
+    return stopInForce(this.opts.stops, this.opts.stopAuthorities ?? {}, this.stopTargets, this.now());
   }
 
   private async heartbeatLive(): Promise<boolean> {
@@ -1094,27 +1209,9 @@ export class RobotTools {
   }
 
   /** undefined when neither grant is revoked; a refusal code otherwise. */
-  private async checkRevocation(): Promise<string | undefined> {
-    for (const name of ['toolGrant', 'areaGrant']) {
-      const credential = this.opts.grant[name] as Obj;
-      const raw = credential.credentialStatus;
-      if (raw === undefined || raw === null) continue;
-      if (!this.opts.statusLists) return 'status_unknown';
-      const entries = Array.isArray(raw) ? raw : [raw];
-      const urls = new Set(entries.map((e) => (isObj(e) ? e.statusListCredential : undefined)));
-      if (urls.size === 0 || ![...urls].every((u) => typeof u === 'string' && u)) return 'status_unknown';
-      for (const url of [...urls].sort() as string[]) {
-        try {
-          const list = await this.opts.statusLists(url);
-          if (checkRobotCredentialStatus(credential, list, { keys: this.opts.trust as never, now: this.now() })) {
-            return 'revoked';
-          }
-        } catch {
-          return 'status_unknown';
-        }
-      }
-    }
-    return undefined;
+  private checkRevocation(): Promise<string | undefined> {
+    const grant = this.opts.grant;
+    return revocationCode([grant.toolGrant, grant.areaGrant], this.opts.trust, this.opts.statusLists, this.now());
   }
 
   /**
@@ -1299,7 +1396,8 @@ export class RobotTools {
       let used = this.usedMs;
       try {
         [allowed, used] = takeRate(rate, this.usedMs, Math.floor(this.now().getTime()));
-      } catch {
+      } catch (e) {
+        if (e instanceof RateNotCounted) throw this.no(tool, cid, 'rate_not_counted');
         allowed = false;
       }
       if (!allowed) throw this.no(tool, cid, 'rate_limited');

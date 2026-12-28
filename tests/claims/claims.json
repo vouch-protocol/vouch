@@ -13226,6 +13226,34 @@
         "python",
         "typescript"
       ]
+    },
+    {
+      "id": "cl-er2-a-stop-halts-motor-commands",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "That check also refuses every motor command while a trusted emergency stop names the robot or its grant was revoked, so a stop halts an order that was already signed.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_a_stop_halts_the_motor_commands_of_an_order_already_signed",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_grant_halts_the_motor_commands_of_its_orders",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_work_area_halts_motor_commands_too",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a stop or a revoked grant halts the motor commands of an order already signed"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-er2-a-rate-on-an-older-core-refuses",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "With an older core, every call under such a grant is refused, and the refusal says why.",
+      "tests": [
+        "packages/sdk-ts/tests/gemini-robotics-rate-floor.test.ts::refuses every call with words that say why, and never moves"
+      ],
+      "languages": [
+        "typescript"
+      ]
     }
   ]
 }

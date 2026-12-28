@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AuditTrail,
+  MemoryReplayStore,
   Signer,
   buildActionApproval,
   buildKillswitchCredential,
@@ -587,6 +588,81 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
       expect(await rt.readPeerMessage(m)).toBeUndefined();
     }
     await expect((await guard(w, [])).readPeerMessage({})).rejects.toThrow(/peers/);
+  });
+
+  it('a stop or a revoked grant halts the motor commands of an order already signed', async () => {
+    const p = VECTOR.parties;
+    const operator = party(p.operator.seed, p.operator.did);
+    const robot = party(p.robot.seed, p.robot.did);
+    const trust = { [operator.did]: operator.publicJwk };
+    const orders: unknown[] = [];
+    const handOff: RobotToolDefinition = {
+      declaration: {
+        name: 'run_instruction',
+        parameters: { type: 'OBJECT', properties: { instruction: { type: 'STRING' } }, required: ['instruction'] },
+      },
+      run: () => {
+        orders.push(currentRobotOrder());
+        return 'started';
+      },
+      robotTool: { instruction: 'instruction' },
+    };
+    const clear = () => VECTOR.statusLists.clear;
+    const rt = guardRobotTools([handOff], { robot: robot.signer, grant: VECTOR.grants.revocable, trust, statusLists: clear, trail: tmpTrail() });
+    expect(await rt.call('run_instruction', { instruction: 'wipe the table' })).toEqual({ output: 'started' });
+    const order = orders[0];
+    const base = { robot: robot.did, trust, point: [0.4, 0.5, 0.2], forceN: 5, speedMps: 0.3, nearHumans: false, statusLists: clear };
+    expect((await checkMotorCommand(order, base)).ok).toBe(true);
+    // Stops: one for the robot or its fleet halts it, one from a stranger does not, unreadable ones halt it.
+    const stops = (list: unknown) => ({ ...base, stops: () => list as never, stopAuthorities: trust, fleet: ['fleet:cell-1'] });
+    expect((await checkMotorCommand(order, stops([VECTOR.stops.forRobot]))).reasons).toEqual(['stopped']);
+    expect((await checkMotorCommand(order, stops([VECTOR.stops.forFleet]))).reasons).toEqual(['stopped']);
+    expect((await checkMotorCommand(order, stops([VECTOR.stops.byStranger]))).ok).toBe(true);
+    expect((await checkMotorCommand(order, stops(VECTOR.stops.forRobot))).reasons).toEqual(['stopped']);
+    const down = {
+      ...stops([]),
+      stops: () => {
+        throw new Error('stop channel down');
+      },
+    };
+    expect((await checkMotorCommand(order, down)).reasons).toEqual(['stopped']);
+    await expect(checkMotorCommand(order, { ...base, stops: () => [] })).rejects.toThrow(/stopAuthorities/);
+    // Revocation: a revoked grant halts it, and so does a status that cannot be read.
+    const revoked = { ...base, statusLists: () => VECTOR.statusLists.revoked };
+    expect((await checkMotorCommand(order, revoked)).reasons).toEqual(['revoked']);
+    for (const statusLists of [undefined, () => VECTOR.statusLists.byStranger, () => Promise.reject(new Error('offline'))]) {
+      expect((await checkMotorCommand(order, { ...base, statusLists })).reasons).toEqual(['status_unknown']);
+    }
+    const stripped = structuredClone(order) as any;
+    for (const link of stripped.credentialSubject.delegationChain) delete link.parentCredential;
+    expect((await checkMotorCommand(stripped, base)).reasons).toEqual(['order_not_verified']);
+  });
+
+  it('a message sent again after a restart is dropped when the store outlives the process', async () => {
+    const w = await setup();
+    const peer = await someone();
+    const store = new MemoryReplayStore(); // stands in for a store on disk or in Redis
+    const peers = { [peer.did]: peer.publicJwk };
+    const message = await robotPeerMessage(peer.signer, { to: w.robot.did, text: 'the shelf is clear' });
+    const before = await guard(w, [], { peers, peerReplayStore: store });
+    expect(await before.readPeerMessage(message)).toBe('the shelf is clear');
+    const after = await guard(w, [], { peers, peerReplayStore: store }); // the robot restarted
+    expect(await after.readPeerMessage(structuredClone(message))).toBeUndefined();
+    const again = await robotPeerMessage(peer.signer, { to: w.robot.did, text: 'go' });
+    const asked: number[] = [];
+    const recording = {
+      checkAndMark: (key: string, until: number) => {
+        asked.push(until);
+        const task = `urn:vouch:robot-message:${crypto.createHash('sha256').update(JSON.stringify({ nonce: again.nonce, text: 'go' })).digest('hex')}`;
+        const said = `robot-message:${w.robot.did}:${peer.did}:${task}`;
+        return key === crypto.createHash('sha256').update(said).digest('hex');
+      },
+    };
+    expect(await (await guard(w, [], { peers, peerReplayStore: recording })).readPeerMessage(again)).toBe('go');
+    expect(asked).toEqual([Date.parse((again.release as any).validFrom) + 240_000]);
+    const down = { checkAndMark: () => Promise.reject(new Error('disk full')) };
+    expect(await (await guard(w, [], { peers, peerReplayStore: down })).readPeerMessage(again)).toBeUndefined();
+    await expect(guard(w, [], { peerReplayStore: {} })).rejects.toThrow(/peerReplayStore/);
   });
 
   it('a call that waited for a person is checked again: a stop that came meanwhile refuses it', async () => {

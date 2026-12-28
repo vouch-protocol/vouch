@@ -173,12 +173,14 @@ def run_instruction(instruction: str) -> str:
 
 # in the controller, for every motor command:
 check = check_motor_command(order, robot=robot_did, trust={operator_did: operator_key},
-                            point=[x, y, z], force_n=force, speed_mps=speed, near_humans=people_near)
+                            point=[x, y, z], force_n=force, speed_mps=speed, near_humans=people_near,
+                            stops=read_stops, stop_authorities={safety_did: safety_key},
+                            status_lists=fetch_status_list)
 if check.ok:
     motors.send(command)
 ```
 
-The order holds for five minutes. A changed order, one for another robot, one past its time, or one under an untrusted grant is refused, and so is a command outside the area or past the limits. `integrations/ros2/examples/gemini_er2_bridge.py` puts this check in front of a ROS 2 motor command topic.
+The order holds for five minutes. A changed order, one for another robot, one past its time, or one under an untrusted grant is refused, and so is a command outside the area or past the limits. The controller reads the same stops and status lists as the guard. A stop halts the motor commands of an order that was signed before it, and so does a revoked grant or work area. Stops that cannot be read count as a stop, and a revocable grant with no status list, or one that cannot be read, is refused. `integrations/ros2/examples/gemini_er2_bridge.py` puts this check in front of a ROS 2 motor command topic.
 
 ### Emergency stops, revocation and heartbeat
 
@@ -215,7 +217,15 @@ if text is not None:
     await session.send_realtime_input(text=text)
 ```
 
-It returns the text only when it comes from a known robot, is addressed to this robot, was signed in the last two minutes, was not seen before and was not changed. The receiver signs its acceptance as a custody hand-off, and every message, read or dropped, goes into the record.
+It returns the text only when it comes from a known robot, is addressed to this robot, was signed in the last two minutes, was not seen before and was not changed. Messages already read are kept for four minutes after they were signed, in memory by default. To remember them across a restart, give the guard a store that keeps them on disk or in Redis:
+
+```python
+from vouch_ros2.replaystore import FileReplayStore   # or vouch.replay.RedisReplayStore
+
+robot_tools = guard_robot_tools(tools, ..., peers=peers, peer_replay_store=FileReplayStore("peers.replay"))
+```
+
+In TypeScript, `peerReplayStore` takes any `ReplayStore`. The receiver signs its acceptance as a custody hand-off, and every message, read or dropped, goes into the record.
 
 ### People near the robot
 
@@ -298,12 +308,13 @@ The refusal words and reason codes are the same in both languages. The shared ve
 | `outside_area` | The point is outside the work area. |
 | `over_limits` | The force, speed, zone or time is past the limits. The core's own reasons follow the code. |
 | `rate_limited` | The grant's call rate is used up for now. Refused calls do not count. |
+| `rate_not_counted` | TypeScript only: the grant sets a call rate, and the installed `@vouch-protocol-official/core-wasm` is too old to count it, so every call under that grant is refused. Install the core from the same release as the SDK. |
 | `no_approval` | No person approved in time. |
 | `approval_not_valid` | The approval is for another call or robot, was used before, is from someone not listed, or says no. |
 | `superseded` | New text or speech, a reconnect or a cancel message replaced the call before it ran. |
 | `not_recorded` | The decision could not be written to the trail, so the call did not run. |
 
-On the robot side, `check_motor_command` gives `order_not_verified`, `area_not_verified`, `outside_area` or `over_limits`.
+On the robot side, `check_motor_command` gives `stopped`, `order_not_verified`, `revoked`, `status_unknown`, `area_not_verified`, `outside_area` or `over_limits`.
 
 ## Loading the record into BigQuery
 
@@ -318,7 +329,7 @@ The export checks the trail's hash chain first, and refuses a broken one. Each r
 
 It protects against a model, a prompt injection or a bug asking the robot for a tool, a place, a force or a speed its operator did not sign for, and against a risky step happening without a person's approval. A grant or work area that was changed, has ended, was revoked, or was made for another robot is refused, and so is an approval for another call, or one that arrives after the call was replaced. A message from another robot that is unsigned, changed, old or sent again is dropped.
 
-It assumes the robot's own key and the guard process are not compromised, that `where`, `near_humans`, `zone` and the resolver report the truth, that the work area and the robot's positions use the same frame in meters, and that the tool functions and the controller do what they say. The guard runs on the robot's side: the hardware is reached only through the guarded tools, and for hand-off tools only through a controller that runs `check_motor_command`. The call count and the "already done" memory live in the guard process, so they start again when it restarts. It does not avoid collisions and does not replace the robot's safety controller.
+It assumes the robot's own key and the guard process are not compromised, that `where`, `near_humans`, `zone` and the resolver report the truth, that the work area and the robot's positions use the same frame in meters, and that the tool functions and the controller do what they say. The guard runs on the robot's side: the hardware is reached only through the guarded tools, and for hand-off tools only through a controller that runs `check_motor_command`. The call count and the "already done" memory live in the guard process, so they start again when it restarts. So do the messages already read from other robots, unless you give `peer_replay_store` a store on disk or in Redis. It does not avoid collisions and does not replace the robot's safety controller.
 
 ## Try it
 

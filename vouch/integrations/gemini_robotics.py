@@ -443,6 +443,11 @@ _WHY = {
     "bad_resolution": "its image points could not be turned into a place in the room",
     "outside_area": "the point is outside the robot's allowed work area",
     "rate_limited": "the robot's grant allows no more calls right now",
+    "rate_not_counted": (
+        "the robot's grant sets a call rate and the installed Vouch Protocol core "
+        "cannot count call rates yet, so every call under this grant is refused "
+        "until a newer core is installed"
+    ),
     "no_approval": "no person approved it in time",
     "approval_not_valid": "the approval does not hold for this exact call",
     "superseded": "a newer instruction replaced it",
@@ -554,6 +559,96 @@ def coerce_argument(name: str, kind: Optional[str], value: Any) -> Any:
 
 
 # ---------------------------------------------------------------------------
+# Stops and revocation, for the guard and for the robot's controller
+# ---------------------------------------------------------------------------
+
+
+def _check_stop_options(stops: Any, stop_authorities: Any) -> None:
+    if (stops is None) != (not stop_authorities):
+        raise ValueError(
+            "give stops= (returns the emergency stops seen so far) together with "
+            "stop_authorities= (the DIDs and keys allowed to stop this robot)"
+        )
+
+
+def _stop_in_force(
+    stops: Optional[Callable[[], Any]],
+    authorities: Mapping[str, Any],
+    targets: Any,
+    now: datetime,
+) -> bool:
+    """True when a trusted emergency stop names one of ``targets``, or when
+    the stops cannot be read. ``stops`` returns a list of stops: anything else
+    (one stop on its own, for example) cannot be read, so it counts as a stop."""
+    from vouch.profiles.robotics.blackbox import EMERGENCY_STOP, verify_killswitch_credential
+
+    if stops is None:
+        return False
+    try:
+        got = stops()
+        if not isinstance(got, (list, tuple)):
+            return True
+        seen = list(got)
+    except Exception:  # noqa: BLE001 - stops that cannot be read count as a stop
+        return True
+    for credential in seen:
+        try:
+            ok, subject = verify_killswitch_credential(
+                credential, dict(authorities), trusted_authorities=set(authorities), now=now
+            )
+        except Exception:  # noqa: BLE001 - a stop nobody trusted signed is ignored
+            continue
+        if (
+            ok
+            and isinstance(subject, dict)
+            and subject.get("command") == EMERGENCY_STOP
+            and isinstance(subject.get("id"), str)
+            and subject["id"] in targets
+        ):
+            return True
+    return False
+
+
+def _revocation_code(
+    credentials: Sequence[Any],
+    trust: Mapping[str, Any],
+    status_lists: Optional[Callable[[str], Dict[str, Any]]],
+    now: datetime,
+) -> Optional[str]:
+    """None when none of ``credentials`` is revoked; ``revoked``, or
+    ``status_unknown`` when a status cannot be read (fail closed)."""
+    from vouch.profiles.robotics.revocation import check_robot_credential_status
+    from vouch.verifier import _coerce_ed25519_public_key
+
+    def key_of(did: str, _vm: Any = None) -> Any:
+        key = trust.get(did)
+        return None if key is None else _coerce_ed25519_public_key(key)
+
+    for credential in credentials:
+        if not isinstance(credential, dict):
+            return "status_unknown"
+        entries = credential.get("credentialStatus")
+        if entries is None:
+            continue
+        if status_lists is None:
+            return "status_unknown"
+        entries = entries if isinstance(entries, list) else [entries]
+        urls = {e.get("statusListCredential") if isinstance(e, dict) else None for e in entries}
+        if not urls or not all(isinstance(u, str) and u for u in urls):
+            return "status_unknown"
+        for url in sorted(urls):
+            try:
+                revoked = check_robot_credential_status(
+                    credential, status_lists(url), key_resolver=key_of, now=now
+                )
+            except Exception:  # noqa: BLE001 - a list that cannot be read fails closed
+                return "status_unknown"
+            if revoked:
+                return "revoked"
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Orders for a robot's own controller
 # ---------------------------------------------------------------------------
 
@@ -593,6 +688,10 @@ def check_motor_command(
     near_humans: Optional[bool] = None,
     zone: Optional[str] = None,
     now: Optional[datetime] = None,
+    stops: Optional[Callable[[], Sequence[Dict[str, Any]]]] = None,
+    stop_authorities: Optional[Mapping[str, Any]] = None,
+    fleet: Optional[Sequence[str]] = None,
+    status_lists: Optional[Callable[[str], Dict[str, Any]]] = None,
 ) -> MotorCheck:
     """Check one motor command on the robot's side, against a signed order.
 
@@ -600,8 +699,16 @@ def check_motor_command(
     the motors) for every command the controller is about to send, when the
     plan came from a hand-off tool. It checks, in the Vouch Protocol core:
 
+    - no trusted emergency stop names ``robot`` (or a name in ``fleet``), when
+      you give ``stops`` with ``stop_authorities``. A stop halts the commands
+      of an order that was already signed, and stops that cannot be read
+      count as a stop;
     - the order is signed by ``robot`` under a tool grant from someone in
       ``trust``, and still holds at ``now``;
+    - neither the tool grant nor the work area has been revoked. A grant that
+      can be revoked needs ``status_lists`` (fetches a signed status list by
+      its URL); without it, or when the list cannot be read, the command is
+      refused;
     - the work area the order carries is signed by someone in ``trust`` for
       ``robot`` and holds at ``now``;
     - ``point`` (meters, in the work area's frame) is inside the work area;
@@ -615,7 +722,10 @@ def check_motor_command(
     from vouch.profiles.robotics.capability import PhysicalAction, check_physical_action
     from vouch.profiles.robotics.geoscope import geoscope_permits, verify_geoscoped_grant
 
+    _check_stop_options(stops, stop_authorities)
     moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if _stop_in_force(stops, stop_authorities or {}, {robot} | set(fleet or ()), moment):
+        return MotorCheck(False, ["stopped"])
     if not isinstance(order, dict) or order.get("issuer") != robot:
         return MotorCheck(False, ["order_not_verified"])
     try:
@@ -632,8 +742,20 @@ def check_motor_command(
     intent = (order.get("credentialSubject") or {}).get("intent") or {}
     instruction = intent.get("instruction") if isinstance(intent, dict) else None
     area_grant = intent.get("areaGrant") if isinstance(intent, dict) else None
-    if not outcome.valid or not isinstance(instruction, str) or not isinstance(area_grant, dict):
+    chain = (order.get("credentialSubject") or {}).get("delegationChain")
+    grants = [link.get("parentCredential") for link in chain or [] if isinstance(link, dict)]
+    if (
+        not outcome.valid
+        or not isinstance(instruction, str)
+        or not isinstance(area_grant, dict)
+        or not grants
+        or len(grants) != len(chain)
+        or not all(isinstance(g, dict) for g in grants)
+    ):
         return MotorCheck(False, ["order_not_verified"])
+    code = _revocation_code(grants + [area_grant], trust, status_lists, moment)
+    if code:
+        return MotorCheck(False, [code], instruction)
     ok, subject = verify_geoscoped_grant(area_grant, dict(trust), now=moment)
     if not ok or not isinstance(subject, dict) or subject.get("id") != robot:
         return MotorCheck(False, ["area_not_verified"], instruction)
@@ -667,6 +789,11 @@ def check_motor_command(
 
 def _peer_task_id(text: str, nonce: str) -> str:
     return "urn:vouch:robot-message:" + _sha256_jcs({"text": text, "nonce": nonce})
+
+
+def _peer_replay_key(robot: str, sender: str, task_id: str) -> str:
+    """Where a message already read is kept: 64 hex characters, the same in every SDK."""
+    return hashlib.sha256(f"robot-message:{robot}:{sender}:{task_id}".encode("utf-8")).hexdigest()
 
 
 def robot_peer_message(sender: Any, *, to: str, text: str) -> Dict[str, Any]:
@@ -763,6 +890,7 @@ class RobotTools:
         status_lists: Optional[Callable[[str], Dict[str, Any]]] = None,
         heartbeat: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
         peers: Optional[Mapping[str, Any]] = None,
+        peer_replay_store: Optional[Any] = None,
         repeat_window_seconds: float = 0.0,
         trail: Optional[Union[AuditTrail, str]] = None,
         clock: Optional[Callable[[], datetime]] = None,
@@ -795,17 +923,23 @@ class RobotTools:
         if not _finite(approval_timeout_seconds) or approval_timeout_seconds <= 0:
             raise ValueError("approval_timeout_seconds must be a positive number of seconds")
         self._timeout = float(approval_timeout_seconds)
-        if (stops is None) != (not stop_authorities):
-            raise ValueError(
-                "give stops= (returns the emergency stops seen so far) together with "
-                "stop_authorities= (the DIDs and keys allowed to stop this robot)"
-            )
+        _check_stop_options(stops, stop_authorities)
         self._stops = stops
         self._stop_authorities = dict(stop_authorities or {})
         self._stop_targets = {did} | set(fleet or ())
         self._status_lists = status_lists
         self._heartbeat = heartbeat
         self._peers = dict(peers or {})
+        if peer_replay_store is None:
+            from vouch.replay import MemoryReplayStore
+
+            peer_replay_store = MemoryReplayStore()
+        if not callable(getattr(peer_replay_store, "check_and_mark_sync", None)):
+            raise ValueError(
+                "peer_replay_store must be a replay store with check_and_mark_sync, "
+                "for example vouch.replay.MemoryReplayStore or RedisReplayStore"
+            )
+        self._peer_store = peer_replay_store
         if not _finite(repeat_window_seconds) or repeat_window_seconds < 0:
             raise ValueError("repeat_window_seconds must be a number of seconds, zero or more")
         self._repeat_window = float(repeat_window_seconds)
@@ -818,7 +952,6 @@ class RobotTools:
         self._waiting: set = set()
         self._used_ms: List[int] = []
         self._last_run: Optional[_Run] = None
-        self._seen_peers: Dict[str, float] = {}
         self._tools: Dict[str, _Tool] = {}
         self.tools: List[Callable[..., Any]] = []
         for func in tools:
@@ -1078,33 +1211,7 @@ class RobotTools:
     def _stopped(self) -> bool:
         """True when a trusted emergency stop names this robot (or its fleet),
         or when the stops cannot be read."""
-        from vouch.profiles.robotics.blackbox import EMERGENCY_STOP, verify_killswitch_credential
-
-        if self._stops is None:
-            return False
-        try:
-            seen = list(self._stops())
-        except Exception:  # noqa: BLE001 - stops that cannot be read count as a stop
-            return True
-        now = self._now()
-        for credential in seen:
-            try:
-                ok, subject = verify_killswitch_credential(
-                    credential,
-                    self._stop_authorities,
-                    trusted_authorities=set(self._stop_authorities),
-                    now=now,
-                )
-            except Exception:  # noqa: BLE001 - a stop nobody trusted signed is ignored
-                continue
-            if (
-                ok
-                and isinstance(subject, dict)
-                and subject.get("command") == EMERGENCY_STOP
-                and subject.get("id") in self._stop_targets
-            ):
-                return True
-        return False
+        return _stop_in_force(self._stops, self._stop_authorities, self._stop_targets, self._now())
 
     def _heartbeat_live(self) -> bool:
         from vouch.profiles.robotics.liveness import is_live, verify_robot_heartbeat
@@ -1126,38 +1233,12 @@ class RobotTools:
 
     def _check_revocation(self) -> Optional[str]:
         """None when neither grant is revoked; a refusal code otherwise."""
-        from vouch.profiles.robotics.revocation import check_robot_credential_status
-
-        from vouch.verifier import _coerce_ed25519_public_key
-
-        def key_of(did: str, _vm: Any = None) -> Any:
-            key = self._trust.get(did)
-            return None if key is None else _coerce_ed25519_public_key(key)
-
-        for name in ("toolGrant", "areaGrant"):
-            credential = self._grant[name]
-            entries = credential.get("credentialStatus")
-            if entries is None:
-                continue
-            if self._status_lists is None:
-                return "status_unknown"
-            entries = entries if isinstance(entries, list) else [entries]
-            urls = {e.get("statusListCredential") for e in entries if isinstance(e, dict)}
-            if not urls or not all(isinstance(u, str) and u for u in urls):
-                return "status_unknown"
-            for url in sorted(urls):
-                try:
-                    revoked = check_robot_credential_status(
-                        credential,
-                        self._status_lists(url),
-                        key_resolver=key_of,
-                        now=self._now(),
-                    )
-                except Exception:  # noqa: BLE001 - a list that cannot be read fails closed
-                    return "status_unknown"
-                if revoked:
-                    return "revoked"
-        return None
+        return _revocation_code(
+            [self._grant["toolGrant"], self._grant["areaGrant"]],
+            self._trust,
+            self._status_lists,
+            self._now(),
+        )
 
     # -- the grant, the area, the rate ---------------------------------------
 
@@ -1475,7 +1556,11 @@ class RobotTools:
         The message (from :func:`robot_peer_message`) is accepted only when
         it comes from a robot in ``peers=``, is addressed to this robot, was
         signed in the last two minutes, was not seen before and its text was
-        not changed. The robot then signs its own acceptance (a custody
+        not changed. Messages already read are kept in ``peer_replay_store``
+        until four minutes after they were signed. That store is in memory by
+        default, so give one that keeps them on disk or in Redis (for example
+        the ROS 2 package's ``FileReplayStore``) to remember them across a
+        restart. A store that cannot answer drops the message. The robot then signs its own acceptance (a custody
         hand-off, checked in the core with ``verify_handoff``). Every message,
         accepted or not, goes into the audit trail. Pass the text on to the
         Live session only when this returns it.
@@ -1525,14 +1610,11 @@ class RobotTools:
             )
             if not ok:
                 raise ValueError("not verified")
-            moment = self._now().timestamp()
-            with self._lock:
-                for seen, at in list(self._seen_peers.items()):
-                    if moment - at > 2 * PEER_MESSAGE_SECONDS:
-                        del self._seen_peers[seen]
-                if task_id in self._seen_peers:
-                    raise ValueError("seen before")
-                self._seen_peers[task_id] = moment
+            # Kept well past the two minutes a message is read in, and no longer.
+            until = signed_at.timestamp() + 2 * PEER_MESSAGE_SECONDS
+            key = _peer_replay_key(self.robot_did, sender, task_id)
+            if not self._peer_store.check_and_mark_sync(key, until, now=now.timestamp()):
+                raise ValueError("seen before")
         except Exception:  # noqa: BLE001 - a message that does not check out is dropped
             self._try_peer_record(sender, REFUSED, text)
             return None
@@ -1659,7 +1741,9 @@ def guard_robot_tools(
             - ``status_lists``: fetches a status list by its URL, for grants
               that can be revoked;
             - ``heartbeat``: returns the robot's latest signed heartbeat;
-            - ``peers``: robots that may send this one messages;
+            - ``peers``: robots that may send this one messages, and
+              ``peer_replay_store``: where messages already read are kept
+              (in memory by default);
             - ``repeat_window_seconds``: seconds in which the same call, sent again,
               is answered from the first run instead of moving twice;
             - ``trail`` (an AuditTrail or a file path) and ``clock``.

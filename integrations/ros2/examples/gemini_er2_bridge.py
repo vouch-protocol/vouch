@@ -45,6 +45,17 @@ own controller (a vision-language-action model node). That takes two layers:
     ``vouch/motor_command`` only when it fits. A command that does not fit is
     dropped and logged.
 
+Emergency stops come in on ``vouch/emergency_stop`` and signed status lists on
+``vouch/status_list`` (each as JSON text). A stop from a stop authority halts
+every call and every motor command, including those of an order that was
+already signed. A revoked grant does the same, and so does a grant whose
+status list has not arrived.
+
+A line ``{"peerMessage": {...}}`` on stdin is a signed message from another
+robot (``robot_peer_message``). Its text is printed as ``{"peerText": ...}``
+only when it checks out. Messages already read are kept in a file
+(``peerReplayStore``), so one sent again after a restart is still dropped.
+
 Vouch Protocol is the permission and record layer. It is not collision
 avoidance and not a safety-rated controller: keep the robot's own emergency
 stop and safety controller in place.
@@ -54,6 +65,9 @@ stop and safety controller in place.
 ``bridge.json`` holds ``robotDid`` and ``robotKey`` (the robot's DID and
 private JWK), ``grant`` (from
 ``issue_robot_grant``), ``trust`` and ``approvers`` (``{did: public key}``).
+It may also hold ``stopAuthorities`` and ``peers`` (``{did: public key}``),
+``fleet`` (names a stop may use for this robot), ``trail`` and
+``peerReplayStore`` (file paths).
 """
 
 import argparse
@@ -75,6 +89,8 @@ from vouch.integrations.gemini_robotics import (
     guard_robot_tools,
     robot_tool,
 )
+from vouch.profiles.robotics.blackbox import verify_killswitch_credential
+from vouch_ros2.replaystore import FileReplayStore
 
 GOAL_SECONDS = 60.0
 APPROVAL_SECONDS = 120.0
@@ -95,10 +111,14 @@ def _wait(future, seconds):
 class Er2Bridge(Node):
     """Turns checked ER 2 function calls into ROS 2 action goals."""
 
-    def __init__(self, robot_did, trust):
+    def __init__(self, robot_did, trust, stop_authorities, fleet):
         super().__init__('vouch_er2_bridge')
         self.robot_did = robot_did
         self.trust = trust
+        self.stop_authorities = stop_authorities
+        self.fleet = fleet
+        self.stops = []
+        self.status_lists = {}
         self.nav = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.gripper = ActionClient(self, GripperCommand, 'gripper_cmd')
         self.requests = self.create_publisher(String, 'vouch/approval_request', 10)
@@ -106,6 +126,8 @@ class Er2Bridge(Node):
         self.motors = self.create_publisher(String, 'vouch/motor_command', 10)
         self.create_subscription(String, 'vouch/approval', self._on_approval, 10)
         self.create_subscription(String, 'vouch/motor_command_request', self._on_motor_command, 10)
+        self.create_subscription(String, 'vouch/emergency_stop', self._on_stop, 10)
+        self.create_subscription(String, 'vouch/status_list', self._on_status_list, 10)
         self.position = [0.0, 0.0, 0.0]
         self.order = None
         self._approvals = {}
@@ -153,6 +175,46 @@ class Er2Bridge(Node):
 
         return [navigate, grip, run_instruction]
 
+    def read_stops(self):
+        """Return the stops seen so far (the guard and the motor check read them)."""
+        return list(self.stops)
+
+    def read_status_list(self, url):
+        """Return the signed status list for url (a KeyError refuses the call)."""
+        return self.status_lists[url]
+
+    def standing(self):
+        """Return the stop and revocation options both checks share."""
+        if not self.stop_authorities:
+            return {'status_lists': self.read_status_list}
+        return {
+            'stops': self.read_stops,
+            'stop_authorities': self.stop_authorities,
+            'fleet': self.fleet,
+            'status_lists': self.read_status_list,
+        }
+
+    def _on_stop(self, msg):
+        """Keep a stop signed by a stop authority; anything else is dropped."""
+        try:
+            stop = json.loads(msg.data)
+            ok, _ = verify_killswitch_credential(
+                stop, self.stop_authorities, trusted_authorities=set(self.stop_authorities)
+            )
+        except Exception:  # noqa: BLE001 - a stop that cannot be read is dropped
+            ok = False
+        if ok:
+            self.stops.append(stop)
+            self.get_logger().warning('emergency stop: every call and motor command is refused')
+
+    def _on_status_list(self, msg):
+        """Keep the latest status list for its URL. The checks verify its signature."""
+        try:
+            status_list = json.loads(msg.data)
+            self.status_lists[status_list['id']] = status_list
+        except (ValueError, KeyError, TypeError):
+            self.get_logger().warning('dropped a status list that could not be read')
+
     def _on_motor_command(self, msg):
         """Check one motor command from the controller against the signed order."""
         try:
@@ -166,6 +228,7 @@ class Er2Bridge(Node):
                 speed_mps=command.get('speed_mps'),
                 near_humans=command.get('near_humans'),
                 zone=command.get('zone'),
+                **self.standing(),
             )
         except (ValueError, KeyError, TypeError):
             self.get_logger().warning('dropped a motor command that could not be read')
@@ -215,7 +278,13 @@ def main():
     robot = Signer(private_key=json.dumps(key), did=config['robotDid'])
 
     rclpy.init()
-    bridge = Er2Bridge(config['robotDid'], config['trust'])
+    bridge = Er2Bridge(
+        config['robotDid'],
+        config['trust'],
+        config.get('stopAuthorities', {}),
+        config.get('fleet', []),
+    )
+    peer_store = FileReplayStore(config.get('peerReplayStore', 'er2-bridge-peers.replay'))
     executor = MultiThreadedExecutor()
     executor.add_node(bridge)
     threading.Thread(target=executor.spin, daemon=True).start()
@@ -228,7 +297,10 @@ def main():
         approve=bridge.approve,
         approvers=config['approvers'],
         approval_timeout_seconds=APPROVAL_SECONDS,
+        peers=config.get('peers'),
+        peer_replay_store=peer_store,
         trail=config.get('trail', 'er2-bridge-audit.jsonl'),
+        **bridge.standing(),
     )
     try:
         for line in sys.stdin:
@@ -238,10 +310,18 @@ def main():
             if call.get('supersede'):
                 robot_tools.supersede()
                 continue
+            if 'peerMessage' in call:
+                if not config.get('peers'):
+                    continue  # this robot takes no messages from other robots
+                text = robot_tools.read_peer_message(call['peerMessage'])
+                if text is not None:
+                    print(json.dumps({'peerText': text}), flush=True)
+                continue
             response = robot_tools.call(call.get('name'), call.get('args'), call_id=call.get('id'))
             answer = {'id': call.get('id'), 'name': call.get('name'), 'response': response}
             print(json.dumps(answer), flush=True)
     finally:
+        peer_store.close()
         executor.shutdown()
         bridge.destroy_node()
         rclpy.shutdown()
