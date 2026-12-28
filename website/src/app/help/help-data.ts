@@ -3065,6 +3065,68 @@ Every language is tested against the same shared set of decisions, so a rule mea
 `,
       },
       {
+        id: 'limits-every-language',
+        title: 'Limits in every language',
+        summary:
+          'Budgets, training pace, reputation scores and per-task tool limits in all eight SDKs.',
+        body: `
+New in the next release. These four began in Python. Now TypeScript, Go, Rust,
+C++, .NET, Java and Swift have them too, with the same names (in each
+language's own style) and the same refusal words.
+
+| What you want | The names |
+|---|---|
+| A spending budget | \`BudgetVerifier\` (\`checkAndRecord\`, \`checkPayment\`, \`recordPayment\`, \`resetTotals\`), \`buildBudgetCredential\`, \`verifyMandateWithinBudget\` |
+| A training pace | \`paceEpoch\`, \`verifyEpoch\`, \`selectEpoch\`, \`permits\`, \`PaceKeeper\`, \`loadAuthorization\`, \`checkLoad\` |
+| A score from signed receipts | \`ReputationEngine\`, \`ReputationLedger\`, \`evaluateReputation\` |
+| Limits on each tool call of a task | \`compileTask\`, \`TaskGrantGuard\`, \`IssuingEpochs\` |
+
+\`\`\`ts
+import {
+  BudgetVerifier,
+  FileLimitStore,
+  Signer,
+  buildBudgetCredential,
+  generateDidKeyIdentity,
+} from '@vouch-protocol-official/sdk';
+
+const owner = await generateDidKeyIdentity();
+const boss = new Signer({ privateKey: owner.privateKeyJwk, did: owner.did });
+const agentDid = (await generateDidKeyIdentity()).did;
+
+const credential = await buildBudgetCredential(boss, { subjectDid: agentDid, currency: 'USD', daily: '120' });
+const budget = new BudgetVerifier(credential, {
+  publicKey: await boss.getPublicKeyMultikey(),
+  agentDid,
+  store: new FileLimitStore('/var/lib/myapp/limits.json'),
+});
+
+await budget.checkAndRecord('80', { currency: 'USD' }); // allowed
+await budget.checkAndRecord('80', { currency: 'USD' }); // over_daily
+\`\`\`
+
+What to know:
+
+- **Refusal words are codes**, such as \`over_daily\` or \`counterparty_required\`.
+  The figures behind a limit are in \`numbers\`.
+- **Totals that survive a restart.** Give the verifier a \`FileLimitStore\` with
+  the file's full path, in a folder only you can change (a file straight in
+  /tmp is refused). Programs on one computer, in any of these seven
+  languages, can share it. Python keeps its own database file, so give Python
+  and the others different files. For several computers, write a store over
+  your own database: two methods, \`read\` and \`swap\`.
+- **Not on Windows.** The file store does not open there, because on Windows it
+  cannot check who else may change the file. Use a \`MemoryLimitStore\` there,
+  or keep the file on Linux or macOS.
+- **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
+- **A refusal from a pace keeper never means "use your default rate".** Keep
+  the last pace.
+- **The other pacing checks** (ordering, device census, disclosure, dissent,
+  prediction records, safety lines, custody and oversight) and the domain grade
+  are used from Python.
+`,
+      },
+      {
         id: 'budgets',
         title: 'Budgets and rate limits',
         summary:
