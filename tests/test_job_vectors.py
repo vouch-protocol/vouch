@@ -84,3 +84,58 @@ def test_the_wire_values_are_the_ones_in_the_vector():
             "job.check", credential=case["credential"], call=case["call"], storeId=case["storeId"]
         )
         assert got == case["check"]
+
+
+COUNTER = _load("counter.json")
+
+
+def _play_counter(store: Any) -> None:
+    """Play counter.json on ``store``: every step's answer, the approval, the
+    stop, and what the store holds at the end."""
+    for i, step in enumerate(COUNTER["steps"]):
+        if i == COUNTER["approve"]["after"]:
+            a = COUNTER["approve"]
+            request = store.read()["requests"][a["n"] - 1]
+            approval = rule(
+                "approval.build",
+                card=COUNTER["card"],
+                request=request,
+                now=a["now"],
+                seconds=a["seconds"],
+                seed=a["seed"],
+            )["approval"]
+            store.approve(a["n"], approval, COUNTER["card"], now=a["now"])
+        if i == COUNTER["stopAfter"]:
+            store.stop()
+        checked = step["check"]
+        if checked["kind"] == "free":
+            taken = store.free(checked)
+        else:
+            taken = store.take(checked, step["arguments"])
+        assert {k: v for k, v in taken.items() if k != "usedApproval"} == step["taken"], step[
+            "what"
+        ]
+        assert rule("job.answer", check=checked, taken=taken) == step["answer"], step["what"]
+    held = store.read()
+    end = COUNTER["end"]
+    assert held["lines"] == end["lines"]
+    assert [{k: v for k, v in r.items() if k != "requestId"} for r in held["requests"]] == end[
+        "requests"
+    ]
+    # The order a store lists its members in is its own; the family is not.
+    members = sorted(held["members"], key=lambda m: m["did"])
+    assert members == sorted(end["members"], key=lambda m: m["did"])
+    assert rule("job.family", members=held["members"]) == end["family"]
+
+
+def test_the_memory_counter_plays_the_counter_vector():
+    from vouch.job import MemoryJobStore
+
+    _play_counter(MemoryJobStore(COUNTER["storeId"]))
+
+
+def test_the_file_counter_plays_the_counter_vector(tmp_path, monkeypatch):
+    from vouch.job import FileJobStore
+
+    monkeypatch.setenv("VOUCH_DIR", str(tmp_path / ".vouch"))
+    _play_counter(FileJobStore(COUNTER["storeId"], create=True))

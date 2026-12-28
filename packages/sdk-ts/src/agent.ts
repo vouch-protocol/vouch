@@ -41,7 +41,9 @@ import {
   openKeystore,
   SLHDSA128,
   StoredIdentity,
+  type StoredKey,
 } from './keystore';
+import { DID_ENV, PASSPHRASE_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
 import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantResourceProblem } from './grant-chain';
@@ -188,15 +190,37 @@ export class Agent {
   }
 
   /**
-   * Rehydrate an Agent from stored keys (no new identity is minted).
+   * Open an existing identity (no new identity is minted).
    *
-   * The keys must belong together: a `publicKeyJwk`, when given, must be the
-   * public half of `privateKeyJwk`, and a did:key DID must name that same key
-   * (a did:web DID names a document, so it cannot be checked offline).
+   * With no arguments, it opens this computer's identity, as Python's
+   * `AgentIdentity.load()` does: the key `VOUCH_KEY` names (a key file or an
+   * inline key), signing as `VOUCH_DID` or the DID the key file names; else
+   * the identity `VOUCH_DID` names among those `vouch init` saved, else the
+   * only one saved. A locked identity opens with `VOUCH_KEY_PASSPHRASE`. The
+   * raw key stays gated. This is how an agent that `vouch job` starts finds
+   * the identity made for it.
+   *
+   * With a key, it opens that key as `did`. The keys must belong together: a
+   * `publicKeyJwk`, when given, must be the public half of `privateKeyJwk`,
+   * and a did:key DID must name that same key (a did:web DID names a
+   * document, so it cannot be checked offline).
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity } from '@vouch-protocol-official/sdk';
+   *
+   * process.env.VOUCH_KEY = 'ephemeral';
+   * await AgentIdentity.load().catch((e) => console.log(e.message)); // names no saved identity
+   * delete process.env.VOUCH_KEY;
+   * // In an agent `vouch job` started: its own identity, from VOUCH_KEY.
+   * ```
    *
    * @throws IdentityError the key is not an Ed25519 private key, or the public
-   *   key or the did:key does not belong to it.
+   *   key or the did:key does not belong to it; with no arguments, no saved
+   *   identity can be used (the message says why and what to run).
+   * @throws KeySourceError `VOUCH_KEY` names no usable key.
    */
+  static load(): Promise<Agent>;
   static load(
     privateKeyJwk: string,
     did: string,
@@ -205,7 +229,23 @@ export class Agent {
       defaultExpirySeconds?: number;
       allowKeyExport?: boolean;
     }
-  ): Agent {
+  ): Agent;
+  static load(
+    privateKeyJwk?: string,
+    did?: string,
+    opts?: {
+      publicKeyJwk?: string;
+      defaultExpirySeconds?: number;
+      allowKeyExport?: boolean;
+    }
+  ): Agent | Promise<Agent> {
+    if (privateKeyJwk === undefined) {
+      if (did !== undefined || opts !== undefined) {
+        return Promise.reject(new TypeError('Agent.load: a DID or options need the private key with them'));
+      }
+      return Agent.loadSaved();
+    }
+    if (did === undefined) throw new TypeError('Agent.load: a private key needs its DID');
     let derived: string;
     try {
       derived = publicJwkFromPrivate(privateKeyJwk);
@@ -243,6 +283,47 @@ export class Agent {
     const publicKeyJwk = opts?.publicKeyJwk ?? derived;
     const identity: StoredIdentity = { privateKeyJwk, publicKeyJwk, did };
     return new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? true);
+  }
+
+  /** `load()` with no arguments: `VOUCH_KEY`, else the saved identity. */
+  private static async loadSaved(): Promise<Agent> {
+    const spec = keySpec(process.env);
+    if (spec !== null && spec.kind === 'ephemeral') {
+      throw new IdentityError(
+        'VOUCH_KEY=ephemeral names no saved identity: make one with AgentIdentity.create(undefined, { persist: false })'
+      );
+    }
+    if (spec !== null) {
+      const key = loadPrivateKey(spec);
+      const did = (process.env[DID_ENV] ?? '').trim() || key.did || didKeyFor(key.privateKeyJwk);
+      const opened = Agent.load(key.privateKeyJwk, did, { allowKeyExport: false });
+      if (key.mldsa44 === undefined) return opened;
+      const extra: StoredKey = {
+        id: MLDSA44_KEY_ID,
+        alg: MLDSA44,
+        publicKey: encodeMLDSA44Public(key.mldsa44.publicKey),
+        privateKey: key.mldsa44.secretKey,
+      };
+      return new Agent({ ...opened.identity, additionalKeys: [extra] }, undefined, false);
+    }
+    const store = new EncryptedFileKeyStore({ password: process.env[PASSPHRASE_ENV] || undefined });
+    const saved = store.identities();
+    if (saved.length === 0) {
+      throw new IdentityError(
+        `no identity is saved in ${store.directory} and VOUCH_KEY is not set. Run: vouch init`
+      );
+    }
+    const named = (process.env[DID_ENV] ?? '').trim();
+    const wanted = named || (saved.length === 1 ? saved[0].did : undefined);
+    if (wanted === undefined) {
+      throw new IdentityError(
+        `${saved.length} identities are saved in ${store.directory}. Set VOUCH_DID to the one to open`
+      );
+    }
+    if (!saved.some((entry) => entry.did === wanted)) {
+      throw new IdentityError(`no identity ${wanted} is saved in ${store.directory}`);
+    }
+    return Agent.fromStore(wanted, store, { allowKeyExport: false });
   }
 
   /**
