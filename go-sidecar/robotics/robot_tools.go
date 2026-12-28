@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -52,9 +53,52 @@ type RobotCall struct {
 // argument name, a fixed number, or a list of argument names whose vector
 // size is checked. Left out, x, y, z, force_n, speed_mps and zone are read by
 // name.
+//
+// A Go map has no order, so ParameterOrder may list the parameters' names in
+// the order the tool takes them: the declaration's required arguments then
+// keep that order, as they do in the other languages. Left out, they are in
+// name order.
 type RobotTool struct {
-	Spec map[string]any
-	Run  func(call RobotCall) (any, error)
+	Spec           map[string]any
+	Run            func(call RobotCall) (any, error)
+	ParameterOrder []string
+}
+
+// orderedParameters is the parameters of spec (a copy of the tool's spec) as
+// a JSON object in the order the tool gives, or nil when it gives none.
+func orderedParameters(spec map[string]any, order []string) (json.RawMessage, error) {
+	if order == nil {
+		return nil, nil
+	}
+	name, _ := spec["name"].(string)
+	params, _ := spec["parameters"].(map[string]any)
+	if len(order) != len(params) {
+		return nil, fmt.Errorf("vouch: %s: ParameterOrder must name each parameter once", name)
+	}
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, p := range order {
+		kind, ok := params[p]
+		if !ok || slices.Contains(order[:i], p) {
+			return nil, fmt.Errorf("vouch: %s: ParameterOrder must name each parameter once", name)
+		}
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		k, err := json.Marshal(p)
+		if err != nil {
+			return nil, err
+		}
+		v, err := json.Marshal(kind)
+		if err != nil {
+			return nil, err
+		}
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(v)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
 }
 
 // RobotApprovalRequest is one call waiting for a person's approval. The
@@ -216,7 +260,15 @@ func GuardRobotTools(tools []RobotTool, robotDID string, robotKey ed25519.Privat
 		if t.Run == nil {
 			return nil, errors.New("vouch: each tool needs a Run function")
 		}
-		specs = append(specs, copyMap(t.Spec))
+		spec := copyMap(t.Spec)
+		ordered, err := orderedParameters(spec, t.ParameterOrder)
+		if err != nil {
+			return nil, err
+		}
+		if ordered != nil {
+			spec["parameters"] = ordered
+		}
+		specs = append(specs, spec)
 	}
 	req := map[string]any{
 		"fn":      "start",
@@ -290,8 +342,9 @@ func (rt *RobotTools) RobotDID() string { return rt.robotDID }
 
 // Declarations are the Gemini function declarations for the tools, to give
 // the model ({"functionDeclarations": ...} in a tool): the same JSON the
-// Python and TypeScript guards give. A Go map has no order, so each
-// declaration lists its arguments in name order.
+// Python and TypeScript guards give. Each declaration lists its required
+// arguments in the tool's ParameterOrder, or in name order when the tool
+// gives none.
 func (rt *RobotTools) Declarations() []map[string]any {
 	out := make([]map[string]any, 0, len(rt.declared))
 	for _, d := range rt.declared {

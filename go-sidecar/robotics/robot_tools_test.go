@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -102,12 +101,51 @@ func (r *ranLog) count() int {
 	return len(r.names)
 }
 
+// vectorParameterOrder reads each vector tool's parameter names in the
+// order the file lists them, which a Go map does not keep.
+func vectorParameterOrder() map[string][]string {
+	data, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "gemini-robotics", "vector.json"))
+	if err != nil {
+		panic(err)
+	}
+	var file struct {
+		Tools []struct {
+			Name       string          `json:"name"`
+			Parameters json.RawMessage `json:"parameters"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		panic(err)
+	}
+	out := map[string][]string{}
+	for _, tool := range file.Tools {
+		dec := json.NewDecoder(bytes.NewReader(tool.Parameters))
+		if _, err := dec.Token(); err != nil { // the opening brace
+			panic(err)
+		}
+		names := []string{}
+		for dec.More() {
+			name, err := dec.Token()
+			if err != nil {
+				panic(err)
+			}
+			names = append(names, name.(string))
+			if _, err := dec.Token(); err != nil { // its kind, a string
+				panic(err)
+			}
+		}
+		out[tool.Name] = names
+	}
+	return out
+}
+
 func vectorTools(v map[string]any, ran *ranLog) []RobotTool {
 	var out []RobotTool
+	order := vectorParameterOrder()
 	for _, s := range v["tools"].([]any) {
 		spec := s.(map[string]any)
 		name := spec["name"].(string)
-		out = append(out, RobotTool{Spec: spec, Run: func(RobotCall) (any, error) {
+		out = append(out, RobotTool{Spec: spec, ParameterOrder: order[name], Run: func(RobotCall) (any, error) {
 			ran.mu.Lock()
 			ran.names = append(ran.names, name)
 			ran.mu.Unlock()
@@ -927,22 +965,41 @@ func TestRobotToolsDeclarationsAreTheOnesPythonGives(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("%d declarations, want %d", len(got), len(want))
 	}
-	// A Go map has no order, so the required names are compared as a set.
-	sortRequired := func(d map[string]any) map[string]any {
-		params := d["parameters"].(map[string]any)
-		var names []string
-		for _, n := range params["required"].([]any) {
-			names = append(names, n.(string))
-		}
-		sort.Strings(names)
-		params["required"] = names
-		return d
-	}
+	// The required names keep the tool's ParameterOrder.
 	for i := range want {
-		w := sortRequired(sameJSON(t, want[i]).(map[string]any))
-		g := sortRequired(sameJSON(t, got[i]).(map[string]any))
+		w := sameJSON(t, want[i])
+		g := sameJSON(t, got[i])
 		if !reflect.DeepEqual(g, w) {
 			t.Fatalf("declaration %d:\n got %v\nwant %v", i, g, w)
+		}
+	}
+}
+
+func TestRobotToolsParameterOrderNamesEachParameterOnce(t *testing.T) {
+	v := robotToolsVector(t)
+	ran := &ranLog{}
+	moveArm := func(order []string) []RobotTool {
+		tools := vectorTools(v, ran)[:1]
+		tools[0].ParameterOrder = order
+		return tools
+	}
+	// Without an order, the required names are in name order.
+	got := plainGuard(t, ran, nil, moveArm(nil)).Declarations()
+	required := got[0]["parameters"].(map[string]any)["required"]
+	if fmt.Sprint(required) != "[speed_mps x y z]" {
+		t.Fatalf("required %v", required)
+	}
+	person := vectorParty(t, v, "person")
+	robot := vectorParty(t, v, "robot")
+	opts := RobotToolsOptions{
+		Where:     func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
+		Approvers: map[string]any{person.did: person.public},
+		Approve:   approveBy(t, person),
+	}
+	for _, order := range [][]string{{"x", "y", "z"}, {"x", "y", "z", "x"}, {"x", "y", "z", "speed"}} {
+		_, err := GuardRobotTools(moveArm(order), robot.did, robot.key, mainGrant(t), operatorTrust(t), opts)
+		if err == nil || !strings.Contains(err.Error(), "ParameterOrder must name each parameter once") {
+			t.Fatalf("order %v: %v", order, err)
 		}
 	}
 }

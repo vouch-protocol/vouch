@@ -1015,7 +1015,7 @@ func main() {
 ```
 
 - The record sink is `OnRecord`. It gets each decision line before the tool runs. If it fails, the call is refused.
-- `Declarations()` gives the Gemini function declarations to hand to the model.
+- `Declarations()` gives the Gemini function declarations to hand to the model. A Go map has no order, so set `ParameterOrder` on a `RobotTool` to keep its required arguments in the order the tool takes them (name order otherwise).
 - `Close()` wipes the guard's copy of the robot's seed. Calls after that fail.
 - For a did:web robot, give `CheckMotorCommand` the robot's public key in `MotorCommand.RobotKey`.
 
