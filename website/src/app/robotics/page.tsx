@@ -32,7 +32,7 @@ const BENEFITS: Benefit[] = [
     },
     {
         problem: 'One wrong move can hurt someone.',
-        title: 'Stop a risky move before it happens.',
+        title: 'Stop a move outside its limits, before it happens.',
         body: 'Each planned move is checked against the limits before the motors get it. A move that could hurt someone can need two or more people to sign off first.',
         seeHow: '/help/#robotics-vla-loop',
         tryIt: '/demos/robotics/#vla-loop',
@@ -114,7 +114,7 @@ const CAPABILITIES = [
     {
         num: 'vii.',
         title: 'Living trust heartbeat',
-        body: 'A robot heartbeats with a signed summary of what it physically did each interval (peak force, peak speed, speed near people, zone breaches) and whether it stayed inside its envelope. It is trusted only while a fresh, in-envelope heartbeat keeps arriving, and only when the heartbeat says its moves were checked against its limits, so trust is earned continuously rather than granted once at the factory.',
+        body: 'A robot heartbeats with a signed summary of what it physically did each interval (peak force, peak speed, speed near people, zone breaches) and whether it stayed inside its envelope. It is trusted only while a fresh, in-envelope heartbeat keeps arriving, and only when the heartbeat says its moves were checked against its limits, so trust is earned continuously rather than granted once at the factory. This applies where the verifier asks for that heartbeat.',
         module: 'vouch.profiles.robotics.liveness',
     },
     {

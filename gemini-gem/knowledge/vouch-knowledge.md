@@ -6022,8 +6022,8 @@ Spec: section 17 (Conformance Levels).
 
 ## State Verifiability Reference
 
-State Verifiability answers one question: is this agent still behaving correctly
-right now, after we let it in?
+State Verifiability answers one question: is this agent still running and allowed
+to act right now, after we let it in?
 
 A signed credential proves who the agent is at the door. This layer keeps
 checking after that. The agent sends a regular signed check-in, called a
@@ -7754,8 +7754,8 @@ log entry as text.
 
 ### How they compose
 
-None of these read an agent's mind. Together they make harm pointless and
-impossible to hide, even for an agent that's gone wrong. It must:
+None of these read an agent's mind. Together they make what an agent did hard
+to hide, even for an agent that's gone wrong. It must:
 
 1. state a reason on the record (reasoning)
 2. wait out a window a human can veto (deliberation)
@@ -10399,8 +10399,8 @@ Security boundary:
 `vouch.profiles.robotics.liveness`
 
 What it is: a `RobotHeartbeatCredential` that a robot signs about itself at
-regular intervals. Use it to keep proving a robot is still behaving, long after
-it was first trusted.
+regular intervals. Use it to keep proving a robot is still inside its limits, long
+after it was first trusted.
 
 Each heartbeat carries a "motion digest": a summary of what the robot physically
 did over the interval. That's peak force in newtons, peak speed in m/s, peak

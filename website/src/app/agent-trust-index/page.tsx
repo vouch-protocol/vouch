@@ -121,7 +121,7 @@ export default function AgentTrustIndexPage() {
                     <h2 className="font-serif font-semibold text-[1.5rem] tracking-tight mb-3">Identity is the floor. Accountability is the core.</h2>
                     <p className="text-ink-soft leading-relaxed max-w-prose mb-6">
                         Knowing which agent acted is only the start. The harder questions are who
-                        authorized it, whether it is still behaving, and whether it can be stopped. A bare
+                        authorized it, whether it is still allowed to act, and whether it can be stopped. A bare
                         identity does not answer those. The Vouch Protocol does, and this Index will grow
                         to measure all of it.
                     </p>

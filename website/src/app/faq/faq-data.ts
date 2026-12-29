@@ -63,7 +63,7 @@ Think of it as a tamper-proof receipt for every move an agent makes. The receipt
 
 Agents now do real work: they submit claims, place trades and read patient records. When something goes wrong, you need to know which agent did it, who allowed it, and whether it was allowed at all.
 
-The tools we have were built for people. An API key or a login proves someone has access. It doesn't say what the agent meant to do, who passed the permission down to it, or whether it's still behaving.
+The tools we have were built for people. An API key or a login proves someone has access. It doesn't say what exactly the agent asked to do on this call, who passed the permission down to it, or whether it's still allowed to.
 
 Vouch Protocol turns each action into a signed record that answers those questions. If your CFO asks "did our agent really send that payment?", you can show the proof in seconds.`,
       },
@@ -75,7 +75,7 @@ Vouch Protocol turns each action into a signed record that answers those questio
 
 **Every action says exactly what it's for.** An API key says "let me in". A Vouch Protocol credential says "I am agent A, I want to submit this claim to this address, right now, and here is who allowed it". It can't be reused for anything else, and each one works only once.
 
-**Trust runs out unless it's renewed.** A bearer token stays good until someone remembers to revoke it. A long-running agent with Vouch Protocol renews its trust on a heartbeat. If it goes quiet, it loses its trust on its own.`,
+**Trust runs out unless it's renewed.** A bearer token stays good until someone remembers to revoke it. A long-running agent with Vouch Protocol renews its trust on a heartbeat. If it goes quiet, it loses its trust on its own. This applies where the guard requires a live pass.`,
       },
       {
         q: 'Can I use it in production today?',
@@ -237,7 +237,7 @@ To give permission to another agent, issue the grant from your original agent.`,
 
 Every interval, the agent sends a signed heartbeat to a vitals service. The vitals service answers with a short-lived live pass. That's a credential that says "this agent was here and in sequence a moment ago".
 
-If the agent crashes, goes offline or stops sending, the live pass runs out and no new one comes. Trust ends on its own, with nothing to clean up.
+If the agent crashes, goes offline or stops sending, the live pass runs out and no new one comes. Trust ends on its own, with nothing to clean up. This applies where the guard requires a live pass.
 
 In code it is one line: \`live_pass = vitals.check(agent.heartbeat(to=vitals.did))\`. For an agent that keeps running, \`agent.start_heartbeats(...)\` sends them on a timer.
 
@@ -780,7 +780,7 @@ Pick the mode with \`--session-lineage\`:
 
 The authority behind an agent publishes a signed \`AuthorityState\`. It holds a status, such as \`active\`, \`suspended\` or \`revoked\`, and a counter that only goes up. Any change bumps the counter.
 
-Each live pass records the counter it was issued under. A guard compares the two. If the authority has moved on, the live pass is refused at once, however much time it has left, with a reason such as \`authority_epoch_stale:seen=7,live_pass=5\`.
+Each live pass records the counter it was issued under. A guard compares the two. If the authority has moved on, the live pass is refused at once, however much time it has left, with a reason such as \`authority_epoch_stale:seen=7,live_pass=5\`. This applies where the guard requires a live pass.
 
 You choose how strict to be for each action, in the \`freshness\` part of the policy file:
 
@@ -1047,6 +1047,10 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
 
 **Call rate**: a rate limiter caps how many calls one DID can make in a window. \`MemoryRateLimiter\` serves one process. \`RedisRateLimiter\` serves many, and says no when Redis can't be reached.`,
         helpLinks: [{ label: 'Budgets and rate limits', href: '/help/#budgets' }],
+      },
+      {
+        q: 'Can Vouch Protocol tell if my agent is still doing what I meant?',
+        a: `No. It checks each guarded action against the limits you set, and it records signed actions.`,
       },
       {
         q: 'Identity proves who acted. What stops an authorized agent from doing harm?',

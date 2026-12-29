@@ -58,7 +58,7 @@ export const PATH: Part[] = [
     steps: [
       {
         title: 'Stop an agent the moment its authority changes',
-        line: 'Suspend an agent and its old live passes stop working at once.',
+        line: 'Suspend an agent, and guards that require a live pass refuse its old ones at once.',
         href: '/demos/authority-freshness/',
       },
       {

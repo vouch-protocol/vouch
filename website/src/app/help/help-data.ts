@@ -5715,7 +5715,7 @@ A 4.3 server doesn't read the list that \`vouch revoke\` writes, so upgrade your
     title: 'Revocation and live trust',
     aliases: ['state-verifiability'],
     description:
-      'Take back one credential or a whole agent, and try it on a live test registry. Then keep trust fresh with heartbeats, which stop working when an agent goes quiet or loses its authority.',
+      'Take back one credential or a whole agent, and try it on a live test registry. Then keep trust fresh with heartbeats, which stop working when an agent goes quiet or loses its authority. This applies where your guard requires a live pass.',
     articles: [
       {
         id: 'stop-an-agent',
@@ -6254,13 +6254,13 @@ To block a DID in a guard, revoke it. That's the way to do it. The vitals servic
         id: 'state-verifiability-quickstart',
         title: 'Heartbeat quickstart',
         summary:
-          'Prove an agent is still alive and on track, and only let it act while that proof is fresh.',
+          'Prove an agent is still alive and checking in, and only let it act while that proof is fresh.',
         body: `
 This guide helps you keep trust in an agent live while it works. Use it when a credential signed this morning isn't enough, and you want proof the agent is still running, in order, right now.
 
-A **heartbeat** is a short signed report the agent sends every minute or so. It says "I'm still here, and here's what I did since last time." A **vitals service** checks each heartbeat and hands back a **live pass**: a signed note that the agent checked out a moment ago. Trust in the live pass fades over time, so the agent has to keep sending heartbeats to keep acting.
+A **heartbeat** is a short signed report the agent sends every minute or so. It says "I'm still here, and here's what I did since last time." A **vitals service** checks each heartbeat and hands back a **live pass**: a signed note that the agent checked out a moment ago. Trust in the live pass fades over time, so the agent has to keep sending heartbeats to keep acting. This applies where the guard requires a live pass.
 
-Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working.
+Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working at every door that asks to see it.
 
 
 This runs in Python, TypeScript, Go and Rust. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1. The Python steps come first, and the other three follow under "In TypeScript, Go and Rust".
@@ -7004,7 +7004,7 @@ For the full design, see [PAD-016](https://github.com/vouch-protocol/vouch/blob/
         summary:
           'Refuse an action the moment the authority behind an agent changes its mind, even if the live pass is still fresh.',
         body: `
-This guide helps you stop an agent the instant whoever stands behind it suspends it. Use it for actions where a few seconds of delay could cost real money or cause real harm.
+This guide helps you stop an agent the instant whoever stands behind it suspends it. Use it for actions where a few seconds of delay could cost real money or cause real harm. This applies where the guard requires a live pass.
 
 Fading trust answers one question: how long ago was this live pass issued? Authority Freshness adds two more:
 
@@ -9291,7 +9291,7 @@ When authority is handed down, \`attenuates(parent, child)\` makes sure it only 
 
 ## Trust that fades when a robot goes quiet {#robotics-liveness}
 
-An identity or limits credential stays valid until someone revokes it. A robot that drifts, gets tampered with or goes dark should lose trust on its own. The robot heartbeat does that.
+An identity or limits credential stays valid until someone revokes it. A robot that drifts, gets tampered with or goes dark should lose trust on its own. The robot heartbeat does that, where the verifier asks for it.
 
 Every interval, the robot signs a \`RobotHeartbeatCredential\` with a short summary of what it physically did. A \`MotionCollector\` records each commanded move and checks it against the signed limits. Its summary holds:
 
