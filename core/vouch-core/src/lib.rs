@@ -67,6 +67,8 @@ pub mod behavioral;
 #[cfg(feature = "std")]
 pub mod budget;
 #[cfg(feature = "std")]
+pub mod call_rate;
+#[cfg(feature = "std")]
 pub mod call_text;
 #[cfg(feature = "std")]
 pub mod canary;
