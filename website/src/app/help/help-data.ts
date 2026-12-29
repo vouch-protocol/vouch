@@ -9662,6 +9662,9 @@ For a risky tool, add \`@robot_tool(needs_approval=True)\`, and give the guard \
 ER 2 is a preview model, so make the client on Gemini's preview API (\`v1beta\`). The stable API answers "404 NOT_FOUND" for it:
 
 \`\`\`python
+from google import genai
+from google.genai import types
+
 client = genai.Client(http_options=types.HttpOptions(api_version="v1beta"))  # reads GEMINI_API_KEY
 \`\`\`
 
