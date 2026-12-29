@@ -25,7 +25,8 @@ private func rules(_ request: Json) throws -> Json {
     }
 }
 
-private func load(_ name: String) throws -> Json {
+/// Named so it does not meet NSObject's `load`, which every XCTestCase has on macOS.
+private func vectorFile(_ name: String) throws -> Json {
     let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json"))
     return try parsed(String(decoding: Data(contentsOf: url), as: UTF8.self))
 }
@@ -179,13 +180,13 @@ final class HeartbeatVectorTests: XCTestCase {
     }
 
     func testEveryScriptedVitalsCaseAnswersAsTheReference() throws {
-        let cases = try XCTUnwrap(load("heartbeat-vitals")["cases"]).list
+        let cases = try XCTUnwrap(vectorFile("heartbeat-vitals")["cases"]).list
         XCTAssertFalse(cases.isEmpty)
         for c in cases { try playVitals(c) }
     }
 
     func testEveryRandomVitalsWalkAnswersAsTheReference() throws {
-        let cases = try XCTUnwrap(load("heartbeat-vitals-random")["cases"]).list
+        let cases = try XCTUnwrap(vectorFile("heartbeat-vitals-random")["cases"]).list
         XCTAssertFalse(cases.isEmpty)
         for c in cases { try playVitals(c) }
     }
@@ -307,7 +308,7 @@ final class HeartbeatVectorTests: XCTestCase {
     }
 
     func testEveryAgentCaseSignsAsTheReference() throws {
-        let v = try load("heartbeat-agent")
+        let v = try vectorFile("heartbeat-agent")
         let cases = try XCTUnwrap(v["cases"]).list
         XCTAssertFalse(cases.isEmpty)
         for c in cases { try playAgent(v, c) }
