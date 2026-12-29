@@ -459,6 +459,10 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 - The README of each of these packages now says what `verify` checks and what it leaves to you.
 - **.NET: `VouchAgent` and `VouchFleet` write times the same way on every computer**, whatever its language and region settings.
 
+### For people working on the SDK
+
+- **The TypeScript SDK now has a checker for common mistakes.** Run `npm run lint` in `packages/sdk-ts`. It finds things like a promise that is never awaited, or code that nothing uses. It also runs on every pull request. It is only for development, so what you install from npm stays the same.
+
 ## [4.4.1] - 2026-12-24
 
 ### Upgrading to 4.4.1

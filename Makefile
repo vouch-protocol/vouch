@@ -77,7 +77,7 @@ test-all-sdks: ## Run the test suite of every SDK (needs each toolchain)
 lint: ## Run linters on all packages
 	@echo "🔍 Running linters..."
 	ruff check .
-	cd packages/sdk-ts && npm run lint 2>/dev/null || echo "TypeScript lint not configured"
+	cd packages/sdk-ts && npm run lint
 	@echo "✅ Lint complete!"
 
 # Development setup (one command to rule them all)

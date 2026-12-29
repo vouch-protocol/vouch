@@ -589,7 +589,6 @@ function hideGrantSetting(text: string): string {
 function tellOnce(text: string): void {
   if (told.has(text) || told.size >= TOLD_MAX) return;
   told.add(text);
-  // eslint-disable-next-line no-console
   console.warn(hideGrantSetting(text));
 }
 

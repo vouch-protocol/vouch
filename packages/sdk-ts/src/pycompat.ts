@@ -916,7 +916,7 @@ export function pyEqual(a: unknown, b: unknown): boolean {
   if (nx !== null || ny !== null) {
     if (nx === null || ny === null) return false;
     // A number and a bigint compare mathematically with ==.
-    return typeof nx === typeof ny ? nx === ny : nx == ny; // eslint-disable-line eqeqeq
+    return typeof nx === typeof ny ? nx === ny : nx == ny;
   }
   if (x === null || y === null) return x === y;
   if (typeof x === 'string' || typeof y === 'string') return x === y;

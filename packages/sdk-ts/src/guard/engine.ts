@@ -1226,7 +1226,6 @@ export class Guard {
     const chain = asObj(credential.credentialSubject)?.delegationChain;
     if (!Array.isArray(chain) || !chain.some(capsSpending)) return;
     this.uncounted.add(call.action);
-    // eslint-disable-next-line no-console
     console.error(
       `Vouch Protocol: a grant caps what ${printable(call.action) ?? 'a call'} may spend, and this guard is not told ` +
         "what a call spends, so it takes the caller's word. Name the argument that holds it: amount: 'amount'",
@@ -1640,7 +1639,6 @@ export class Guard {
       }
       return;
     }
-    // eslint-disable-next-line no-console
     console.error(line);
   }
 }

@@ -1126,7 +1126,6 @@ export class EncryptedFileKeyStore implements KeyStore {
     try {
       const data = this.fileContents(identity, rows, others, lock, passphrase);
       if (lock === undefined && !passphrase) {
-        // eslint-disable-next-line no-console
         console.warn(
           `vouch: saving identity ${identity.did} WITHOUT a lock; the private ` +
           'key is stored in plaintext. Leave plain unset to keep its lock in the OS vault.'

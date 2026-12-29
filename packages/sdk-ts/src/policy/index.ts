@@ -1190,7 +1190,7 @@ type YamlParse = (text: string) => unknown;
 
 function defaultYamlParse(): YamlParse | undefined {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const yaml = require('yaml');
     return (text: string) => {
       const doc = yaml.parseDocument(text, { schema: 'core', merge: false, uniqueKeys: true, prettyErrors: false });

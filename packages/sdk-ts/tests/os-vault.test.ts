@@ -98,7 +98,7 @@ describe('the OS vault keeps the lock', () => {
     const again = await store.load(made.did);
     expect(again.privateKeyJwk).toBe(made.privateKeyJwk.replace(/=+"/g, '"'));
     expect(Buffer.from(again.additionalKeys![0].privateKey)).toEqual(Buffer.from(made.additionalKeys![0].privateKey));
-    expect(await store.isLocked(made.did)).toBe(false);
+    expect(store.isLocked(made.did)).toBe(false);
     // A password given is not used for a file the vault locks.
     const withPassword = new EncryptedFileKeyStore({ keyDir: store.directory, vault, password: 'other' });
     expect((await withPassword.load(made.did)).did).toBe(made.did);

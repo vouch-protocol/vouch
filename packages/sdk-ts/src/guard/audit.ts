@@ -79,7 +79,6 @@ function firstTime(path: string, what: string): boolean {
   return true;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fs = any;
 
 /**
@@ -256,9 +255,7 @@ function cannotWrite(recording: Recording, reason: string): string {
   return `${words.slice(0, at)}${reason}${words.slice(at + '{reason}'.length)}`;
 }
 
-// eslint-disable-next-line no-console
 const info = (text: string): void => console.info(text);
-// eslint-disable-next-line no-console
 const warn = (text: string): void => console.warn(text);
 
 /** A decision, as the trail reads it. */

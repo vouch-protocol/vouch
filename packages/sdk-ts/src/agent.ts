@@ -183,7 +183,6 @@ export class Agent {
       }
     }
     if (!kept) {
-      // eslint-disable-next-line no-console
       console.warn(
         `vouch: Agent minted identity ${did} (in memory only, not persisted). ` +
         'It is lost when this process exits. To keep it, install the vouch-sidecar binary ' +
