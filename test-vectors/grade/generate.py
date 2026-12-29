@@ -42,7 +42,6 @@ from vouch.profiles.reputation.grade import (
     parse_json,
     score_signals,
 )
-from vouch.status.list import StatusList
 from vouch.tools.onboard import build_did_document
 
 DID = "did:web:grade.example"
@@ -359,7 +358,6 @@ def _status_list(
     vm: str = f"{DID}#key-1",
     encoded: str = "",
 ) -> dict:
-    lst = StatusList(status_list_id=LIST_URL, status_purpose="revocation")
     cred = {
         "@context": ["https://www.w3.org/ns/credentials/v2"],
         "id": LIST_URL,
@@ -371,7 +369,7 @@ def _status_list(
             "id": LIST_URL + "#list",
             "type": "BitstringStatusList",
             "statusPurpose": "revocation",
-            "encodedList": encoded or lst.encode(),
+            "encodedList": encoded or EMPTY_LIST,
         },
     }
     return _sign(cred, key, vm)
@@ -434,11 +432,21 @@ def _case(name, description, doc=_BASE, documents=None, cards=None) -> dict:
     }
 
 
-def _short_list() -> str:
+def _gunzip_b64u(text: str) -> bytes:
     import base64
     import gzip
 
-    return "u" + base64.urlsafe_b64encode(gzip.compress(bytes(1024), mtime=0)).rstrip(b"=").decode()
+    return gzip.decompress(base64.urlsafe_b64decode(text[1:] + "=" * (-len(text[1:]) % 4)))
+
+
+# The encoded status lists, written out. gzip output is not the same on every
+# Python release (3.11 and 3.12 mark the gzip header with another operating
+# system), so the vector carries fixed text. EMPTY_LIST is 131,072 zero bits,
+# the smallest status list; SHORT_LIST is 1,024 zero bytes, too short to be one.
+EMPTY_LIST = "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+SHORT_LIST = "uH4sIAAAAAAAC_2NgGAWjYBSMVAAALq-17wAEAAA"
+assert _gunzip_b64u(EMPTY_LIST) == bytes(131_072 // 8)
+assert _gunzip_b64u(SHORT_LIST) == bytes(1024)
 
 
 def _as_other(value):
@@ -808,7 +816,7 @@ def cases() -> list:
         _case(
             "status-list-short-bitstring",
             "The encodedList decodes to fewer than 131,072 bits.",
-            documents={LIST_URL: _status_list(encoded=_short_list())},
+            documents={LIST_URL: _status_list(encoded=SHORT_LIST)},
         ),
         _case(
             "status-list-unfetchable",
