@@ -68,6 +68,7 @@ public final class Guard {
     private final List<String> partners;
     private volatile String told;
     private final Recording recording;
+    private final JobStore jobStore;
 
     /**
      * A guard for a policy.
@@ -103,6 +104,7 @@ public final class Guard {
         this.spiffe = options.spiffe;
         this.span = options.span;
         this.partners = options.partners;
+        this.jobStore = options.jobStore;
         String listed = revoked.read();
         Map<String, Object> request = request("start");
         request.put("revokedList", listed);
@@ -252,7 +254,8 @@ public final class Guard {
     public Decision check(String credential, Call call) {
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(() -> call == null ? null : call.action(),
-                () -> decide(credential, sent[0] = call.toJson(), null, null), () -> shown(sent[0])));
+                () -> decide(credential, sent[0] = call.toJson(), null, call.jobArguments(), null, null),
+                () -> shown(sent[0])));
     }
 
     /** One more rule, asked when the guard would allow and before the credential is marked used. */
@@ -303,7 +306,7 @@ public final class Guard {
         return spanned("function", sent, decided(() -> call == null ? null : call.action(), () -> {
             Map<String, Object> read = call.toJson();
             read.remove("amount");
-            return decide(credential, sent[0] = read, null, amount);
+            return decide(credential, sent[0] = read, null, call.jobArguments(), amount, null);
         }, () -> shown(sent[0])));
     }
 
@@ -675,11 +678,41 @@ public final class Guard {
 
     private Decision decide(String credential, Map<String, Object> call, Map<String, Object> arguments,
             Supplier<Double> amount, LastCheck last) throws Exception {
+        if (arguments != null) {
+            // A call under a job card signs the hash of its arguments, under the
+            // card's resource. Taken only when the hash is of these very
+            // arguments; the job step checks the card id against the card.
+            String job = jobResource(credential, arguments);
+            if (job != null) {
+                call = new LinkedHashMap<>(call);
+                call.put("resource", job);
+            }
+        }
+        return decide(credential, call, arguments, arguments, amount, last);
+    }
+
+    /** {@code jobArguments}: the call's arguments as the job step reads them, or null for none. */
+    private Decision decide(String credential, Map<String, Object> call, Map<String, Object> arguments,
+            Map<String, Object> jobArguments, Supplier<Double> amount, LastCheck last) throws Exception {
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("credential", credential);
         input.put("call", call);
         String livePass = call.get("livePass") == null ? null : GuardNative.write(call.get("livePass"));
-        return decide(input, !Boolean.FALSE.equals(call.get("consume")), livePass, arguments, amount, last);
+        return decide(input, !Boolean.FALSE.equals(call.get("consume")), livePass, arguments, jobArguments, amount,
+                last);
+    }
+
+    /** The credential's claimed resource when it is the job resource of exactly these arguments, else null. */
+    private static String jobResource(String credential, Map<String, Object> arguments) {
+        if (credential == null || !credential.contains("\"" + Job.RESOURCE_PREFIX)) return null;
+        try {
+            Object subject = JsonReader.objectStrict(credential).get("credentialSubject");
+            Object intent = subject instanceof Map ? ((Map<?, ?>) subject).get("intent") : null;
+            Object claimed = intent instanceof Map ? ((Map<?, ?>) intent).get("resource") : null;
+            return Job.resourceOf(claimed, arguments);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /**
@@ -689,14 +722,20 @@ public final class Guard {
      */
     private Decision decide(Map<String, Object> input, boolean consume, String livePass, Map<String, Object> arguments,
             Supplier<Double> amount) throws Exception {
-        return decide(input, consume, livePass, arguments, amount, null);
+        return decide(input, consume, livePass, arguments, arguments, amount, null);
     }
 
     @SuppressWarnings("unchecked")
     private Decision decide(Map<String, Object> input, boolean consume, String livePass, Map<String, Object> arguments,
-            Supplier<Double> amount, LastCheck last) throws Exception {
+            Map<String, Object> jobArguments, Supplier<Double> amount, LastCheck last) throws Exception {
         Map<String, Object> request = request("step");
         request.putAll(input);
+        // What this guard did so far for a call under a job card. The core
+        // says each step: mark, take, done.
+        Map<String, Object> job = new LinkedHashMap<>();
+        job.put("storeId", jobStore == null ? null : jobStore.storeId());
+        job.put("arguments", jobArguments == null ? new LinkedHashMap<String, Object>() : jobArguments);
+        request.put("job", job);
         request.put("revokedList", revokedNow());
         if (escrowKey != null) request.put("escrowKey", escrowKey);
         if (spiffe != null) request.put("workspace", spiffe.toJson());
@@ -718,10 +757,18 @@ public final class Guard {
             if (!keepVersions(GuardNative.object(answer.get("seen")))) {
                 trouble[0] = "a DID's log is older than one that was seen before";
             }
+            if ("take".equals(next)) {
+                if (job.containsKey("taken")) {
+                    throw new BadAnswer("the core asked the job store twice");
+                }
+                job.put("taken", take(GuardNative.object(answer.get("take")), jobArguments, now));
+                continue;
+            }
             Decision decision;
             if ("done".equals(next)) {
                 decision = new Decision(noted(answer.get("decision"), trouble[0]), arguments);
-                if (decision.allowed() && consume) {
+                // A call under a job card was marked before it was counted.
+                if (decision.allowed() && consume && !Boolean.TRUE.equals(job.get("marked"))) {
                     throw new BadAnswer("the core allowed a call and did not mark its credential used");
                 }
                 if (decision.allowed() && last != null) {
@@ -729,7 +776,16 @@ public final class Guard {
                     if (refusal != null) decision = refusal;
                 }
             } else if ("mark".equals(next)) {
-                decision = mark(answer, arguments, trouble[0], now, last);
+                // A job's mark: mark, then step again for the count.
+                boolean jobMark = "step".equals(answer.get("then"));
+                if (jobMark == (answer.get("ifFirst") != null) || (jobMark && job.containsKey("marked"))) {
+                    throw new BadAnswer("the core asked for a mark this guard does not know");
+                }
+                decision = mark(answer, arguments, trouble[0], now, last, jobMark);
+                if (decision == null) {
+                    job.put("marked", true);
+                    continue;
+                }
             } else {
                 throw new BadAnswer("the core asked for an unknown step");
             }
@@ -741,9 +797,13 @@ public final class Guard {
         throw new BadAnswer("the check took too many rounds");
     }
 
-    /** Marks the credential used, last of all, and takes the decision the core made for the store's answer. */
+    /**
+     * Marks the credential used, last of all, and takes the decision the core
+     * made for the store's answer. A job's mark ({@code jobMark}) has no
+     * decision for a first use: it gives null, and the core is asked again.
+     */
     private Decision mark(Map<String, Object> answer, Map<String, Object> arguments, String trouble, Instant asked,
-            LastCheck last) {
+            LastCheck last, boolean jobMark) {
         Map<String, Object> replay = GuardNative.object(answer.get("replay"));
         String key = JsonReader.string(replay, "key");
         Object ends = replay.get("expiresAt");
@@ -751,7 +811,7 @@ public final class Guard {
             throw new BadAnswer("the core named no replay key");
         }
         Instant expiresAt = Instant.EPOCH.plus(Math.round(((Number) ends).doubleValue() * 1e6), ChronoUnit.MICROS);
-        Decision ifFirst = new Decision(answer.get("ifFirst"), arguments);
+        Decision ifFirst = jobMark ? null : new Decision(answer.get("ifFirst"), arguments);
         Decision ifUsed = new Decision(answer.get("ifUsed"), null);
         if (ifUsed.allowed() || new Decision(answer.get("ifFailed"), null).allowed()) {
             throw new BadAnswer("the core allowed a credential that is not known to be new");
@@ -760,7 +820,7 @@ public final class Guard {
             throw new BadAnswer(trouble);
         }
         // A rule of this SDK's own may still refuse, before anything is used up.
-        if (last != null && ifFirst.allowed()) {
+        if (last != null && ifFirst != null && ifFirst.allowed()) {
             Decision refusal = last.refusal(ifFirst);
             if (refusal != null) {
                 if (refusal.allowed()) {
@@ -795,6 +855,28 @@ public final class Guard {
             }
         }
         return ifFirst;
+    }
+
+    /**
+     * Asks the job store what the core said to ask: this guard's store, else
+     * the folder store the card names in the default folder. A store that
+     * cannot answer is unavailable, and the core refuses the call.
+     */
+    private Map<String, Object> take(Map<String, Object> take, Map<String, Object> arguments, Instant now) {
+        try {
+            JobStore at = jobStore != null ? jobStore : new FileJobStore((String) take.get("storeId"));
+            String check = GuardNative.write(take.get("check"));
+            String said = "free".equals(take.get("store"))
+                    ? at.free(check)
+                    : at.take(check, GuardNative.write(arguments == null ? new LinkedHashMap<>() : arguments),
+                            Job.time(now));
+            return new LinkedHashMap<>(JsonReader.objectStrict(said));
+        } catch (Throwable e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            Map<String, Object> unavailable = new LinkedHashMap<>();
+            unavailable.put("answer", "unavailable");
+            return unavailable;
+        }
     }
 
     /** Reads the clock again, and refuses when the credential has ended by now. */
@@ -1013,6 +1095,7 @@ public final class Guard {
         private SpiffeBindings spiffe;
         private Consumer<Map<String, Object>> span;
         private List<String> partners = Collections.emptyList();
+        private JobStore jobStore;
 
         /** The settings a guard has by itself. */
         public Options() {}
@@ -1183,6 +1266,21 @@ public final class Guard {
         private <T> Options source(String kind, Source<T> source, Function<T, Object> asJson) {
             Objects.requireNonNull(source, "source");
             sources.put(kind, (what, livePass) -> asJson.apply(source.get(what)));
+            return this;
+        }
+
+        /**
+         * Where calls under a job card are counted, such as a
+         * {@link MemoryJobStore}: give it the same store the card was signed
+         * for. Left out, a call under a card is counted in the
+         * {@link FileJobStore} the card names, in its default folder, and is
+         * refused when that folder is not there.
+         *
+         * @param store the store
+         * @return this
+         */
+        public Options jobStore(JobStore store) {
+            this.jobStore = Objects.requireNonNull(store, "store");
             return this;
         }
 

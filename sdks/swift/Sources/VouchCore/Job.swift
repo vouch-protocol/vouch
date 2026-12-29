@@ -1,0 +1,606 @@
+import Foundation
+
+// Job cards: one owner-signed grant for a whole job.
+//
+// You give your agent one prompt. A job card says what the agent, and every
+// helper it makes, is free to do, may do only so many times, and must ask you
+// about first. You sign it once. Every call goes through a guard, which checks
+// it against the card and counts it in one place, so the whole family shares
+// one set of limits.
+//
+// Every rule is the Rust core's (`jobRules`), so Swift decides exactly as every
+// other SDK does. This file only turns Swift values into the core's requests,
+// and keeps a counter in memory or names one in a folder.
+
+/// The job card rules of the Rust core, and the resource a call under a card
+/// signs.
+///
+/// ```swift
+/// let resource = try Job.callResource(cardId: cardId, arguments: #"{"customer_id":"C1"}"#)
+/// let signed = try agent.sign(
+///     action: "crm_lookup", target: "acme-dev", resource: resource,
+///     options: SignOptions(parentCredential: card))
+/// ```
+public enum Job {
+    /// What every job resource starts with.
+    static let resourcePrefix = "job:"
+
+    /// Run the core's job rule `fn` (such as `"job.check"`) on `requestJson`, a
+    /// JSON object of the rule's members. Gives the core's answer as JSON.
+    ///
+    /// - Throws: ``CoreError`` when the core refused the request; the message
+    ///   says why.
+    public static func rule(_ fn: String, _ requestJson: String = "{}") throws -> String {
+        let given: Json
+        do {
+            given = try JsonReader.read(requestJson)
+        } catch {
+            throw CoreError.Core(message: "the request is not JSON")
+        }
+        guard let members = given.members else { throw CoreError.Core(message: "the request must be a JSON object") }
+        return try ask(fn, members.filter { !$0.name.utf8.elementsEqual("fn".utf8) }).text
+    }
+
+    /// The resource a call under a card signs: `job:<card id>/sha256:<hex>`, the
+    /// hex being SHA-256 of the JCS of the call's arguments (a JSON object).
+    ///
+    /// - Throws: ``CoreError`` when the arguments hold the reserved name
+    ///   `credential`, or a number JSON cannot carry exactly.
+    public static func callResource(cardId: String, arguments: String) throws -> String {
+        let read: Json
+        do {
+            read = try JsonReader.read(arguments)
+        } catch {
+            throw CoreError.Core(message: "the arguments are not JSON")
+        }
+        return try callResource(cardId, read)
+    }
+
+    static func callResource(_ cardId: String, _ arguments: Json) throws -> String {
+        let answer = try ask(
+            "job.callResource", [Json.Member("cardId", .string(cardId)), Json.Member("arguments", arguments)])
+        guard let resource = answer["resource"]?.string else { throw CoreError.Core(message: "the core gave no resource") }
+        return resource
+    }
+
+    /// `claimed` when it is a job call resource for exactly these arguments, else nil.
+    static func resourceOf(_ claimed: String?, _ arguments: Json) -> String? {
+        guard let claimed = claimed, claimed.hasPrefix(resourcePrefix) else { return nil }
+        let cardId = claimed.dropFirst(resourcePrefix.count).split(separator: "/", omittingEmptySubsequences: false)
+            .first.map(String.init) ?? ""
+        guard !cardId.isEmpty, let made = try? callResource(cardId, arguments) else { return nil }
+        return made.utf8.elementsEqual(claimed.utf8) ? claimed : nil
+    }
+
+    /// One call of the core's job rules. A refusal is thrown in the core's words.
+    static func ask(_ fn: String, _ members: [Json.Member]) throws -> Json {
+        let text: String
+        do {
+            text = try VouchCore.jobRules(requestJson: Json.object([Json.Member("fn", .string(fn))] + members).text)
+        } catch CoreError.Core(let message) {
+            throw CoreError.Core(message: plain(message))
+        }
+        return try JsonReader.read(text)
+    }
+
+    /// A refusal's text without the kind the core puts in front of it.
+    private static func plain(_ message: String) -> String {
+        for kind in ["json error: ", "crypto error: ", "invalid did: ", "invalid multikey: "]
+        where message.hasPrefix(kind) {
+            return String(message.dropFirst(kind.count))
+        }
+        return message
+    }
+
+    /// A fresh `cardId` and `storeId`, 16 random bytes each.
+    static func newIds() throws -> (cardId: String, storeId: String) {
+        let ids = try ask("job.newIds", [])
+        guard let card = ids["cardId"]?.string, let store = ids["storeId"]?.string else {
+            throw CoreError.Core(message: "the core gave no ids")
+        }
+        return (card, store)
+    }
+
+    /// The time now as the protocol writes it.
+    static func now() -> String { Guard.protocolTime(Date()) }
+
+    /// Where job counters live: `$VOUCH_DIR/jobs` (default `~/.vouch/jobs`),
+    /// read each time.
+    static func jobsFolder() -> String {
+        var base = (ProcessInfo.processInfo.environment["VOUCH_DIR"] ?? "").trimmingCharacters(in: .whitespaces)
+        if base.isEmpty { base = "~/.vouch" }
+        if base == "~" || base.hasPrefix("~/") {
+            let home = ProcessInfo.processInfo.environment["HOME"].flatMap { $0.isEmpty ? nil : $0 }
+                ?? NSHomeDirectory()
+            base = home + base.dropFirst()
+        }
+        return URL(fileURLWithPath: base).appendingPathComponent("jobs").path
+    }
+
+    /// JSON text read as an object, for a store.
+    static func object(_ text: String, _ what: String) throws -> Json {
+        guard let read = try? JsonReader.read(text), read.members != nil else {
+            throw CoreError.Core(message: "\(what) must be a JSON object")
+        }
+        return read
+    }
+}
+
+/// What a guard needs from a job counter. Every value goes in and out as JSON
+/// text. ``storeId`` is the id a card's `countedAt.store` names.
+public protocol JobStore: AnyObject {
+    /// The id a card's `countedAt.store` names.
+    var storeId: String { get }
+
+    /// Take what one limited or ask-first call needs, in one step, at `now` (a
+    /// protocol time, `YYYY-MM-DDTHH:MM:SSZ`; nil: the clock). `check` is the
+    /// core's job step for the call, `arguments` the call's arguments. Gives
+    /// `{answer, full?, request?, usedApproval?}`. An owner's approval counts only
+    /// when it checks out at that time.
+    func take(_ check: String, arguments: String, now: String?) throws -> String
+
+    /// For a free call: `{"answer":"allowed"}`, or stopped.
+    func free(_ check: String) throws -> String
+
+    /// Stop every card counted here, free lines too. With `stop`, the owner's
+    /// signed stop file, the store stops only when it checks out against `card`
+    /// at `now` and the card is counted here: how a stop reaches a device that
+    /// counts on its own.
+    func stop(_ stop: String?, card: String?, now: String?) throws
+
+    /// The counts, the requests and the family, as JSON.
+    func read() throws -> String
+
+    /// Keep the owner's approval of request `n`, once the core has checked it.
+    func approve(_ n: Int, approval: String, card: String, now: String?) throws
+}
+
+extension JobStore {
+    /// ``take(_:arguments:now:)`` at the clock's time.
+    public func take(_ check: String, arguments: String) throws -> String {
+        try take(check, arguments: arguments, now: nil)
+    }
+
+    /// ``stop(_:card:now:)`` with no stop file: the owner stops this counter.
+    public func stop() throws { try stop(nil, card: nil, now: nil) }
+
+    /// ``approve(_:approval:card:now:)`` at the clock's time.
+    public func approve(_ n: Int, approval: String, card: String) throws {
+        try approve(n, approval: approval, card: card, now: nil)
+    }
+}
+
+/// The store a check is counted at: a device's own store, else the card's hub.
+private func countingStore(_ check: Json) -> String? {
+    check["countStore"]?.string ?? check["cardStore"]?.string
+}
+
+/// The job counter in this process, safe to use from many threads. Each call is
+/// one locked step around the core's `job.takeStep`, which makes every decision
+/// (the counts, which request a call waits on, and whether an owner's approval
+/// still checks out), so it decides exactly as every other language's counter
+/// does. This class only keeps what the core says to keep.
+///
+/// ```swift
+/// let store = try MemoryJobStore()
+/// try store.stop()
+/// ```
+public final class MemoryJobStore: JobStore, @unchecked Sendable {
+    public let storeId: String
+
+    private struct Line {
+        var n: Json = .number("0")
+        var total: Json = .number("0")
+        var values: Set<[UInt8]> = []
+    }
+
+    private let lock = NSLock()
+    private var lines: [[UInt8]: (keyHex: String, line: Line)] = [:]
+    private var creds: Set<[UInt8]> = []
+    private var requests: [Json] = []
+    private var calls: [[UInt8]: Int] = [:]
+    private var approvals: [[UInt8]: Json] = [:]
+    private var used: Set<[UInt8]> = []
+    private var members: [[UInt8]: (did: String, member: Json)] = [:]
+    private var stopped = false
+
+    /// - Parameter storeId: the id a card's `countedAt.store` names, or one of
+    ///   its `countedAt.alone`. Nil: a new one.
+    public init(storeId: String? = nil) throws {
+        self.storeId = try storeId ?? Job.newIds().storeId
+    }
+
+    private static func key(_ value: Json?) -> [UInt8] {
+        Array((value?.string ?? value?.text ?? "null").utf8)
+    }
+
+    /// The open request kept under a request key, and its approval.
+    private func open(_ key: [UInt8]) -> (request: Json, approval: Json) {
+        guard let n = calls[key] else { return (.null, .null) }
+        let request = requests[n - 1]
+        let id = MemoryJobStore.key(request["requestId"])
+        if used.contains(id) { return (.null, .null) }
+        return (request, approvals[id] ?? .null)
+    }
+
+    private func recordMembers(_ check: Json) {
+        guard case .array(let family)? = check["family"] else { return }
+        for member in family {
+            if let did = member["did"]?.string, members[Array(did.utf8)] == nil {
+                members[Array(did.utf8)] = (did, member)
+            }
+        }
+    }
+
+    public func take(_ check: String, arguments: String, now: String?) throws -> String {
+        let check = try Job.object(check, "the check")
+        let arguments = try Job.object(arguments, "the arguments")
+        guard countingStore(check).map({ $0.utf8.elementsEqual(storeId.utf8) }) == true else {
+            return #"{"answer":"wrong_store"}"#
+        }
+        let key = MemoryJobStore.key(check["requestKey"])
+        lock.lock()
+        defer { lock.unlock() }
+        var stored: [Json.Member] = []
+        if case .array(let takes)? = check["takes"] {
+            for take in takes {
+                guard let keyHex = take["keyHex"]?.string else { throw CoreError.Core(message: "a take has no keyHex") }
+                let line = lines[Array(keyHex.utf8)]?.line ?? Line()
+                var entry = [Json.Member("n", line.n), Json.Member("total", line.total)]
+                if let digest = take["valueDigest"], !digest.isNull {
+                    entry.append(Json.Member("valueSeen", .bool(line.values.contains(MemoryJobStore.key(digest)))))
+                }
+                stored.append(Json.Member(keyHex, .object(entry)))
+            }
+        }
+        let (request, approval) = open(key)
+        let step = try Job.ask(
+            "job.takeStep",
+            [
+                Json.Member("check", check), Json.Member("arguments", arguments), Json.Member("stored", .object(stored)),
+                Json.Member("credentialSeen", .bool(creds.contains(MemoryJobStore.key(check["credentialKey"])))),
+                Json.Member("request", request), Json.Member("approval", approval),
+                Json.Member("stopped", .bool(stopped)), Json.Member("now", .string(now ?? Job.now())),
+            ])
+        guard let answer = step["answer"]?.string else { throw CoreError.Core(message: "the core gave no answer") }
+        var out = [Json.Member("answer", .string(answer))]
+        if let full = step["full"] { out.append(Json.Member("full", full)) }
+        if answer == "allowed" {
+            if let use = step["useApproval"], let id = use.string {
+                used.insert(Array(id.utf8))
+                calls[key] = nil
+                out.append(Json.Member("usedApproval", use))
+            }
+            if case .array(let writes)? = step["writes"] {
+                for write in writes {
+                    guard let keyHex = write["keyHex"]?.string, let n = write["n"], let total = write["total"] else {
+                        throw CoreError.Core(message: "the core gave a write it cannot keep")
+                    }
+                    var line = lines[Array(keyHex.utf8)]?.line ?? Line()
+                    line.n = n
+                    line.total = total
+                    if let value = write["value"], !value.isNull { line.values.insert(MemoryJobStore.key(value)) }
+                    lines[Array(keyHex.utf8)] = (keyHex, line)
+                }
+            }
+            creds.insert(MemoryJobStore.key(check["credentialKey"]))
+        } else if let made = step["newRequest"], made.members != nil {
+            let n = requests.count + 1
+            let requestId: String
+            if let device = made["store"]?.string {
+                // At a device on its own the id comes from the request itself.
+                let asked = try Job.ask(
+                    "job.requestId",
+                    [
+                        Json.Member("cardDigest", made["cardDigest"] ?? .null), Json.Member("store", .string(device)),
+                        Json.Member("requestKey", .string(String(decoding: key, as: UTF8.self))),
+                        Json.Member("n", .number(String(n))),
+                    ])
+                guard let id = asked["requestId"]?.string else { throw CoreError.Core(message: "the core gave no request id") }
+                requestId = id
+            } else {
+                requestId = try Job.newIds().cardId
+            }
+            requests.append(made.with("n", .number(String(n))).with("requestId", .string(requestId)))
+            calls[key] = n
+            out.append(Json.Member("request", .number(String(n))))
+        } else if let waiting = step["request"] {
+            out.append(Json.Member("request", waiting))
+        }
+        recordMembers(check)
+        return Json.object(out).text
+    }
+
+    public func free(_ check: String) throws -> String {
+        let check = try Job.object(check, "the check")
+        guard countingStore(check).map({ $0.utf8.elementsEqual(storeId.utf8) }) == true else {
+            return #"{"answer":"wrong_store"}"#
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        if stopped { return #"{"answer":"stopped"}"# }
+        recordMembers(check)
+        return #"{"answer":"allowed"}"#
+    }
+
+    public func stop(_ stop: String?, card: String?, now: String?) throws {
+        if let stop = stop {
+            _ = try Job.ask(
+                "job.stopVerify",
+                [
+                    Json.Member("stop", try Job.object(stop, "the stop")),
+                    Json.Member("card", try card.map { try Job.object($0, "the card") } ?? .object([])),
+                    Json.Member("storeId", .string(storeId)), Json.Member("now", .string(now ?? Job.now())),
+                ])
+        }
+        lock.lock()
+        stopped = true
+        lock.unlock()
+    }
+
+    public func read() throws -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let held = lines.sorted { $0.key.lexicographicallyPrecedes($1.key) }.map { _, kept in
+            Json.object([
+                Json.Member("keyHex", .string(kept.keyHex)), Json.Member("n", kept.line.n),
+                Json.Member("total", kept.line.total), Json.Member("values", .number(String(kept.line.values.count))),
+            ])
+        }
+        let filed = requests.map { request -> Json in
+            let id = MemoryJobStore.key(request["requestId"])
+            return request.with("approved", .bool(approvals[id] != nil)).with("used", .bool(used.contains(id)))
+        }
+        let family = members.sorted { $0.key.lexicographicallyPrecedes($1.key) }.map { $0.value.member }
+        return Json.object([
+            Json.Member("storeId", .string(storeId)), Json.Member("stopped", .bool(stopped)),
+            Json.Member("lines", .array(held)), Json.Member("requests", .array(filed)),
+            Json.Member("members", .array(family)),
+        ]).text
+    }
+
+    public func approve(_ n: Int, approval: String, card: String, now: String?) throws {
+        let approval = try Job.object(approval, "the approval")
+        let card = try Job.object(card, "the card")
+        let when = now ?? Job.now()
+        lock.lock()
+        defer { lock.unlock() }
+        guard n >= 1, n <= requests.count else { throw CoreError.Core(message: "there is no request \(n)") }
+        if stopped { throw CoreError.Core(message: "this job was stopped, so nothing can be approved") }
+        let request = requests[n - 1]
+        func verify(_ approval: Json) throws {
+            _ = try Job.ask(
+                "approval.verify",
+                [
+                    Json.Member("approval", approval), Json.Member("card", card), Json.Member("request", request),
+                    Json.Member("now", .string(when)),
+                ])
+        }
+        try verify(approval)
+        let id = MemoryJobStore.key(request["requestId"])
+        if used.contains(id) { throw CoreError.Core(message: "request \(n) was approved and used already") }
+        if let kept = approvals[id] {
+            // One that ran out gives its place to the new yes.
+            if (try? verify(kept)) != nil { throw CoreError.Core(message: "request \(n) is approved already") }
+        }
+        approvals[id] = approval
+    }
+}
+
+/// The job counter in one folder on this computer, shared by every guard here.
+/// The core keeps the folder and takes each count in one locked step.
+///
+/// ```swift
+/// let store = try FileJobStore(storeId, create: true)
+/// ```
+public final class FileJobStore: JobStore, @unchecked Sendable {
+    public let storeId: String
+    /// The store's folder, a full path.
+    public let folder: String
+
+    /// - Parameters:
+    ///   - storeId: the store's id (`st_...`), as the card's `countedAt.store`.
+    ///   - folder: the store's folder. Nil: `$VOUCH_DIR/jobs/<storeId>`
+    ///     (default `~/.vouch/jobs/<storeId>`).
+    ///   - create: make the store. Without it, a store that is not there refuses
+    ///     every job call.
+    /// - Throws: ``CoreError`` when the store cannot be made.
+    public init(_ storeId: String, folder: String? = nil, create: Bool = false) throws {
+        self.storeId = storeId
+        let path = folder ?? URL(fileURLWithPath: Job.jobsFolder()).appendingPathComponent(storeId).path
+        self.folder = URL(fileURLWithPath: path).standardizedFileURL.path
+        if create {
+            let parent = URL(fileURLWithPath: self.folder).deletingLastPathComponent()
+            try FileManager.default.createDirectory(
+                at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            _ = try Job.ask(
+                "job.storeOpen",
+                [Json.Member("folder", .string(self.folder)), Json.Member("storeId", .string(storeId)),
+                 Json.Member("create", .bool(true))])
+        }
+    }
+
+    private var here: [Json.Member] { [Json.Member("folder", .string(folder))] }
+
+    /// A store's answer, or unavailable with the reason.
+    private func counted(_ fn: String, _ members: [Json.Member]) -> String {
+        do {
+            return try Job.ask(fn, here + members).text
+        } catch CoreError.Core(let message) {
+            return Json.object([Json.Member("answer", .string("unavailable")), Json.Member("why", .string(message))]).text
+        } catch {
+            let why = String(describing: type(of: error))
+            return Json.object([Json.Member("answer", .string("unavailable")), Json.Member("why", .string(why))]).text
+        }
+    }
+
+    public func take(_ check: String, arguments: String, now: String?) throws -> String {
+        counted(
+            "job.storeTake",
+            [
+                Json.Member("check", try Job.object(check, "the check")),
+                Json.Member("arguments", try Job.object(arguments, "the arguments")),
+                Json.Member("now", .string(now ?? Job.now())),
+            ])
+    }
+
+    public func free(_ check: String) throws -> String {
+        counted("job.storeFree", [Json.Member("check", try Job.object(check, "the check"))])
+    }
+
+    public func stop(_ stop: String?, card: String?, now: String?) throws {
+        var members = here + [Json.Member("storeId", .string(storeId))]
+        if let stop = stop {
+            members += [
+                Json.Member("stop", try Job.object(stop, "the stop")),
+                Json.Member("card", try card.map { try Job.object($0, "the card") } ?? .object([])),
+                Json.Member("now", .string(now ?? Job.now())),
+            ]
+        }
+        _ = try Job.ask("job.storeStop", members)
+    }
+
+    public func read() throws -> String {
+        try Job.ask("job.storeRead", here + [Json.Member("storeId", .string(storeId))]).text
+    }
+
+    public func approve(_ n: Int, approval: String, card: String, now: String?) throws {
+        _ = try Job.ask(
+            "job.storeApprove",
+            here + [
+                Json.Member("storeId", .string(storeId)), Json.Member("n", .number(String(n))),
+                Json.Member("approval", try Job.object(approval, "the approval")),
+                Json.Member("card", try Job.object(card, "the card")), Json.Member("now", .string(now ?? Job.now())),
+            ])
+    }
+
+    /// Keep the signed card beside its counts, where `vouch job` shows it.
+    func keepCard(_ card: String) throws {
+        let path = URL(fileURLWithPath: folder).appendingPathComponent("card.json")
+        try Data(card.utf8).write(to: path)
+    }
+}
+
+/// What ``VouchAgent/jobCard(_:to:tools:target:options:)`` can also say.
+public struct JobCardOptions {
+    /// Where the card's calls are counted. Give the guard the same one as
+    /// `jobStore`. Nil: a new ``FileJobStore`` under `$VOUCH_DIR/jobs`
+    /// (`~/.vouch/jobs`), which keeps the signed card beside its counts.
+    public var store: JobStore?
+    /// Shows the card's screen and its body (JSON) to the owner, and gives true
+    /// only on a yes. Required: with none, nothing is signed.
+    public var approve: ((_ screen: String, _ body: String) throws -> Bool)?
+    /// Your own model's proposal: gets the suggester's request (JSON) and gives
+    /// a card body (JSON). The core then puts back anything it loosens.
+    public var suggest: ((_ requestJson: String) throws -> String)?
+    /// The owner's contacts, as a JSON list of `{name, values}`.
+    public var contacts: String?
+    /// Seconds the card lasts (60 to 86400), in place of the suggester's.
+    public var endsIn: Int?
+    /// The folder file tools stay inside.
+    public var workspace: String?
+    /// True only when the owner's key is locked with a passphrase. Otherwise the
+    /// screen says the key is not locked.
+    public var keyLocked: Bool
+
+    public init(
+        store: JobStore? = nil, approve: ((_ screen: String, _ body: String) throws -> Bool)? = nil,
+        suggest: ((_ requestJson: String) throws -> String)? = nil, contacts: String? = nil, endsIn: Int? = nil,
+        workspace: String? = nil, keyLocked: Bool = false
+    ) {
+        self.store = store
+        self.approve = approve
+        self.suggest = suggest
+        self.contacts = contacts
+        self.endsIn = endsIn
+        self.workspace = workspace
+        self.keyLocked = keyLocked
+    }
+}
+
+public extension VouchAgent {
+    /// Sign a job card for the agent `to`, with this identity as the owner: one
+    /// grant for a whole job, which the agent and every helper it makes work
+    /// under, with one set of limits counted in one place. For owners who run a
+    /// service; from a terminal, `vouch job` does this.
+    ///
+    /// The prompt and the tools (a JSON list of `{name, label?, group?,
+    /// arguments?, hints?}`) become the card with no model. The card's screen
+    /// goes to ``JobCardOptions/approve``, and only true signs. With no
+    /// `approve` nothing is signed: a library never waits for someone to type.
+    /// Returns the signed card, as JSON.
+    ///
+    /// ```swift
+    /// let store = try MemoryJobStore()
+    /// let card = try owner.jobCard(
+    ///     "Look up 20 customers", to: agent.did, tools: #"[{"name":"crm_lookup"}]"#,
+    ///     target: "acme-dev",
+    ///     options: JobCardOptions(store: store, approve: { screen, _ in print(screen); return true }))
+    /// ```
+    ///
+    /// - Throws: ``CoreError`` when there is no `approve`, the owner said no, or
+    ///   the card is not one the core takes.
+    public func jobCard(
+        _ prompt: String, to: String, tools: String, target: String, options: JobCardOptions = JobCardOptions()
+    ) throws -> String {
+        guard let approve = options.approve else {
+            throw CoreError.Core(
+                message: "nobody can say yes to this job card here. Pass approve (a function that shows the card "
+                    + "and returns true on yes), or run: vouch job")
+        }
+        guard case .array(let toolList)? = try? JsonReader.read(tools) else {
+            throw CoreError.Core(message: "tools must be a JSON list")
+        }
+        var request = [Json.Member("prompt", .string(prompt)), Json.Member("tools", .array(toolList))]
+        if let contacts = options.contacts {
+            guard let list = try? JsonReader.read(contacts) else {
+                throw CoreError.Core(message: "contacts must be a JSON list")
+            }
+            request.append(Json.Member("contacts", list))
+        }
+        if let workspace = options.workspace { request.append(Json.Member("workspace", .string(workspace))) }
+        var body: Json
+        if let suggest = options.suggest {
+            let proposal = try Job.object(try suggest(Json.object(request).text), "the proposed card")
+            body = try Job.ask("job.review", [Json.Member("proposal", proposal)] + request)["body"] ?? .null
+        } else {
+            body = try Job.ask("job.suggest", request)["body"] ?? .null
+        }
+        guard body.members != nil else { throw CoreError.Core(message: "the core gave no card") }
+        if let endsIn = options.endsIn { body = body.with("endsIn", .number(String(endsIn))) }
+        var labels: [Json.Member] = []
+        for tool in toolList {
+            if let name = tool["name"]?.string, let label = tool["label"]?.string, !label.isEmpty {
+                labels.removeAll { $0.name.utf8.elementsEqual(name.utf8) }
+                labels.append(Json.Member(name, .string(label)))
+            }
+        }
+        let shown = try Job.ask(
+            "job.show",
+            [
+                Json.Member("body", body), Json.Member("agentDid", .string(to)), Json.Member("labels", .object(labels)),
+                Json.Member("fence", .string("off")), Json.Member("keyLocked", .bool(options.keyLocked)),
+            ])
+        guard let screen = shown["text"]?.string else { throw CoreError.Core(message: "the core gave no screen") }
+        guard try approve(screen, body.text) == true else {
+            throw CoreError.Core(message: "the owner said no, so no job card was signed")
+        }
+        let made = options.store == nil ? try FileJobStore(Job.newIds().storeId, create: true) : nil
+        guard let store = options.store ?? made else { throw CoreError.Core(message: "there is no store") }
+        let now = Job.now()
+        let issued = try Job.ask(
+            "job.issue",
+            [
+                Json.Member("body", body), Json.Member("cardId", .string(try Job.newIds().cardId)),
+                Json.Member("storeId", .string(store.storeId)), Json.Member("nowIso", .string(now)),
+                Json.Member("ownerDid", .string(did)), Json.Member("agentDid", .string(to)),
+                Json.Member("target", .string(target)),
+            ])
+        guard let intent = issued["intent"], let validFrom = issued["validFrom"]?.string,
+            let validSeconds = issued["validSeconds"]
+        else { throw CoreError.Core(message: "the core gave no card to sign") }
+        let card = try signRoot(intent: intent, now: now, validFrom: validFrom, validSeconds: validSeconds)
+        try made?.keepCard(card)
+        return card
+    }
+}

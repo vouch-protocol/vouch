@@ -9,7 +9,7 @@
     "onlyInC and onlyInUniffi: functions that one of the two bindings has and the other does not, each with the reason.",
     "After a change, run: python3 scripts/reference/check_features.py --write"
   ],
-  "mayBeMissing": 40,
+  "mayBeMissing": 37,
   "onlyInC": {
     "evaluate_authority_freshness": "UniFFI has it as evaluate_authority_freshness_json.",
     "robotics_verify_passport_json": "UniFFI has it as robotics_verify_passport.",
@@ -1625,15 +1625,17 @@
         "go": {"missing": "planned"},
         "rust": "job::issue",
         "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "dotnet": "AgentIdentity.JobCard",
+        "java": "AgentIdentity.jobCard",
+        "swift": "AgentIdentity.jobCard(_:to:tools:target:options:)"
       },
       "also": [
         "vouch.job.*", "vouch.job.store.*", "job::*", "job_counter::*", "job_guard::guard_json",
         "job_rules", "job::rules_json", "job::rules_json_text", "jobRules", "Agent.jobCard",
         "MemoryJobStore", "MemoryJobStore.approve", "MemoryJobStore.free", "MemoryJobStore.read",
-        "MemoryJobStore.stop", "MemoryJobStore.take"
+        "MemoryJobStore.stop", "MemoryJobStore.take", "MemoryJobStore.storeId", "FileJobStore*",
+        "JobStore*", "Job", "Job.rule", "Job.callResource", "JobCardOptions*",
+        "VouchAgent.JobCardOptions*", "Call.arguments", "Guard.Options.jobStore"
       ]
     },
     {

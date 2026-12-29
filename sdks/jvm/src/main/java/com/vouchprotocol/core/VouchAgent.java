@@ -165,6 +165,100 @@ public class VouchAgent {
         }
     }
 
+    /**
+     * What {@link #jobCard(String, JobCardOptions)} needs: who the card is for,
+     * the agent's tools, the guard's target, and who says yes. The rest can be
+     * left out.
+     */
+    public static final class JobCardOptions {
+        private String to;
+        private String tools;
+        private String target;
+        private JobStore store;
+        private java.util.function.BiPredicate<String, String> approve;
+        private Function<String, String> suggest;
+        private String contacts;
+        private Integer endsIn;
+        private String workspace;
+        private boolean keyLocked;
+
+        /** The DID of the agent the card is for. */
+        public JobCardOptions to(String did) {
+            to = did;
+            return this;
+        }
+
+        /**
+         * The agent's tools, as a JSON list such as
+         * {@code [{"name": "crm_lookup", "label": "Look up a customer", "arguments": ["customer_id"]}]}.
+         */
+        public JobCardOptions tools(String toolsJson) {
+            tools = toolsJson;
+            return this;
+        }
+
+        /** The name the guard's policy checks calls against. */
+        public JobCardOptions target(String value) {
+            target = value;
+            return this;
+        }
+
+        /**
+         * Where the calls are counted. Give the guard the same store. Left out,
+         * the counts go in a new {@link FileJobStore} under
+         * {@code $VOUCH_DIR/jobs} ({@code ~/.vouch/jobs}), with the signed card
+         * kept beside them.
+         */
+        public JobCardOptions store(JobStore value) {
+            store = value;
+            return this;
+        }
+
+        /**
+         * Who says yes: it gets the card's screen (plain text) and its body (JSON
+         * text), shows them, and returns true on yes. Without it nothing is signed.
+         */
+        public JobCardOptions approve(java.util.function.BiPredicate<String, String> value) {
+            approve = value;
+            return this;
+        }
+
+        /**
+         * Your own model, to propose the card's body: it gets the request (JSON
+         * text: prompt, tools, contacts) and returns a body
+         * {@code {"title", "endsIn", "lines"}} as JSON text. The core then puts
+         * back anything it loosens.
+         */
+        public JobCardOptions suggest(Function<String, String> value) {
+            suggest = value;
+            return this;
+        }
+
+        /** Your contacts, as a JSON list of {@code {"name", "values"}}, whose values a card may pin. */
+        public JobCardOptions contacts(String contactsJson) {
+            contacts = contactsJson;
+            return this;
+        }
+
+        /** Seconds the card lasts (60 to 86400), in place of what the prompt says. */
+        public JobCardOptions endsIn(int seconds) {
+            endsIn = seconds;
+            return this;
+        }
+
+        /** The folder file tools stay inside. */
+        public JobCardOptions workspace(String folder) {
+            workspace = folder;
+            return this;
+        }
+
+        /** True only when the owner's key is locked with a passphrase. Otherwise the screen says it is not. */
+        public JobCardOptions keyLocked(boolean value) {
+            keyLocked = value;
+            return this;
+        }
+    }
+
     /** How {@link #verifyWithOptions} judges a credential. */
     public static final class AgentVerifyOptions {
         private List<String> trustedRoot = new ArrayList<>();
@@ -215,6 +309,7 @@ public class VouchAgent {
         Pointer vouch_identity_store(String requestJson, PointerByReference err);
         Pointer vouch_grant_chain_rules(String requestJson, PointerByReference err);
         Pointer vouch_check_structure_only(String requestJson, PointerByReference err);
+        Pointer vouch_issue_credential(String requestJson, PointerByReference err);
     }
 
     private static final class Holder {
@@ -467,6 +562,122 @@ public class VouchAgent {
         if (options.maxSpend != null) what.put("maxSpend", number(options.maxSpend));
         return made(what, options.validSeconds, options.reputationScore, options.parentCredential,
                 options.postQuantum);
+    }
+
+    /**
+     * Sign a job card for the agent {@code options.to}, with this identity as
+     * the owner: one grant for a whole job, which the agent and every helper it
+     * makes work under, with one set of limits counted at the store. For
+     * owners who run a service; from a terminal, {@code vouch job} does this.
+     *
+     * <p>The prompt and the tools become the card with no model (the core's
+     * suggester). With {@code suggest}, your own model proposes the body
+     * instead, and the core puts it through the same floor. The card's screen
+     * goes to {@code approve}, and only true signs. Without {@code approve}
+     * nothing is signed: a library never waits for someone to type. The card is
+     * a root grant, never signed under a grant this identity holds.
+     *
+     * <pre>
+     *   MemoryJobStore store = new MemoryJobStore();
+     *   String card = owner.jobCard("Look up 20 customers", new VouchAgent.JobCardOptions()
+     *       .to(agent.did()).tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
+     *       .target("acme-dev").store(store)
+     *       .approve((screen, body) -&gt; { System.out.println(screen); return true; }));
+     * </pre>
+     *
+     * @param prompt the job, in the owner's words
+     * @param options who the card is for, the tools, the target and who says yes
+     * @return the signed card, as JSON text
+     * @throws VouchAgentException when there is no {@code approve}, the owner
+     *     said no, or the card is not one the core takes
+     */
+    public final String jobCard(String prompt, JobCardOptions options) {
+        if (options == null || options.approve == null) {
+            throw new VouchAgentException("nobody can say yes to this job card here. Pass approve (a function that "
+                    + "shows the card and returns true on yes), or run: vouch job");
+        }
+        if (options.to == null || options.target == null) {
+            throw new VouchAgentException("a job card needs to (the agent's DID) and target (the guard's target)");
+        }
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("prompt", prompt);
+        request.put("tools", jsonList(options.tools == null ? "[]" : options.tools, "tools"));
+        if (options.contacts != null) request.put("contacts", jsonList(options.contacts, "contacts"));
+        if (options.workspace != null) request.put("workspace", options.workspace);
+        Map<String, Object> body;
+        try {
+            if (options.suggest == null) {
+                body = new LinkedHashMap<>(object(Job.ask("job.suggest", request).get("body")));
+            } else {
+                Map<String, Object> review = new LinkedHashMap<>();
+                review.put("proposal", JsonReader.objectStrict(options.suggest.apply(GuardNative.write(request))));
+                review.putAll(request);
+                body = new LinkedHashMap<>(object(Job.ask("job.review", review).get("body")));
+            }
+            if (options.endsIn != null) body.put("endsIn", (long) options.endsIn);
+            Map<String, Object> labels = new LinkedHashMap<>();
+            for (Object tool : (List<?>) request.get("tools")) {
+                if (tool instanceof Map && ((Map<?, ?>) tool).get("label") instanceof String
+                        && !((String) ((Map<?, ?>) tool).get("label")).isEmpty()) {
+                    labels.put(String.valueOf(((Map<?, ?>) tool).get("name")), ((Map<?, ?>) tool).get("label"));
+                }
+            }
+            String screen = (String) Job.ask("job.show", "body", body, "agentDid", options.to, "labels", labels,
+                    "fence", "off", "keyLocked", options.keyLocked).get("text");
+            if (!options.approve.test(screen, GuardNative.write(body))) {
+                throw new VouchAgentException("the owner said no, so no job card was signed");
+            }
+            JobStore counter = options.store != null ? options.store
+                    : new FileJobStore((String) Job.newIds().get("storeId"), null, true);
+            String now = iso(Instant.now());
+            Map<String, Object> issued = Job.ask("job.issue", "body", body, "cardId", Job.newIds().get("cardId"),
+                    "storeId", counter.storeId(), "nowIso", now, "ownerDid", did, "agentDid", options.to,
+                    "target", options.target);
+            String card = signCard(issued, now);
+            if (counter instanceof FileJobStore && options.store == null) ((FileJobStore) counter).keepCard(card);
+            return card;
+        } catch (Vouch.VouchException e) {
+            throw new VouchAgentException(e.getMessage());
+        }
+    }
+
+    // The card, signed as a root grant with this identity's key or the function that holds it.
+    private String signCard(Map<String, Object> issued, String now) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("issuer", did);
+        request.put("intent", issued.get("intent"));
+        request.put("now", now);
+        request.put("validFrom", issued.get("validFrom"));
+        request.put("validSeconds", issued.get("validSeconds"));
+        if (backend == null) {
+            request.put("ed25519Seed", seedB64);
+            return GuardNative.write(call(Holder.CORE::vouch_issue_credential, request));
+        }
+        request.put("prepare", true);
+        Map<String, Object> prepared = call(Holder.CORE::vouch_issue_credential, request);
+        byte[] signature;
+        try {
+            signature = backend.apply(Base64.getDecoder().decode((String) prepared.get("signingInput")));
+        } catch (RuntimeException e) {
+            throw new VouchAgentException("the signing backend did not sign");
+        }
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("credential", prepared.get("credential"));
+        state.put("proof", prepared.get("proof"));
+        return GuardNative.write(rules(request("fn", "attach", "prepared", state, "publicKey", publicB64,
+                "signature", signature == null ? "" : Base64.getEncoder().encodeToString(signature)))
+                .get("credential"));
+    }
+
+    private static List<?> jsonList(String text, String name) {
+        Object read;
+        try {
+            read = JsonReader.parseStrict(text);
+        } catch (RuntimeException e) {
+            throw new VouchAgentException(name + " is not valid JSON");
+        }
+        if (!(read instanceof List)) throw new VouchAgentException(name + " must be a JSON list");
+        return (List<?>) read;
     }
 
     // A whole number as a whole number, so the credential reads the same in every language.
