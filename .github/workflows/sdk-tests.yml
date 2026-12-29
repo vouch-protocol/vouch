@@ -147,10 +147,11 @@ jobs:
           name: rust-windows
           path: |
             core/vouch-core/target
-      # Who may change the limit file is read from Windows itself. These are the
-      # limit file, its access list checks and the limits kept in it.
-      - name: Test the limit file on Windows
-        run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk --lib -- limit windows_acl sdk::budget sdk::reputation sdk::pacing
+      # Who may read or change a file is read from Windows itself. These are the
+      # limit file, the saved key file, their access list checks and the
+      # limits kept in the limit file.
+      - name: Test the limit file and the key file on Windows
+        run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk --lib -- limit windows_acl identity_store sdk::budget sdk::reputation sdk::pacing
 
   microcontrollers:
     name: Rust core without std (microcontrollers)

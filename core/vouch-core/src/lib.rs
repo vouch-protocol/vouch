@@ -181,6 +181,8 @@ pub mod live_pass;
 mod live_pass_build;
 #[cfg(feature = "std")]
 mod locked_box;
+#[cfg(feature = "identity-store")]
+mod os_vault;
 #[cfg(feature = "std")]
 pub mod log_order;
 #[cfg(feature = "std")]
@@ -321,9 +323,15 @@ pub mod verification_method;
 pub mod verify_steps;
 #[cfg(feature = "std")]
 mod web_address;
-/// The owner and access list of a file on Windows. Also built for tests on
-/// any system, as judging a list is plain reading of its bytes.
-#[cfg(all(feature = "revoked-file", any(windows, test)))]
+/// Who may read or change a file on Windows: a key file (the owner-only
+/// identity file) and the limit file with its folders. Judging a list is
+/// plain reading of its bytes, so it is built and tested on every system;
+/// only Windows calls it, and each use needs only part of it.
+#[cfg(any(feature = "identity-store", feature = "revoked-file"))]
+#[cfg_attr(
+    not(all(windows, feature = "identity-store", feature = "revoked-file")),
+    allow(dead_code, unused_imports)
+)]
 mod windows_acl;
 pub mod zdeflate;
 

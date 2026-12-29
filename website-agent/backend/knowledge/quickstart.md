@@ -54,6 +54,8 @@ vouch whoami            # prints its DID, on one line
 own public key, so it needs nothing hosted and anyone can verify what it signs,
 offline. Running it again keeps the same identity.
 
+It asks for no passphrase. The identity file in `~/.vouch/keys` is sealed, and its lock is kept in the computer's own vault (macOS Keychain, Windows DPAPI, or the TPM or desktop keyring on Linux), so it opens for you on this computer with nothing to type. The file alone is no backup: export one with `vouch keys convert --from-keystore <did> --out <file>`. With no vault (CI, containers), set `VOUCH_KEY_PASSPHRASE` or pass `--no-passphrase`.
+
 `vouch init --domain agent.example.com` makes did:web:agent.example.com instead.
 Verifiers read its key from the DID document at
 https://agent.example.com/.well-known/did.json. `vouch did-document --out did.json`
@@ -67,7 +69,7 @@ writes that file for you to host.
 - With several and none named, the command refuses and lists them.
 - A passphrase-locked identity opens with `VOUCH_KEY_PASSPHRASE`.
 - To use a key from somewhere else, set `VOUCH_KEY` (a key file,
-  `keyring:<did>`, `kms:aws:<key>`, or the key itself).
+  `kms:aws:<key>`, or the key itself).
 - `vouch init --env` prints the two `export` lines for a saved identity.
 
 **When the identity can't be used** (several saved and none named, locked with no
