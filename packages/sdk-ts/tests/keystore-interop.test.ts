@@ -76,12 +76,12 @@ afterEach(() => {
 
 /** Put a fixture file where the store looks for `did`. */
 function place(name: string, did: string): void {
-  const store = new EncryptedFileKeyStore({ keyDir: dir });
+  const store = new EncryptedFileKeyStore({ keyDir: dir, plain: true });
   fs.writeFileSync(store.filename(did), fs.readFileSync(path.join(FIXTURES, name)));
 }
 
 function store(password?: string): EncryptedFileKeyStore {
-  return new EncryptedFileKeyStore({ keyDir: dir, password });
+  return new EncryptedFileKeyStore({ keyDir: dir, password, plain: password === undefined });
 }
 
 function checkSummary(loaded: StoredIdentity, want: IdentitySummary): void {

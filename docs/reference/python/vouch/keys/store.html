@@ -32,15 +32,6 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
-                    <a class="class" href="#KeyringEntryTooLargeError">KeyringEntryTooLargeError</a>
-                            <ul class="memberlist">
-                </ul>
-
-            </li>
-            <li>
-                    <a class="function" href="#check_keyring_entry_fits">check_keyring_entry_fits</a>
-            </li>
-            <li>
                     <a class="class" href="#KeyStore">KeyStore</a>
                             <ul class="memberlist">
                         <li>
@@ -110,30 +101,6 @@
 
             </li>
             <li>
-                    <a class="class" href="#KeyringKeyStore">KeyringKeyStore</a>
-                            <ul class="memberlist">
-                        <li>
-                                <a class="function" href="#KeyringKeyStore.__init__">KeyringKeyStore</a>
-                        </li>
-                        <li>
-                                <a class="variable" href="#KeyringKeyStore.name">name</a>
-                        </li>
-                        <li>
-                                <a class="function" href="#KeyringKeyStore.save">save</a>
-                        </li>
-                        <li>
-                                <a class="function" href="#KeyringKeyStore.load">load</a>
-                        </li>
-                        <li>
-                                <a class="function" href="#KeyringKeyStore.list">list</a>
-                        </li>
-                        <li>
-                                <a class="function" href="#KeyringKeyStore.delete">delete</a>
-                        </li>
-                </ul>
-
-            </li>
-            <li>
                     <a class="function" href="#open_keystore">open_keystore</a>
             </li>
     </ul>
@@ -157,63 +124,26 @@
 
 <p>A freshly generated identity (DID, private key, public key) lives only in memory
 until something persists it. This module gives a small, uniform <code><a href="#KeyStore">KeyStore</a></code>
-interface and a few backends, so the SDK can save by default to the most secure
-place available rather than leaving the key to vanish:</p>
+interface and two backends:</p>
 
 <ul>
 <li><code><a href="#MemoryKeyStore">MemoryKeyStore</a></code>        in-process only (explicitly ephemeral)</li>
-<li><code><a href="#EncryptedFileKeyStore">EncryptedFileKeyStore</a></code> encrypted file on disk (~/.vouch/keys), the
-existing KeyManager, password-protected at rest</li>
-<li><code><a href="#KeyringKeyStore">KeyringKeyStore</a></code>       the OS keyring/secret service (Keychain, Windows
-Credential Locker, libsecret), optional dependency</li>
+<li><code><a href="#EncryptedFileKeyStore">EncryptedFileKeyStore</a></code> a sealed file in ~/.vouch/keys. Its lock is a
+passphrase when one is given, else a random lock
+kept in the OS vault (the macOS Keychain, Windows
+DPAPI, or the TPM or Secret Service on Linux)</li>
 </ul>
 
-<p><code><a href="#open_keystore">open_keystore()</a></code> picks the best available backend. The private key
-itself is never returned to the end user by these stores unless a caller
-explicitly loads it; the intended flow is that signing happens through the stored
-identity, not by handing the raw key around.</p>
+<p><code><a href="#open_keystore">open_keystore()</a></code> picks the store. The private key itself is never returned
+to the end user by these stores unless a caller explicitly loads it; the
+intended flow is that signing happens through the stored identity, not by
+handing the raw key around.</p>
 </div>
 
                 
                 
                 
             </section>
-                <section id="KeyringEntryTooLargeError">
-                    <div class="attr class">
-            
-    <span class="def">class</span>
-    <span class="name">KeyringEntryTooLargeError</span><wbr>(<span class="base">builtins.ValueError</span>):
-
-        
-    </div>
-    <a class="headerlink" href="#KeyringEntryTooLargeError"></a>
-    
-            <div class="docstring"><p>The OS keyring has no room for an identity's keys in one entry.</p>
-</div>
-
-
-                </section>
-                <section id="check_keyring_entry_fits">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">check_keyring_entry_fits</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">entry</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">instead</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#check_keyring_entry_fits"></a>
-    
-            <div class="docstring"><p>Make sure the OS keyring has room for <code>entry</code>, the keys of <code>did</code>.</p>
-
-<h6 id="raises">Raises:</h6>
-
-<ul>
-<li><strong>KeyringEntryTooLargeError:</strong>  it has none. The message ends with <code>instead</code>.</li>
-</ul>
-</div>
-
-
-                </section>
                 <section id="KeyStore">
                     <div class="attr class">
                     <div class="decorator decorator-runtime_checkable">@runtime_checkable</div>
@@ -417,10 +347,15 @@ identity, not by handing the raw key around.</p>
     </div>
     <a class="headerlink" href="#EncryptedFileKeyStore"></a>
     
-            <div class="docstring"><p>Encrypted-at-rest file store under ~/.vouch/keys (wraps KeyManager).</p>
+            <div class="docstring"><p>Sealed files under ~/.vouch/keys (wraps KeyManager).</p>
 
-<p>Pass a <code>password</code> to encrypt the private key (strongly recommended). With
-no password the underlying KeyManager writes plaintext and logs a warning.</p>
+<p>With a <code>password</code> the file is locked with it. Without one, its lock is a
+random key kept in the OS vault, and the file opens on this computer, for
+this user, with no passphrase to type. With no vault either,
+<code>VOUCH_KEY_PASSPHRASE</code> locks it, and with neither the save is refused
+(<code><a href="vault.html#NoVaultError">vouch.keys.vault.NoVaultError</a></code>). This is the order every SDK
+saves in. A file saved before with a passphrase opens with <code>password</code>,
+else with <code>VOUCH_KEY_PASSPHRASE</code>.</p>
 </div>
 
 
@@ -501,105 +436,6 @@ no password the underlying KeyManager writes plaintext and logs a warning.</p>
 
                             </div>
                 </section>
-                <section id="KeyringKeyStore">
-                    <div class="attr class">
-            
-    <span class="def">class</span>
-    <span class="name">KeyringKeyStore</span>:
-
-        
-    </div>
-    <a class="headerlink" href="#KeyringKeyStore"></a>
-    
-            <div class="docstring"><p>OS keyring / secret service store (Keychain, Credential Locker, libsecret).</p>
-
-<p>Requires the optional <code>keyring</code> package. The OS protects the secret; the
-raw key is not written to a plaintext file. Each identity is saved as a
-Multikey key file (<code><a href="keyfile.html">vouch.keys.keyfile</a></code>) under the service "vouch-protocol" and
-its DID, which the sidecar reads with <code>--key keyring:&lt;did&gt;</code>. An entry an
-older release saved (JWK text) is refused; ``vouch keys convert
---from-keyring <did> --to-keyring`` rewrites it. An index of stored DIDs is
-kept under a single keyring entry so <code><a href="#KeyringKeyStore.list">list()</a></code> works.</p>
-</div>
-
-
-                            <div id="KeyringKeyStore.__init__" class="classattr">
-                                <div class="attr function">
-            
-        <span class="name">KeyringKeyStore</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">service</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
-
-        
-    </div>
-    <a class="headerlink" href="#KeyringKeyStore.__init__"></a>
-    
-    
-
-                            </div>
-                            <div id="KeyringKeyStore.name" class="classattr">
-                                <div class="attr variable">
-            <span class="name">name</span>        =
-<span class="default_value">&#39;os-keyring&#39;</span>
-
-        
-    </div>
-    <a class="headerlink" href="#KeyringKeyStore.name"></a>
-    
-    
-
-                            </div>
-                            <div id="KeyringKeyStore.save" class="classattr">
-                                <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">save</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">identity</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#KeyPair">vouch.KeyPair</a></span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#KeyringKeyStore.save"></a>
-    
-    
-
-                            </div>
-                            <div id="KeyringKeyStore.load" class="classattr">
-                                <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">load</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#KeyPair">vouch.KeyPair</a></span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#KeyringKeyStore.load"></a>
-    
-    
-
-                            </div>
-                            <div id="KeyringKeyStore.list" class="classattr">
-                                <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">list</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#KeyringKeyStore.list"></a>
-    
-    
-
-                            </div>
-                            <div id="KeyringKeyStore.delete" class="classattr">
-                                <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">delete</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#KeyringKeyStore.delete"></a>
-    
-    
-
-                            </div>
-                </section>
                 <section id="open_keystore">
                     <div class="attr function">
             
@@ -610,19 +446,18 @@ kept under a single keyring entry so <code><a href="#KeyringKeyStore.list">list(
     </div>
     <a class="headerlink" href="#open_keystore"></a>
     
-            <div class="docstring"><p>Pick the best available store for secure-by-default persistence.</p>
+            <div class="docstring"><p>Pick the store a new identity is saved in.</p>
 
 <h6 id="order">Order:</h6>
 
 <blockquote>
   <ol>
-  <li>What <code>VOUCH_KEY</code> names: <code>keyring:&lt;did&gt;</code> the OS keyring,
-  <code>ephemeral</code> memory only.</li>
-  <li>The OS keyring, if the <code>keyring</code> package is installed.</li>
-  <li>The encrypted file store, if a password is available (argument or
-  <code>VOUCH_KEY_PASSPHRASE</code>).</li>
-  <li><code>None</code> (no secure persistence available; the caller should keep the
-  identity in memory and tell the user).</li>
+  <li><code>VOUCH_KEY=ephemeral</code> (or <code>ephemeral:&lt;domain&gt;</code>): memory only.</li>
+  <li>A sealed file in ~/.vouch/keys, locked with the password argument
+  when there is one, else with a lock the OS vault keeps, else with
+  <code>VOUCH_KEY_PASSPHRASE</code>: the order every SDK saves in. Saving
+  there is refused when there is none of these; the caller then keeps
+  the identity in memory and says so.</li>
   </ol>
 </blockquote>
 
@@ -632,7 +467,7 @@ kept under a single keyring entry so <code><a href="#KeyringKeyStore.list">list(
   <div class="pdoc-code codehilite">
 <pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">open_keystore</span>
 
-<span class="n">store</span> <span class="o">=</span> <span class="n">open_keystore</span><span class="p">()</span>  <span class="c1"># the best store this machine has, or None</span>
+<span class="n">store</span> <span class="o">=</span> <span class="n">open_keystore</span><span class="p">()</span>  <span class="c1"># where a new identity is saved</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">store</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="s2">"save"</span><span class="p">))</span>  <span class="c1"># True</span>
 </code></pre>
   </div>

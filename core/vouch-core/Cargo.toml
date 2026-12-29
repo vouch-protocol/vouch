@@ -51,14 +51,17 @@ std = [
 # on.
 sdk = ["std", "trail-file", "revoked-file", "identity-store"]
 # Finding, opening and saving the identity on this machine
-# (src/identity_store.rs). For native builds.
-identity-store = ["std"]
+# (src/identity_store.rs), and keeping the lock of a saved identity in the
+# OS vault (src/os_vault.rs): the macOS Keychain, Windows DPAPI, or on Linux
+# systemd-creds or the Secret Service through their own command-line tools.
+# For native builds.
+identity-store = ["std", "dep:windows-sys", "dep:security-framework"]
 # Writing an audit trail to a file (src/trail_file.rs). For native builds. The
 # browser build leaves it off.
 trail-file = ["std"]
 # Changing a server's revoked list on disk, as `vouch revoke` does
 # (src/revoked_file.rs). For native builds. The browser build leaves it off.
-revoked-file = ["std", "trail-file"]
+revoked-file = ["std", "trail-file", "dep:windows-sys"]
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
@@ -108,6 +111,27 @@ rand_core = { version = "0.6", default-features = false }
 # private keys. Both are RustCrypto packages, as aes-gcm is.
 scrypt = { version = "0.11", default-features = false, optional = true }
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
+
+# Microsoft's bindings to the Windows API, to keep files private on Windows,
+# where file modes do nothing: DPAPI keeps the lock of a saved identity
+# (src/os_vault.rs), an identity file is made readable and writable by its
+# owner alone, and the limit file and its folders are checked so that no one
+# else can change them (src/windows_acl.rs). Only built on Windows.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+] }
+
+# The standard Rust binding to Apple's Security framework, to keep the lock of
+# a saved identity in the macOS Keychain (src/os_vault.rs). Only built on
+# macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3", optional = true }
 
 [dev-dependencies]
 hex = "0.4"

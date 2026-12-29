@@ -476,6 +476,31 @@ def test_create_identity_locks_the_new_key_with_the_passphrase(keystore, monkeyp
     assert "never asks" in str(refused.value) and "sidecar" not in str(refused.value)
 
 
+def test_create_identity_with_no_vault_refuses_and_names_the_flag(keystore, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    with pytest.raises(vitals_server.VitalsSetupError) as refused:
+        vitals_server.build_vitals(parse("--create-identity"))
+    said = str(refused.value)
+    assert "--no-passphrase" in said and "VOUCH_KEY_PASSPHRASE" in said and "--key" in said
+    assert str(keystore) in said
+    assert list(keystore.glob("*.json")) == []
+
+
+def test_no_passphrase_keeps_the_new_key_with_no_lock(keystore, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    _, did = vitals_server.build_vitals(parse("--create-identity", "--no-passphrase"))
+    assert not KeyManager().is_locked(did)
+    # A restart finds the same identity.
+    assert vitals_server.build_vitals(parse("--create-identity", "--no-passphrase"))[1] == did
+
+
+def test_no_passphrase_still_locks_with_a_passphrase_that_is_set(keystore, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse battery staple")
+    _, did = vitals_server.build_vitals(parse("--create-identity", "--no-passphrase"))
+    assert KeyManager().is_locked(did)
+
+
 def test_a_damaged_identity_file_is_refused_not_replaced(keystore):
     (keystore / "did-key-z6MkDamaged.json").write_text("{not json")
     with pytest.raises(vitals_server.VitalsSetupError, match="damaged") as refused:

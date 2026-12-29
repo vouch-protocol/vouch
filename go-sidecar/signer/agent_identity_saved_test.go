@@ -23,6 +23,7 @@ func TestSavedAgentIdentityOpensAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fakeVault(t)
 	if _, err := first.Save("", ""); err != nil {
 		t.Fatal(err)
 	}

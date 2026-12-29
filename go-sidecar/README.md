@@ -79,7 +79,7 @@ A `"*"` rule is for the callers `trust` accepts. The sidecar signs by it only wh
 | Flag | Setting | Meaning |
 |---|---|---|
 | `--policy` | `VOUCH_POLICY` | The policy file (else `./vouch-policy.json`) |
-| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins |
+| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins |
 | `--did` | `VOUCH_DID` | The identity to sign as, when the keystore holds more than one |
 | | `VOUCH_GRANT` | A file that holds a grant or a grant chain. Every credential is signed under it |
 | `--host` | `VOUCH_SIDECAR_HOST` | Address to listen on (default `127.0.0.1`) |
@@ -1062,6 +1062,8 @@ New in the next release. Give an agent a spending budget, keep its total across 
 
 Start with `signer.NewBudgetVerifier`, `signer.NewFileLimitStore`, `signer.NewPaceKeeper`, `signer.NewReputationEngine`, `signer.CompileTask`, `signer.NewTaskGrantGuard`, `signer.NewIssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`signer.NewFileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `signer.NewMemoryLimitStore` there, or keep the file on Linux or macOS.
+`signer.NewFileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
 Also new in the next release: a signed list of an operator's devices. Start with `signer.EnrollCensusDevice` and `signer.BuildCensus`.
+
+Also new in the next release: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `signer.ProvePosition`, `signer.CheckPipelineStep`, `signer.CheckAdvancement`, `signer.RegisterConcern`, `signer.DecideStepAdmission`, `signer.CheckRedlineOrdering`, `signer.CollectDisclosureRound`, `signer.AuthorizeOversightStep`, `signer.AdmitWorkload`, `signer.AttestRestraint`.

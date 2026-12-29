@@ -822,8 +822,10 @@ class Agent {
   }
 
   // Save this identity in the keystore (~/.vouch/keys) or in key_dir, locked
-  // with passphrase when it is not empty. With no passphrase the private key is
-  // written in the clear. Returns where.
+  // with passphrase when it is not empty. With no passphrase a random lock is
+  // made and kept in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds
+  // or the Secret Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with
+  // neither, nothing is saved and the error says what to do. Returns where.
   std::string save(const std::string& passphrase = "", const std::string& key_dir = "") const {
     if (backend_) {
       throw IdentityError("the key of " + did_ + " is held elsewhere, so there is nothing here to save");

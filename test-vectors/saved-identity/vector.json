@@ -41,7 +41,7 @@
    "env": {},
    "did": null,
    "expect": {
-    "refusal": "no identity is saved in {HOME}/.vouch/keys. Run `vouch init` once to make one, and AgentIdentity.load() opens it on every run after that. (An identity AgentIdentity() saved in the OS keyring opens when VOUCH_KEY is keyring:<its DID>.)"
+    "refusal": "no identity is saved in {HOME}/.vouch/keys. Run `vouch init` once to make one, and AgentIdentity.load() opens it on every run after that."
    }
   },
   {
@@ -665,7 +665,7 @@
    },
    "did": null,
    "expect": {
-    "refusal": "VOUCH_KEY looks like raw key material, which it does not accept: give a key file path, keyring:<did>, kms:aws:<key-arn>, kms:gcp:<resource>, a private Multikey (z...), a private JWK ({...}), or ephemeral"
+    "refusal": "VOUCH_KEY looks like raw key material, which it does not accept: give a key file path, kms:aws:<key-arn>, kms:gcp:<resource>, a private Multikey (z...), a private JWK ({...}), or ephemeral"
    }
   },
   {
@@ -766,14 +766,14 @@
    }
   },
   {
-   "name": "VOUCH_KEY is keyring with no DID",
+   "name": "VOUCH_KEY names the OS keyring, which is gone",
    "files": [],
    "env": {
     "VOUCH_KEY": "keyring:x"
    },
    "did": null,
    "expect": {
-    "refusal": "VOUCH_KEY=keyring: needs a DID, like keyring:did:web:a.example"
+    "refusal": "VOUCH_KEY=keyring:<did> was removed: a saved identity now stays in ~/.vouch/keys, and its lock is kept in the OS vault (the macOS Keychain, Windows DPAPI, or the TPM or Secret Service on Linux). Unset VOUCH_KEY to use the identity `vouch init` saved, or run `vouch init` to make one"
    }
   },
   {
