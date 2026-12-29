@@ -88,7 +88,13 @@ fn open_json(request: &Value) -> Result<Value> {
     let marks: Vec<u64> = head.iter().map(|h| h.count).collect();
 
     let (scan, identity, seen, exists, tail) = match open_existing(&path, false)? {
-        None => (Scan::empty(marks.len()), None, None, false, LastLine::of(b"")),
+        None => (
+            Scan::empty(marks.len()),
+            None,
+            None,
+            false,
+            LastLine::of(b""),
+        ),
         Some(file) => {
             let held = Held::shared(&file)?;
             let meta = file
@@ -2000,10 +2006,17 @@ mod tests {
     fn the_folder_of_a_bare_name_is_the_working_folder() {
         assert!(sync_folder("trail.jsonl").is_ok());
         assert!(sync_folder("/").is_ok());
-        let error = sync_folder("/no/such/folder/trail.jsonl")
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("Nothing was written"), "{error}");
+        // Only Unix saves a folder entry as a step of its own. Windows keeps
+        // the entry with the file, so there is no folder to open there, and
+        // nothing that can fail (the Python reference does the same).
+        if cfg!(unix) {
+            let error = sync_folder("/no/such/folder/trail.jsonl")
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("Nothing was written"), "{error}");
+        } else {
+            assert!(sync_folder("/no/such/folder/trail.jsonl").is_ok());
+        }
     }
 
     #[test]
@@ -2158,7 +2171,10 @@ mod tests {
         // The writer's last line, changed.
         std::fs::write(&path, text.replacen("\"one-2\"", "\"one-Y\"", 1)).unwrap();
         let err = appended(&one, "next", None).unwrap_err().to_string();
-        assert!(err.contains("does not verify") || err.contains("rewritten"), "{err}");
+        assert!(
+            err.contains("does not verify") || err.contains("rewritten"),
+            "{err}"
+        );
         // A file cut short.
         let lines: Vec<&str> = text.split_inclusive('\n').collect();
         std::fs::write(&path, lines[..2].concat()).unwrap();
@@ -2173,7 +2189,10 @@ mod tests {
         let dir = tail_dir("bad");
         let path = dir.join("trail.jsonl");
         let one = appended(&opened(&path), "one", None).unwrap();
-        let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
         std::io::Write::write_all(&mut f, b"{\"not\": \"an entry\"}\n").unwrap();
         assert!(appended(&one, "next", None).is_err());
         std::fs::remove_dir_all(&dir).unwrap();

@@ -2,9 +2,10 @@
 //! and hands their text to [`crate::history`]. Native builds only, behind the
 //! `trail-file` feature.
 
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::{self, Read};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
@@ -21,6 +22,7 @@ fn error_name(error: &io::Error) -> &'static str {
         io::ErrorKind::NotFound => "FileNotFoundError",
         io::ErrorKind::PermissionDenied => "PermissionError",
         io::ErrorKind::InvalidData => "ValueError",
+        io::ErrorKind::TimedOut => "TimeoutError",
         _ => "OSError",
     }
 }
@@ -43,6 +45,37 @@ fn open_nonblocking(path: &str) -> io::Result<File> {
     options.open(path)
 }
 
+/// How long a reader waits for a writer to finish a line, as the reference
+/// waits.
+const LOCK_WAIT: Duration = Duration::from_secs(60);
+
+/// The pause between two tries for the lock.
+const LOCK_PAUSE: Duration = Duration::from_millis(5);
+
+type TryLock = fn(&File) -> core::result::Result<(), TryLockError>;
+
+/// Take a reader's lock on a trail, as the reference takes it. A writer
+/// part way through a line makes this wait, for at most `wait`, then give up
+/// with `TimedOut`. A signal that cuts a try short is tried again. Any other
+/// refusal means the file system has no locks, such as some network shares:
+/// then the file is read without one, and false comes back. True when the
+/// lock is held; closing the file gives it back.
+fn lock_for_reading(file: &File, lock: TryLock, wait: Duration) -> io::Result<bool> {
+    let start = Instant::now();
+    loop {
+        match lock(file) {
+            Ok(()) => return Ok(true),
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(e)) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(TryLockError::Error(_)) => return Ok(false),
+        }
+        if start.elapsed() >= wait {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(LOCK_PAUSE.min(wait.saturating_sub(start.elapsed())));
+    }
+}
+
 /// A source file's text. `trail`: an audit trail, read between its writer's
 /// writes.
 fn read_source(path: &str, trail: bool) -> io::Result<String> {
@@ -54,8 +87,7 @@ fn read_source(path: &str, trail: bool) -> io::Result<String> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     if trail {
-        // Closing the file gives the lock back.
-        file.lock_shared()?;
+        lock_for_reading(&file, File::try_lock_shared, LOCK_WAIT)?;
     }
     let mut bytes = Vec::new();
     (&file).take(MAX_SOURCE_BYTES + 1).read_to_end(&mut bytes)?;
@@ -185,4 +217,51 @@ pub(crate) fn history_files_json(request: &Value) -> Result<Value> {
     }
     call.insert("sources".into(), Value::Array(sources));
     crate::history::history_json(&Value::Object(call))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// This test program itself: a file every system can open.
+    fn a_file() -> File {
+        File::open(std::env::current_exe().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_file_system_with_no_locks_is_read_without_one() {
+        let no_locks: TryLock = |_| Err(TryLockError::Error(io::ErrorKind::Unsupported.into()));
+        assert!(!lock_for_reading(&a_file(), no_locks, LOCK_WAIT).unwrap());
+    }
+
+    #[test]
+    fn a_try_cut_short_by_a_signal_is_tried_again() {
+        thread_local!(static TRIES: Cell<u32> = const { Cell::new(0) });
+        let interrupted_once: TryLock = |_| {
+            TRIES.with(|t| {
+                t.set(t.get() + 1);
+                if t.get() == 1 {
+                    Err(TryLockError::Error(io::ErrorKind::Interrupted.into()))
+                } else {
+                    Ok(())
+                }
+            })
+        };
+        assert!(lock_for_reading(&a_file(), interrupted_once, LOCK_WAIT).unwrap());
+        assert_eq!(TRIES.with(Cell::get), 2);
+    }
+
+    #[test]
+    fn a_writer_that_keeps_the_lock_is_waited_for_then_given_up_on() {
+        let busy: TryLock = |_| Err(TryLockError::WouldBlock);
+        let err = lock_for_reading(&a_file(), busy, Duration::from_millis(30)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(error_name(&err), "TimeoutError");
+    }
+
+    #[test]
+    fn a_free_trail_is_locked() {
+        assert!(lock_for_reading(&a_file(), File::try_lock_shared, LOCK_WAIT).unwrap());
+    }
 }

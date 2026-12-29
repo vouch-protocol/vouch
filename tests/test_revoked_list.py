@@ -1382,7 +1382,7 @@ def test_the_heartbeat_vitals_vouches_for_nobody_who_is_revoked(world, run, monk
     assert first["ok"] is True, first
     assert run("revoke", agent.did)[0] == 0
     refused = client.post("/heartbeat", json=beat(agent)).json()
-    assert refused["ok"] is False and "live_pass" not in refused
+    assert refused["ok"] is False and "livePass" not in refused
     assert client.post("/heartbeat", json=beat(other)).json()["ok"] is True
     Path(LIST).write_text("x")
     assert client.post("/heartbeat", json=beat(other)).json()["ok"] is False

@@ -159,6 +159,7 @@ fn superbox(code: &[u8; 4], label: &str, children: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// How a test store is made.
+#[allow(clippy::type_complexity)]
 struct Store {
     leaf: Vec<u8>,
     alg: i64,
@@ -1077,7 +1078,7 @@ fn covenants_are_handed_over_only_from_a_valid_manifest() {
 fn the_store_is_found_in_each_file_type() {
     let store = Store::ed(&key(1)).bytes();
     for (data, mime) in [
-        (wav(&[store.clone()]), "audio/wav"),
+        (wav(std::slice::from_ref(&store)), "audio/wav"),
         (png(&store), "image/png"),
         (jpeg(&store), "image/jpeg"),
     ] {
