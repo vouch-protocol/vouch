@@ -13839,7 +13839,9 @@ Ed25519 key stays in a cloud key service or a hardware key: `sign` gets the byte
 gives back the signature, and each credential is checked against `public_key`. In the Windows Credential Manager a new `AgentIdentity` is saved with its
 Ed25519 key alone, since one entry there holds about 2.5 KB; set
 `VOUCH_KEY_PASSPHRASE` to save it in an encrypted key file with both keys. A governed
-worker can be an `AgentIdentity`: its governed calls carry the Ed25519 signature.
+worker can be an `AgentIdentity`: its governed calls carry both signatures, Ed25519 and
+ML-DSA. A did:key names only its Ed25519 key, so give `tool_policy` and `input_policy` the
+ML-DSA key of each person with `keys=` (the same pins as `trust.keys`).
 
 ### Verification
 

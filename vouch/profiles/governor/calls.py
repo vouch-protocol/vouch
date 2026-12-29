@@ -68,7 +68,12 @@ from vouch.guard._resource import args_digest
 from vouch.replay import replay_expiry
 from vouch.verifier import _has_ended, replay_identity
 
-from vouch.profiles.governor._common import attach_justification, ed25519_key, reasoned_action
+from vouch.profiles.governor._common import (
+    attach_justification,
+    ed25519_key,
+    policy_trust,
+    reasoned_action,
+)
 from vouch.profiles.governor.grants import (
     AMOUNTS_KEY,
     ARGUMENTS_KEY,
@@ -114,6 +119,7 @@ def tool_policy(
     tools: Mapping[str, str],
     vitals_dids: Sequence[str] = (),
     seal_max_age: str = "60s",
+    keys: Optional[Mapping[str, Any]] = None,
     **sections: Any,
 ) -> Policy:
     """The guard policy for a tool that takes governed calls: trust the
@@ -131,10 +137,12 @@ def tool_policy(
     a live authority co-sign. A tier no tool uses checks nothing. The epoch
     check needs an authority source on the guard
     (:class:`~vouch.profiles.governor.AuthorityEpochs`); the guard refuses to
-    start without one. Credentials signed with Ed25519 alone are taken, as
-    the governor's own task grants are (a known ML-DSA key still asks for
-    its proof). Other policy sections (``credential``, ``network``, ...)
-    pass through.
+    start without one. A credential needs both proofs, Ed25519 and
+    ML-DSA, under the default rule. ``keys`` pins the keys of the owner,
+    the governor and the worker (``{did: {"ed25519": ..., "mldsa": ...}}``,
+    as ``trust.keys``): a did:key names only its Ed25519 key, so the guard
+    finds a did:key's ML-DSA key here. Other policy sections
+    (``credential``, ``network``, ...) pass through.
 
     Raises:
       ValueError: no tool, a tier that is not one of the three, or a
@@ -159,11 +167,7 @@ def tool_policy(
     document: Dict[str, Any] = {
         "version": 1,
         "target": target,
-        "trust": {"roots": [owner_did]},
-        # The governor signs its task grants with Ed25519 alone for now, so
-        # its tool guard takes credentials without the post-quantum proof. A
-        # credential whose issuer's ML-DSA key is known still needs it.
-        "credential": {"requirePostQuantum": False},
+        "trust": policy_trust(owner_did, keys),
         "checks": {"chain": "required"},
         "freshness": {"tiers": tiers},
         "rules": [
@@ -262,15 +266,8 @@ def sign_governed_call(
     elif "maxSpend" in policy:
         intent["amount"] = 0  # under a spend cap a call states what it spends: nothing
     reasoned, act_at = reasoned_action(worker_signer, intent, anchors, escrow=escrow, clock=clock)
-    # One Ed25519 proof: the justification is added and signed again with
-    # that key alone (see attach_justification), so a post-quantum proof
-    # made here would be refused there.
     credential = worker_signer.sign(
-        intent,
-        parent_credential=grant,
-        valid_seconds=valid_seconds,
-        valid_from=act_at,
-        post_quantum=False,
+        intent, parent_credential=grant, valid_seconds=valid_seconds, valid_from=act_at
     )
     return GovernedCall(attach_justification(credential, worker_signer, reasoned), reasoned)
 

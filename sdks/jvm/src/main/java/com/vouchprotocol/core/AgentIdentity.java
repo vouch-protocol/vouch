@@ -827,6 +827,13 @@ public final class AgentIdentity {
         return key instanceof String ? (String) key : null;
     }
 
+    /** Package-private, for tests that load a fixed person of a shared vector: this identity with that ML-DSA key pair (base64). */
+    final AgentIdentity withMldsaKeys(String secretB64, String publicB64) {
+        extra.put("mldsaSecretKey", secretB64);
+        extra.put("mldsaPublicKey", publicB64);
+        return this;
+    }
+
     /** Package-private: the Ed25519 public key in standard base64. */
     final String standardPublicKeyB64() {
         return (String) keys().get("ed25519PublicKey");

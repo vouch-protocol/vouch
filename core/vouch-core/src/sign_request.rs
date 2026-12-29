@@ -394,7 +394,31 @@ pub(crate) fn prepare_json(request: &Value) -> Result<Value> {
 pub(crate) fn attach_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let what = "the request";
-    let m = fields(request, what, &["fn", "prepared", "publicKey", "signature"])?;
+    let m = fields(
+        request,
+        what,
+        &[
+            "fn",
+            "prepared",
+            "publicKey",
+            "signature",
+            "mldsaSecretKey",
+            "mldsaPublicKey",
+            "postQuantum",
+        ],
+    )?;
+    // The host signed the Ed25519 proof. With the identity's ML-DSA keys the
+    // core adds the ML-DSA proof beside it, so the record carries both.
+    // postQuantum true with no keys is refused; with neither the record gets
+    // the Ed25519 proof alone, as before.
+    let asks_post_quantum = request.get("postQuantum") == Some(&Value::Bool(true));
+    let has_keys = request.get("mldsaSecretKey").is_some_and(|v| !v.is_null())
+        || request.get("mldsaPublicKey").is_some_and(|v| !v.is_null());
+    let mldsa = if asks_post_quantum || has_keys {
+        crate::hybrid::record_signer(request, true)?
+    } else {
+        None
+    };
     let not_prepared = || bad("prepared is not what prepare gave back");
     let state = m.get("prepared").ok_or_else(not_prepared)?;
     let state = fields(state, "prepared", &PREPARED_MEMBERS).map_err(|_| not_prepared())?;
@@ -444,8 +468,26 @@ pub(crate) fn attach_json(request: &Value) -> Result<Value> {
         return Err(bad(NOT_SIGNED));
     }
     let value = format!("z{}", bs58::encode(&signature[..]).into_string());
+    let created = proof
+        .get("created")
+        .and_then(Value::as_str)
+        .map(String::from);
+    let ed_method = proof
+        .get("verificationMethod")
+        .and_then(Value::as_str)
+        .map(String::from);
     proof.insert("proofValue".into(), Value::String(value));
-    credential["proof"] = Value::Object(proof);
+    credential["proof"] = match &mldsa {
+        None => Value::Object(proof),
+        Some(key) => {
+            let (Some(created), Some(ed_method)) = (created, ed_method) else {
+                return Err(not_prepared());
+            };
+            let ml_method = crate::issuance::mldsa_verification_method(&ed_method);
+            let member = crate::hybrid::mldsa_member(&credential, key, &ml_method, &created)?;
+            Value::Array(vec![Value::Object(proof), member])
+        }
+    };
     Ok(json!({ "credential": credential }))
 }
 

@@ -619,6 +619,15 @@ public sealed partial class AgentIdentity
     // For same-assembly layers that sign with this identity (media identity).
     internal bool HeldElsewhere => _backend is not null;
     internal string? MldsaSecretKeyB64 => _extra["mldsaSecretKey"] is JsonValue value ? value.GetValue<string>() : null;
+
+    // This identity with an ML-DSA key pair (standard base64) the caller holds, for tests
+    // that load a fixed person of a shared vector.
+    internal AgentIdentity WithMldsaKeys(string secretB64, string publicB64)
+    {
+        _extra["mldsaSecretKey"] = secretB64;
+        _extra["mldsaPublicKey"] = publicB64;
+        return this;
+    }
     internal string StandardPublicKeyB64 => Keys()["ed25519PublicKey"]!.GetValue<string>();
     internal string SignElsewhere(string inputB64) => Convert.ToBase64String(_backend!(Convert.FromBase64String(inputB64)));
 

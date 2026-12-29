@@ -423,20 +423,7 @@ pub(crate) fn build_proof_set_with(
     // base64url-nopad Multibase value ("u"). The classical eddsa-jcs-2022 suite
     // is specified separately and keeps base58btc ("z").
     if let Some(ml) = mldsa {
-        let suite = Suite::of_mldsa_level(ml.key.level());
-        if suite == Suite::Mldsa87 && !MLDSA87_ON {
-            return Err(CoreError::Crypto(REASON_SUITE_NOT_DEFINED.into()));
-        }
-        let mut proof = unsigned_proof(suite.id(), ml.verification_method, created);
-        data_integrity::add_document_context(&base, &mut proof);
-        let sig = ml
-            .key
-            .sign(&data_integrity::hash_data_with(&base, &proof, suite.hash())?)?;
-        proof.insert(
-            "proofValue".into(),
-            Value::String(format!("u{}", URL_SAFE_NO_PAD.encode(sig))),
-        );
-        proofs.push(Value::Object(proof));
+        proofs.push(mldsa_member(&base, ml.key, ml.verification_method, created)?);
     }
     if let Some(slh) = slhdsa {
         let mut proof = unsigned_proof(SLHDSA128_CRYPTOSUITE_ID, slh.verification_method, created);
@@ -449,6 +436,28 @@ pub(crate) fn build_proof_set_with(
         proofs.push(Value::Object(proof));
     }
     Ok(Value::Array(proofs))
+}
+
+/// The ML-DSA member of a proof set for `base` (the document with no
+/// proof): the suite of the key's level, under `verification_method`.
+pub(crate) fn mldsa_member(
+    base: &Value,
+    key: &MlDsaKeyPair,
+    verification_method: &str,
+    created: &str,
+) -> Result<Value> {
+    let suite = Suite::of_mldsa_level(key.level());
+    if suite == Suite::Mldsa87 && !MLDSA87_ON {
+        return Err(CoreError::Crypto(REASON_SUITE_NOT_DEFINED.into()));
+    }
+    let mut proof = unsigned_proof(suite.id(), verification_method, created);
+    data_integrity::add_document_context(base, &mut proof);
+    let sig = key.sign(&data_integrity::hash_data_with(base, &proof, suite.hash())?)?;
+    proof.insert(
+        "proofValue".into(),
+        Value::String(format!("u{}", URL_SAFE_NO_PAD.encode(sig))),
+    );
+    Ok(Value::Object(proof))
 }
 
 /// Build a proof set ([`build_proof_set`]) and attach it to the credential

@@ -296,15 +296,28 @@ internal static class LimitRules
     }
 
     /// <summary>The credential of a rule that answered "prepared" and "signingInput".</summary>
-    internal static JsonObject Attach(AgentIdentity signer, JsonObject step)
+    internal static JsonObject Attach(AgentIdentity signer, JsonObject step) => Attach(signer, step, false);
+
+    /// <summary>
+    /// <see cref="Attach(AgentIdentity, JsonObject)"/>, and with <paramref name="withMldsa"/>
+    /// the signer's ML-DSA proof beside the Ed25519 one when it holds an ML-DSA key: the
+    /// governor's records, checked under the default rule that both proofs are there.
+    /// </summary>
+    internal static JsonObject Attach(AgentIdentity signer, JsonObject step, bool withMldsa)
     {
-        JsonObject answer = AgentIdentity.IdentityRule(new JsonObject
+        var request = new JsonObject
         {
             ["fn"] = "attach",
             ["prepared"] = step["prepared"]?.DeepClone(),
             ["publicKey"] = signer.PublicKeyB64,
             ["signature"] = Signature(signer, step["signingInput"]),
-        });
+        };
+        if (withMldsa && signer.MldsaSecretKeyB64 is string secret && signer.MldsaPublicKeyB64 is string mldsaPublic)
+        {
+            request["mldsaSecretKey"] = secret;
+            request["mldsaPublicKey"] = mldsaPublic;
+        }
+        JsonObject answer = AgentIdentity.IdentityRule(request);
         return Obj(answer["credential"]?.DeepClone());
     }
 }

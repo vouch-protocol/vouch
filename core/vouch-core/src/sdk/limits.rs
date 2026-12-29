@@ -398,6 +398,13 @@ pub trait RecordSigner {
     fn public_key(&self) -> [u8; 32];
     /// The 64-byte Ed25519 signature of `input`.
     fn sign_bytes(&self, input: &[u8]) -> std::result::Result<Vec<u8>, BoxError>;
+    /// The signer's ML-DSA key pair as standard base64 `(secret, public)`,
+    /// when it holds one in this process. The records a governor makes and
+    /// checks carry the ML-DSA proof beside the Ed25519 one when it does.
+    /// None (the default) signs with Ed25519 alone.
+    fn mldsa_keys(&self) -> Option<(String, String)> {
+        None
+    }
 }
 
 impl RecordSigner for AgentIdentity {
@@ -414,6 +421,10 @@ impl RecordSigner for AgentIdentity {
         Ok(Ed25519KeyPair::from_seed_slice(&seed[..])?
             .sign(input)
             .to_vec())
+    }
+
+    fn mldsa_keys(&self) -> Option<(String, String)> {
+        AgentIdentity::mldsa_key_texts(self)
     }
 }
 
@@ -451,6 +462,23 @@ pub(super) fn with_proof(
     }))?;
     document["proof"] = taken(attached, "proof")?;
     Ok(document)
+}
+
+/// [`attach`] with the signer's ML-DSA proof beside the Ed25519 one when the
+/// signer holds an ML-DSA key: the governor's records, checked under the
+/// default rule that both proofs are there.
+pub(super) fn attach_both(signer: &dyn RecordSigner, step: &Value) -> Result<Value> {
+    let mut request = json!({
+        "fn": "attach",
+        "prepared": step["prepared"],
+        "publicKey": crate::identity::b64(&signer.public_key()),
+        "signature": signature(signer, &step["signingInput"])?,
+    });
+    if let Some((secret, public)) = signer.mldsa_keys() {
+        request["mldsaSecretKey"] = json!(secret);
+        request["mldsaPublicKey"] = json!(public);
+    }
+    taken(crate::identity::rules_json(&request)?, "credential")
 }
 
 /// The credential of a step that answered `prepared` and `signingInput`.

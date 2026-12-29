@@ -79,8 +79,9 @@ What stops them:
 - A high-consequence call without live trust: the tier's live pass
   and intent seal.
 - Record tampering: one ``eddsa-jcs-2022`` proof by the named governor.
-- A silent post-quantum downgrade: adding a justification re-signs with
-  Ed25519, so a hybrid signer or credential is refused.
+- A silent post-quantum downgrade: adding a justification signs a proof
+  set again as a set, and the guard policies ask for both proofs, with
+  each person's ML-DSA key pinned (``keys=``).
 
 Not stopped at the tool:
 

@@ -541,20 +541,89 @@ fn the_decision_record_is_pythons_and_only_its_signature_verifies() {
     }
 }
 
-/// The governor signs its own records with Ed25519 alone for now, so the
-/// guard policies it writes take credentials without the post-quantum proof;
-/// a known ML-DSA key still asks for its proof (the guard's rule).
+/// The guard policies the governor writes keep the default rule, so a
+/// credential needs both proofs, and carry the pins in `trust.keys`: a
+/// did:key names only its Ed25519 key, so its ML-DSA key comes from its pin.
 #[test]
-fn the_governor_policies_take_ed25519_only_records() {
-    let owner = "did:web:owner.example";
+fn the_governor_policies_keep_the_default_rule_and_carry_the_pins() {
+    let v = vector();
+    let owner = did(&v, "owner");
     let input = rule(json!({
-        "fn": "governor.request", "kind": "inputPolicy", "owner": owner, "governor": "did:web:gov.example",
+        "fn": "governor.request", "kind": "inputPolicy", "owner": owner,
+        "governor": did(&v, "governor"), "keys": v["pins"],
     }));
-    assert_eq!(input["policy"]["credential"]["requirePostQuantum"], json!(false));
-    assert_eq!(input["policy"]["credential"]["maxLifetime"], json!("10m"));
     let tool = rule(json!({
+        "fn": "governor.request", "kind": "toolPolicy", "owner": owner, "target": "mail",
+        "tools": {"send_email": "routine"}, "keys": v["pins"],
+    }));
+    for policy in [&input["policy"], &tool["policy"]] {
+        assert!(
+            policy["credential"].get("requirePostQuantum").is_none(),
+            "{policy}"
+        );
+        assert_eq!(
+            policy["trust"],
+            json!({"roots": [owner], "keys": v["pins"]})
+        );
+    }
+    assert_eq!(input["policy"]["credential"]["maxLifetime"], json!("10m"));
+    let bare = rule(json!({
         "fn": "governor.request", "kind": "toolPolicy", "owner": owner, "target": "mail",
         "tools": {"send_email": "routine"},
     }));
-    assert_eq!(tool["policy"]["credential"]["requirePostQuantum"], json!(false));
+    assert_eq!(bare["policy"]["trust"], json!({"roots": [owner]}));
+    for keys in [json!([]), json!("z6Mk"), json!(7)] {
+        assert!(rules_json(&json!({
+            "fn": "governor.request", "kind": "toolPolicy", "owner": owner, "target": "mail",
+            "tools": {"send_email": "routine"}, "keys": keys,
+        }))
+        .is_err());
+    }
+}
+
+/// The identity rule `attach` adds the ML-DSA proof beside the host's
+/// Ed25519 one when it is handed the signer's ML-DSA keys, and refuses
+/// `postQuantum` with no keys.
+#[test]
+fn attach_adds_the_ml_dsa_proof_with_the_keys() {
+    let v = vector();
+    let c = &v["signing"]["call"];
+    let call = rule(json!({
+        "fn": "governor.prepareCall", "grant": c["grant"], "tool": c["tool"],
+        "arguments": c["arguments"], "target": c["target"], "anchors": c["anchors"],
+        "did": did(&v, "worker"), "now": c["now"],
+    }));
+    let key = key_of(&v, "worker");
+    let input = STANDARD
+        .decode(call["signingInput"].as_str().unwrap())
+        .unwrap();
+    let base = json!({
+        "fn": "attach",
+        "prepared": call["prepared"],
+        "publicKey": STANDARD.encode(key.verifying_key().to_bytes()),
+        "signature": STANDARD.encode(key.sign(&input).to_bytes()),
+    });
+    let person = &v["people"]["worker"];
+    let mut both = base.clone();
+    both["mldsaSecretKey"] = person["mldsaSecretKey"].clone();
+    both["mldsaPublicKey"] = person["mldsaPublicKey"].clone();
+    let out = vouch_core::identity::rules_json(&both).unwrap();
+    let proofs = out["credential"]["proof"].as_array().unwrap();
+    let suites: Vec<&str> = proofs
+        .iter()
+        .map(|p| p["cryptosuite"].as_str().unwrap())
+        .collect();
+    assert_eq!(suites, ["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
+    assert!(proofs[1]["verificationMethod"]
+        .as_str()
+        .unwrap()
+        .ends_with("#key-2"));
+    let mut no_keys = base.clone();
+    no_keys["postQuantum"] = json!(true);
+    assert!(vouch_core::identity::rules_json(&no_keys).is_err());
+    let mut wrong = both.clone();
+    wrong["mldsaPublicKey"] = v["people"]["peer"]["mldsaPublicKey"].clone();
+    assert!(vouch_core::identity::rules_json(&wrong).is_err());
+    let alone = vouch_core::identity::rules_json(&base).unwrap();
+    assert!(alone["credential"]["proof"].is_object());
 }

@@ -764,6 +764,12 @@ func IdentityRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_identity_rules), request)
 }
 
+// IdentityRulesSecret is IdentityRules with secrets (an ML-DSA
+// "mldsaSecretKey") spliced into the request and wiped after the call.
+func IdentityRulesSecret(request map[string]any, secrets map[string][]byte) ([]byte, error) {
+	return callSecret(C.vouch_fn1(C.vouch_identity_rules), request, secrets)
+}
+
 // IdentityStore finds, opens and saves the identity (vouch_identity_store):
 // {"fn": "load" | "save" | "grant"}. The answer may hold keys: the request text
 // is wiped after the call, and the caller clears the answer.

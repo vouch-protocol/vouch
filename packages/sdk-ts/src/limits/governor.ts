@@ -70,19 +70,30 @@ interface Unsigned {
   signingInput: string;
 }
 
-/** Sign what a rule left to sign. The key stays in the signer. */
-async function attach(signer: Signer, unsigned: Unsigned): Promise<Json> {
+/**
+ * Sign what a rule left to sign. The Ed25519 key stays in the signer; a
+ * signer that holds an ML-DSA key hands it to the core, which adds the
+ * ML-DSA proof beside the Ed25519 one, so the record carries both. With
+ * `ed25519Only` (an authority state, which the tools check with the governor
+ * key they were given) the record gets the Ed25519 proof alone.
+ */
+async function attach(signer: Signer, unsigned: Unsigned, ed25519Only = false): Promise<Json> {
   const input = unb64(unsigned.signingInput);
   const backend = signer['signFunc'];
   const signature = backend
     ? backend(input)
     : new Uint8Array(crypto.sign(null, input, await signer['rawPrivateKeyPromise']));
   const { rawKey } = decode(await signer.getPublicKeyMultikey());
+  const mldsaSecret: Uint8Array | undefined = signer['mldsaSecretKey'];
+  const mldsaPublic: Uint8Array | undefined = signer['mldsaPublicKey'];
+  const mldsa =
+    mldsaSecret && mldsaPublic && !ed25519Only ? { mldsaSecretKey: b64(mldsaSecret), mldsaPublicKey: b64(mldsaPublic) } : {};
   return ruleCall<{ credential: Json }>('identityRules', {
     fn: 'attach',
     prepared: unsigned.prepared,
     publicKey: b64(rawKey),
     signature: b64(signature),
+    ...mldsa,
   }).credential;
 }
 
@@ -102,8 +113,17 @@ function input<T = Json>(kind: string, params: Json): T {
 }
 
 /**
+ * Keys pinned by DID, as `trust.keys`: `{ [did]: { ed25519, mldsa } }`, each
+ * a Multikey. A did:key names only its Ed25519 key, so the guard finds a
+ * did:key's ML-DSA key in its pin.
+ */
+export type PinnedKeys = Record<string, string | { ed25519: string; mldsa?: string; slhdsa128?: string }>;
+
+/**
  * The policy of the governor's guard for {@link InputLevels}: the owner is the
- * root, and others speak only under the owner's grant.
+ * root, and others speak only under the owner's grant. A credential needs
+ * both proofs, Ed25519 and ML-DSA; `options.keys` pins the keys of the owner
+ * and the peers ({@link PinnedKeys}).
  *
  * @example
  * ```ts
@@ -114,17 +134,24 @@ function input<T = Json>(kind: string, params: Json): T {
  * console.log(guard.policy);
  * ```
  */
-export function inputPolicy(ownerDid: string, governorDid: string, options: { maxLifetime?: string } = {}): Policy {
+export function inputPolicy(
+  ownerDid: string,
+  governorDid: string,
+  options: { maxLifetime?: string; keys?: PinnedKeys } = {},
+): Policy {
   const { policy } = input<{ policy: Json }>('inputPolicy', {
     owner: ownerDid,
     governor: governorDid,
     maxLifetime: options.maxLifetime,
+    keys: options.keys,
   });
   return policyFromObject(policy);
 }
 
 /**
- * The policy of a tool's guard.
+ * The policy of a tool's guard. A credential needs both proofs, Ed25519 and
+ * ML-DSA; `keys` pins the keys of the owner, the governor and the worker
+ * ({@link PinnedKeys}).
  *
  * @example
  * ```ts
@@ -141,6 +168,7 @@ export function toolPolicy(options: {
   tools: Record<string, 'routine' | 'sensitive' | 'critical'>;
   vitals?: unknown;
   sealMaxAge?: unknown;
+  keys?: PinnedKeys;
 }): Policy {
   return policyFromObject(input<{ policy: Json }>('toolPolicy', { ...options }).policy);
 }
@@ -980,7 +1008,7 @@ export class IssuingEpochs {
           return step.ifFailed;
         }
       } else if (step.next === 'publish') {
-        const signed = await attach(this.governor, step as unknown as Unsigned);
+        const signed = await attach(this.governor, step as unknown as Unsigned, true);
         published = await this.told(signed);
         state = step.state;
         stored = undefined;

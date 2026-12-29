@@ -446,6 +446,15 @@ public struct AgentIdentity {
     /// This identity's ML-DSA secret key, base64, or nil.
     var mldsaSecretKeyB64: String? { extra["mldsaSecretKey"] as? String }
 
+    /// This identity with an ML-DSA key pair (standard base64) the caller
+    /// holds, for tests that load a fixed person of a shared vector.
+    func withMldsaKeys(secret: String, public publicKey: String) -> AgentIdentity {
+        var out = self
+        out.extra["mldsaSecretKey"] = secret
+        out.extra["mldsaPublicKey"] = publicKey
+        return out
+    }
+
     /// Sign these bytes where the key is held.
     func signElsewhere(_ input: Data) throws -> Data {
         guard let backend = backend else { throw VouchError.Core(message: "the key of \(did) is held here") }
@@ -807,6 +816,13 @@ public struct AgentIdentity {
 
 /// An agent signs the records a limit makes.
 extension AgentIdentity: RecordSigner {
+    /// The identity's ML-DSA key pair, base64, when it holds one here.
+    public var mldsaKeys: (secret: String, publicKey: String)? {
+        guard let secret = extra["mldsaSecretKey"] as? String, let publicKey = extra["mldsaPublicKey"] as? String
+        else { return nil }
+        return (secret, publicKey)
+    }
+
     /// The 64-byte Ed25519 signature of `input`.
     public func signBytes(_ input: Data) throws -> Data {
         if let refusal = refusal { throw refusal }

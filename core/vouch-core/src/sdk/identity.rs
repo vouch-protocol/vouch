@@ -263,7 +263,7 @@ impl AgentIdentity {
     }
 
     /// From the core's `K`.
-    fn from_keys(keys: &Value) -> Result<Self> {
+    pub(crate) fn from_keys(keys: &Value) -> Result<Self> {
         let text = |name: &str| keys[name].as_str().unwrap_or_default();
         let seed = Zeroizing::new(identity::decode_b64(text("ed25519Seed"), "seed")?.to_vec());
         let mut agent = Self::of(text("did").into(), Ed25519KeyPair::from_seed_slice(&seed)?);
@@ -402,6 +402,14 @@ impl AgentIdentity {
 
     pub fn did(&self) -> &str {
         &self.did
+    }
+
+    /// The ML-DSA key pair this identity holds here, as standard base64
+    /// `(secret, public)`, for the core rules that add the ML-DSA proof.
+    pub(crate) fn mldsa_key_texts(&self) -> Option<(String, String)> {
+        let secret = self.post_quantum.get("mldsaSecretKey")?.as_str()?;
+        let public = self.post_quantum.get("mldsaPublicKey")?.as_str()?;
+        Some((secret.to_string(), public.to_string()))
     }
 
     /// The ML-DSA public key, of whatever level the identity holds, if it

@@ -26,8 +26,8 @@ use std::time::SystemTime;
 use serde_json::{json, Map, Value};
 
 use super::limits::{
-    attach, default_limit_store, must_allow, named, read_stored, refused, rule, swap_step, taken,
-    time_text, with_proof, LimitStore, RecordSigner, MAX_SWAPS,
+    attach, attach_both, default_limit_store, must_allow, named, read_stored, refused, rule,
+    swap_step, taken, time_text, with_proof, LimitStore, RecordSigner, MAX_SWAPS,
 };
 use super::replay::{mark, Marked};
 use super::{guarded, AuditEntry, AuditTrail, AuthorityEpochs, BoxError, Call, Decision, Guard};
@@ -69,21 +69,30 @@ fn policy_from(answer: Value) -> std::result::Result<Policy, PolicyError> {
 }
 
 /// The policy of the governor's guard for [`InputLevels`]: the owner is the
-/// root, and others speak only under the owner's grant.
+/// root, and others speak only under the owner's grant. A credential needs
+/// both proofs, Ed25519 and ML-DSA. `keys` pins keys by DID, as `trust.keys`
+/// (`{did: {"ed25519": ..., "mldsa": ...}}`): a did:key names only its
+/// Ed25519 key, so the guard finds a did:key's ML-DSA key there.
 pub fn input_policy(
     owner_did: &str,
     governor_did: &str,
     max_lifetime: Option<&str>,
+    keys: Option<&Value>,
 ) -> std::result::Result<Policy, PolicyError> {
     let mut params = json!({"owner": owner_did, "governor": governor_did});
     if let Some(lifetime) = max_lifetime {
         params["maxLifetime"] = json!(lifetime);
     }
+    if let Some(keys) = keys {
+        params["keys"] = keys.clone();
+    }
     policy_from(input("inputPolicy", params).map_err(|e| PolicyError::new(e.to_string()))?)
 }
 
 /// The policy of a tool's guard: `{"owner", "target", "tools": {tool:
-/// "routine" | "sensitive" | "critical"}, "vitals"?, "sealMaxAge"?}`.
+/// "routine" | "sensitive" | "critical"}, "vitals"?, "sealMaxAge"?, "keys"?}`.
+/// A credential needs both proofs; `keys` pins keys by DID as in
+/// [`input_policy`].
 pub fn tool_policy(params: &Value) -> std::result::Result<Policy, PolicyError> {
     let answer = input("toolPolicy", params.clone());
     policy_from(answer.map_err(|e| PolicyError::new(e.to_string()))?)
@@ -111,7 +120,7 @@ fn signed_input(
 ) -> Result<Value> {
     params["did"] = json!(signer.did());
     params["now"] = json!(time_text(now)?);
-    attach(signer, &input(kind, params)?)
+    attach_both(signer, &input(kind, params)?)
 }
 
 /// The owner's credential for a request.
@@ -314,7 +323,7 @@ pub fn compile_task(
         .as_object()
         .ok_or_else(|| refused(NO_ANSWER))?
     {
-        let grant = attach(governor, unsigned)?;
+        let grant = attach_both(governor, unsigned)?;
         let chain = crate::grant_chain::grant_chain(&standing, &grant)
             .map_err(|e| refused(e.to_string()))?;
         grants.insert(tool.clone(), Value::Array(chain));
@@ -392,8 +401,8 @@ pub fn sign_governed_call(
         step = rule(&request)?;
     }
     Ok(GovernedCall {
-        credential: attach(worker, &step)?,
-        reasoned_action: attach(worker, &step["reasonedAction"])?,
+        credential: attach_both(worker, &step)?,
+        reasoned_action: attach_both(worker, &step["reasonedAction"])?,
     })
 }
 
@@ -820,6 +829,8 @@ impl<'a> IssuingEpochs<'a> {
                     None => return taken(step, "ifFailed"),
                 },
                 Some("publish") => {
+                    // An authority state carries the Ed25519 proof alone: the
+                    // tools check it with the governor key they were given.
                     let signed = attach(self.governor, &step)?;
                     published = Some(self.told(&signed));
                     state = Some(step["state"].take());
@@ -932,10 +943,17 @@ mod tests {
         .unwrap()
     }
 
+    /// A person of the vector, with the ML-DSA key the vector holds.
     fn person(v: &Value, name: &str) -> AgentIdentity {
         let person = &v["people"][name];
         let seed = hex::decode(person["seed"].as_str().unwrap()).unwrap();
-        AgentIdentity::load(person["did"].as_str().unwrap(), &seed).unwrap()
+        AgentIdentity::from_keys(&json!({
+            "did": person["did"],
+            "ed25519Seed": crate::identity::b64(&seed),
+            "mldsaSecretKey": person["mldsaSecretKey"],
+            "mldsaPublicKey": person["mldsaPublicKey"],
+        }))
+        .unwrap()
     }
 
     fn at(text: &str) -> SystemTime {
@@ -957,6 +975,7 @@ mod tests {
         let tools = json!({"send_email": "routine", "transfer": "routine"});
         let policy = tool_policy(&json!({
             "owner": person(v, "owner").did(), "target": "bank-tool", "tools": tools,
+            "keys": v["pins"],
         }))
         .unwrap();
         Guard::with_options(policy, options(now)).unwrap()
@@ -1075,7 +1094,7 @@ mod tests {
                 .or_else(|| v["compile"]["request"]["now"].as_str())
                 .unwrap();
             let now = Arc::new(Mutex::new(at(from)));
-            let policy = input_policy(owner.did(), governor.did(), None).unwrap();
+            let policy = input_policy(owner.did(), governor.did(), None, Some(&v["pins"])).unwrap();
             let guard = Guard::with_options(policy, options(&now)).unwrap();
             let got = InputLevels::new(&guard, owner.did())
                 .worker_did(worker.did())
@@ -1260,7 +1279,7 @@ mod tests {
             "owner_signature": {"credential":
                 sign_owner_request(&owner, &content, governor.did(), 300, None).unwrap()},
         });
-        let policy = input_policy(owner.did(), governor.did(), None).unwrap();
+        let policy = input_policy(owner.did(), governor.did(), None, Some(&v["pins"])).unwrap();
         let guard = Guard::with_options(policy, options(&now)).unwrap();
         *held(&now) = SystemTime::now();
         let levels = InputLevels::new(&guard, owner.did());

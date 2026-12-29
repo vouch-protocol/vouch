@@ -284,9 +284,25 @@ final class LimitRules {
 
     /** The credential of a rule that answered {@code prepared} and {@code signingInput}. */
     static Map<String, Object> attach(AgentIdentity signer, Map<String, Object> step) {
-        Map<String, Object> answer = AgentIdentity.coreRule(GuardNative.write(map("fn", "attach",
+        return attach(signer, step, false);
+    }
+
+    /**
+     * {@link #attach(AgentIdentity, Map)}, and with {@code withMldsa} the signer's ML-DSA proof beside the
+     * Ed25519 one when it holds an ML-DSA key: the governor's records, checked under the default rule that
+     * both proofs are there.
+     */
+    static Map<String, Object> attach(AgentIdentity signer, Map<String, Object> step, boolean withMldsa) {
+        Map<String, Object> request = map("fn", "attach",
                 "prepared", step.get("prepared"), "publicKey", signer.publicKeyB64(),
-                "signature", signature(signer, step.get("signingInput")))));
+                "signature", signature(signer, step.get("signingInput")));
+        String secret = signer.mldsaSecretKeyB64();
+        String mldsaPublic = signer.mldsaPublicKeyB64();
+        if (withMldsa && secret != null && mldsaPublic != null) {
+            request.put("mldsaSecretKey", secret);
+            request.put("mldsaPublicKey", mldsaPublic);
+        }
+        Map<String, Object> answer = AgentIdentity.coreRule(GuardNative.write(request));
         if (!(answer.get("credential") instanceof Map)) {
             throw new Vouch.VouchException("the signature was refused: " + answer.get("refusal"));
         }

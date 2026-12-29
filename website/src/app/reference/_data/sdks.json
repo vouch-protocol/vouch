@@ -773,12 +773,12 @@
           "summary": "The governor of one task (new in the next release). A governor decides what a worker agent may do for one request, and hands it grants that hold only that: these tools, these arguments, this many calls. The pieces, in order: `InputLevels` says which parts of a request may be acted on, `CompileTask` turns the task policy into signed grants, the worker signs each call with `SignGovernedCall`, the tool checks it with `TaskGrantGuard.Check`, and the governor records what it decided with `BuildDecisionRecord`. `IssuingEpochs` ends a worker's tasks at once. Records and credentials are JSON text. Anything that cannot be decided is thrown, which means refuse.",
           "members": [
             {
-              "signature": "public static Policy InputPolicy(string ownerDid, string governorDid, string? maxLifetime = null)",
-              "summary": "The policy of the governor's guard for `InputLevels`: the owner is the root, and others speak only under the owner's grant."
+              "signature": "public static Policy InputPolicy(string ownerDid, string governorDid, string? maxLifetime = null, string? keysJson = null)",
+              "summary": "The policy of the governor's guard for `InputLevels`: the owner is the root, and others speak only under the owner's grant. A credential needs both proofs, Ed25519 and ML-DSA."
             },
             {
-              "signature": "public static Policy ToolPolicy(string ownerDid, string target, IReadOnlyDictionary<string, string> tools)",
-              "summary": "The policy of a tool's guard."
+              "signature": "public static Policy ToolPolicy(string ownerDid, string target, IReadOnlyDictionary<string, string> tools, string? keysJson = null)",
+              "summary": "The policy of a tool's guard. A credential needs both proofs, Ed25519 and ML-DSA."
             },
             {
               "signature": "public static string ContentHash(JsonNode content)",
@@ -5925,12 +5925,12 @@
           "summary": "The governor of one task (new in the next release). A governor decides what a worker agent may do for one request, and hands it grants that hold only that: these tools, these arguments, this many calls. The pieces, in order:\n\n<ol> <li>`InputLevels` says which parts of a request may be acted on.</li> <li>`#compileTask` turns the task policy into signed grants.</li> <li>The worker signs each call with `#signGovernedCall`.</li> <li>The tool checks it with `TaskGrantGuard#check`.</li> <li>The governor records what it decided (`#buildDecisionRecord`).</li> </ol>\n\n`IssuingEpochs` ends a worker's tasks at once. Records and credentials are JSON text. Anything that cannot be decided is thrown, which means refuse.",
           "members": [
             {
-              "signature": "public static Policy inputPolicy(String ownerDid, String governorDid, String maxLifetime)",
-              "summary": "The policy of the governor's guard for `InputLevels`: the owner is the root, and others speak only under the owner's grant."
+              "signature": "public static Policy inputPolicy(String ownerDid, String governorDid, String maxLifetime, String keysJson)",
+              "summary": "The policy of the governor's guard for `InputLevels`: the owner is the root, and others speak only under the owner's grant. A credential needs both proofs, Ed25519 and ML-DSA.\n\neach a Multikey, or null. A did:key names only its Ed25519 key, so the guard finds a did:key's ML-DSA key here."
             },
             {
-              "signature": "public static Policy toolPolicy(String ownerDid, String target, Map<String, String> tools)",
-              "summary": "The policy of a tool's guard."
+              "signature": "public static Policy toolPolicy(String ownerDid, String target, Map<String, String> tools, String keysJson)",
+              "summary": "The policy of a tool's guard. A credential needs both proofs, Ed25519 and ML-DSA."
             },
             {
               "signature": "public static String contentHash(Object content)",
@@ -10659,6 +10659,10 @@
               "summary": "Check a credential's shape and dates WITHOUT checking any signature. It never says who made the credential: anyone can write one that passes. Use it to reject junk early, never to trust one."
             },
             {
+              "signature": "public var mldsaKeys: (secret: String, publicKey: String)?",
+              "summary": "The identity's ML-DSA key pair, base64, when it holds one here."
+            },
+            {
               "signature": "public func signBytes(_ input: Data) throws -> Data",
               "summary": "The 64-byte Ed25519 signature of `input`."
             }
@@ -11639,7 +11643,12 @@
           "name": "RecordSigner",
           "kind": "protocol",
           "summary": "Who signs a record a limit makes. `AgentIdentity` is one. For a key held elsewhere, implement this for your signer.",
-          "members": [],
+          "members": [
+            {
+              "signature": "public var mldsaKeys: (secret: String, publicKey: String)?",
+              "summary": ""
+            }
+          ],
           "file": "sdks/swift/Sources/VouchCore/LimitStore.swift",
           "newIn": "4.5.0"
         },
@@ -15096,8 +15105,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 897,
-      "undocumented": 239
+      "memberCount": 899,
+      "undocumented": 240
     }
   ],
   "released": {

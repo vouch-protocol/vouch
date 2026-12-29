@@ -56,6 +56,15 @@ def _signer(domain=None):
     return Signer.from_keypair(generate_identity(domain=domain) if domain else generate_identity())
 
 
+def _pins(*signers):
+    """The trust.keys pins of ``signers``: a did:key names only its Ed25519
+    key, so the ML-DSA key is pinned beside it."""
+    return {
+        s.did: {"ed25519": s.get_public_key_multikey(), "mldsa": s.public_key_mldsa_multikey()}
+        for s in signers
+    }
+
+
 class World:
     """Owner, governor, worker, two peers, an outsider, a vitals service and an
     escrow; the input guard, the standing grant, a task grant and the tool
@@ -1005,23 +1014,10 @@ def test_fuzz_compile_task_raises_only_value_error(w):
             pass
 
 
-def test_a_hybrid_signer_or_credential_is_refused_not_downgraded(w):
+def test_a_credential_with_another_proof_is_refused_never_downgraded(w):
     from vouch.profiles.governor._common import with_justification
 
-    keys = generate_identity()
-    hybrid = Signer(
-        private_key=keys.private_key_jwk,
-        did=keys.did,
-        mldsa_provider=lambda: (b"\0" * 1312, b"\0" * 2560),
-    )
-    grant = gv.issue_task_grant(
-        w.gov, w.standing, worker_did=hybrid.did, tools=RULES, target=TARGET
-    )
     anchor = evidence_anchor("asked", gv.content_hash(OWNER_TEXT), evidence=OWNER_TEXT)
-    with pytest.raises(ValueError, match="hybrid signers are not supported"):
-        gv.sign_governed_call(
-            hybrid, grant, "send_email", GOOD_EMAIL, target=TARGET, anchors=[anchor]
-        )
     credential = sign_intent(
         "send_email",
         target=TARGET,
@@ -1031,52 +1027,97 @@ def test_a_hybrid_signer_or_credential_is_refused_not_downgraded(w):
         publish=False,
     )
     pq = dict(credential["proof"], cryptosuite="mldsa44-jcs-2024")
-    for proof in ([credential["proof"], pq], pq, None):
-        with pytest.raises(ValueError, match="hybrid signers are not supported"):
+    for proof in (pq, None, [], "z1"):
+        with pytest.raises(ValueError, match="neither an Ed25519 proof nor a proof set"):
             with_justification(dict(credential, proof=proof), w.worker, [anchor])
+    # A proof set is signed again as a set, so a signer with no ML-DSA key
+    # cannot drop the ML-DSA proof by adding the justification.
+    with pytest.raises(ValueError):
+        with_justification(dict(credential, proof=[credential["proof"], pq]), w.worker, [anchor])
     signed, _ = with_justification(credential, w.worker, [anchor])
     assert signed["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
 
 @pytest.mark.post_quantum_default
-def test_an_agents_signer_gets_the_same_answer_before_and_after_it_signs_post_quantum(w):
-    """An AgentIdentity's identity holds post-quantum keys: ML-DSA-44, and maybe
-    SLH-DSA too. The governor takes its signer every time, and each governed
-    call carries the Ed25519 proof alone. A signer handed the keys itself is
-    still refused."""
-    from vouch import AgentIdentity
-    from vouch.keys import new_post_quantum_key, new_slhdsa128_key
-    from vouch.profiles.governor._common import ed25519_key
+def test_the_inputs_carry_both_proofs_and_their_keys_are_pinned():
+    """Under the real defaults the owner's request and a peer's message carry
+    both proofs. With the pins the input guard places them; without, it
+    cannot check the ML-DSA proofs of did:key signers and leaves them at
+    Level 0."""
+    owner, gov, worker, peer = _signer(), _signer(), _signer(), _signer()
+    grant = gv.peer_grant(
+        owner, peer_did=peer.did, scopes=["data"], governor_did=gov.did, valid_seconds=600
+    )
+    message = gv.sign_peer_message(
+        peer,
+        PEER_TEXT,
+        scope="data",
+        governor_did=gov.did,
+        anchors=[evidence_anchor("read", gv.content_hash(OWNER_TEXT), evidence=OWNER_TEXT)],
+        grant=grant,
+    )
+    request = {
+        "owner_policy": OWNER_TEXT,
+        "owner_signature": {
+            "credential": gv.sign_owner_request(owner, OWNER_TEXT, governor_did=gov.did)
+        },
+        "peer_inputs": [{"source": "finance", "text": PEER_TEXT, "credential": message}],
+    }
+    assert len(message["proof"]) == 2
 
-    keys = generate_identity(post_quantum=False)
-    keys.additional_keys.append(new_post_quantum_key())
-    both = generate_identity(post_quantum=False)
-    both.additional_keys += [new_post_quantum_key(), new_slhdsa128_key()]
-    intent = {"action": "read", "target": TARGET, "resource": "r/1"}
+    def levels(keys):
+        policy = gv.input_policy(governor_did=gov.did, owner_did=owner.did, keys=keys)
+        guard = Guard(policy, replay_store=MemoryReplayStore())
+        return gv.InputLevels(guard, owner_did=owner.did, worker_did=worker.did)
+
+    pinned = levels(_pins(owner, peer)).assign(request)
+    assert [span.level for span in pinned.spans] == [2, 1]
+    assert [span.level for span in levels(None).assign(request).spans] == [0, 0]
+
+
+@pytest.mark.post_quantum_default
+def test_an_agents_governed_calls_carry_both_proofs():
+    """An AgentIdentity, or a Signer handed its post-quantum keys, signs its
+    governed calls with both proofs. The justification is added without
+    dropping the ML-DSA proof, and the tool's guard takes the call once the
+    ML-DSA keys are pinned."""
+    from vouch import AgentIdentity
+
+    owner, gov = _signer(), _signer()
+    standing = delegate(
+        action=["send_email", "delete_file"],
+        target=TARGET,
+        resource=gv.CALL_RESOURCE,
+        to=gov.did,
+        signer=owner,
+        valid_seconds=3600,
+    )
     anchor = evidence_anchor("asked", gv.content_hash(OWNER_TEXT), evidence=OWNER_TEXT)
-    for agent in (
-        AgentIdentity(persist=False),
-        AgentIdentity.from_keypair(keys),
-        AgentIdentity.from_keypair(both),
-    ):
-        assert agent.signer.has_saved_mldsa_key()
-        grant = gv.issue_task_grant(
-            w.gov, w.standing, worker_did=agent.did, tools=RULES, target=TARGET
+    for worker in (AgentIdentity(persist=False).signer, _signer()):
+        task = gv.issue_task_grant(gov, standing, worker_did=worker.did, tools=RULES, target=TARGET)
+        call = gv.sign_governed_call(
+            worker, task["send_email"], "send_email", GOOD_EMAIL, target=TARGET, anchors=[anchor]
         )
-        for _ in range(2):
-            call = gv.sign_governed_call(
-                agent.signer,
-                grant["send_email"],
-                "send_email",
-                GOOD_EMAIL,
-                target=TARGET,
-                anchors=[anchor],
-            )
-            assert call.credential["proof"]["cryptosuite"] == "eddsa-jcs-2022"
-            agent.signer.sign_post_quantum(intent)
-    for held in (keys, both):
-        with pytest.raises(ValueError, match="hybrid signers are not supported"):
-            ed25519_key(Signer.from_keypair(held))
+        suites = [p["cryptosuite"] for p in call.credential["proof"]]
+        assert suites[:2] == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+        policy = gv.tool_policy(
+            owner_did=owner.did,
+            target=TARGET,
+            tools={"send_email": "routine"},
+            keys=_pins(owner, gov, worker),
+        )
+        guard = gv.TaskGrantGuard(Guard(policy), governor_did=gov.did)
+        decision = guard.check(call.credential, "send_email", GOOD_EMAIL)
+        assert decision.allowed, decision
+        # The ML-DSA proof cut off: refused, the pinned key asks for it.
+        cut = dict(call.credential, proof=call.credential["proof"][0])
+        again = gv.TaskGrantGuard(Guard(policy), governor_did=gov.did)
+        assert not again.check(cut, "send_email", GOOD_EMAIL).allowed
+        # No pins: nobody knows the ML-DSA keys of these did:keys, so the
+        # default rule refuses the call.
+        bare = gv.tool_policy(owner_did=owner.did, target=TARGET, tools={"send_email": "routine"})
+        unpinned = gv.TaskGrantGuard(Guard(bare), governor_did=gov.did)
+        assert not unpinned.check(call.credential, "send_email", GOOD_EMAIL).allowed
 
 
 def test_end_to_end_a_task_is_allowed_recorded_and_reasoned(w, tmp_path):
@@ -2017,9 +2058,9 @@ def test_the_seal_and_the_justification_must_fit_the_call(w):
     credential = w.forge("send_email", GOOD_EMAIL)
     with pytest.raises(ValueError, match="another intent"):
         attach_justification(credential, w.worker, reasoned)
-    hybrid = dict(credential, proof=[credential["proof"], credential["proof"]])
-    with pytest.raises(ValueError, match="hybrid signers are not supported"):
-        attach_justification(hybrid, w.worker, reasoned)
+    unsigned = dict(credential, proof=None)
+    with pytest.raises(ValueError, match="neither an Ed25519 proof nor a proof set"):
+        attach_justification(unsigned, w.worker, reasoned)
 
 
 def test_f4_the_argument_name_credential_is_reserved(w):
@@ -2816,19 +2857,26 @@ def test_fuzz_record_verification_never_raises(w, signed):
 
 
 @pytest.mark.post_quantum_default
-def test_the_governor_policies_take_ed25519_only_records():
-    """The governor signs its own records with Ed25519 alone for now, so the
-    guard policies it writes take credentials without the post-quantum proof,
-    under the real defaults too. A policy section given by the caller wins."""
-    owner = generate_identity("owner.example")
-    inputs = gv.input_policy(governor_did="did:web:gov.example", owner_did=owner.did)
-    tools = gv.tool_policy(owner_did=owner.did, target="mail", tools={"send_email": "routine"})
-    assert inputs.credential.require_post_quantum is False
-    assert tools.credential.require_post_quantum is False
-    strict = gv.tool_policy(
+def test_the_governor_policies_keep_the_default_rule_and_take_pins():
+    """The guard policies the governor writes ask for both proofs, under the
+    real defaults, and carry the pinned keys in trust.keys. A policy section
+    given by the caller wins."""
+    owner, gov = _signer(), _signer()
+    pins = _pins(owner, gov)
+    inputs = gv.input_policy(governor_did=gov.did, owner_did=owner.did, keys=pins)
+    tools = gv.tool_policy(
+        owner_did=owner.did, target="mail", tools={"send_email": "routine"}, keys=pins
+    )
+    for policy in (inputs, tools):
+        assert policy.credential.require_post_quantum is True
+        assert list(policy.trust.roots) == [owner.did]
+        assert policy.trust.keys[owner.did].mldsa == owner.public_key_mldsa_multikey()
+    bare = gv.tool_policy(owner_did=owner.did, target="mail", tools={"send_email": "routine"})
+    assert bare.credential.require_post_quantum is True and not bare.trust.keys
+    loose = gv.tool_policy(
         owner_did=owner.did,
         target="mail",
         tools={"send_email": "routine"},
-        credential={"requirePostQuantum": True},
+        credential={"requirePostQuantum": False},
     )
-    assert strict.credential.require_post_quantum is True
+    assert loose.credential.require_post_quantum is False
