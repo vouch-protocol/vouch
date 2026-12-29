@@ -9,8 +9,13 @@ they don't:
 - make the record public
 
 The accountable-autonomy runtime adds five Python SDK modules that do. Each one
-produces an ordinary `eddsa-jcs-2022` Verifiable Credential, so it verifies
-across the language SDKs.
+produces a Verifiable Credential that verifies across the language SDKs.
+Reasoned actions and escrow receipts carry two signatures by default, Ed25519
+and ML-DSA-44 (two separate proofs), and a check refuses one with Ed25519
+alone. Pass the signer's ML-DSA key to the check (`mldsa_public_key=`, and
+`escrow_mldsa_public_key=` for the escrow). To accept an Ed25519-only record,
+pass `require_post_quantum=False`; a known ML-DSA key still needs its proof.
+To sign with Ed25519 alone, pass `post_quantum=False`.
 
 ## Reasoned Action Proofs (`vouch.profiles.reasoning`)
 
@@ -41,8 +46,8 @@ from vouch.profiles.reasoning import (
 k = generate_identity("agent.example.com"); agent = Signer.from_keypair(k)
 intent = {"action": "delete", "target": "/tmp/cache", "resource": "/tmp/cache/*"}
 just = build_justification(intent, [evidence_anchor("user asked", ref="msg:1", evidence={"text": "clean /tmp"})])
-cred = sign_reasoned_action(agent, intent=intent, justification=just)
-ok, subject = verify_reasoned_action(cred, k.public_key_jwk)
+cred = sign_reasoned_action(agent, intent=intent, justification=just)  # Ed25519 and ML-DSA
+ok, subject = verify_reasoned_action(cred, k.public_key_jwk, mldsa_public_key=agent.public_key_mldsa_multikey())
 good, reason = verify_justification(just, subject, resolver={"msg:1": {"text": "clean /tmp"}}.get)
 ```
 

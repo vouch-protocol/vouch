@@ -1422,6 +1422,26 @@ In a policy file it is \`"credential": {"requirePostQuantum": false}\`. This hel
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
+        q: 'Do reasoned actions and escrow receipts carry two signatures too?',
+        a: `Yes, from 5.0. A reasoned action (the agent's reason, sealed before it acts) and an escrow receipt (a third party's stamp of when the reason was handed over) are signed with Ed25519 and ML-DSA-44, like any other credential. The check needs both signatures, so give it the ML-DSA keys too.
+
+\`\`\`python
+from vouch.profiles.reasoning import (
+    build_justification, check_reasoned_action, evidence_anchor, sign_reasoned_action,
+)
+
+why = build_justification(intent, [evidence_anchor("user asked", ref="msg:1", evidence=user_message)])
+cred = sign_reasoned_action(agent, intent=intent, justification=why)  # Ed25519 and ML-DSA
+reason = check_reasoned_action(cred, agent_pub, mldsa_public_key=agent.public_key_mldsa_multikey())
+assert reason is None
+\`\`\`
+
+With an escrow, also pass \`escrow_public_key\` and \`escrow_mldsa_public_key\`.
+
+A guard finds the escrow's ML-DSA key in your policy's \`trust.keys\`, next to the escrow's Ed25519 key, so pin both there. For an older record signed with Ed25519 alone, pass \`require_post_quantum=False\`.`,
+        helpLinks: [{ label: 'Accountable autonomy', href: '/help/#accountable-autonomy-overview' }],
+      },
+      {
         q: 'How do I trust the post-quantum key of a did:key?',
         a: `Pin it next to the Ed25519 key. A did:key holds only the Ed25519 key inside its name, so the verifier has to be told the other one.
 
