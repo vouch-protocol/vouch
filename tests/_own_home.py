@@ -87,6 +87,34 @@ def check_real_folders(session) -> None:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
+#: The stand-in OS vault tools (test-vectors/fake-vault).
+FAKE_VAULT = Path(__file__).resolve().parents[1] / "test-vectors" / "fake-vault"
+
+
+def give_fake_vault(home: str, monkeypatch) -> str:
+    """Give the test a vault of its own, so a saved identity's lock never
+    reaches the real Keychain, Credential Manager or Secret Service. On Linux
+    and macOS that is the stand-in ``secret-tool`` (it keeps its secrets in a
+    folder next to itself, inside this home), on PATH and named by
+    VOUCH_VAULT. Programs a test starts inherit it. On Windows it is DPAPI,
+    which keeps nothing outside the identity file. Returns the folder of the
+    stand-in tools ("" on Windows)."""
+    if os.name == "nt":
+        monkeypatch.setenv("VOUCH_VAULT", "dpapi")
+        return ""
+    import shutil
+
+    tools = os.path.join(home, ".fake-vault")
+    os.makedirs(tools, exist_ok=True)
+    for name in ("secret-tool", "systemd-creds"):
+        shutil.copy(FAKE_VAULT / name, os.path.join(tools, name))
+        os.chmod(os.path.join(tools, name), 0o755)
+    monkeypatch.setenv("PATH", tools + os.pathsep + os.environ.get("PATH", ""))
+    monkeypatch.setenv("VOUCH_VAULT", "secret-service")
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent-test-bus")
+    return tools
+
+
 def give_own_home(home: str, monkeypatch) -> str:
     """Make ``home`` the test's home folder everywhere the code looks for
     one: HOME, USERPROFILE, HOMEDRIVE and HOMEPATH, the XDG folders, the
@@ -105,6 +133,7 @@ def give_own_home(home: str, monkeypatch) -> str:
         drive, rest = os.path.splitdrive(home)
         monkeypatch.setenv("HOMEDRIVE", drive)
         monkeypatch.setenv("HOMEPATH", rest)
+    give_fake_vault(home, monkeypatch)
     monkeypatch.setenv("XDG_CONFIG_HOME", os.path.join(home, ".config"))
     monkeypatch.setenv("XDG_DATA_HOME", os.path.join(home, ".local", "share"))
     for name in PERSONAL_SETTINGS:

@@ -105,7 +105,6 @@ func TestNoMessageRepeatsAKeyPastedAsTheDID(t *testing.T) {
 			"VOUCH_DID, keystore": {envDID: key, keystoreDir: keystore},
 			"--did, key file":     {did: key, keyPath: keyFile},
 			"--did, ephemeral":    {did: key, ephemeral: true, ephemeralDomain: "a.example", random: rand.Reader},
-			"--did, keyring":      {did: key, keyPath: "keyring:did:web:a.example"},
 		}
 		for name, options := range cases {
 			_, err := resolveIdentity(options)

@@ -24,7 +24,7 @@ per language, so they can't slowly drift apart. A credential signed by any SDK
 verifies in every other SDK, byte for byte, and they all pass the same shared
 test vectors.
 
-The identity `vouch init` saved opens in Python, Go, Rust, C++, .NET, Java and Swift: `AgentIdentity.load()` (Go: `signer.LoadAgentIdentity(signer.Config{UseSaved: true})`, Rust: `AgentIdentity::load_saved(None)`, C++: `AgentIdentity::load()`, .NET: `AgentIdentity.Load()`). It follows `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_KEY_PASSPHRASE`, and asks you to choose when several identities are saved. Outside Python and TypeScript, a key kept in the OS keyring is not read.
+The identity `vouch init` saved opens in Python, Go, Rust, C++, .NET, Java and Swift: `AgentIdentity.load()` (Go: `signer.LoadAgentIdentity(signer.Config{UseSaved: true})`, Rust: `AgentIdentity::load_saved(None)`, C++: `AgentIdentity::load()`, .NET: `AgentIdentity.Load()`). It follows `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_KEY_PASSPHRASE`, and asks you to choose when several identities are saved. An identity whose lock is in the OS vault opens in each of them with nothing to type, and saving with no passphrase puts a new lock there (in TypeScript, through the `vouch-sidecar` binary).
 
 ## What is available where
 

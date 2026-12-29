@@ -747,8 +747,8 @@ provision identity:</p>
 
 <ol>
 <li>An explicit <code>signer</code> argument (a Signer or an Agent).</li>
-<li><code>VOUCH_KEY</code>: a key inline, in a key file or in the OS keyring
-(<code>keyring:&lt;did&gt;</code>), with <code>VOUCH_DID</code>, or the DID the key file
+<li><code>VOUCH_KEY</code>: a key inline or in a key file, with <code>VOUCH_DID</code>,
+or the DID the key file
 names, or the key's did:key; or <code>ephemeral[:&lt;domain&gt;]</code> (a freshly generated
 key, logged loudly, because ephemeral identities are not auditable
 across restarts). See <code><a href="keys/source.html">vouch.keys.source</a></code>.</li>
@@ -762,9 +762,9 @@ locked identity opens with <code>VOUCH_KEY_PASSPHRASE</code>.</li>
 says why. A signed call then does not run, unless a person let such
 calls run unsigned (see <code>cannot_sign()</code>). The answer is kept. Only when
 it is "no identity is saved", or after a look that failed with an error
-(a keyring that cannot be read, for example), does this look again, at
+(an OS vault that is locked, for example), does this look again, at
 most every two seconds, so an identity <code>vouch init</code> saves later, or a
-keyring that opens later, is used without a restart. Any other problem (a
+vault that opens later, is used without a restart. Any other problem (a
 locked or damaged identity, a broken <code>VOUCH_KEY</code>) is kept: once it is
 fixed, restart the program and it signs. Two threads may look at once;
 neither waits for the other.</p>
@@ -810,8 +810,8 @@ passphrase is set, it is damaged, VOUCH_KEY names no usable key, or the
 key VOUCH_KEY names and VOUCH_DID cannot sign together (a did:key of a
 different key).</p>
 
-<p>When looking for the identity fails with an error (a keyring that cannot
-be read, for example), it is "looking for the identity failed (<that
+<p>When looking for the identity fails with an error (an OS vault that is
+locked, for example), it is "looking for the identity failed (<that
 error>)", and the next look comes two seconds later.</p>
 </div>
 

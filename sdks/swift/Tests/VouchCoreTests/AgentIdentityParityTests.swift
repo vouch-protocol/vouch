@@ -5,6 +5,58 @@ import XCTest
 /// AgentIdentity: the saved identity, a key held elsewhere, spending, delegating
 /// and checking from a trusted root.
 final class AgentIdentityParityTests: XCTestCase {
+    // No test reaches this computer's real OS vault (the Keychain) unless it
+    // asks for the stand-in one: a save that forgets gets "no vault" instead.
+    override class func setUp() {
+        super.setUp()
+        if getenv("VOUCH_TEST_REAL_VAULT").map({ String(cString: $0) }) != "1" {
+            setenv("VOUCH_VAULT", "none", 1)
+        }
+    }
+
+    // With no passphrase the lock goes to the OS vault, here the stand-in
+    // secret-tool of test-vectors/fake-vault, and the identity opens again
+    // with nothing to type. With no vault and no passphrase nothing is saved.
+    func testWithNoPassphraseTheLockGoesToTheVault() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vouch-swift-vault-\(UUID().uuidString)")
+        let tools = folder.appendingPathComponent("tools")
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        for tool in ["secret-tool", "systemd-creds"] {
+            let to = tools.appendingPathComponent(tool)
+            try FileManager.default.copyItem(
+                at: root.appendingPathComponent("test-vectors/fake-vault/\(tool)"), to: to)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: to.path)
+        }
+        let names = [
+            "VOUCH_DIR", "VOUCH_KEY", "VOUCH_DID", "VOUCH_GRANT", "VOUCH_KEY_PASSPHRASE", "VOUCH_VAULT",
+            "PATH", "DBUS_SESSION_BUS_ADDRESS",
+        ]
+        let before = names.map { name in getenv(name).map { String(cString: $0) } }
+        defer {
+            for (name, value) in zip(names, before) {
+                if let value = value { setenv(name, value, 1) } else { unsetenv(name) }
+            }
+            try? FileManager.default.removeItem(at: folder)
+        }
+        names.prefix(5).forEach { unsetenv($0) }
+        setenv("VOUCH_DIR", folder.appendingPathComponent("vouch").path, 1)
+        setenv("PATH", tools.path + ":" + (before[6] ?? "/usr/bin:/bin"), 1)
+        setenv("VOUCH_VAULT", "secret-service", 1)
+        setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent-test-bus", 1)
+        let me = try AgentIdentity.create()
+        XCTAssertTrue(try me.save().contains("locked by the Secret Service"))
+        XCTAssertEqual(try AgentIdentity.load().did, me.did)
+        setenv("VOUCH_VAULT", "none", 1)
+        XCTAssertThrowsError(
+            try AgentIdentity.create().save(keyDir: folder.appendingPathComponent("other").path)
+        ) { error in
+            XCTAssertTrue("\(error)".contains("--no-passphrase"), "\(error)")
+        }
+    }
+
     // The identity signs post-quantum, and the proofs verify against its own keys.
     private func signsPostQuantum(_ agent: AgentIdentity) throws {
         let credential = try agent.sign(

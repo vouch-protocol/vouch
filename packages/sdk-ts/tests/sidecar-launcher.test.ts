@@ -193,6 +193,22 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
     expect(findSidecarBinary({ PATH: '', HOME: home })).toBe(goHome);
   });
 
+  it('never runs a vouch-sidecar from a relative PATH folder, such as the current one', () => {
+    const dir = tmp('vsl-rel-');
+    fakeBinary(path.join(dir, 'here'), 'exit 0');
+    const home = path.join(dir, 'home');
+    const before = process.cwd();
+    process.chdir(dir);
+    try {
+      for (const relative of ['here', './here', 'here/']) {
+        expect(() => findSidecarBinary({ PATH: relative, HOME: home })).toThrow(BinaryNotFoundError);
+        expect(() => findSidecarBinary({ PATH: '', HOME: home, GOBIN: relative })).toThrow(BinaryNotFoundError);
+      }
+    } finally {
+      process.chdir(before);
+    }
+  });
+
   it('keeps one cached binary per version', () => {
     const home = tmp('vsl-ver-');
     record(fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.0.1'));

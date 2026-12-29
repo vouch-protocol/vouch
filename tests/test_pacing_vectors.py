@@ -1,19 +1,24 @@
-"""The shared census and commitment vectors stay true to Python.
+"""The shared pacing vectors stay true to Python.
 
-Every SDK plays test-vectors/pacing/vector.json. This fails when a change in
-Python is not written back to the file.
+Every SDK plays the JSON files in test-vectors/pacing. This fails when a change
+in Python is not written back to a file.
 """
 
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
+VECTORS = ROOT / "test-vectors" / "pacing"
+GENERATORS = sorted([VECTORS / "generate.py", *VECTORS.glob("gen_*.py")])
 
 
-def test_the_shared_pacing_vectors_are_current():
+@pytest.mark.parametrize("generator", GENERATORS, ids=lambda path: path.stem)
+def test_the_shared_pacing_vectors_are_current(generator):
     done = subprocess.run(
-        [sys.executable, str(ROOT / "test-vectors" / "pacing" / "generate.py"), "--check"],
+        [sys.executable, str(generator), "--check"],
         capture_output=True,
         text=True,
         env={"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin"},

@@ -69,7 +69,7 @@ vouch whoami           # prints the DID -> VOUCH_DID
 vouch policy init      # writes a starter vouch-policy.json: add a rule for that DID
 ```
 
-`VOUCH_KEY` names where the key is (a key file, `keyring:<did>`, or the key itself).
+`VOUCH_KEY` names where the key is (a key file or the key itself).
 Leave both variables out and the server signs as the identity `vouch init` saved.
 The server will not start without a policy file, and it signs only what the
 policy's `rules` allow for its own DID.

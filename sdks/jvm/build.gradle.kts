@@ -34,6 +34,13 @@ java {
 tasks.test {
     useJUnitPlatform()
     systemProperty("jna.library.path", file("lib").absolutePath)
+    // No test reaches this computer's real OS vault (the Keychain or the
+    // Secret Service) unless it asks for the stand-in one. On Windows the
+    // vault is DPAPI, which keeps nothing outside the identity file.
+    if (System.getenv("VOUCH_TEST_REAL_VAULT") != "1") {
+        val windows = System.getProperty("os.name").startsWith("Windows")
+        environment("VOUCH_VAULT", if (windows) "dpapi" else "none")
+    }
 }
 
 publishing {
