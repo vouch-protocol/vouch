@@ -41,6 +41,9 @@ public final class MemoryJobStore implements JobStore {
     private final Set<String> used = new HashSet<>();
     private final Map<String, Map<String, Object>> members = new HashMap<>();
     private boolean stopped;
+    // The cards a signed stop ended here, by card digest.
+    private final java.util.SortedSet<String> stoppedCards = new java.util.TreeSet<>();
+    private final String boot;
 
     /** A store with a new id. */
     public MemoryJobStore() {
@@ -53,7 +56,31 @@ public final class MemoryJobStore implements JobStore {
      * @param storeId the id a card's {@code countedAt.store} names, or null for a new one
      */
     public MemoryJobStore(String storeId) {
+        this(storeId, null);
+    }
+
+    /**
+     * A store with this id, and this start's own boot text.
+     *
+     * <p>A store in memory forgets everything when the process ends (its counts,
+     * its stops and the yeses it used), so each start gets its own boot text, and
+     * it goes into the id of every request filed at a device on its own: a yes
+     * signed before a restart names an id that no longer exists, and is no yes.
+     * Apply the owner's stop files again when the process starts.
+     *
+     * @param storeId the id a card's {@code countedAt.store} names, or null for a new one
+     * @param boot this start's text, or null for a new random one; give "" only when
+     *     what the store holds is kept across restarts some other way
+     */
+    public MemoryJobStore(String storeId, String boot) {
         this.storeId = storeId != null ? storeId : (String) Job.newIds().get("storeId");
+        this.boot = boot != null ? boot : (String) Job.newIds().get("cardId");
+    }
+
+    /** Whether calls under the card of this check (or request) may not run here. */
+    private boolean stoppedFor(Map<String, Object> check) {
+        Object digest = check.get("cardDigest");
+        return stopped || (digest instanceof String && stoppedCards.contains(digest));
     }
 
     @Override
@@ -127,7 +154,7 @@ public final class MemoryJobStore implements JobStore {
             request.put("credentialSeen", creds.contains(String.valueOf(check.get("credentialKey"))));
             request.put("request", open[0]);
             request.put("approval", open[1]);
-            request.put("stopped", stopped);
+            request.put("stopped", stoppedFor(check));
             request.put("now", now != null ? now : Job.time(Instant.now()));
             Map<String, Object> step = Job.ask("job.takeStep", request);
             Map<String, Object> out = new LinkedHashMap<>();
@@ -159,7 +186,7 @@ public final class MemoryJobStore implements JobStore {
                 // At a device on its own the id comes from the request itself.
                 String requestId = made.get("store") instanceof String
                         ? (String) Job.ask("job.requestId", "cardDigest", made.get("cardDigest"), "store",
-                                made.get("store"), "requestKey", key, "n", (long) n).get("requestId")
+                                made.get("store"), "requestKey", key, "n", (long) n, "boot", boot).get("requestId")
                         : (String) Job.newIds().get("cardId");
                 made.put("n", (long) n);
                 made.put("requestId", requestId);
@@ -179,7 +206,7 @@ public final class MemoryJobStore implements JobStore {
         Map<String, Object> check = JsonReader.objectStrict(checkJson);
         synchronized (lock) {
             if (!storeId.equals(countingStore(check))) return answer("wrong_store");
-            if (stopped) return answer("stopped");
+            if (stoppedFor(check)) return answer("stopped");
             recordMembers(check);
             return answer("allowed");
         }
@@ -194,7 +221,11 @@ public final class MemoryJobStore implements JobStore {
                 request.put("card", JsonReader.objectStrict(cardJson == null ? "{}" : cardJson));
                 request.put("storeId", storeId);
                 request.put("now", now != null ? now : Job.time(Instant.now()));
-                Job.ask("job.stopVerify", request);
+                // A signed stop ends the card it was signed for, and no other.
+                Object digest = Job.ask("job.stopVerify", request).get("cardDigest");
+                if (!(digest instanceof String)) throw new Vouch.VouchException("the core named no card for this stop");
+                stoppedCards.add((String) digest);
+                return;
             }
             stopped = true;
         }
@@ -225,6 +256,7 @@ public final class MemoryJobStore implements JobStore {
             }
             out.put("requests", filed);
             out.put("members", new ArrayList<>(new TreeMap<>(members).values()));
+            if (!stoppedCards.isEmpty()) out.put("stoppedCards", new ArrayList<Object>(stoppedCards));
             return GuardNative.write(out);
         }
     }
@@ -235,8 +267,8 @@ public final class MemoryJobStore implements JobStore {
         Map<String, Object> card = JsonReader.objectStrict(cardJson);
         synchronized (lock) {
             if (n < 1 || n > requests.size()) throw new Vouch.VouchException("there is no request " + n);
-            if (stopped) throw new Vouch.VouchException("this job was stopped, so nothing can be approved");
             Map<String, Object> request = requests.get((int) n - 1);
+            if (stoppedFor(request)) throw new Vouch.VouchException("this job was stopped, so nothing can be approved");
             String when = now != null ? now : Job.time(Instant.now());
             Job.ask("approval.verify", "approval", approval, "card", card, "request", request, "now", when);
             String id = (String) request.get("requestId");

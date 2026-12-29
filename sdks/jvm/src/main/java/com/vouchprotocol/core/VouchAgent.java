@@ -642,11 +642,73 @@ public class VouchAgent {
                     "storeId", counter.storeId(), "nowIso", now, "ownerDid", did, "agentDid", options.to,
                     "target", options.target);
             String card = signCard(issued, now);
-            if (counter instanceof FileJobStore && options.store == null) ((FileJobStore) counter).keepCard(card);
+            // A folder store keeps its card beside its counts, for vouch job.
+            if (counter instanceof FileJobStore) ((FileJobStore) counter).keepCard(card);
             return card;
         } catch (Vouch.VouchException e) {
             throw new VouchAgentException(e.getMessage());
         }
+    }
+
+    /**
+     * The owner's yes to one request a job counter filed (one of {@code read()}'s
+     * "requests", as JSON), signed by this identity, the card's owner: a
+     * VouchApproval for that one call, for the agent that asked. Hand it to the
+     * counter's {@code approve}. A yes to a request a device filed on its own lasts
+     * until the card ends; any other lasts {@code seconds} (0: 300, at most 900).
+     *
+     * @param cardJson the job card
+     * @param requestJson the request, as {@code read()} gives it
+     * @param seconds how long the yes lasts, or 0 for the default
+     * @return the signed approval, as JSON text
+     * @throws VouchAgentException this identity is not the card's owner, or its key is held elsewhere
+     */
+    public String signJobApproval(String cardJson, String requestJson, int seconds) {
+        try {
+            Map<String, Object> ask = new LinkedHashMap<>();
+            ask.put("card", JsonReader.objectStrict(cardJson));
+            ask.put("request", JsonReader.objectStrict(requestJson));
+            ask.put("now", iso(Instant.now()));
+            ask.put("seed", ownerSeedHex());
+            if (seconds != 0) ask.put("seconds", (long) seconds);
+            return GuardNative.write(Job.ask("approval.build", ask).get("approval"));
+        } catch (Vouch.VouchException e) {
+            throw new VouchAgentException(e.getMessage());
+        }
+    }
+
+    /** The owner's yes to one request, lasting the default time. See {@link #signJobApproval(String, String, int)}. */
+    public String signJobApproval(String cardJson, String requestJson) {
+        return signJobApproval(cardJson, requestJson, 0);
+    }
+
+    /**
+     * The owner's signed stop of a card, as this identity: a file every device that
+     * counts the card on its own honours (a counter's {@code stop} with it and the
+     * card), for the card's whole window. It stops that one card.
+     *
+     * @param cardJson the job card
+     * @return the signed stop, as JSON text
+     * @throws VouchAgentException this identity is not the card's owner, or its key is held elsewhere
+     */
+    public String signJobStop(String cardJson) {
+        try {
+            return GuardNative.write(Job.ask("job.stopBuild", "card", JsonReader.objectStrict(cardJson), "seed", ownerSeedHex())
+                    .get("stop"));
+        } catch (Vouch.VouchException e) {
+            throw new VouchAgentException(e.getMessage());
+        }
+    }
+
+    // This identity's Ed25519 seed as hex, for the core to sign the owner's yes or stop.
+    private String ownerSeedHex() {
+        if (backend != null) {
+            throw new VouchAgentException("the key of " + did + " is held elsewhere, so this identity cannot sign the "
+                    + "owner's yes or stop here");
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte b : Base64.getDecoder().decode(seedB64)) hex.append(String.format("%02x", b & 0xff));
+        return hex.toString();
     }
 
     // The card, signed as a root grant with this identity's key or the function that holds it.

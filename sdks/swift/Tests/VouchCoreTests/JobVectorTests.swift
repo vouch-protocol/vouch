@@ -171,7 +171,7 @@ final class JobVectorTests: XCTestCase {
     func testTheCounterVectorOnAFolderCounter() throws {
         let storeId = try jobVector("counter")["storeId"]!.string!
         try withVouchDir { folder in
-            try playCounter(try FileJobStore(storeId, folder: folder + "/jobs/" + storeId, create: true))
+            try playCounter(try FileJobStore(storeId: storeId, folder: folder + "/jobs/" + storeId, create: true))
         }
     }
 
@@ -240,7 +240,8 @@ final class JobVectorTests: XCTestCase {
         var stores: [String: MemoryJobStore] = [:]
         func at(_ id: String) throws -> MemoryJobStore {
             if let store = stores[id] { return store }
-            let store = try MemoryJobStore(storeId: id)
+            // Boot text "": the vector's request ids are the ones with no boot text.
+            let store = try MemoryJobStore(storeId: id, boot: "")
             stores[id] = store
             return store
         }
@@ -252,7 +253,8 @@ final class JobVectorTests: XCTestCase {
                         Int(event["n"]!.number!), approval: event["approval"]!.text, card: card.text,
                         now: event["now"]!.string!)
                 } else {
-                    try store.stop(event["stop"]!.text, card: card.text, now: event["now"]!.string!)
+                    // A stop is checked against the event's own card, when it has one.
+                    try store.stop(event["stop"]!.text, card: (event["card"] ?? card).text, now: event["now"]!.string!)
                 }
             }
             let what = "step \(i): \(step["what"]!.string!)"
@@ -282,7 +284,8 @@ final class JobVectorTests: XCTestCase {
 
     func testAForgedStopOrAStopForAnotherStoreIsRefused() throws {
         let edge = try jobVector("edge")
-        let stop = try XCTUnwrap(edge["events"]!.array.first { $0["kind"]?.string == "stop" }?["stop"])
+        let stop = try XCTUnwrap(
+            edge["events"]!.array.first { $0["kind"]?.string == "stop" && $0["card"] == nil }?["stop"])
         var subject = stop["credentialSubject"]!.object
         subject["job"] = .str("uEiAnother")
         var forged = stop.object
@@ -293,6 +296,42 @@ final class JobVectorTests: XCTestCase {
         XCTAssertThrowsError(
             try MemoryJobStore(storeId: edge["other"]!.string!).stop(stop.text, card: edge["card"]!.text, now: now))
         XCTAssertEqual(try VJ.parse(device.read())["stopped"], .bool(false))
+    }
+
+    func testAStrangersStopForACardOfTheirOwnStopsOnlyThatCard() throws {
+        let edge = try jobVector("edge")
+        let stranger = try XCTUnwrap(edge["events"]!.array.first { $0["kind"]?.string == "stop" && $0["card"] != nil })
+        let free = try XCTUnwrap(edge["steps"]!.array.first { $0["what"]?.string == "device B, a free line" })
+        let deviceId = edge["alone"]!.array[0].string!
+        try withVouchDir { folder in
+            let devices: [JobStore] = [
+                try MemoryJobStore(storeId: deviceId, boot: ""),
+                try FileJobStore(storeId: deviceId, folder: folder + "/stranger", create: true),
+            ]
+            for device in devices {
+                try device.stop(stranger["stop"]!.text, card: stranger["card"]!.text, now: stranger["now"]!.string!)
+                let held = try VJ.parse(device.read())
+                XCTAssertEqual(held["stopped"], .bool(false))
+                XCTAssertEqual(held["stoppedCards"]?.array.count, 1)
+                let checked = try jobRule(
+                    "job.check", ["credential": free["credential"]!, "call": free["call"]!, "storeId": .str(deviceId)])
+                XCTAssertEqual(try VJ.parse(device.free(checked.text))["answer"], .str("allowed"))
+                XCTAssertThrowsError(
+                    try device.stop(stranger["stop"]!.text, card: edge["card"]!.text, now: stranger["now"]!.string!))
+            }
+        }
+    }
+
+    func testEachStartOfAMemoryStoreGivesItsOwnRequestIds() throws {
+        let edge = try jobVector("edge")
+        let asked = try XCTUnwrap(edge["steps"]!.array.first { $0["what"]?.string == "device A asks the owner" })
+        var ids: [VJ?] = []
+        for _ in 0..<2 {
+            let device = try MemoryJobStore(storeId: edge["alone"]!.array[0].string!)
+            _ = try device.take(asked["check"]!.text, arguments: asked["call"]!["arguments"]!.text, now: asked["now"]!.string!)
+            ids.append(try VJ.parse(device.read())["requests"]?.array.first?["requestId"])
+        }
+        XCTAssertNotEqual(ids[0], ids[1])
     }
 
     // MARK: AgentIdentity.jobCard
@@ -361,7 +400,18 @@ final class JobVectorTests: XCTestCase {
                 VJ.parse(card)["credentialSubject"]?["intent"]?["policy"]?["job"]?["countedAt"]?["store"]?.string)
             let kept = folder + "/jobs/" + storeId + "/card.json"
             XCTAssertEqual(try VJ.parse(String(contentsOfFile: kept, encoding: .utf8)), try VJ.parse(card))
-            XCTAssertEqual(try VJ.parse(FileJobStore(storeId).read())["storeId"], .str(storeId))
+            XCTAssertEqual(try VJ.parse(FileJobStore(storeId: storeId).read())["storeId"], .str(storeId))
+        }
+    }
+
+    func testAJobCardKeepsTheCardInAFolderStoreItIsGiven() throws {
+        try withVouchDir { folder in
+            let store = try FileJobStore(storeId: try Job.newIds().storeId, folder: folder + "/given", create: true)
+            let card = try AgentIdentity.create().jobCard(
+                "Look up 20 customers", to: try AgentIdentity.create().did, tools: tools, target: "acme-dev",
+                options: JobCardOptions(store: store, approve: { _, _ in true }))
+            XCTAssertEqual(
+                try VJ.parse(String(contentsOfFile: folder + "/given/card.json", encoding: .utf8)), try VJ.parse(card))
         }
     }
 

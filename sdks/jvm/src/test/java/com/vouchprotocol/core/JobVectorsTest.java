@@ -387,7 +387,9 @@ class JobVectorsTest {
         Map<String, Object> edge = load("edge.json");
         String card = json(edge.get("card"));
         Map<String, MemoryJobStore> stores = new HashMap<>();
-        java.util.function.Function<String, MemoryJobStore> at = id -> stores.computeIfAbsent(id, MemoryJobStore::new);
+        // Boot text "": the vector's request ids are the ones with no boot text.
+        java.util.function.Function<String, MemoryJobStore> at =
+                id -> stores.computeIfAbsent(id, made -> new MemoryJobStore(made, ""));
         List<Object> steps = list(edge.get("steps"));
         for (int i = 0; i < steps.size(); i++) {
             for (Object e : list(edge.get("events"))) {
@@ -398,7 +400,9 @@ class JobVectorsTest {
                     store.approve(((Number) event.get("n")).longValue(), json(event.get("approval")), card,
                             (String) event.get("now"));
                 } else {
-                    store.stop(json(event.get("stop")), card, (String) event.get("now"));
+                    // A stop is checked against the event's own card, when it has one.
+                    String forCard = event.containsKey("card") ? json(event.get("card")) : card;
+                    store.stop(json(event.get("stop")), forCard, (String) event.get("now"));
                 }
             }
             Map<String, Object> step = map(steps.get(i));
@@ -431,7 +435,7 @@ class JobVectorsTest {
         Map<String, Object> edge = load("edge.json");
         Object stop = null;
         for (Object e : list(edge.get("events"))) {
-            if ("stop".equals(map(e).get("kind"))) stop = map(e).get("stop");
+            if ("stop".equals(map(e).get("kind")) && !map(e).containsKey("card")) stop = map(e).get("stop");
         }
         Map<String, Object> forged = map(mutable(stop));
         map(forged.get("credentialSubject")).put("job", "uEiAnother");
@@ -442,6 +446,50 @@ class JobVectorsTest {
         assertThrows(Vouch.VouchException.class,
                 () -> new MemoryJobStore((String) edge.get("other")).stop(real, card, "2026-12-28T10:30:00Z"));
         assertEquals(false, JsonReader.objectStrict(device.read()).get("stopped"));
+    }
+
+    @Test
+    void aStrangersStopForACardOfTheirOwnStopsOnlyThatCard() throws Exception {
+        Map<String, Object> edge = load("edge.json");
+        Map<String, Object> stranger = null;
+        for (Object e : list(edge.get("events"))) {
+            if ("stop".equals(map(e).get("kind")) && map(e).containsKey("card")) stranger = map(e);
+        }
+        String deviceId = (String) list(edge.get("alone")).get(0);
+        Map<String, Object> free = null;
+        for (Object s : list(edge.get("steps"))) {
+            if ("device B, a free line".equals(map(s).get("what"))) free = map(s);
+        }
+        JobStore[] devices = {new MemoryJobStore(deviceId, ""),
+                new FileJobStore(deviceId, temp.resolve("stranger").toString(), true)};
+        for (JobStore device : devices) {
+            device.stop(json(stranger.get("stop")), json(stranger.get("card")), (String) stranger.get("now"));
+            Map<String, Object> held = JsonReader.objectStrict(device.read());
+            assertEquals(false, held.get("stopped"));
+            assertEquals(1, list(held.get("stoppedCards")).size());
+            Map<String, Object> checked = rule("job.check", "credential", free.get("credential"), "call", free.get("call"),
+                    "storeId", deviceId);
+            assertEquals("allowed", JsonReader.objectStrict(device.free(json(checked))).get("answer"));
+            Map<String, Object> own = stranger;
+            assertThrows(Vouch.VouchException.class,
+                    () -> device.stop(json(own.get("stop")), json(edge.get("card")), (String) own.get("now")));
+        }
+    }
+
+    @Test
+    void eachStartOfAMemoryStoreGivesItsOwnRequestIds() throws Exception {
+        Map<String, Object> edge = load("edge.json");
+        Map<String, Object> asked = null;
+        for (Object s : list(edge.get("steps"))) {
+            if ("device A asks the owner".equals(map(s).get("what"))) asked = map(s);
+        }
+        List<Object> ids = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            MemoryJobStore device = new MemoryJobStore((String) list(edge.get("alone")).get(0));
+            device.take(json(asked.get("check")), json(map(asked.get("call")).get("arguments")), (String) asked.get("now"));
+            ids.add(map(list(JsonReader.objectStrict(device.read()).get("requests")).get(0)).get("requestId"));
+        }
+        assertFalse(ids.get(0).equals(ids.get(1)));
     }
 
     // -- AgentIdentity.jobCard ------------------------------------------------
@@ -498,6 +546,14 @@ class JobVectorsTest {
         assertEquals(600, lasts.getSeconds());
         // The floor put deploy back behind a yes.
         assertTrue(json(parsed.get("credentialSubject")).contains("\"ask\":true"), card);
+    }
+
+    @Test
+    void jobCardKeepsTheCardInAFolderStoreItIsGiven() throws Exception {
+        FileJobStore store = new FileJobStore((String) Job.newIds().get("storeId"), temp.resolve("given").toString(), true);
+        String card = AgentIdentity.create(null).jobCard("Look up 20 customers", new VouchAgent.JobCardOptions()
+                .to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev").store(store).approve((s, b) -> true));
+        assertEquals(card, Files.readString(temp.resolve("given").resolve("card.json")));
     }
 
     @Test

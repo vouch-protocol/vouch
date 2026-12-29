@@ -200,7 +200,7 @@ public sealed class Decision
     }
 
     /// <summary>The refusal when the policy requires an entry in the audit trail and it could not be written.</summary>
-    internal static Decision AuditNotWritten(Decision was)
+    internal static Decision AuditNotWritten(Decision? was)
     {
         string? help = null;
         try
@@ -215,8 +215,8 @@ public sealed class Decision
         {
             Help = help,
             Note = "audit_not_written",
-            Issuer = was.Issuer,
-            Tier = was.Tier,
+            Issuer = was?.Issuer,
+            Tier = was?.Tier,
             LogLine = $"DENY   -  -  -  {GuardReason.AuditNotWritten} [audit_not_written]",
         };
     }
@@ -801,6 +801,25 @@ public sealed class Guard
         return written || !recording.Required ? decision : Decision.AuditNotWritten(decision);
     }
 
+    /// <summary>
+    /// Whether the entry the policy requires could be written to the trail now (the core's
+    /// "ready"). A trail that is off or not required is ready.
+    /// </summary>
+    private bool AuditReady()
+    {
+        if (_recording is not { } recording || !recording.Required) return true;
+        if (_audit is null) return false;
+        try
+        {
+            JsonElement answer = GuardNative.Parse(_audit(GuardNative.Request("ready", w => w.WriteText("path", recording.Path))));
+            return answer.TryGetProperty("ready", out JsonElement ready) && ready.ValueKind == JsonValueKind.True;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Say what the core's answer says about the audit trail, if anything. Saying it never fails a call.</summary>
     private void Say(JsonElement answer)
     {
@@ -943,7 +962,9 @@ public sealed class Guard
         DateTimeOffset now = DateTimeOffset.MinValue;
         for (int round = 0; round < MaxRounds; round++)
         {
-            now = Later(now);
+            // After the take the answer is given on the take's moment: a credential that ends in
+            // between has its slot taken already, so it is not refused for that.
+            if (taken is null) now = Later(now);
             JsonElement answer = GuardNative.Parse(_core(GuardNative.Request("step", w =>
             {
                 w.WriteString("policy", _policy);
@@ -971,7 +992,10 @@ public sealed class Guard
             {
                 case "take":
                     if (taken is not null) throw new JsonException("the core asked the job store twice");
-                    taken = TakeJob(answer.GetProperty("take"), jobArguments, Later(now));
+                    // The entry the policy requires must be writable before a slot or a yes is taken.
+                    if (!AuditReady()) return Decision.AuditNotWritten(null);
+                    now = Later(now);
+                    taken = TakeJob(answer.GetProperty("take"), jobArguments, now);
                     break;
                 case "fetch":
                     Fetch(answer.GetProperty("fetch"), livePass, answers, spent, amount);
@@ -991,6 +1015,9 @@ public sealed class Guard
                         if (last(Decision.WouldBeYes(Decision.Read(answer.GetProperty("ifUsed")), arguments)) is { } refused)
                             return refused.Allowed ? throw new JsonException("a refusal that allows") : refused;
                     }
+                    // A call the trail cannot record is refused before its credential is used up, so it
+                    // can be sent again.
+                    if (!AuditReady()) return Decision.AuditNotWritten(Decision.Read(answer.GetProperty("ifUsed"), arguments));
                     if (MarkUsed(answer, now) is { } notFirst) return notFirst;
                     marked = true;
                     break;

@@ -491,8 +491,9 @@ public final class Guard {
         Map<String, Object>[] seen = holder();
         return spanned("mcp", holder(), decided(() -> action[0], () -> {
             Map<String, Object> request = new LinkedHashMap<>();
+            Map<String, Object> params = JsonReader.objectStrict(paramsJson);
             request.put("fn", "toolCall");
-            request.put("params", JsonReader.objectStrict(paramsJson));
+            request.put("params", params);
             request.put("resource", tool.resource);
             request.put("amount", tool.amount);
             request.put("inputSchema", tool.inputSchema == null ? null : JsonReader.objectStrict(tool.inputSchema));
@@ -506,7 +507,19 @@ public final class Guard {
             Map<String, Object> call = GuardNative.object(read.get("call"));
             action[0] = JsonReader.string(call, "action");
             seen[0] = call;
-            return decide((String) credential, call, GuardNative.object(read.get("arguments")), null);
+            Map<String, Object> arguments = GuardNative.object(read.get("arguments"));
+            // A job call may sign the arguments as the tool gets them, or as
+            // they were sent: the job step reads the ones it signed.
+            Map<String, Object> sent = asSent(params);
+            if (jobResource((String) credential, arguments) == null && sent != null) {
+                String job = jobResource((String) credential, sent);
+                if (job != null) {
+                    Map<String, Object> asked = new LinkedHashMap<>(call);
+                    asked.put("resource", job);
+                    return decide((String) credential, asked, arguments, sent, null, null);
+                }
+            }
+            return decide((String) credential, call, arguments, null);
         }, () -> shownTool(seen[0])));
     }
 
@@ -622,6 +635,24 @@ public final class Guard {
         return Decision.auditNotWritten(decision);
     }
 
+    /**
+     * Whether the entry the policy requires could be written to the trail now
+     * (the core's "ready"). A trail that is off or not required is ready.
+     */
+    private boolean auditReady() {
+        Recording r = recording;
+        if (r == null || !r.required) return true;
+        try {
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("fn", "ready");
+            request.put("path", r.path);
+            return Boolean.TRUE.equals(GuardNative.ask(core::guardAudit, request).get("ready"));
+        } catch (Throwable e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
     /** Says what the core said about the audit trail, if anything, on the logger {@code vouch.audit}. */
     private static void say(Object said) {
         if (!(said instanceof Map)) {
@@ -702,6 +733,17 @@ public final class Guard {
                 last);
     }
 
+    /** The arguments of a tools/call as they were sent, without the credential, or null. */
+    private static Map<String, Object> asSent(Map<String, Object> params) {
+        Object given = params.get("arguments");
+        if (!(given instanceof Map)) return null;
+        Map<String, Object> sent = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : ((Map<?, ?>) given).entrySet()) {
+            if (!"credential".equals(e.getKey())) sent.put(String.valueOf(e.getKey()), e.getValue());
+        }
+        return sent;
+    }
+
     /** The credential's claimed resource when it is the job resource of exactly these arguments, else null. */
     private static String jobResource(String credential, Map<String, Object> arguments) {
         if (credential == null || !credential.contains("\"" + Job.RESOURCE_PREFIX)) return null;
@@ -747,7 +789,10 @@ public final class Guard {
         long started = System.nanoTime();
         Instant now = Instant.MIN;
         for (int round = 0; round < MAX_ROUNDS; round++) {
-            now = noEarlier(now);
+            // After the take the answer is given on the take's moment: a
+            // credential that ends in between has its slot taken already, so
+            // it is not refused for that.
+            if (!job.containsKey("taken")) now = noEarlier(now);
             request.put("now", now.toString());
             request.put("answers", answersNow(answers));
             Map<String, Object> answer = GuardNative.ask(core::guardRules, request);
@@ -763,6 +808,9 @@ public final class Guard {
                 if (job.containsKey("taken")) {
                     throw new BadAnswer("the core asked the job store twice");
                 }
+                // The entry the policy requires must be writable before a slot
+                // or a yes is taken.
+                if (!auditReady()) return Decision.auditNotWritten(null);
                 job.put("taken", take(GuardNative.object(answer.get("take")), jobArguments, now));
                 continue;
             }
@@ -811,6 +859,11 @@ public final class Guard {
                             return refusal;
                         }
                     }
+                }
+                // A call the trail cannot record is refused before its
+                // credential is used up, so it can be sent again.
+                if (jobMark && !auditReady()) {
+                    return Decision.auditNotWritten(new Decision(GuardNative.object(answer.get("ifUsed")), arguments));
                 }
                 decision = mark(answer, arguments, trouble[0], now, last, jobMark);
                 if (decision == null) {

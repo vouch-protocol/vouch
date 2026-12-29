@@ -402,7 +402,8 @@ public class JobVectorsTests
         JsonObject edge = Load("edge.json");
         string card = Json(edge["card"]);
         var stores = new Dictionary<string, MemoryJobStore>(StringComparer.Ordinal);
-        MemoryJobStore At(string id) => stores.TryGetValue(id, out MemoryJobStore? had) ? had : stores[id] = new MemoryJobStore(id);
+        // Boot text "": the vector's request ids are the ones with no boot text.
+        MemoryJobStore At(string id) => stores.TryGetValue(id, out MemoryJobStore? had) ? had : stores[id] = new MemoryJobStore(id, "");
         JsonArray steps = edge["steps"]!.AsArray();
         for (int i = 0; i < steps.Count; i++)
         {
@@ -412,8 +413,8 @@ public class JobVectorsTests
                 MemoryJobStore store = At(JobTesting.Text(e["store"]));
                 if (JobTesting.Text(e["kind"]) == "approve")
                     store.Approve(e["n"]!.GetValue<long>(), Json(e["approval"]), card, JobTesting.Text(e["now"]));
-                else
-                    store.Stop(Json(e["stop"]), card, JobTesting.Text(e["now"]));
+                else // a stop is checked against the event's own card, when it has one
+                    store.Stop(Json(e["stop"]), e["card"] is JsonNode own ? Json(own) : card, JobTesting.Text(e["now"]));
             }
             JsonNode step = steps[i]!;
             string what = $"step {i}: {step["what"]}";
@@ -441,7 +442,7 @@ public class JobVectorsTests
     public void AStopFileThatIsNotTheOwnersOrForACardNotCountedHereIsRefused()
     {
         JsonObject edge = Load("edge.json");
-        JsonNode stop = edge["events"]!.AsArray().Last(e => JobTesting.Text(e!["kind"]) == "stop")!["stop"]!;
+        JsonNode stop = edge["events"]!.AsArray().Last(e => JobTesting.Text(e!["kind"]) == "stop" && e["card"] is null)!["stop"]!;
         var forged = (JsonObject)stop.DeepClone();
         forged["credentialSubject"]!["job"] = "uEiAnother";
         string card = Json(edge["card"]);
@@ -449,6 +450,49 @@ public class JobVectorsTests
         Assert.Throws<VouchException>(() => device.Stop(Json(forged), card, "2026-12-28T10:30:00Z"));
         Assert.Throws<VouchException>(() => new MemoryJobStore(JobTesting.Text(edge["other"])).Stop(Json(stop), card, "2026-12-28T10:30:00Z"));
         Assert.False(JobTesting.Obj(device.Read())["stopped"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void AStrangersStopForACardOfTheirOwnStopsOnlyThatCard()
+    {
+        JsonObject edge = Load("edge.json");
+        JsonNode stranger = edge["events"]!.AsArray().First(e => JobTesting.Text(e!["kind"]) == "stop" && e["card"] is not null)!;
+        string deviceId = JobTesting.Text(edge["alone"]![0]);
+        JsonNode free = edge["steps"]!.AsArray().First(s => JobTesting.Text(s!["what"]) == "device B, a free line")!;
+        string temp = Directory.CreateTempSubdirectory("vouch-job-").FullName;
+        IJobStore[] devices = { new MemoryJobStore(deviceId, ""), new FileJobStore(deviceId, Path.Combine(temp, "stranger"), create: true) };
+        try
+        {
+        foreach (IJobStore device in devices)
+        {
+            device.Stop(Json(stranger["stop"]), Json(stranger["card"]), JobTesting.Text(stranger["now"]));
+            JsonObject held = JobTesting.Obj(device.Read());
+            Assert.False(held["stopped"]!.GetValue<bool>());
+            Assert.Single(held["stoppedCards"]!.AsArray());
+            JsonObject checkedCall = Rule("job.check", ("credential", free["credential"]), ("call", free["call"]), ("storeId", deviceId));
+            JobTesting.Same(JobTesting.Obj("""{"answer":"allowed"}"""), JobTesting.Obj(device.Free(Json(checkedCall))), "the owner's card goes on");
+            Assert.Throws<VouchException>(() => device.Stop(Json(stranger["stop"]), Json(edge["card"]), JobTesting.Text(stranger["now"])));
+        }
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void EachStartOfAMemoryStoreGivesItsOwnRequestIds()
+    {
+        JsonObject edge = Load("edge.json");
+        JsonNode asked = edge["steps"]!.AsArray().First(s => JobTesting.Text(s!["what"]) == "device A asks the owner")!;
+        var ids = new List<string>();
+        for (int i = 0; i < 2; i++)
+        {
+            var device = new MemoryJobStore(JobTesting.Text(edge["alone"]![0]));
+            device.Take(Json(asked["check"]), Json(asked["call"]!["arguments"]), JobTesting.Text(asked["now"]));
+            ids.Add(JobTesting.Text(JobTesting.Obj(device.Read())["requests"]![0]!["requestId"]));
+        }
+        Assert.NotEqual(ids[0], ids[1]);
     }
 
     // -- VouchAgent.JobCard -------------------------------------------------------------
@@ -463,7 +507,7 @@ public class JobVectorsTests
         AgentIdentity owner = AgentIdentity.Create();
         AgentIdentity agent = AgentIdentity.Create();
         var store = new MemoryJobStore();
-        JobCardOptions Base(Func<string, string, bool>? approve) => new() { To = agent.Did, Tools = Tools, Target = "acme-dev", Store = store, Approve = approve };
+        JobCardOptions Base(Func<string, string, bool>? approve) => new() { To = agent.Did, Tools = JobVectorsTests.Tools, Target = "acme-dev", Store = store, Approve = approve };
         VouchException nobody = Assert.Throws<VouchException>(() => owner.JobCard("Look up 20 customers", Base(null)));
         Assert.Contains("run: vouch job", nobody.Message);
         VouchException no = Assert.Throws<VouchException>(() => owner.JobCard("Look up 20 customers", Base((_, _) => false)));
@@ -572,5 +616,18 @@ public class JobFolderTests
         Assert.False(JobTesting.Obj(new FileJobStore(storeId).Read())["stopped"]!.GetValue<bool>());
         if (!OperatingSystem.IsWindows())
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(Path.Combine(dir.Root, "jobs")));
+    }
+
+    [Fact]
+    public void JobCardKeepsTheCardInAFolderStoreItIsGiven()
+    {
+        using var dir = new JobTesting.VouchDir();
+        string storeId = JobTesting.Text(JobTesting.Obj(Job.Rule("job.newIds"))["storeId"]);
+        var store = new FileJobStore(storeId, null, create: true);
+        string card = AgentIdentity.Create().JobCard("Look up 20 customers", new JobCardOptions
+        {
+            To = AgentIdentity.Create().Did, Tools = JobVectorsTests.Tools, Target = "acme-dev", Store = store, Approve = (_, _) => true,
+        });
+        Assert.Equal(card, File.ReadAllText(Path.Combine(store.Folder, "card.json")));
     }
 }

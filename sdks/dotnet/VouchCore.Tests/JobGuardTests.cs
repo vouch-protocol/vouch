@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -38,13 +39,13 @@ public sealed class JobGuardTests : IDisposable
         internal readonly string CardId;
         internal readonly Guard Guard;
 
-        internal Family(string storeId, IJobStore? store)
+        internal Family(string storeId, IJobStore? store, Audit? audit = null)
         {
             Card = IssueCard(Owner, Agent.Did, Body, storeId);
             CardId = JobTesting.Text(JobTesting.Obj(Card)["credentialSubject"]!["intent"]!["resource"])["job:".Length..];
             Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + Owner.Did + "\"]},"
                 + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
-            Guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = store });
+            Guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = audit ?? Audit.Off, Log = _ => { }, JobStore = store });
         }
 
         internal string Sign(string action, string arguments)
@@ -291,6 +292,52 @@ public sealed class JobGuardTests : IDisposable
         // Without the rule's no, the same credential waits for the owner.
         Assert.Equal("job_ask", Family.Code(Hooked(f, "deploy", prod, _ => null, credential)));
         Assert.Single(Read(store)["requests"]!.AsArray());
+    }
+
+    [Fact]
+    public void TheOwnerSignsAYesAndAStopWithTheirOwnIdentity()
+    {
+        var store = new MemoryJobStore();
+        var f = new Family(store.StoreId, store);
+        const string prod = """{"env":"prod"}""";
+        Assert.Equal("job_ask", f.Code("deploy", prod));
+        string request = Read(store)["requests"]![0]!.ToJsonString();
+        // Adversarial: the agent cannot sign the owner's yes or stop.
+        Assert.Throws<VouchException>(() => store.Approve(1, f.Agent.SignJobApproval(f.Card, request), f.Card));
+        store.Approve(1, f.Owner.SignJobApproval(f.Card, request), f.Card);
+        Assert.Equal("allowed", f.Code("deploy", prod));
+        Assert.Throws<VouchException>(() => store.Stop(f.Agent.SignJobStop(f.Card), f.Card));
+        store.Stop(f.Owner.SignJobStop(f.Card), f.Card);
+        Assert.Equal("job_stopped", f.Code("run_tests", "{}"));
+    }
+
+    [Fact]
+    public void ACallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot()
+    {
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root") return;
+        string folder = Directory.CreateTempSubdirectory("vouch-job-audit-").FullName;
+        string trail = Path.Combine(folder, "audit.jsonl");
+        var store = new MemoryJobStore();
+        var f = new Family(store.StoreId, store, Audit.File(trail, required: true));
+        const string args = """{"to":"asha@acme.com"}""";
+        string credential = f.Sign("send_email", args);
+        File.Delete(trail);
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        Decision first;
+        try
+        {
+            first = f.Tool("send_email", args, credential);
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        Assert.Equal(GuardReason.AuditNotWritten, first.Reason);
+        Assert.Empty(Read(store)["lines"]!.AsArray());
+        // The same credential goes through once the trail can be written.
+        Assert.Equal("allowed", Family.Code(f.Tool("send_email", args, credential)));
+        Assert.Single(Read(store)["lines"]!.AsArray());
+        Directory.Delete(folder, recursive: true);
     }
 
     [Fact]

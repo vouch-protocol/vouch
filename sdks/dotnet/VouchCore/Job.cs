@@ -244,13 +244,29 @@ public sealed class MemoryJobStore : IJobStore
     private readonly HashSet<string> _used = new(StringComparer.Ordinal);
     private readonly Dictionary<string, JsonObject> _members = new(StringComparer.Ordinal);
     private bool _stopped;
+    // The cards a signed stop ended here, by card digest.
+    private readonly SortedSet<string> _stoppedCards = new(StringComparer.Ordinal);
+    private readonly string _boot;
 
     /// <summary>A store with this id, or with a new one.</summary>
+    /// <remarks>
+    /// A store in memory forgets everything when the process ends (its counts, its stops
+    /// and the yeses it used), so each start gets its own boot text, and it goes into the
+    /// id of every request filed at a device on its own: a yes signed before a restart
+    /// names an id that no longer exists, and is no yes. Apply the owner's stop files again
+    /// when the process starts.
+    /// </remarks>
     /// <param name="storeId">The id a card's <c>countedAt.store</c> names, or null for a new one.</param>
-    public MemoryJobStore(string? storeId = null)
+    /// <param name="boot">This start's own text, or null for a new random one. Give "" only when what the store holds is kept across restarts some other way.</param>
+    public MemoryJobStore(string? storeId = null, string? boot = null)
     {
         StoreId = storeId ?? LimitRules.Text(Job.NewIds()["storeId"]);
+        _boot = boot ?? LimitRules.Text(Job.NewIds()["cardId"]);
     }
+
+    /// <summary>Whether calls under the card of this check (or request) may not run here.</summary>
+    private bool StoppedFor(JsonObject check)
+        => _stopped || (LimitRules.TextIfAny(check["cardDigest"]) is string digest && _stoppedCards.Contains(digest));
 
     /// <inheritdoc/>
     public string StoreId { get; }
@@ -313,7 +329,7 @@ public sealed class MemoryJobStore : IJobStore
                 ("credentialSeen", _creds.Contains(Key(check["credentialKey"]))),
                 ("request", open?.DeepClone()),
                 ("approval", approval?.DeepClone()),
-                ("stopped", _stopped),
+                ("stopped", StoppedFor(check)),
                 ("now", Job.Time(now)));
             string said = LimitRules.Text(step["answer"]);
             var answer = new JsonObject { ["answer"] = said };
@@ -347,7 +363,7 @@ public sealed class MemoryJobStore : IJobStore
                 // At a device on its own the id comes from the request itself.
                 string requestId = made["store"] is JsonValue store && store.TryGetValue(out string? _)
                     ? LimitRules.Text(Job.Ask("job.requestId", ("cardDigest", made["cardDigest"]?.DeepClone()),
-                        ("store", store.DeepClone()), ("requestKey", key), ("n", (long)n))["requestId"])
+                        ("store", store.DeepClone()), ("requestKey", key), ("n", (long)n), ("boot", _boot))["requestId"])
                     : LimitRules.Text(Job.NewIds()["cardId"]);
                 made["n"] = (long)n;
                 made["requestId"] = requestId;
@@ -371,7 +387,7 @@ public sealed class MemoryJobStore : IJobStore
         lock (_lock)
         {
             if (!CountedHere(check)) return Answer("wrong_store");
-            if (_stopped) return Answer("stopped");
+            if (StoppedFor(check)) return Answer("stopped");
             RecordMembers(check);
             return Answer("allowed");
         }
@@ -384,11 +400,15 @@ public sealed class MemoryJobStore : IJobStore
         {
             if (stopJson is not null)
             {
-                Job.Ask("job.stopVerify",
+                // A signed stop ends the card it was signed for, and no other.
+                JsonObject checkedOut = Job.Ask("job.stopVerify",
                     ("stop", LimitRules.Object(stopJson, "stop")),
                     ("card", LimitRules.Object(cardJson ?? "{}", "card")),
                     ("storeId", StoreId),
                     ("now", Job.Time(now)));
+                _stoppedCards.Add(LimitRules.TextIfAny(checkedOut["cardDigest"])
+                    ?? throw new VouchException("the core named no card for this stop"));
+                return;
             }
             _stopped = true;
         }
@@ -421,14 +441,16 @@ public sealed class MemoryJobStore : IJobStore
             }
             var members = new JsonArray();
             foreach (KeyValuePair<string, JsonObject> one in _members.OrderBy(m => m.Key, StringComparer.Ordinal)) members.Add(one.Value.DeepClone());
-            return new JsonObject
+            var held = new JsonObject
             {
                 ["storeId"] = StoreId,
                 ["stopped"] = _stopped,
                 ["lines"] = lines,
                 ["requests"] = requests,
                 ["members"] = members,
-            }.ToJsonString(TrustNative.Writing);
+            };
+            if (_stoppedCards.Count > 0) held["stoppedCards"] = new JsonArray(_stoppedCards.Select(d => (JsonNode?)d).ToArray());
+            return held.ToJsonString(TrustNative.Writing);
         }
     }
 
@@ -440,8 +462,8 @@ public sealed class MemoryJobStore : IJobStore
         lock (_lock)
         {
             if (n < 1 || n > _requests.Count) throw new VouchException($"there is no request {n}");
-            if (_stopped) throw new VouchException("this job was stopped, so nothing can be approved");
             JsonObject request = _requests[(int)n - 1];
+            if (StoppedFor(request)) throw new VouchException("this job was stopped, so nothing can be approved");
             string when = Job.Time(now);
             Job.Ask("approval.verify", ("approval", approval.DeepClone()), ("card", card.DeepClone()), ("request", request.DeepClone()), ("now", when));
             string id = Key(request["requestId"]);
@@ -741,8 +763,48 @@ public partial class VouchAgent
             ("agentDid", options.To),
             ("target", options.Target));
         string card = SignCard(issued, now);
-        if (options.Store is null && counter is FileJobStore folder) folder.KeepCard(card);
+        // A folder store keeps its card beside its counts, for vouch job.
+        if (counter is FileJobStore folder) folder.KeepCard(card);
         return card;
+    }
+
+    /// <summary>
+    /// The owner's yes to one request a job counter filed (one of <c>Read()</c>'s
+    /// "requests", as JSON), signed by this identity, the card's owner: a VouchApproval
+    /// for that one call, for the agent that asked. Hand it to the counter's
+    /// <c>Approve</c>. A yes to a request a device filed on its own lasts until the card
+    /// ends; any other lasts <paramref name="seconds"/> (null: 300, at most 900).
+    /// </summary>
+    /// <exception cref="VouchException">This identity is not the card's owner, or its key is held elsewhere.</exception>
+    public string SignJobApproval(string cardJson, string requestJson, int? seconds = null)
+    {
+        var members = new List<(string Name, JsonNode? Value)>
+        {
+            ("card", LimitRules.Object(cardJson, "card")),
+            ("request", LimitRules.Object(requestJson, "request")),
+            ("now", Iso(DateTimeOffset.UtcNow)),
+            ("seed", OwnerSeedHex()),
+        };
+        if (seconds is int given) members.Add(("seconds", given));
+        return LimitRules.Obj(Job.Ask("approval.build", members.ToArray())["approval"]).ToJsonString(TrustNative.Writing);
+    }
+
+    /// <summary>
+    /// The owner's signed stop of a card, as this identity: a file every device that
+    /// counts the card on its own honours (a counter's <c>Stop</c> with it and the card),
+    /// for the card's whole window. It stops that one card.
+    /// </summary>
+    /// <exception cref="VouchException">This identity is not the card's owner, or its key is held elsewhere.</exception>
+    public string SignJobStop(string cardJson)
+        => LimitRules.Obj(Job.Ask("job.stopBuild", ("card", LimitRules.Object(cardJson, "card")), ("seed", OwnerSeedHex()))["stop"])
+            .ToJsonString(TrustNative.Writing);
+
+    // This identity's Ed25519 seed as hex, for the core to sign the owner's yes or stop.
+    private string OwnerSeedHex()
+    {
+        if (_backend is not null)
+            throw new VouchException($"the key of {_did} is held elsewhere, so this identity cannot sign the owner's yes or stop here");
+        return Convert.ToHexString(Convert.FromBase64String(_seedB64)).ToLowerInvariant();
     }
 
     // The card, signed as a root grant with this identity's key or the function that holds it.

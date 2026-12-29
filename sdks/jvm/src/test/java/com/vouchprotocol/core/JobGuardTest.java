@@ -63,6 +63,10 @@ class JobGuardTest {
         final Guard guard;
 
         Family(String storeId, JobStore store) {
+            this(storeId, store, Audit.off());
+        }
+
+        Family(String storeId, JobStore store, Audit audit) {
             card = issueCard(owner, agent.did(), BODY, storeId);
             String resource = (String) map(map(JsonReader.objectStrict(card).get("credentialSubject")).get("intent"))
                     .get("resource");
@@ -70,7 +74,7 @@ class JobGuardTest {
             Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
                     + owner.did() + "\"]},\"checks\":{\"revocation\":false},"
                     + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
-            Guard.Options options = new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
+            Guard.Options options = new Guard.Options().replayStore(new MemoryReplayStore()).audit(audit)
                     .log((line, d) -> { });
             if (store != null) options.jobStore(store);
             guard = new Guard(policy, options);
@@ -368,5 +372,63 @@ class JobGuardTest {
                         .audit(Audit.off()).log((line, d) -> { }));
         Decision d = guard.check(agent.sign("read", "crm", "customers/7"), new Call("read", "customers/7"));
         assertTrue(d.allowed(), String.valueOf(d));
+    }
+
+    @Test
+    void theOwnerSignsAYesAndAStopWithTheirOwnIdentity() {
+        MemoryJobStore store = new MemoryJobStore();
+        Family f = new Family(store.storeId(), store);
+        String prod = "{\"env\":\"prod\"}";
+        assertEquals("job_ask", f.code("deploy", prod));
+        String request = json(list(read(store).get("requests")).get(0));
+        // Adversarial: the agent cannot sign the owner's yes or stop.
+        assertThrows(RuntimeException.class, () -> store.approve(1, f.agent.signJobApproval(f.card, request), f.card, null));
+        store.approve(1, f.owner.signJobApproval(f.card, request), f.card, null);
+        assertEquals("allowed", f.code("deploy", prod));
+        assertThrows(RuntimeException.class, () -> store.stop(f.agent.signJobStop(f.card), f.card, null));
+        store.stop(f.owner.signJobStop(f.card), f.card, null);
+        assertEquals("job_stopped", f.code("run_tests", "{}"));
+    }
+
+    @Test
+    void aCallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot() throws Exception {
+        if (System.getProperty("os.name").toLowerCase().contains("win") || "root".equals(System.getProperty("user.name"))) return;
+        Path folder = temp.resolve("audit");
+        java.nio.file.Files.createDirectories(folder);
+        Path trail = folder.resolve("audit.jsonl");
+        MemoryJobStore store = new MemoryJobStore();
+        Family f = new Family(store.storeId(), store, Audit.file(trail.toString()).required());
+        String args = "{\"to\":\"asha@acme.com\"}";
+        String credential = f.sign("send_email", args);
+        java.nio.file.Files.deleteIfExists(trail);
+        java.nio.file.Files.setPosixFilePermissions(folder, java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+        Decision first;
+        try {
+            first = f.tool("send_email", args, credential);
+        } finally {
+            java.nio.file.Files.setPosixFilePermissions(folder, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+        assertEquals(GuardReason.AUDIT_NOT_WRITTEN, first.reason());
+        assertTrue(list(read(store).get("lines")).isEmpty());
+        // The same credential goes through once the trail can be written.
+        assertEquals("allowed", Family.code(f.tool("send_email", args, credential)));
+        assertEquals(1, list(read(store).get("lines")).size());
+    }
+
+    @Test
+    void aToolCallSignedOnTheArgumentsAsSentIsCountedOnThem() {
+        MemoryJobStore store = new MemoryJobStore();
+        Family f = new Family(store.storeId(), store);
+        String sent = "{\"to\":\"asha@acme.com\"}";
+        String credential = f.sign("send_email", sent);
+        Map<String, Object> arguments = new LinkedHashMap<>(JsonReader.objectStrict(sent));
+        arguments.put("credential", credential);
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("name", "send_email");
+        params.put("arguments", arguments);
+        Guard.Tool tool = new Guard.Tool().inputSchema(
+                "{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\",\"default\":\"hi\"}}}");
+        assertEquals("allowed", Family.code(f.guard.checkToolCall(json(params), tool)));
+        assertEquals(1, list(read(store).get("lines")).size());
     }
 }

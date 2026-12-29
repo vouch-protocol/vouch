@@ -57,7 +57,7 @@ final class JobGuardTests: XCTestCase {
             validSeconds: issued["validSeconds"]!)
     }
 
-    private func family(_ store: JobStore?, storeId: String? = nil) throws -> Family {
+    private func family(_ store: JobStore?, storeId: String? = nil, audit: Audit = .off) throws -> Family {
         let owner = try AgentIdentity.create()
         let agent = try AgentIdentity.create()
         let card = try JobGuardTests.issue(
@@ -68,7 +68,7 @@ final class JobGuardTests: XCTestCase {
              "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
             """
         let gate = try Guard(
-            Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: store)
+            Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: audit, jobStore: store)
         return Family(owner: owner, agent: agent, card: card, cardId: String(resource.dropFirst(4)), gate: gate)
     }
 
@@ -253,12 +253,12 @@ final class JobGuardTests: XCTestCase {
     func testWithNoJobStoreTheGuardCountsInTheCardsFolder() throws {
         try withVouchDir { folder in
             let storeId = try Job.newIds().storeId
-            let made = try FileJobStore(storeId, create: true)
+            let made = try FileJobStore(storeId: storeId, create: true)
             XCTAssertEqual(made.folder, URL(fileURLWithPath: folder + "/jobs/" + storeId).standardizedFileURL.path)
             let job = try family(nil, storeId: storeId)
             XCTAssertEqual(try job.code("crm_lookup", #"{"customer_id":"C1"}"#), "allowed")
             XCTAssertEqual(try job.code("run_tests", "{}"), "allowed")
-            XCTAssertEqual(try lines(FileJobStore(storeId)).map { $0["n"] }, [.int(1)])
+            XCTAssertEqual(try lines(FileJobStore(storeId: storeId)).map { $0["n"] }, [.int(1)])
         }
     }
 
@@ -280,5 +280,42 @@ final class JobGuardTests: XCTestCase {
             Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: Untouchable())
         let credential = try agent.sign(action: "read", target: "crm", resource: "customers/7")
         XCTAssertTrue(gate.check(credential, Call("read", "customers/7")).allowed)
+    }
+
+    func testTheOwnerSignsAYesAndAStopWithTheirOwnIdentity() throws {
+        let store = try MemoryJobStore()
+        let job = try family(store)
+        let prod = #"{"env":"prod"}"#
+        XCTAssertEqual(try job.code("deploy", prod), "job_ask")
+        let request = try VJ.parse(store.read())["requests"]!.array[0].text
+        // Adversarial: the agent cannot sign the owner's yes or stop.
+        XCTAssertThrowsError(
+            try store.approve(1, approval: try job.agent.signJobApproval(card: job.card, request: request), card: job.card))
+        try store.approve(1, approval: try job.owner.signJobApproval(card: job.card, request: request), card: job.card)
+        XCTAssertEqual(try job.code("deploy", prod), "allowed")
+        XCTAssertThrowsError(try store.stop(try job.agent.signJobStop(card: job.card), card: job.card, now: nil))
+        try store.stop(try job.owner.signJobStop(card: job.card), card: job.card, now: nil)
+        XCTAssertEqual(try job.code("run_tests", "{}"), "job_stopped")
+    }
+
+    func testACallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot() throws {
+        if getuid() == 0 { return }  // root writes anywhere
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vouch-job-audit-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let trail = folder + "/audit.jsonl"
+        let store = try MemoryJobStore()
+        let job = try family(store, audit: .file(trail, required: true))
+        let args = #"{"to":"asha@acme.com"}"#
+        let credential = try job.sign("send_email", args)
+        try? FileManager.default.removeItem(atPath: trail)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
+        let first = try job.check("send_email", args, credential)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+        XCTAssertEqual(first.reason, GuardReason.auditNotWritten)
+        XCTAssertEqual(try lines(store).count, 0)
+        // The same credential goes through once the trail can be written.
+        XCTAssertTrue(try job.check("send_email", args, credential).allowed)
+        XCTAssertEqual(try lines(store).count, 1)
     }
 }

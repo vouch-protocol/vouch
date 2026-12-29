@@ -124,16 +124,16 @@ public struct Decision: Sendable {
 
     /// The refusal when the policy requires an entry in the audit trail and it
     /// could not be written.
-    fileprivate init(auditNotWrittenAfter was: Decision) {
+    fileprivate init(auditNotWrittenAfter was: Decision?) {
         allowed = false
         reason = GuardReason.auditNotWritten
         detail = nil
         help = Vouch.help(forReason: GuardReason.auditNotWritten, detail: nil)
         code = nil
         note = "audit_not_written"
-        issuer = was.issuer
+        issuer = was?.issuer
         ruleId = nil
-        tier = was.tier
+        tier = was?.tier
         passport = nil
     }
 
@@ -448,6 +448,26 @@ public final class Guard: @unchecked Sendable {
     private static func isTrue(_ value: Json?) -> Bool {
         if case .bool(true)? = value { return true }
         return false
+    }
+
+    /// Whether the entry the policy requires could be written to the trail now
+    /// (the core's "ready"). A trail that is off or not required is ready.
+    private func auditReady() -> Bool {
+        guard let recording = recording, recording.required else { return true }
+        do {
+            let answer = try core.askAudit([
+                Json.Member("fn", .string("ready")), Json.Member("path", .string(recording.path)),
+            ])
+            return Guard.isTrue(answer["ready"])
+        } catch {
+            return false
+        }
+    }
+
+    /// The refusal of a call whose required entry cannot be written now.
+    private static func auditNotReady() -> (Decision, line: String) {
+        let refused = Decision(auditNotWrittenAfter: nil)
+        return (refused, "DENY   -  -  -  \(GuardReason.auditNotWritten) [audit_not_written]")
     }
 
     /// Write the decision to the audit trail, before it goes back. When the
@@ -804,7 +824,10 @@ public final class Guard: @unchecked Sendable {
         var job = JobRound(storeId: jobStore?.storeId, arguments: arguments ?? .object([]))
         for _ in 0..<Guard.mostRounds {
             // The time of each round, which never goes back within one check.
-            now = max(now, try time())
+            // After the take the answer is given on the take's moment: a
+            // credential that ends in between has its slot taken already, so it
+            // is not refused for that.
+            if job.taken == nil { now = max(now, try time()) }
             var question = [
                 Json.Member("fn", .string("step")), Json.Member("policy", .string(policy.text)),
                 Json.Member("now", .string(Guard.protocolTime(now))), Json.Member("revokedList", .text(list)),
@@ -842,6 +865,9 @@ public final class Guard: @unchecked Sendable {
                         return (refusal, Guard.failureLine(refusal))
                     }
                 }
+                // A call the trail cannot record is refused before its credential
+                // is used up, so it can be sent again.
+                if !auditReady() { return Guard.auditNotReady() }
                 if let refused = try markUsed(answer, now: now) { return refused }
                 job.marked = true
             case "mark":
@@ -851,6 +877,10 @@ public final class Guard: @unchecked Sendable {
                 // The last check ran at the mark. A call that is not used up
                 // (consume false) has no mark, so nothing to build the yes from:
                 // there the last check does not run, as before.
+                // The entry the policy requires must be writable before a slot or
+                // a yes is taken.
+                if !auditReady() { return Guard.auditNotReady() }
+                now = max(now, try time())
                 job.taken = takeJob(answer["take"], arguments: job.arguments, now: now)
             case "fetch":
                 try fetch(answer["fetch"], livePass: livePass, amount: amount, into: &answers, until: fetchUntil)
@@ -927,7 +957,7 @@ public final class Guard: @unchecked Sendable {
                 store = own
             } else {
                 guard let id = take["storeId"]?.string else { return unavailable }
-                store = try FileJobStore(id)
+                store = try FileJobStore(storeId: id)
             }
             let answer: String
             if take["store"]?.string == "free" {

@@ -368,6 +368,17 @@ public struct VouchAgent {
         return agent
     }
 
+    /// This identity's Ed25519 seed as hex, for the core to sign the owner's
+    /// yes or stop of a job card.
+    func ownerSeedHex() throws -> String {
+        if let refusal = refusal { throw refusal }
+        if backend != nil {
+            throw CoreError.Core(
+                message: "the key of \(did) is held elsewhere, so this identity cannot sign the owner's yes or stop here")
+        }
+        return seed.map { String(format: "%02x", $0) }.joined()
+    }
+
     /// Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked
     /// with `passphrase`. With none a random lock is made and kept in the OS
     /// vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret
