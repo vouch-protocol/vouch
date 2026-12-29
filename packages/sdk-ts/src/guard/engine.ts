@@ -823,6 +823,7 @@ export class Guard {
   constructor(given?: Policy | string | Record<string, unknown>, options: GuardOptions = {}) {
     const policy = resolvePolicy(given);
     checkPolicy(policy, options.authoritySource);
+    sayNoLivePass(policy);
     this.epochs = guardEpochs(policy, options);
     this.vitalsServices = vitalsKeys(policy);
     this.policy = policy;
@@ -2099,6 +2100,21 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
       throw new PolicyError(`freshness tier "${name}" requires a session but heartbeat.vitals is empty`);
     }
   }
+}
+
+/**
+ * Name the tiers that take calls with no live pass although the policy names
+ * a vitals service.
+ */
+function sayNoLivePass(policy: Policy): void {
+  if (policy.heartbeat.vitals.length === 0) return;
+  const open = [...policy.freshness.tiers].filter(([, tier]) => !tier.requireSession).map(([name]) => name);
+  if (open.length === 0) return;
+  // eslint-disable-next-line no-console
+  console.warn(
+    'Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live pass, ' +
+      `because the policy says "requireSession": false: ${open.join(', ')}`,
+  );
 }
 
 /** A refusal the core gives as `{refusal: null | {reason, note}}`. */

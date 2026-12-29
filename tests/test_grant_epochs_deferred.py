@@ -136,6 +136,8 @@ class Tool:
                     }
                 }
             }
+        else:
+            doc["freshness"] = {"tiers": {"routine": {"requireSession": False}}}
         options: Dict[str, Any] = {}
         if mode == "epochs":
             options["epochs"] = self.epochs

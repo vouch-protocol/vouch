@@ -919,6 +919,10 @@ export function policyFromObject(
     defaultTierName = 'routine';
   }
   const tiersIn = r.obj(f.tiers, '/freshness/tiers', [...TIERS]);
+  // A policy that names a vitals service asks for a live pass on every tier,
+  // unless the tier writes "requireSession": false.
+  const named = (doc.heartbeat as { vitals?: unknown } | null | undefined)?.vitals;
+  const live = Array.isArray(named) && named.length > 0;
   const tiers = new Map<string, TierPolicy>();
   for (const name of TIERS) {
     const tp = `/freshness/tiers/${name}`;
@@ -941,7 +945,7 @@ export function policyFromObject(
     tiers.set(name, {
       name,
       statusMaxAge: r.seconds(tv, 'statusMaxAge', tp, base.statusMaxAge, 'statusMaxAge'),
-      requireSession: r.bool(tv, 'requireSession', tp, false),
+      requireSession: r.bool(tv, 'requireSession', tp, live),
       trustThreshold: threshold,
       authority,
       intentSealMaxAge: seal,

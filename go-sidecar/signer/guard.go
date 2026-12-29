@@ -177,7 +177,10 @@ func (p GuardPolicy) tierSettings(name string) (GuardTier, string) {
 	}
 	settings, ok := p.Tiers[name]
 	if !ok {
-		settings = GuardTier{TrustThreshold: guardTierDefaultTrustThreshold[name]}
+		settings = GuardTier{
+			TrustThreshold: guardTierDefaultTrustThreshold[name],
+			RequireSession: len(p.TrustedVitals) > 0,
+		}
 	}
 	if settings.StatusMaxAge == nil {
 		settings.StatusMaxAge = Seconds(guardTierDefaultStatusMaxAge[name])
@@ -651,6 +654,7 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.vitals is empty", ErrGuardPolicy, name)
 		}
 	}
+	sayNoLivePass(p)
 	g := &Guard{policy: p, skew: skew, now: time.Now, wall: time.Now}
 	for _, opt := range opts {
 		opt(g)
@@ -669,6 +673,24 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		return nil, err
 	}
 	return g, nil
+}
+
+// sayNoLivePass names the tiers that take calls with no live pass although the
+// policy names a vitals service.
+func sayNoLivePass(p GuardPolicy) {
+	if len(p.TrustedVitals) == 0 {
+		return
+	}
+	var open []string
+	for _, name := range []string{"routine", "sensitive", "critical"} {
+		if settings, _ := p.tierSettings(name); !settings.RequireSession {
+			open = append(open, name)
+		}
+	}
+	if len(open) > 0 {
+		log.Printf("Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live pass, "+
+			"because the policy says \"requireSession\": false: %s", strings.Join(open, ", "))
+	}
 }
 
 // Check decides one call. It never panics and logs exactly one line.

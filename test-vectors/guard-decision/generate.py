@@ -1928,7 +1928,7 @@ def build_cases() -> List[Dict[str, Any]]:
     add(
         "session: none is needed, and a bad one came",
         8,
-        fresh({}),
+        fresh({"requireSession": False}),
         good,
         dict(plain, livePass=live_pass(second, agent.did)),
     )
@@ -1965,7 +1965,14 @@ def build_cases() -> List[Dict[str, Any]]:
                 ],
             }
         ],
-        freshness={"defaultTier": "sensitive", "tiers": {"critical": {"requireSession": True}}},
+        freshness={
+            "defaultTier": "sensitive",
+            "tiers": {
+                "routine": {"requireSession": False},
+                "sensitive": {"requireSession": False},
+                "critical": {"requireSession": True},
+            },
+        },
         heartbeat={"vitals": [vitals.did]},
     )
     secret = {"action": "read", "resource": "reports/x"}

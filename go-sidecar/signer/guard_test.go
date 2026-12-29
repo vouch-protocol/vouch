@@ -265,7 +265,10 @@ func sessionPolicy(agent party, vitalsServices ...party) map[string]any {
 	return map[string]any{
 		"trust":     map[string]any{"issuers": []any{agent.did}},
 		"heartbeat": map[string]any{"vitals": dids, "quorum": 1},
-		"freshness": map[string]any{"tiers": map[string]any{"sensitive": map[string]any{"requireSession": true, "trustThreshold": 0.5}}},
+		"freshness": map[string]any{"tiers": map[string]any{
+			"routine":   map[string]any{"requireSession": false},
+			"sensitive": map[string]any{"requireSession": true, "trustThreshold": 0.5},
+		}},
 	}
 }
 

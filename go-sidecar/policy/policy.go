@@ -1061,6 +1061,11 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 		}
 	}
 	p.Tiers = map[string]Tier{}
+	// A policy that names a vitals service asks for a live pass on every
+	// tier, unless the tier writes "requireSession": false.
+	beat, _ := d["heartbeat"].(map[string]interface{})
+	named, _ := beat["vitals"].([]interface{})
+	live := len(named) > 0
 	tiersIn := r.obj(f["tiers"], "/freshness/tiers", tiers...)
 	for _, name := range tiers {
 		tp := "/freshness/tiers/" + name
@@ -1088,7 +1093,7 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 		}
 		maxAge := r.seconds(tv, "statusMaxAge", tp, defaults.statusMaxAge, "statusMaxAge")
 		p.Tiers[name] = Tier{
-			RequireSession:   r.boolean(tv, "requireSession", tp, false),
+			RequireSession:   r.boolean(tv, "requireSession", tp, live),
 			TrustThreshold:   threshold,
 			StatusMaxAge:     maxAge,
 			IntentSealMaxAge: sealAge,

@@ -418,6 +418,7 @@ public final class Guard: @unchecked Sendable {
         guard answer["errors"] != nil else {
             throw PolicyError("\(policy.source): the core gave no usable answer about this policy")
         }
+        if let text = answer["say"]?["text"]?.string { say("warning", text) }
     }
 
     // MARK: The audit trail

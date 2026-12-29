@@ -109,7 +109,10 @@ public final class Guard {
         Map<String, Object> request = request("start");
         request.put("revokedList", listed);
         if (spiffe != null) request.put("workspace", spiffe.toJson());
-        GuardNative.askOrFail(core::guardRules, request, policy.source());
+        Object said = GuardNative.askOrFail(core::guardRules, request, policy.source()).get("say");
+        if (said instanceof Map && ((Map<?, ?>) said).get("text") instanceof String) {
+            LOGGER.warning((String) ((Map<?, ?>) said).get("text"));
+        }
         sayAtStart(listed);
         this.recording = startRecording(policy, options.audit);
     }

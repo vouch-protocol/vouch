@@ -591,6 +591,7 @@ class Guard:
                 )
             policy = resolve_policy(policy)
         _check_policy(policy, authority_source)
+        _say_no_live_pass(policy)
         if epochs is not None and not callable(getattr(epochs, "epoch", None)):
             raise PolicyError(
                 "epochs answers epoch(did), as vouch.status.authority.AuthorityEpochs does"
@@ -2468,6 +2469,20 @@ def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -
             raise PolicyError(
                 f'freshness tier "{tier}" requires a session but heartbeat.vitals is empty'
             )
+
+
+def _say_no_live_pass(policy: Policy) -> None:
+    """Name the tiers that take calls with no live pass although the policy
+    names a vitals service."""
+    if not policy.heartbeat.trusted_vitals:
+        return
+    open_tiers = [n for n, t in policy.freshness.tiers.items() if not t.require_session]
+    if open_tiers:
+        logger.warning(
+            "Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live "
+            'pass, because the policy says "requireSession": false: %s',
+            ", ".join(open_tiers),
+        )
 
 
 def _checks_epochs(policy: Policy) -> bool:

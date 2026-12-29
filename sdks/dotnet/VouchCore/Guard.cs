@@ -430,15 +430,18 @@ public sealed class Guard
 
         _revoked = RevokedList.Of(policy, _log);
         string? listed = _revoked?.AtStart();
-        List<string> errors = GuardNative.Parse(_core(GuardNative.Request("start", w =>
+        JsonElement started = GuardNative.Parse(_core(GuardNative.Request("start", w =>
         {
             w.WriteString("policy", _policy);
             w.WriteText("revokedList", listed);
             w.WriteTexts("can", _fetch.Keys);
             if (_spiffe is not null) w.WriteJson("workspace", _spiffe.ToJson());
-        }))).Errors();
+        })));
+        List<string> errors = started.Errors();
         if (errors.Count > 0) throw new PolicyException(errors);
         _say = options.Say ?? ((_, text) => Console.Error.WriteLine(text));
+        if (started.TryGetProperty("say", out JsonElement note) && note.ValueKind == JsonValueKind.Object && note.Text("text") is string warning)
+            _say("warning", warning);
         _audit = audit;
         _recording = audit is null ? null : StartRecording(audit, policy, options.Audit, _say);
     }

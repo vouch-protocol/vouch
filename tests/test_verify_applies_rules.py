@@ -437,15 +437,23 @@ def test_a_rule_whose_tier_only_a_guard_can_check_refuses(tier_settings, by_defa
     assert _answer(pay, policy) == (False, vouch.verifier.REASON_POLICY_GUARD_TIER)
 
 
+def test_a_vitals_service_makes_an_unwritten_tier_one_only_a_guard_can_check():
+    s = _signer()
+    policy = _tiered(s, {}, rule_tier="routine")
+    pay = s.sign(intent={"action": "pay", "target": "bank", "resource": "accounts/1"})
+    assert _answer(pay, policy) == (False, vouch.verifier.REASON_POLICY_GUARD_TIER)
+
+
 def test_a_tier_with_nothing_only_a_guard_sees_is_checked_here():
     s = _signer()
     # The critical tier's own defaults check the authority state only where
     # a guard has an authority source, so they ask nothing of verify.
-    policy = _tiered(s, {"trustThreshold": 0.9})
+    policy = _tiered(s, {"requireSession": False, "trustThreshold": 0.9})
     pay = s.sign(intent={"action": "pay", "target": "bank", "resource": "accounts/1"})
     assert _answer(pay, policy) == (True, None)
     # A guard-only tier that no matching rule names changes nothing.
     other = _tiered(s, {"requireSession": True}, rule_tier="routine")
+    other["freshness"]["tiers"]["routine"] = {"requireSession": False}
     assert _answer(pay, other) == (True, None)
 
 
