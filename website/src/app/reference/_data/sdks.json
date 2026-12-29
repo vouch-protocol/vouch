@@ -1308,8 +1308,8 @@
           "summary": "The job counter in this process. Each call is one locked step around the core's job.takeStep, which makes every decision (the counts, which request a call waits on, and whether an owner's approval still checks out), so it decides exactly as every other language's counter does. This class only keeps what the core says to keep. One store can be used from every thread.\n\n<example>\n\nvar store = new MemoryJobStore(); var guard = new Guard(policy, new GuardOptions { JobStore = store });\n\n</example>",
           "members": [
             {
-              "signature": "public MemoryJobStore(string? storeId = null)",
-              "summary": "A store with this id, or with a new one."
+              "signature": "public MemoryJobStore(string? storeId = null, string? boot = null)",
+              "summary": "A store with this id, or with a new one.\n\nA store in memory forgets everything when the process ends (its counts, its stops and the yeses it used), so each start gets its own boot text, and it goes into the id of every request filed at a device on its own: a yes signed before a restart names an id that no longer exists, and is no yes. Apply the owner's stop files again when the process starts."
             },
             {
               "signature": "public string StoreId",
@@ -1437,6 +1437,16 @@
             {
               "signature": "public string JobCard(string prompt, JobCardOptions options)",
               "summary": "Sign a job card for the agent `JobCardOptions.To`, with this identity as the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted at the store. For owners who run a service; from a terminal, vouch job does this.\n\nThe prompt and the tools become the card with no model (the core's suggester). With `JobCardOptions.Suggest`, your own model proposes the body instead, and the core puts it through the same floor. The card's screen goes to `JobCardOptions.Approve`, and only true signs. Without it nothing is signed: a library never waits for someone to type. The card is a root grant, never signed under a grant this identity holds.\n\n<example>\n\nvar store = new MemoryJobStore(); string card = owner.JobCard(\"Look up 20 customers\", new JobCardOptions { To = agent.Did, Tools = \"\"\"[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]\"\"\", Target = \"acme-dev\", Store = store, Approve = (screen, body) => { Console.WriteLine(screen); return true; }, });\n\n</example>",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public string SignJobApproval(string cardJson, string requestJson, int? seconds = null)",
+              "summary": "The owner's yes to one request a job counter filed (one of Read()'s \"requests\", as JSON), signed by this identity, the card's owner: a VouchApproval for that one call, for the agent that asked. Hand it to the counter's Approve. A yes to a request a device filed on its own lasts until the card ends; any other lasts seconds (null: 300, at most 900).",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public string SignJobStop(string cardJson)",
+              "summary": "The owner's signed stop of a card, as this identity: a file every device that counts the card on its own honours (a counter's Stop with it and the card), for the card's whole window. It stops that one card.",
               "newIn": "4.5.0"
             }
           ],
@@ -5515,7 +5525,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1059,
+      "memberCount": 1061,
       "undocumented": 206
     },
     {
@@ -6785,6 +6795,10 @@
             {
               "signature": "public MemoryJobStore(String storeId)",
               "summary": "A store with this id."
+            },
+            {
+              "signature": "public MemoryJobStore(String storeId, String boot)",
+              "summary": "A store with this id, and this start's own boot text.\n\n<p>A store in memory forgets everything when the process ends (its counts, its stops and the yeses it used), so each start gets its own boot text, and it goes into the id of every request filed at a device on its own: a yes signed before a restart names an id that no longer exists, and is no yes. Apply the owner's stop files again when the process starts.\n\nwhat the store holds is kept across restarts some other way"
             },
             {
               "signature": "public String storeId()",
@@ -9493,6 +9507,21 @@
               "newIn": "4.5.0"
             },
             {
+              "signature": "public final String signJobApproval(String cardJson, String requestJson, int seconds)",
+              "summary": "The owner's yes to one request a job counter filed (one of `read()`'s \"requests\", as JSON), signed by this identity, the card's owner: a VouchApproval for that one call, for the agent that asked. Hand it to the counter's `approve`. A yes to a request a device filed on its own lasts until the card ends; any other lasts `seconds` (0: 300, at most 900).",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String signJobApproval(String cardJson, String requestJson)",
+              "summary": "The owner's yes to one request, lasting the default time. See `#signJobApproval(String, String, int)`.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String signJobStop(String cardJson)",
+              "summary": "The owner's signed stop of a card, as this identity: a file every device that counts the card on its own honours (a counter's `stop` with it and the card), for the card's whole window. It stops that one card.",
+              "newIn": "4.5.0"
+            },
+            {
               "signature": "public static final int DEFAULT_REPLICA_SECONDS = 86400",
               "summary": "How long a replica grant lasts when nothing is said: one day.",
               "newIn": "4.5.0"
@@ -10967,7 +10996,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 1139,
+      "memberCount": 1143,
       "undocumented": 110
     },
     {
@@ -11970,8 +11999,8 @@
               "summary": ""
             },
             {
-              "signature": "public init(storeId: String? = nil) throws",
-              "summary": "- Parameter storeId: the id a card's `countedAt.store` names, or one of its `countedAt.alone`. Nil: a new one."
+              "signature": "public init(storeId: String? = nil, boot: String? = nil) throws",
+              "summary": "A store in memory forgets everything when the process ends (its counts, its stops and the yeses it used), so each start gets its own boot text, and it goes into the id of every request filed at a device on its own: a yes signed before a restart names an id that no longer exists, and is no yes. Apply the owner's stop files again when the process starts.\n\n- Parameters: - storeId: the id a card's `countedAt.store` names, or one of its `countedAt.alone`. Nil: a new one. - boot: this start's own text. Nil: a new random one. Give \"\" only when what the store holds is kept across restarts some other way."
             },
             {
               "signature": "public func take(_ check: String, arguments: String, now: String?) throws -> String",
@@ -12011,7 +12040,7 @@
               "summary": "The store's folder, a full path."
             },
             {
-              "signature": "public init(_ storeId: String, folder: String? = nil, create: Bool = false) throws",
+              "signature": "public init(storeId: String, folder: String? = nil, create: Bool = false) throws",
               "summary": "- Parameters: - storeId: the store's id (`st_...`), as the card's `countedAt.store`. - folder: the store's folder. Nil: `$VOUCH_DIR/jobs/<storeId>` (default `~/.vouch/jobs/<storeId>`). - create: make the store. Without it, a store that is not there refuses every job call. - Throws: `CoreError` when the store cannot be made."
             },
             {
@@ -12087,6 +12116,16 @@
             {
               "signature": "public func jobCard(_ prompt: String, to: String, tools: String, target: String, options: JobCardOptions = JobCardOptions()) throws -> String",
               "summary": "Sign a job card for the agent `to`, with this identity as the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted in one place. For owners who run a service; from a terminal, `vouch job` does this.\n\nThe prompt and the tools (a JSON list of `{name, label?, group?, arguments?, hints?}`) become the card with no model. The card's screen goes to `JobCardOptions/approve`, and only true signs. With no `approve` nothing is signed: a library never waits for someone to type. Returns the signed card, as JSON.\n\n- Throws: `CoreError` when there is no `approve`, the owner said no, or the card is not one the core takes.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public func signJobApproval(card: String, request: String, seconds: Int? = nil) throws -> String",
+              "summary": "The owner's yes to one request a job counter filed (one of `read()`'s \"requests\", as JSON), signed by this identity, the card's owner: a VouchApproval for that one call, for the agent that asked. Hand it to the counter's `approve`. A yes to a request a device filed on its own lasts until the card ends; any other lasts `seconds` (nil: 300, at most 900). Returns the approval, as JSON.\n\n- Throws: `CoreError` when this identity is not the card's owner, or its key is held elsewhere.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public func signJobStop(card: String) throws -> String",
+              "summary": "The owner's signed stop of a card, as this identity: a file every device that counts the card on its own honours (a counter's `stop` with it and the card), for the card's whole window. It stops that one card. Returns the stop, as JSON.\n\n- Throws: `CoreError` when this identity is not the card's owner, or its key is held elsewhere.",
               "newIn": "4.5.0"
             }
           ],
@@ -16026,7 +16065,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 961,
+      "memberCount": 963,
       "undocumented": 258
     }
   ],

@@ -540,12 +540,8 @@ export class Agent {
    * (`store.read().requests`). A yes to a request a device filed on its own
    * names that device, so only it may spend it, and lasts until the card ends
    * by default; any other yes lasts 300 seconds by default and at most 900.
+   * Keep it at the counter with `store.approve(request.n, yes, card)`.
    *
-   * @example
-   * ```ts
-   * const yes = await owner.signJobApproval(card, request);
-   * store.approve(request.n, yes, card);
-   * ```
    * @throws Error this identity is not the card's owner, or the request is not one the core takes.
    */
   async signJobApproval(
