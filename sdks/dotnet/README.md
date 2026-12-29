@@ -169,6 +169,20 @@ new Guard(policy, new GuardOptions { Audit = Audit.Required });                 
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```csharp
+var gate = new Guard(policy, new GuardOptions {
+    Spiffe = bindings,  // which workload each agent runs as
+    PeerCertificate = new PeerCertificate(new Dictionary<string, string> { ["example.org"] = caPem }),
+});
+gate.Check(credential, new Call("read", resource) { PeerCertificate = chain });  // DER, leaf first
+```
+
+`Guard.CallResource(argumentsJson, "reports/{path}")` gives what a call must name as its resource.
+
 ## Trust data (new in the next release)
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

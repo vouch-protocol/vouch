@@ -668,7 +668,7 @@ const numbersBad = numbers.cases.filter((c) => {
   try {
     got = JSON.parse(core.proofRules(`{"op":"verify","publicKey":"${numbers.publicKeyB64}","document":${c.document}}`)).valid;
   } catch (e) { got = String(e.message || e); }
-  return c.accepted ? got !== true : got !== `json error: ${c.message}`;
+  return c.accepted ? got !== true : got !== c.message;
 }).map((c) => c.name);
 ok(`a signed document holds only exact whole numbers in ${numbers.cases.length} cases` +
   (numbersBad.length ? ` (differs: ${numbersBad.join('; ')})` : ''), numbersBad.length === 0);

@@ -294,7 +294,7 @@ func VerifyDelegatedChain(
 	options["nowIso"] = formatProtocolTime(wallClock())
 	answer, err := core.FleetVerify(credentialsJSON, roots, options)
 	if err != nil {
-		return fleetRefusal(coreText(err.Error()))
+		return fleetRefusal(err.Error())
 	}
 	var result struct {
 		OK      bool           `json:"ok"`

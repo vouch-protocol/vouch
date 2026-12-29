@@ -185,6 +185,19 @@ new Guard(policy, new Guard.Options().audit(Audit.defaultPlace().required()));  
 - With `required()`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```java
+Guard gate = new Guard(policy, new Guard.Options()
+        .spiffe(bindings)  // which workload each agent runs as
+        .peerCertificate(new PeerCertificate(Map.of("example.org", caPem))));
+gate.check(credential, new Call("read", resource).peerCertificate(chain));  // DER, leaf first
+```
+
+`Guard.callResource(argumentsJson, "reports/{path}")` gives what a call must name as its resource.
+
 ## Check a credential with your agent
 
 ```java

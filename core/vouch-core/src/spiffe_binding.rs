@@ -48,7 +48,7 @@ fn trust_domain_ok(domain: &str) -> bool {
 }
 
 /// The trust domain of a SPIFFE ID that names a workload, or None.
-fn workload_domain(id: &str) -> Option<&str> {
+pub(crate) fn workload_domain(id: &str) -> Option<&str> {
     if id.len() > MAX_ID_BYTES {
         return None;
     }

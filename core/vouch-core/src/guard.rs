@@ -30,7 +30,7 @@ use serde_json::{json, Map, Value};
 
 use crate::agent_card::{AgentCard, CARD_ACTION, CARD_RESOURCE};
 use crate::authority_state::{did_key_ed25519, parse_json_no_duplicates};
-use crate::call_text::{tool_call_json, OWN_CREDENTIAL, TEMPLATE_ERROR};
+use crate::call_text::{call_resource_json, tool_call_json, OWN_CREDENTIAL, TEMPLATE_ERROR};
 use crate::decision;
 use crate::did_web::{parse_did_web, py_space};
 use crate::did_webvh::{self, LogClock, VerifyOptions};
@@ -72,6 +72,8 @@ const RULES: &[&str] = &[
     "span",
     "registryAddress",
     "registryRead",
+    "callResource",
+    "peerId",
 ];
 
 /// Every guard rule as one JSON request: `{"fn": "start" | "reasons" |
@@ -89,6 +91,8 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "span" => crate::span::span_json(request),
         "registryAddress" => crate::did_registry::registry_address_json(request),
         "registryRead" => crate::did_registry::registry_read_json(request),
+        "callResource" => call_resource_json(request),
+        "peerId" => crate::peer_cert::peer_id_json(request),
         _ => unknown_rule(RULES),
     }
 }

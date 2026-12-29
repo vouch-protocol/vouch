@@ -38,13 +38,6 @@ private func coreMessage(_ error: Error) -> String {
     return String(describing: error)
 }
 
-/// A core refusal without its "crypto error: " prefix.
-private func words(_ error: Error) -> String {
-    let message = coreMessage(error)
-    let prefix = "crypto error: "
-    return message.hasPrefix(prefix) ? String(message.dropFirst(prefix.count)) : message
-}
-
 private extension Json {
     var bool: Bool? {
         if case .bool(let yes) = self { return yes }
@@ -108,7 +101,7 @@ public enum ProtocolTime {
         do {
             return try askCore({ try VouchCore.timeRules(requestJson: $0) }, request)
         } catch {
-            throw ProtocolTimeError(message: words(error))
+            throw ProtocolTimeError(message: coreMessage(error))
         }
     }
 
@@ -160,7 +153,7 @@ private func proofRule(_ pairs: [(String, Json)]) throws -> Json {
     do {
         return try askCore({ try VouchCore.proofRules(requestJson: $0) }, object(pairs))
     } catch {
-        throw TrustError(message: words(error))
+        throw TrustError(message: coreMessage(error))
     }
 }
 
@@ -247,7 +240,7 @@ private func statusRule(_ pairs: [(String, Json)]) throws -> Json {
     do {
         return try askCore({ try VouchCore.statusListRules(requestJson: $0) }, object(pairs))
     } catch {
-        throw StatusListError(message: words(error))
+        throw StatusListError(message: coreMessage(error))
     }
 }
 
@@ -551,7 +544,7 @@ public enum LivePass {
         do {
             answer = try askCore({ try VouchCore.evaluateTrust(requestJson: $0) }, request)
         } catch {
-            throw TrustEntropyError(message: words(error))
+            throw TrustEntropyError(message: coreMessage(error))
         }
         func number(_ name: String) -> Double { answer[name]?.double ?? 0 }
         return TrustEvaluation(
@@ -595,7 +588,7 @@ public enum LivePass {
         } catch {
             // A live pass the core cannot read is a refusal, never an error.
             if coreMessage(error).hasPrefix("json:") { return malformed }
-            throw TrustError(message: words(error))
+            throw TrustError(message: coreMessage(error))
         }
     }
 }
@@ -701,7 +694,7 @@ public enum RootOfTrust {
         do {
             return try askCore({ try VouchCore.rootOfTrustRules(requestJson: $0) }, request)
         } catch {
-            throw TrustError(message: words(error))
+            throw TrustError(message: coreMessage(error))
         }
     }
 

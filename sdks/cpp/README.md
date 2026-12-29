@@ -188,6 +188,23 @@ options.audit = vouch::Audit::default_place().required();           // the defau
 - When the default place cannot be written, the guard keeps serving and says how to fix it. A file you named that cannot be written stops the guard from starting with `vouch::PolicyError`. With `required()`, a call whose entry cannot be written is refused with `vouch::REASON_AUDIT_NOT_WRITTEN`.
 - Several processes, in any language, can share one trail: every writer takes the same lock.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```cpp
+#include <vouch_guard.hpp>
+
+vouch::GuardOptions options;
+options.spiffe = bindings;  // which workload each agent runs as
+options.peer_certificate = std::make_shared<vouch::PeerCertificate>(
+    std::map<std::string, std::string>{{"example.org", ca_pem}}, verify);
+call.peer_certificate = chain;  // DER or PEM, leaf first, from your TLS layer
+```
+
+`verify` is your function that checks ECDSA and RSA signatures. Leave it out for Ed25519 certificates only.
+`vouch::call_resource(arguments_json, "reports/{path}")` gives what a call must name as its resource.
+
 ## Trust data
 
 `vouch_trust.hpp` has status lists (`vouch::StatusList`), the narrowing check (`vouch::attenuation`), the root of trust (`vouch::root_of_trust`), fleet records (`vouch::VouchFleet::DeviceRegistry`), `did:key`, `vouch::multikey` and protocol times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

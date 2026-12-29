@@ -96,3 +96,11 @@ def test_public_key_from_bytes_checks_first():
     key.verify(sk.sign(b"m"), b"m")
     with pytest.raises(E.WeakKeyError):
         E.public_key_from_bytes(bytes(32))
+
+
+def test_a_weak_key_is_refused_in_the_core_words_alone():
+    # The core gives the words without its "crypto error: " kind, the same
+    # text every language shows.
+    with pytest.raises(E.WeakKeyError) as refused:
+        E.check_public_key((1).to_bytes(32, "little"))
+    assert str(refused.value) == "Ed25519 public key is a small-order point"

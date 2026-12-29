@@ -880,7 +880,7 @@ func ask(fn func(any) ([]byte, error), request map[string]any, out any) error {
 	if err != nil {
 		var ce *core.Error
 		if errors.As(err, &ce) {
-			msg := coreText(ce.Msg)
+			msg := ce.Msg
 			switch {
 			case strings.Contains(msg, "missing_mldsa_key"):
 				return ErrMissingMLDSAKey

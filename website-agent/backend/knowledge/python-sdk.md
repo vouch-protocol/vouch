@@ -255,7 +255,7 @@ guard = Guard(rules)
 
 ## Session Live passes (Heartbeat Protocol)
 
-A live pass lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops.
+A live pass lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops. This applies where the guard requires a live pass.
 
 ```python
 from vouch.credential import build_live_pass

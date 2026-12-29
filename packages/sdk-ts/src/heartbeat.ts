@@ -50,6 +50,7 @@ function rules(request: Json): Json {
     return coreJson(core().heartbeatRules, request);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     throw new Error(message.replace(/^json error: /, ''));
   }
 }

@@ -410,6 +410,98 @@ fn a_stop_counts_with_its_ed25519_proof_alone() {
     );
 }
 
+/// `credential` with its Ed25519 proof alone, as a one-item proof list.
+fn ed25519_list(credential: &Value) -> Value {
+    let mut out = ed25519_only(credential);
+    out["proof"] = json!([out["proof"].clone()]);
+    out
+}
+
+#[test]
+fn a_stop_counts_with_its_ed25519_proof_in_a_one_item_list() {
+    let v = vector();
+    let s = started(&v, trust(&v));
+    let check = |stop: Value| {
+        rules_json(&json!({
+            "fn": "check",
+            "robot": v["parties"]["robot"],
+            "grant": v["grants"]["main"],
+            "trust": trust(&v),
+            "name": "move_arm",
+            "tool": tool(&s, "move_arm"),
+            "arguments": {"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2},
+            "nowMs": now_ms(),
+            "nearHumans": false,
+            "stops": [stop],
+            "stopAuthorities": trust(&v),
+        }))
+        .unwrap()
+    };
+    let stop = &v["stops"]["forRobot"];
+    let answer = check(ed25519_list(stop));
+    assert_eq!(
+        answer["decision"]["reasons"],
+        json!(["stopped"]),
+        "{answer}"
+    );
+    // The one proof must still hold: a changed stop is not a stop.
+    let mut changed = ed25519_list(stop);
+    assert_eq!(changed["credentialSubject"]["reason"], "test");
+    changed["credentialSubject"]["reason"] = json!("changed");
+    let answer = check(changed);
+    assert_eq!(answer["ok"], true, "{answer}");
+    // A one-item list that holds only the ML-DSA proof is not a stop.
+    let mut mldsa_alone = stop.clone();
+    mldsa_alone["proof"] = json!([stop["proof"][1].clone()]);
+    let answer = check(mldsa_alone);
+    assert_eq!(answer["ok"], true, "{answer}");
+}
+
+#[test]
+fn a_grant_with_its_ed25519_proof_in_a_one_item_list_is_refused() {
+    let v = vector();
+    let s = started(&v, trust(&v));
+    let operator = v["parties"]["operator"]["did"].as_str().unwrap();
+    let main = &v["grants"]["main"];
+    let run = |grant: &Value| {
+        rules_json(&json!({
+            "fn": "check",
+            "robot": v["parties"]["robot"],
+            "grant": grant,
+            "trust": {operator: operator_jwk(&v)},
+            "name": "move_arm",
+            "tool": tool(&s, "move_arm"),
+            "arguments": {"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2},
+            "nowMs": now_ms(),
+            "nearHumans": false,
+            "postQuantum": false,
+        }))
+        .unwrap()
+    };
+    // The single-object form passes under the opt-out with an Ed25519 pin.
+    let mut alone = main.clone();
+    alone["toolGrant"] = ed25519_only(&main["toolGrant"]);
+    alone["areaGrant"] = ed25519_only(&main["areaGrant"]);
+    assert_eq!(run(&alone)["ok"], true);
+    // The same proofs as one-item lists move nothing.
+    let mut listed = alone.clone();
+    listed["toolGrant"] = ed25519_list(&main["toolGrant"]);
+    let no = run(&listed);
+    assert_eq!(
+        no["decision"]["reasons"],
+        json!(["grant_not_verified"]),
+        "{no}"
+    );
+    let mut listed = alone.clone();
+    listed["areaGrant"] = ed25519_list(&main["areaGrant"]);
+    let no = run(&listed);
+    assert_eq!(
+        no["decision"]["reasons"],
+        json!(["area_not_verified"]),
+        "{no}"
+    );
+}
+
 #[test]
 fn the_declarations_are_the_ones_python_gives() {
     let v = vector();

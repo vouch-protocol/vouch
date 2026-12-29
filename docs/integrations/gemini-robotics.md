@@ -212,7 +212,7 @@ robot_tools = guard_robot_tools(
 )
 ```
 
-- **Stops.** A stop (`build_killswitch_credential`) signed by a stop authority and naming this robot or its fleet refuses every call. A stop from anyone else is ignored. If the stops cannot be read, every call is refused.
+- **Stops.** A stop (`build_killswitch_credential`) signed by a stop authority and naming this robot or its fleet refuses every call. A stop from anyone else is ignored. If the stops cannot be read, every call is refused. A stop counts with its Ed25519 proof alone, whether the proof comes on its own or as a list that holds that one proof.
 - **Revocation.** Add a status entry to a grant with `attach_credential_status`. Then each call reads the operator's signed status list. A revoked grant is refused. A grant whose list cannot be fetched or checked is refused too.
 - **Heartbeat.** When you give `heartbeat`, a missing, stale or wrongly signed heartbeat refuses every call.
 

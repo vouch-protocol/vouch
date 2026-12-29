@@ -2032,6 +2032,10 @@ pub fn build_killswitch_credential(
 
 /// Verify a `KillSwitchCredential`. When `trusted_authorities` is supplied, the
 /// issuer DID MUST be in it. Returns the subject on success.
+///
+/// A stop fails safe: a proof list that holds one Ed25519 proof counts as
+/// that proof on its own, so it passes exactly when the single-object form
+/// passes. Every other credential keeps refusing that shape.
 pub fn verify_killswitch_credential(
     credential: &Value,
     keys: Keys<'_>,
@@ -2044,6 +2048,8 @@ pub fn verify_killswitch_credential(
         trusted_issuers: trusted_authorities,
         ..VerifyOptions::window(Window::FromRequired)
     };
+    let single = one_ed25519_proof_alone(credential);
+    let credential = single.as_ref().unwrap_or(credential);
     let v = match rv::verify_robotics_credential(credential, keys, Some(KILLSWITCH_TYPE), now, opts)
     {
         Ok(v) => v,
@@ -2056,6 +2062,24 @@ pub fn verify_killswitch_credential(
         }
     }
     Ok(Some(v.subject))
+}
+
+/// `credential` with its proof list of one Ed25519 proof put in the
+/// single-object form, or None when the proof is any other shape.
+fn one_ed25519_proof_alone(credential: &Value) -> Option<Value> {
+    let only = match credential.get("proof")? {
+        Value::Array(items) if items.len() == 1 => &items[0],
+        _ => return None,
+    };
+    if !only.is_object()
+        || only.get("cryptosuite").and_then(Value::as_str)
+            != Some(crate::data_integrity::CRYPTOSUITE_ID)
+    {
+        return None;
+    }
+    let mut alone = credential.clone();
+    alone.as_object_mut()?.insert("proof".into(), only.clone());
+    Some(alone)
 }
 
 /// Verify the hash links AND that the log ends at a known head: `head` and
@@ -8826,6 +8850,31 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+
+        // A stop fails safe: its Ed25519 proof in a one-item list counts as
+        // the proof alone. Two copies of it, or a changed stop, do not.
+        let listed = |proofs: Vec<Value>| {
+            let mut c = cred.clone();
+            c["proof"] = Value::Array(proofs);
+            c
+        };
+        let one = listed(vec![cred["proof"].clone()]);
+        let subject =
+            verify_killswitch_credential(&one, kd(&one, &kp.public_key()), Some(&trusted), TNOW)
+                .unwrap()
+                .expect("a one-item proof list counts as a stop");
+        assert_eq!(subject["command"], json!(EMERGENCY_STOP));
+        let twice = listed(vec![cred["proof"].clone(), cred["proof"].clone()]);
+        let mut changed = one.clone();
+        changed["credentialSubject"]["reason"] = json!("changed");
+        for no in [twice, changed, listed(vec![])] {
+            assert!(
+                verify_killswitch_credential(&no, kd(&no, &kp.public_key()), Some(&trusted), TNOW)
+                    .unwrap()
+                    .is_none(),
+                "{no}"
+            );
+        }
     }
 
     #[test]

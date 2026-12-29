@@ -143,6 +143,7 @@ function ask(request: Obj): GrantCheck {
   try {
     return JSON.parse(core().checkParentGrants(toJsonText(request))) as GrantCheck;
   } catch (error) {
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     const message = coreMessage(error).replace(/^json error: /, '');
     throw message.startsWith('parent_credential must be') ? new TypeError(message) : new Error(message);
   }

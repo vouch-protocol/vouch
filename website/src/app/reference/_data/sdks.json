@@ -960,6 +960,10 @@
             {
               "signature": "public bool PeerRead",
               "summary": "Your server looked which workload calls, whatever it found."
+            },
+            {
+              "signature": "public IReadOnlyList<byte[]>? PeerCertificate",
+              "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates (`GuardOptions.PeerCertificate`), the workload comes from it alone and `PeerSpiffeId` is ignored."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Guard.cs",
@@ -1089,6 +1093,10 @@
               "summary": "Check which workload calls, against these bindings."
             },
             {
+              "signature": "public PeerCertificate? PeerCertificate",
+              "summary": "Read each caller's workload from its client certificate (`Call.PeerCertificate`). Then an ID your code passes in never counts. It needs `Spiffe`."
+            },
+            {
               "signature": "public Action<string>? OnSpan",
               "summary": "Takes one span for each decision, as JSON {\"name\", \"attributes\", \"events\"}, to put on your tracer. A span never changes a decision."
             },
@@ -1166,7 +1174,7 @@
               "summary": "Whether a tool call an OpenAI model asked for may run. Run the function with `Decision.Arguments`, which is what was checked."
             },
             {
-              "signature": "public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null)",
+              "signature": "public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null, IReadOnlyList<byte[]>? peerCertificate = null)",
               "summary": "Decide one MCP tools/call. The credential is read from the call itself. Run the tool with `Decision.Arguments`, which is what was checked."
             },
             {
@@ -1184,6 +1192,10 @@
             {
               "signature": "public async Task RunAsync(string? credential, Call call, Func<Task> body)",
               "summary": "Check a call on another thread, and run body only on a yes."
+            },
+            {
+              "signature": "public static string CallResource(string argumentsJson, string? template = null)",
+              "summary": "What a call with these arguments must name as its resource, so the sending side signs the same text a guard checks. argumentsJson is the call's arguments as a JSON object; an argument named \"credential\" is left out. Without template it is the canonical text of all of them; with one, such as \"reports/{path}\", the template filled from them."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Guard.cs",
@@ -2516,6 +2528,48 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "SignatureCheck",
+          "kind": "record",
+          "summary": "One question the certificate check asks: did this key sign these bytes?",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/PeerCertificate.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificateException",
+          "kind": "class",
+          "summary": "Why a certificate names no workload. `Reason` is a fixed code, the same in every SDK: \"svid_unavailable\", \"svid_malformed\", \"svid_expired\", \"svid_not_yet_valid\", \"svid_untrusted\" or \"trust_domain_not_accepted\".",
+          "members": [
+            {
+              "signature": "public string Reason",
+              "summary": "The fixed code."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PeerCertificate.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificate",
+          "kind": "class",
+          "summary": "Reads the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules as the Python SDK: exactly one URI subject alternative name, a SPIFFE ID with a path; no CA; inside its validity window; and a chain to an authority of the trust domain its own ID names. The certificate comes from your TLS layer, which checked that the client holds its key, never from a header. Give it to a guard as `GuardOptions.PeerCertificate` and set `Call.PeerCertificate` on each call.",
+          "members": [
+            {
+              "signature": "public PeerCertificate(IReadOnlyDictionary<string, string> bundles, Func<SignatureCheck, bool>? verify = null)",
+              "summary": "bundles holds, for each trust domain you accept, the PEM text of its certificate authorities. ECDSA and RSA signatures are checked with .NET's own cryptography; give verify to check them yourself."
+            },
+            {
+              "signature": "public string Read(IReadOnlyList<byte[]> chain, DateTimeOffset? at = null)",
+              "summary": "The SPIFFE ID. chain is what the client showed, in DER (X509Certificate2.RawData), leaf first."
+            },
+            {
+              "signature": "public string? ReadOrNull(IReadOnlyList<byte[]> chain, DateTimeOffset? at = null)",
+              "summary": "`Read`, but null on any refusal, said once on standard error."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PeerCertificate.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "PolicyException",
           "kind": "class",
           "summary": "A policy cannot be used, so nothing starts on it. `Exception.Message` has one line for each problem.",
@@ -3079,7 +3133,7 @@
             },
             {
               "signature": "public JsonObject? Approvers",
-              "summary": "The DIDs of the people who may approve, each with its key."
+              "summary": "The DIDs of the people who may approve, each with its pin: {\"ed25519\": key, \"mldsa\": Multikey}, as a policy's trust.keys has it."
             },
             {
               "signature": "public int Threshold",
@@ -3095,7 +3149,7 @@
             },
             {
               "signature": "public JsonObject? StopAuthorities",
-              "summary": "The DIDs that may stop this robot, each with its key."
+              "summary": "The DIDs that may stop this robot, each with its pin. A stop counts with its Ed25519 proof alone."
             },
             {
               "signature": "public IReadOnlyList<string>? Fleet",
@@ -3111,7 +3165,7 @@
             },
             {
               "signature": "public JsonObject? Peers",
-              "summary": "The DIDs of the robots that may message this one, each with its key."
+              "summary": "The DIDs of the robots that may message this one, each with its pin."
             },
             {
               "signature": "public IReplayStore? PeerReplayStore",
@@ -3128,6 +3182,18 @@
             {
               "signature": "public Action<string>? OnRecord",
               "summary": "Gets each line of the audit trail (without its newline) as it is written, before the tool runs, to keep the trail in a file or send it away. When it throws, the line is not kept: the call is refused and the robot does not move, and a peer message is refused. It must finish its write before it returns (not an async lambda)."
+            },
+            {
+              "signature": "public byte[]? MldsaSecretKey",
+              "summary": "The robot's ML-DSA-44 secret key, beside its Ed25519 seed. The guard takes its own copy and clears it on Dispose; yours is yours to clear."
+            },
+            {
+              "signature": "public byte[]? MldsaPublicKey",
+              "summary": "The robot's ML-DSA-44 public key."
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": "Both proofs, Ed25519 and ML-DSA (true by default): the robot signs with its ML-DSA key too, and every signer needs its ML-DSA proof. False is the opt-out, and it is logged: the robot signs with its Ed25519 key alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof."
             }
           ],
           "file": "sdks/dotnet/VouchCore/RobotTools.cs",
@@ -3169,6 +3235,18 @@
             {
               "signature": "public string? GrantId",
               "summary": "The work area's grant id (null: a fresh urn:uuid)."
+            },
+            {
+              "signature": "public byte[]? MldsaSecretKey",
+              "summary": "The operator's ML-DSA-44 secret key, beside its Ed25519 seed."
+            },
+            {
+              "signature": "public byte[]? MldsaPublicKey",
+              "summary": "The operator's ML-DSA-44 public key."
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": "Both proofs, Ed25519 and ML-DSA (true by default). False signs both grants with the Ed25519 key alone, which a robot accepts only when its guard runs with PostQuantum false too."
             }
           ],
           "file": "sdks/dotnet/VouchCore/RobotTools.cs",
@@ -3205,15 +3283,19 @@
             },
             {
               "signature": "public JsonObject? StopAuthorities",
-              "summary": "The DIDs that may stop the robot, each with its key."
+              "summary": "The DIDs that may stop the robot, each with its pin. A stop counts with its Ed25519 proof alone."
             },
             {
               "signature": "public IReadOnlyList<string>? Fleet",
               "summary": "The fleets the robot answers to."
             },
             {
-              "signature": "public byte[]? RobotKey",
-              "summary": "The robot's 32-byte Ed25519 public key, for a robot whose DID is not a did:key (a did:web robot, for example). Without it such a command is refused with robot_key_needed. Take it from the controller's own configuration, never from the order or a message: it is what ties the order to the robot. It only checks the robot's own signature: it never lets the robot start a grant."
+              "signature": "public JsonObject? RobotKey",
+              "summary": "The robot's pin, {\"ed25519\": key, \"mldsa\": Multikey}: the order carries two proofs, and the pin's ML-DSA key checks the second. A did:key robot carries its Ed25519 key in its DID, and its pin still names its ML-DSA key. Any other robot (did:web, for example) is refused with robot_key_needed without it. Take it from the controller's own configuration, never from the order or a message: it is what ties the order to the robot. It only checks the robot's own signature: it never lets the robot start a grant."
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": "Both proofs (true by default). False is the opt-out, for a robot whose guard runs with it, and it is logged: an order or grant signed with the Ed25519 key alone is accepted when its signer's pin names no ML-DSA key."
             },
             {
               "signature": "public DateTimeOffset? Now",
@@ -3247,11 +3329,11 @@
         {
           "name": "RobotTools",
           "kind": "class",
-          "summary": "The guarded tools of one robot. Each call is checked in the Vouch Protocol core before the tool runs, and a refused call never reaches the hardware. Dispose it to clear the robot's seed from memory.",
+          "summary": "The guarded tools of one robot. Each call is checked in the Vouch Protocol core before the tool runs, and a refused call never reaches the hardware. Dispose it to clear the robot's seed and ML-DSA secret key from memory.",
           "members": [
             {
               "signature": "public RobotTools(IReadOnlyList<RobotTool> tools, string robotDid, byte[] robotSeed, JsonObject grant, JsonObject trust, RobotToolsOptions? options = null)",
-              "summary": "Guard tools for the robot whose DID is robotDid and whose 32-byte Ed25519 seed is robotSeed (it signs each call under the grant), with the robot's grant (a RobotToolGrant) and trust, the DIDs and keys of the operators whose grants the robot accepts. A `VouchException` says what to fix."
+              "summary": "Guard tools for the robot whose DID is robotDid and whose 32-byte Ed25519 seed is robotSeed (it signs each call under the grant, with this seed and the ML-DSA key pair in options), with the robot's grant (a RobotToolGrant) and trust, the DIDs and pins of the operators whose grants the robot accepts. A pin names both keys, {\"ed25519\": key, \"mldsa\": Multikey}, as a policy's trust.keys has it. A `VouchException` says what to fix."
             },
             {
               "signature": "public string RobotDid",
@@ -3263,7 +3345,7 @@
             },
             {
               "signature": "public void Dispose()",
-              "summary": "Clears the robot's seed. After it, `Call`, `Respond`, `ReadPeerMessage` and `SignedRecord` throw `ObjectDisposedException`, and a call still waiting is refused. The trail stays readable."
+              "summary": "Clears the robot's seed and ML-DSA secret key. After it, `Call`, `Respond`, `ReadPeerMessage` and `SignedRecord` throw `ObjectDisposedException`, and a call still waiting is refused. The trail stays readable."
             },
             {
               "signature": "public void Supersede(params string[] callIds)",
@@ -3294,16 +3376,16 @@
               "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport)."
             },
             {
-              "signature": "public static JsonObject RobotPeerMessage(string senderDid, byte[] senderSeed, string to, string text)",
-              "summary": "A signed message from the robot senderDid (its 32-byte Ed25519 seed senderSeed) to the robot whose DID is to, read with `ReadPeerMessage`."
+              "signature": "public static JsonObject RobotPeerMessage(string senderDid, byte[] senderSeed, byte[] mldsaSecretKey, byte[] mldsaPublicKey, string to, string text)",
+              "summary": "A signed message from the robot senderDid (its 32-byte Ed25519 seed senderSeed and its ML-DSA-44 key pair) to the robot whose DID is to, read with `ReadPeerMessage`."
             },
             {
               "signature": "public static JsonObject IssueRobotGrant(string operatorDid, byte[] operatorSeed, RobotGrantOptions options)",
-              "summary": "A robot's grant for its tools (a RobotToolGrant), signed by the operator whose DID is operatorDid and whose 32-byte Ed25519 seed is operatorSeed: a tool grant naming the tools the robot may call and a work area grant with its area and physical limits. Give it to `RobotTools`; the robot trusts the operator's key."
+              "summary": "A robot's grant for its tools (a RobotToolGrant), signed by the operator whose DID is operatorDid and whose 32-byte Ed25519 seed is operatorSeed: a tool grant naming the tools the robot may call and a work area grant with its area and physical limits. Give it to `RobotTools`; the robot trusts the operator's pin. Both grants carry an Ed25519 proof and an ML-DSA proof, so the options name the operator's ML-DSA key pair, unless `RobotGrantOptions.PostQuantum` is false."
             },
             {
               "signature": "public static MotorCheck CheckMotorCommand(JsonObject order, string robotDid, JsonObject trust, MotorCommand command, Func<string, JsonObject?>? statusLists = null)",
-              "summary": "Checks one motor command on the robot's side against a signed order from a hand-off tool (`RobotCall.Order`): no trusted stop, the order signed by robotDid under a grant from someone in trust and holding now, no revocation (statusLists fetches a list by URL; null fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
+              "summary": "Checks one motor command on the robot's side against a signed order from a hand-off tool (`RobotCall.Order`): no trusted stop, the order signed by robotDid under a grant from someone in trust (DIDs and pins) and holding now, both proofs checked, no revocation (statusLists fetches a list by URL; null fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
             }
           ],
           "file": "sdks/dotnet/VouchCore/RobotTools.cs",
@@ -5592,7 +5674,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1060,
+      "memberCount": 1074,
       "undocumented": 201
     },
     {
@@ -6121,6 +6203,10 @@
             {
               "signature": "public Call spiffeBinding(String bindingJson)",
               "summary": "A `VouchSpiffeBinding` that came with the call."
+            },
+            {
+              "signature": "public Call peerCertificate(List<byte[]> chain)",
+              "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates (`Guard.Options#peerCertificate`), the workload comes from it alone and `#peerSpiffeId` is ignored."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Call.java",
@@ -6490,6 +6576,14 @@
             {
               "signature": "public Decision checkToolCall(String paramsJson, Tool tool)",
               "summary": "Decide one MCP `tools/call`, with more said about the tool."
+            },
+            {
+              "signature": "public static String callResource(String argumentsJson, String template)",
+              "summary": "What a call with these arguments must name as its resource, so the sending side signs the same text a guard checks. An argument named \"credential\" is left out. Without a template it is the canonical text of all of them; with one, such as \"reports/{path}\", the template filled from them."
+            },
+            {
+              "signature": "public static String callResource(String argumentsJson)",
+              "summary": "`#callResource(String, String)` for all the arguments."
             },
             {
               "signature": "public interface Action<T, E extends Exception>",
@@ -7047,15 +7141,19 @@
             },
             {
               "signature": "public MotorCommand stopAuthorities(Map<String, ?> value)",
-              "summary": "The DIDs that may stop the robot, each with its key."
+              "summary": "The DIDs that may stop the robot, each with its pin. A stop counts with its Ed25519 proof alone."
             },
             {
               "signature": "public MotorCommand fleet(List<String> value)",
               "summary": "The fleets the robot answers to."
             },
             {
-              "signature": "public MotorCommand robotKey(byte[] value)",
-              "summary": "The robot's 32-byte Ed25519 public key, for a robot whose DID is not a did:key (a did:web robot, for example). Without it such a command is refused with `robot_key_needed`. Take it from the controller's own configuration, never from the order or a message: it is what ties the order to the robot. It only checks the robot's own signature: it never lets the robot start a grant."
+              "signature": "public MotorCommand robotKey(Map<String, ?> value)",
+              "summary": "The robot's pin, `{\"ed25519\": key, \"mldsa\": Multikey`}: the order carries two proofs, and the pin's ML-DSA key checks the second. A did:key robot carries its Ed25519 key in its DID, and its pin still names its ML-DSA key. Any other robot (did:web, for example) is refused with `robot_key_needed` without it. Take it from the controller's own configuration, never from the order or a message: it is what ties the order to the robot. It only checks the robot's own signature: it never lets the robot start a grant."
+            },
+            {
+              "signature": "public MotorCommand postQuantum(boolean value)",
+              "summary": "Both proofs (true by default). False is the opt-out, for a robot whose guard runs with it, and it is logged: an order or grant signed with the Ed25519 key alone is accepted when its signer's pin names no ML-DSA key."
             },
             {
               "signature": "public MotorCommand now(OffsetDateTime value)",
@@ -8208,6 +8306,48 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "PeerCertificate",
+          "kind": "class",
+          "summary": "Reads the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules as the Python SDK: exactly one URI subject alternative name, a SPIFFE ID with a path; no CA; inside its validity window; and a chain to an authority of the trust domain its own ID names.\n\n<p>The certificate comes from your TLS layer, which checked that the client holds its key, never from a header. Give it to a guard as `new Guard.Options().peerCertificate(reader)` and set `Call#peerCertificate` on each call.",
+          "members": [
+            {
+              "signature": "public PeerCertificate(Map<String, String> bundles)",
+              "summary": "ECDSA and RSA signatures are checked with Java's own cryptography.\n\ncertificate authorities"
+            },
+            {
+              "signature": "public PeerCertificate(Map<String, String> bundles, Predicate<SignatureCheck> verify)",
+              "summary": "certificate authorities"
+            },
+            {
+              "signature": "public String read(List<byte[]> chain)",
+              "summary": ""
+            },
+            {
+              "signature": "public String read(List<byte[]> chain, Instant at)",
+              "summary": "`#read(List)` at a time of your choosing."
+            },
+            {
+              "signature": "public String readOrNull(List<byte[]> chain, Instant at)",
+              "summary": "`#read(List)`, but null on any refusal, said once to the log."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PeerCertificate.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificateException",
+          "kind": "class",
+          "summary": "Why a certificate names no workload. `#reason` is a fixed code, the same in every SDK: \"svid_unavailable\", \"svid_malformed\", \"svid_expired\", \"svid_not_yet_valid\", \"svid_untrusted\" or \"trust_domain_not_accepted\".",
+          "members": [
+            {
+              "signature": "public String reason()",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PeerCertificateException.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Policy",
           "kind": "class",
           "summary": "The policy a `Guard` decides by: who may call, and what each caller may do. It is the same `vouch-policy.json` that every Vouch Protocol SDK reads, with the same checks and the same messages. Nothing is allowed unless a rule allows it.\n\nTo write the rules in code instead, see `Rules`.",
@@ -8935,6 +9075,18 @@
             {
               "signature": "public RobotGrantOptions grantId(String value)",
               "summary": "The work area's grant id. Left out, a fresh `urn:uuid`."
+            },
+            {
+              "signature": "public RobotGrantOptions mldsaSecretKey(byte[] value)",
+              "summary": "The operator's ML-DSA-44 secret key, beside its Ed25519 seed."
+            },
+            {
+              "signature": "public RobotGrantOptions mldsaPublicKey(byte[] value)",
+              "summary": "The operator's ML-DSA-44 public key."
+            },
+            {
+              "signature": "public RobotGrantOptions postQuantum(boolean value)",
+              "summary": "Both proofs, Ed25519 and ML-DSA (true by default). False signs both grants with the Ed25519 key alone, which a robot accepts only when its guard runs with `postQuantum(false)` too."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RobotGrantOptions.java",
@@ -8968,11 +9120,11 @@
         {
           "name": "RobotTools",
           "kind": "class",
-          "summary": "The guard for a robot's tools (Gemini Robotics-ER 2 function calls).\n\n<p>Gemini Robotics-ER 2 plans a task and asks for robot tools with function calls. RobotTools sits between that call and the hardware. It checks each call in the Vouch Protocol core (no emergency stop, a fresh heartbeat, a grant that covers the tool and still holds, the point inside the signed work area, force and speed inside the signed limits, the call rate, a person's signed approval when the tool needs one) and runs the tool only when every check passes. A refused call never reaches the hardware: the model gets the refusal in plain words, so it can plan another step. Every decision goes into a hash-chained audit trail.\n\n<p>Vouch Protocol is the permission and record layer. It is not collision avoidance and not a safety-rated controller: keep the robot's own emergency stop, limits and safety controller in place.\n\n<p>The guard holds a copy of the robot's seed. `#close()` wipes it. A call that signs takes a second copy for that call only and wipes it after.",
+          "summary": "The guard for a robot's tools (Gemini Robotics-ER 2 function calls).\n\n<p>Gemini Robotics-ER 2 plans a task and asks for robot tools with function calls. RobotTools sits between that call and the hardware. It checks each call in the Vouch Protocol core (no emergency stop, a fresh heartbeat, a grant that covers the tool and still holds, the point inside the signed work area, force and speed inside the signed limits, the call rate, a person's signed approval when the tool needs one) and runs the tool only when every check passes. A refused call never reaches the hardware: the model gets the refusal in plain words, so it can plan another step. Every decision goes into a hash-chained audit trail.\n\n<p>Vouch Protocol is the permission and record layer. It is not collision avoidance and not a safety-rated controller: keep the robot's own emergency stop, limits and safety controller in place.\n\n<p>The guard holds a copy of the robot's seed and ML-DSA secret key. `#close()` wipes them. A call that signs takes a second copy for that call only and wipes it after.",
           "members": [
             {
               "signature": "public RobotTools(List<RobotTool> tools, String robotDid, byte[] robotSeed, Map<String, ?> grant, Map<String, ?> trust, RobotToolsOptions options)",
-              "summary": "Guard `tools` for the robot whose DID is `robotDid` and whose 32-byte Ed25519 seed is `robotSeed` (it signs each call under the grant), with the robot's `grant` (a RobotToolGrant) and `trust`, the DIDs and keys of the operators whose grants the robot accepts."
+              "summary": "Guard `tools` for the robot whose DID is `robotDid` and whose 32-byte Ed25519 seed is `robotSeed` (it signs each call under the grant, with this seed and the ML-DSA key pair in `options`), with the robot's `grant` (a RobotToolGrant) and `trust`, the DIDs and pins of the operators whose grants the robot accepts. A pin names both keys, `{\"ed25519\": key, \"mldsa\": Multikey`}, as a policy's `trust.keys` has it."
             },
             {
               "signature": "public String robotDid()",
@@ -8984,7 +9136,7 @@
             },
             {
               "signature": "public void close()",
-              "summary": "Wipes the guard's copy of the robot's seed. Calls still waiting are refused, and `#call`, `#respond` with function calls, `#readPeerMessage` and `#signedRecord` then throw `IllegalStateException`. The trail can still be read. The seed array you passed in is yours to wipe."
+              "summary": "Wipes the guard's copy of the robot's seed and ML-DSA secret key. Calls still waiting are refused, and `#call`, `#respond` with function calls, `#readPeerMessage` and `#signedRecord` then throw `IllegalStateException`. The trail can still be read. The seed array you passed in is yours to wipe."
             },
             {
               "signature": "public void supersede(String... callIds)",
@@ -9019,12 +9171,12 @@
               "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport)."
             },
             {
-              "signature": "public static Map<String, Object> robotPeerMessage(String senderDid, byte[] senderSeed, String to, String text)",
-              "summary": "A signed message from the robot `senderDid` (its 32-byte Ed25519 seed `senderSeed`) to the robot whose DID is `to`, read with `#readPeerMessage`."
+              "signature": "public static Map<String, Object> robotPeerMessage(String senderDid, byte[] senderSeed, byte[] mldsaSecretKey, byte[] mldsaPublicKey, String to, String text)",
+              "summary": "A signed message from the robot `senderDid` (its 32-byte Ed25519 seed `senderSeed` and its ML-DSA-44 key pair) to the robot whose DID is `to`, read with `#readPeerMessage`."
             },
             {
               "signature": "public static Map<String, Object> issueRobotGrant(String operatorDid, byte[] operatorSeed, RobotGrantOptions options)",
-              "summary": "A robot's grant for its tools (a RobotToolGrant), signed by the operator whose DID is `operatorDid` and whose 32-byte Ed25519 seed is `operatorSeed`: a tool grant naming the tools the robot may call and a work area grant with its area and physical limits. Give it to `RobotTools`; the robot trusts the operator's key."
+              "summary": "A robot's grant for its tools (a RobotToolGrant), signed by the operator whose DID is `operatorDid` and whose 32-byte Ed25519 seed is `operatorSeed`: a tool grant naming the tools the robot may call and a work area grant with its area and physical limits. Give it to `RobotTools`; the robot trusts the operator's pin. Both grants carry an Ed25519 proof and an ML-DSA proof, so the options name the operator's ML-DSA key pair, unless `postQuantum` is false."
             },
             {
               "signature": "public static MotorCheck checkMotorCommand(Map<String, ?> order, String robotDid, Map<String, ?> trust, MotorCommand command)",
@@ -9032,7 +9184,7 @@
             },
             {
               "signature": "public static MotorCheck checkMotorCommand(Map<String, ?> order, String robotDid, Map<String, ?> trust, MotorCommand command, RobotToolsOptions.StatusFetch statusLists)",
-              "summary": "Checks one motor command on the robot's side against a signed order from a hand-off tool (`RobotCall#order()`): no trusted stop, the order signed by `robotDid` under a grant from someone in `trust` and holding now, no revocation (`statusLists` fetches a list by URL; null fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
+              "summary": "Checks one motor command on the robot's side against a signed order from a hand-off tool (`RobotCall#order()`): no trusted stop, the order signed by `robotDid` under a grant from someone in `trust` and holding now, both proofs checked, no revocation (`statusLists` fetches a list by URL; null fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RobotTools.java",
@@ -9081,7 +9233,7 @@
             },
             {
               "signature": "public RobotToolsOptions approvers(Map<String, ?> value)",
-              "summary": "The DIDs of the people who may approve, each with its key."
+              "summary": "The DIDs of the people who may approve, each with its pin: `{\"ed25519\": key, \"mldsa\": Multikey`}, as a policy's `trust.keys` has it."
             },
             {
               "signature": "public RobotToolsOptions threshold(int value)",
@@ -9097,7 +9249,7 @@
             },
             {
               "signature": "public RobotToolsOptions stopAuthorities(Map<String, ?> value)",
-              "summary": "The DIDs that may stop this robot, each with its key."
+              "summary": "The DIDs that may stop this robot, each with its pin. A stop counts with its Ed25519 proof alone."
             },
             {
               "signature": "public RobotToolsOptions fleet(List<String> value)",
@@ -9113,7 +9265,7 @@
             },
             {
               "signature": "public RobotToolsOptions peers(Map<String, ?> value)",
-              "summary": "The DIDs of the robots that may message this one, each with its key."
+              "summary": "The DIDs of the robots that may message this one, each with its pin."
             },
             {
               "signature": "public RobotToolsOptions peerReplayStore(ReplayStore value)",
@@ -9130,6 +9282,18 @@
             {
               "signature": "public RobotToolsOptions onRecord(RecordSink value)",
               "summary": "Gets each line of the audit trail before it is kept, and before the tool runs. When it throws, the line is not kept: an allowed call is refused and the robot does not move, and a message from a peer is refused."
+            },
+            {
+              "signature": "public RobotToolsOptions mldsaSecretKey(byte[] value)",
+              "summary": "The robot's ML-DSA-44 secret key, beside its Ed25519 seed. The guard takes its own copy and wipes it on close; the array you pass in is yours to wipe."
+            },
+            {
+              "signature": "public RobotToolsOptions mldsaPublicKey(byte[] value)",
+              "summary": "The robot's ML-DSA-44 public key."
+            },
+            {
+              "signature": "public RobotToolsOptions postQuantum(boolean value)",
+              "summary": "Both proofs, Ed25519 and ML-DSA (true by default): the robot signs with its ML-DSA key too, and every signer needs its ML-DSA proof. False is the opt-out, and it is logged: the robot signs with its Ed25519 key alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RobotToolsOptions.java",
@@ -9296,6 +9460,31 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SidecarClient.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SignatureCheck",
+          "kind": "class",
+          "summary": "One question the certificate check of `PeerCertificate` asks: did this key sign these bytes?",
+          "members": [
+            {
+              "signature": "public String algorithm()",
+              "summary": "The signature algorithm.\n\n\"rsa-sha384\", \"rsa-sha512\", \"rsa-pss-sha256\", \"rsa-pss-sha384\" or \"rsa-pss-sha512\". Ed25519 is checked in the core."
+            },
+            {
+              "signature": "public byte[] publicKey()",
+              "summary": "The signer's key."
+            },
+            {
+              "signature": "public byte[] message()",
+              "summary": "What was signed."
+            },
+            {
+              "signature": "public byte[] signature()",
+              "summary": "The signature to check."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SignatureCheck.java",
           "newIn": "4.5.0"
         },
         {
@@ -11512,8 +11701,8 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 1233,
-      "undocumented": 106
+      "memberCount": 1253,
+      "undocumented": 108
     },
     {
       "id": "swift",
@@ -12318,7 +12507,24 @@
               "summary": "A `VouchSpiffeBinding` that came with the call, as JSON."
             },
             {
-              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil)",
+              "signature": "public var peerCertificate: [Data]?",
+              "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates, the workload comes from it alone and `peerSpiffeId` is ignored."
+            },
+            {
+              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Guard.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CallResourceError",
+          "kind": "struct",
+          "summary": "Why `Guard/callResource(_:template:)` could not make a resource.",
+          "members": [
+            {
+              "signature": "public let problem: String",
               "summary": ""
             }
           ],
@@ -12550,8 +12756,8 @@
               "summary": "Whether a tool call an OpenAI model asked for may run. `toolCall` is the call as JSON text, and `credential` came beside it. `resource` and `amount` are as in `checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)`. Run the function with `Decision/arguments`."
             },
             {
-              "signature": "public func checkToolCall(_ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil, schemaDefaults: String? = nil) -> Decision",
-              "summary": "Decide an MCP `tools/call`, from its `params` as JSON. The credential is read from `_meta`, or from the `credential` argument.\n\nRun your tool only when `Decision/allowed` is true, and with `Decision/arguments`: those are what was checked.\n\n- Parameters: - resource: what the call acts on, such as `\"customers/{id}\"`, filled in from the arguments. Without it a credential is for exactly these arguments. - amount: the name of the argument that holds what the call spends. - inputSchema: the tool's input schema, as JSON. Give it, so that the guard knows which arguments the tool reads, and what it fills in for one that the caller left out. - schemaDefaults: for a tool without a schema, the values it fills in, as one JSON object. Give one of the two."
+              "signature": "public func checkToolCall(_ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil, schemaDefaults: String? = nil, peerCertificate: [Data]? = nil) -> Decision",
+              "summary": "Decide an MCP `tools/call`, from its `params` as JSON. The credential is read from `_meta`, or from the `credential` argument.\n\nRun your tool only when `Decision/allowed` is true, and with `Decision/arguments`: those are what was checked.\n\n- Parameters: - resource: what the call acts on, such as `\"customers/{id}\"`, filled in from the arguments. Without it a credential is for exactly these arguments. - amount: the name of the argument that holds what the call spends. - inputSchema: the tool's input schema, as JSON. Give it, so that the guard knows which arguments the tool reads, and what it fills in for one that the caller left out. - schemaDefaults: for a tool without a schema, the values it fills in, as one JSON object. Give one of the two. - peerCertificate: the client certificate of the caller's connection, in DER, leaf first, for a guard that reads certificates."
             },
             {
               "signature": "public func run<T>(_ credential: String?, _ call: Call, _ body: () throws -> T) throws -> T",
@@ -12566,8 +12772,12 @@
               "summary": "The same check for `async` code. The work, and any wait in your fetch functions, happens on another thread."
             },
             {
-              "signature": "public func checkToolCall(_ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil, schemaDefaults: String? = nil) async -> Decision",
+              "signature": "public func checkToolCall(_ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil, schemaDefaults: String? = nil, peerCertificate: [Data]? = nil) async -> Decision",
               "summary": "The same check of an MCP `tools/call`, for `async` code."
+            },
+            {
+              "signature": "public static func callResource(_ argumentsJson: String, template: String? = nil) throws -> String",
+              "summary": "What a call with these arguments must name as its resource, so the sending side signs the same text a guard checks. `argumentsJson` is the call's arguments as a JSON object; an argument named \"credential\" is left out. Without `template` it is the canonical text of all of them; with one, such as `\"reports/{path}\"`, the template filled from them. - Throws: `CallResourceError` when the arguments cannot make one."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Guard.swift",
@@ -13719,6 +13929,65 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "SignatureCheck",
+          "kind": "struct",
+          "summary": "One question the certificate check of `PeerCertificate` asks: did this key sign these bytes?",
+          "members": [
+            {
+              "signature": "public let algorithm: String",
+              "summary": "`\"ecdsa-sha256\"`, `\"ecdsa-sha384\"`, `\"ecdsa-sha512\"`, `\"rsa-sha256\"`, `\"rsa-sha384\"`, `\"rsa-sha512\"`, `\"rsa-pss-sha256\"`, `\"rsa-pss-sha384\"` or `\"rsa-pss-sha512\"`. Ed25519 is checked in the core."
+            },
+            {
+              "signature": "public let publicKey: Data",
+              "summary": "The signer's key, a DER SubjectPublicKeyInfo."
+            },
+            {
+              "signature": "public let message: Data",
+              "summary": "What was signed."
+            },
+            {
+              "signature": "public let signature: Data",
+              "summary": "The signature as the certificate holds it (ECDSA in DER)."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PeerCertificate.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificateError",
+          "kind": "struct",
+          "summary": "Why a certificate names no workload. `reason` is a fixed code, the same in every SDK: `\"svid_unavailable\"`, `\"svid_malformed\"`, `\"svid_expired\"`, `\"svid_not_yet_valid\"`, `\"svid_untrusted\"` or `\"trust_domain_not_accepted\"`.",
+          "members": [
+            {
+              "signature": "public let reason: String",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PeerCertificate.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PeerCertificate",
+          "kind": "class",
+          "summary": "Reads the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules as the Python SDK: exactly one URI subject alternative name, a SPIFFE ID with a path; no CA; inside its validity window; and a chain to an authority of the trust domain its own ID names.\n\nThe certificate comes from your TLS layer, which checked that the client holds its key, never from a header. Give it to a guard as `Guard(policy, peerCertificate: reader)` and set `Call/peerCertificate` on each call.",
+          "members": [
+            {
+              "signature": "public init(bundles: [String: String], verify: Verify? = nil) throws",
+              "summary": "- Parameters: - bundles: for each trust domain you accept, the PEM text of its certificate authorities. - verify: checks an ECDSA or RSA signature. On Apple platforms leave it out, and the Security framework checks them. Elsewhere give one, or a certificate signed with ECDSA or RSA is refused. - Throws: when a bundle cannot be used."
+            },
+            {
+              "signature": "public func read(_ chain: [Data], at: Date = Date()) throws -> String",
+              "summary": "The SPIFFE ID. `chain` is what the client showed, in DER (`SecCertificateCopyData`), leaf first. - Throws: `PeerCertificateError` when the certificate names no workload."
+            },
+            {
+              "signature": "public func readOrNil(_ chain: [Data], at: Date = Date()) -> String?",
+              "summary": "`read(_:at:)`, but nil on any refusal, said once on standard error."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PeerCertificate.swift",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "PolicyError",
           "kind": "struct",
           "summary": "A policy that cannot be used. It lists every problem, one per line.",
@@ -14243,6 +14512,27 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "KeyPin",
+          "kind": "struct",
+          "summary": "The keys pinned for one DID, as a policy's `trust.keys` has them.",
+          "members": [
+            {
+              "signature": "public var ed25519: String",
+              "summary": "The Ed25519 public key: a Multikey, or the 32 bytes in base64 or base64url."
+            },
+            {
+              "signature": "public var mldsa: String?",
+              "summary": "The ML-DSA public key as a Multikey (\"u...\"), from `Multikey/encodeMldsaPublic(_:)`. nil pins the Ed25519 key alone, which counts for a signature only with `postQuantum: false` (an emergency stop needs no more)."
+            },
+            {
+              "signature": "public init(ed25519: String, mldsa: String? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "RobotCall",
           "kind": "struct",
           "summary": "What a tool function gets: the arguments it runs with (read and checked, defaults filled in), the function call id and, for a hand-off tool, the signed order to hand the robot's own controller with the instruction (see `VouchRobotics/checkMotorCommand(order:robotDid:trust:command:statusLists:)`).",
@@ -14372,8 +14662,8 @@
               "summary": "Asks a person and returns the signed approvals as JSON (one, or a list), or nil."
             },
             {
-              "signature": "public var approvers: [String: String]?",
-              "summary": "The DIDs of the people who may approve, each mapped to its key."
+              "signature": "public var approvers: [String: KeyPin]?",
+              "summary": "The DIDs of the people who may approve, each mapped to its pinned keys."
             },
             {
               "signature": "public var threshold: Int?",
@@ -14388,8 +14678,8 @@
               "summary": "The emergency stops seen so far, a JSON list."
             },
             {
-              "signature": "public var stopAuthorities: [String: String]?",
-              "summary": "The DIDs that may stop this robot, each mapped to its key."
+              "signature": "public var stopAuthorities: [String: KeyPin]?",
+              "summary": "The DIDs that may stop this robot, each mapped to its pinned keys. A stop counts with its Ed25519 proof alone."
             },
             {
               "signature": "public var fleet: [String]?",
@@ -14404,8 +14694,8 @@
               "summary": "The robot's latest signed heartbeat (JSON), or nil."
             },
             {
-              "signature": "public var peers: [String: String]?",
-              "summary": "The DIDs of robots that may message this one, each mapped to its key."
+              "signature": "public var peers: [String: KeyPin]?",
+              "summary": "The DIDs of robots that may message this one, each mapped to its pinned keys."
             },
             {
               "signature": "public var peerReplayStore: ReplayStore?",
@@ -14424,6 +14714,14 @@
               "summary": "Gets each line of the audit trail (without the newline) as it is written, before the line is kept and before the tool runs (to keep the trail in a file or send it away). When it throws, the line is not kept: an allowed call is refused and the robot does not move, and a peer message is refused. Refusals still stand. It is called while the guard holds its lock, so it must not call back into the guard."
             },
             {
+              "signature": "public var mldsaKeys: MlDsaKeyPair?",
+              "summary": "The robot's ML-DSA-44 key pair (`Vouch/generateMldsa(level:)` makes one). The robot signs its calls and hand-overs with it beside its Ed25519 seed. Needed unless `postQuantum` is false."
+            },
+            {
+              "signature": "public var postQuantum: Bool = true",
+              "summary": "Both proofs, Ed25519 and ML-DSA. false is the opt-out, and it is logged: the robot signs with its Ed25519 key alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof."
+            },
+            {
               "signature": "public init()",
               "summary": ""
             }
@@ -14434,14 +14732,14 @@
         {
           "name": "RobotTools",
           "kind": "class",
-          "summary": "The guarded tools. Build them with the robot's DID and its 32-byte Ed25519 seed (it signs each call under the grant), the robot's grant (a RobotToolGrant, JSON) and trust: the DIDs of the operators whose grants the robot accepts, each mapped to its key. A guard that cannot be built throws, saying what to fix.",
+          "summary": "The guarded tools. Build them with the robot's DID and its 32-byte Ed25519 seed, its ML-DSA key pair in `options.mldsaKeys` (both sign each call under the grant), the robot's grant (a RobotToolGrant, JSON) and trust: the DIDs of the operators whose grants the robot accepts, each mapped to its pinned keys. A guard that cannot be built throws, saying what to fix.",
           "members": [
             {
               "signature": "public let robotDid: String",
               "summary": "The robot's DID."
             },
             {
-              "signature": "public init(tools: [RobotTool], robotDid: String, robotSeed: Data, grant: String, trust: [String: String], options: RobotToolsOptions = RobotToolsOptions()) throws",
+              "signature": "public init(tools: [RobotTool], robotDid: String, robotSeed: Data, grant: String, trust: [String: KeyPin], options: RobotToolsOptions = RobotToolsOptions()) throws",
               "summary": ""
             },
             {
@@ -14518,6 +14816,14 @@
               "summary": "The work area's grant id (a fresh urn:uuid when not given)."
             },
             {
+              "signature": "public var mldsaKeys: MlDsaKeyPair?",
+              "summary": "The operator's ML-DSA-44 key pair. Both grants carry an ML-DSA proof beside the Ed25519 one. Needed unless `postQuantum` is false."
+            },
+            {
+              "signature": "public var postQuantum: Bool = true",
+              "summary": "false signs both grants with the Ed25519 key alone, which a robot accepts only when its guard runs with `postQuantum: false` too."
+            },
+            {
               "signature": "public init(robot: String, tools: [String], area: String, valid: TimeInterval)",
               "summary": ""
             }
@@ -14555,7 +14861,7 @@
               "summary": "The emergency stops seen so far (a JSON list), with `stopAuthorities` (who may stop the robot) and `fleet`. nil checks none."
             },
             {
-              "signature": "public var stopAuthorities: [String: String]?",
+              "signature": "public var stopAuthorities: [String: KeyPin]?",
               "summary": ""
             },
             {
@@ -14563,12 +14869,16 @@
               "summary": ""
             },
             {
-              "signature": "public var robotKey: Data?",
-              "summary": "The robot's 32-byte Ed25519 public key, for a robot whose DID is not a did:key (a did:web robot, for example). Without it such a command is refused with `robot_key_needed`. Take it from the controller's own configuration, never from the order or a message: it is what ties the order to the robot. It only checks the robot's own signature: it never lets the robot start a grant."
+              "signature": "public var robotKey: KeyPin?",
+              "summary": "The robot's pinned keys: the order carries two proofs, and the ML-DSA key here checks the second. A did:key robot carries its Ed25519 key in its DID, and its pin still names its ML-DSA key. Any other robot (did:web, for example) is refused with `robot_key_needed` without it. Take it from the controller's own configuration, never from the order or a message: it is what ties the order to the robot. It only checks the robot's own signature: it never lets the robot start a grant."
             },
             {
               "signature": "public var now: Date?",
               "summary": "The time to check at (the system clock when not given)."
+            },
+            {
+              "signature": "public var postQuantum: Bool = true",
+              "summary": "Both proofs. false is the opt-out, for a robot whose guard runs with it, and it is logged: an order or grant signed with the Ed25519 key alone is accepted when its signer's pin names no ML-DSA key."
             },
             {
               "signature": "public init(point: [Double])",
@@ -14596,16 +14906,16 @@
               "summary": ""
             },
             {
-              "signature": "public static func robotPeerMessage(senderDid: String, senderSeed: Data, to: String, text: String) throws -> String",
-              "summary": "A signed message (JSON) from the robot `senderDid` (its 32-byte Ed25519 seed `senderSeed`) to the robot whose DID is `to`, read with `RobotTools/readPeerMessage(_:)`."
+              "signature": "public static func robotPeerMessage(senderDid: String, senderSeed: Data, senderMldsaKeys: MlDsaKeyPair, to: String, text: String) throws -> String",
+              "summary": "A signed message (JSON) from the robot `senderDid` (its 32-byte Ed25519 seed `senderSeed` and ML-DSA key pair) to the robot whose DID is `to`, read with `RobotTools/readPeerMessage(_:)`. It carries both proofs."
             },
             {
               "signature": "public static func issueRobotGrant(operatorDid: String, operatorSeed: Data, options: RobotGrantOptions) throws -> String",
-              "summary": "A robot's grant for its tools (a RobotToolGrant, JSON), signed by the operator whose DID is `operatorDid` and whose 32-byte Ed25519 seed is `operatorSeed`: a tool grant naming the tools the robot may call and a work area grant with its area and physical limits. Give it to `RobotTools`; the robot trusts the operator's key."
+              "summary": "A robot's grant for its tools (a RobotToolGrant, JSON), signed by the operator whose DID is `operatorDid` and whose 32-byte Ed25519 seed is `operatorSeed`, with the ML-DSA key pair in `options.mldsaKeys`: a tool grant naming the tools the robot may call and a work area grant with its area and physical limits. Give it to `RobotTools`; the robot trusts the operator's pinned keys."
             },
             {
-              "signature": "public static func checkMotorCommand(order: String, robotDid: String, trust: [String: String], command: MotorCommand, statusLists: ((String) throws -> String?)? = nil) throws -> MotorCheck",
-              "summary": "Checks one motor command on the robot's side against a signed order (JSON) from a hand-off tool (`RobotCall/order`): no trusted stop, the order signed by `robotDid` under a grant from someone in `trust` and holding now, no revocation (`statusLists` fetches a list by URL; nil fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
+              "signature": "public static func checkMotorCommand(order: String, robotDid: String, trust: [String: KeyPin], command: MotorCommand, statusLists: ((String) throws -> String?)? = nil) throws -> MotorCheck",
+              "summary": "Checks one motor command on the robot's side against a signed order (JSON) from a hand-off tool (`RobotCall/order`): no trusted stop, the order signed by `robotDid` under a grant from someone in `trust` and holding now, both proofs checked, no revocation (`statusLists` fetches a list by URL; nil fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
@@ -16686,8 +16996,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 970,
-      "undocumented": 261
+      "memberCount": 989,
+      "undocumented": 264
     }
   ],
   "released": {

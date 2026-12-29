@@ -252,6 +252,81 @@ def test_the_controller_opt_out_checks_an_ed25519_only_order(world: Dict[str, An
     assert motor(world, order, robot_key=robot_key, trust=bare, post_quantum=False).ok
 
 
+def as_one_item_list(credential: Dict[str, Any]) -> Dict[str, Any]:
+    """``credential`` with its Ed25519 proof alone, in a one-item proof list."""
+    listed = without_mldsa(credential)
+    listed["proof"] = [listed["proof"]]
+    return listed
+
+
+def a_stop(world: Dict[str, Any], **changes: Any) -> Dict[str, Any]:
+    from vouch.profiles.robotics import build_killswitch_credential
+
+    stop = build_killswitch_credential(
+        world["operator"].signer, target=world["robot"].did, reason="person in the cell"
+    )
+    stop = as_one_item_list(stop)
+    stop["credentialSubject"].update(changes)
+    return stop
+
+
+def stop_authorities(world: Dict[str, Any]) -> Dict[str, Any]:
+    return {world["operator"].did: pin(world["operator"])}
+
+
+def test_a_stop_with_its_ed25519_proof_in_a_one_item_list_counts(world: Dict[str, Any]) -> None:
+    stops = [a_stop(world)]
+    tools = guard(world, stops=lambda: stops, stop_authorities=stop_authorities(world))
+    assert refused(tools, "move_arm", MOVE)
+    assert world["calls"] == []
+
+
+def test_a_changed_stop_in_a_one_item_list_does_not_count(world: Dict[str, Any]) -> None:
+    stops = [a_stop(world, reason="changed after signing")]
+    tools = guard(world, stops=lambda: stops, stop_authorities=stop_authorities(world))
+    assert not refused(tools, "move_arm", MOVE)
+    assert world["calls"] == ["move_arm"]
+
+
+@pytest.mark.parametrize("part", ["toolGrant", "areaGrant"])
+def test_a_grant_with_its_ed25519_proof_in_a_one_item_list_is_refused(
+    world: Dict[str, Any], part: str
+) -> None:
+    operator = world["operator"]
+    bare = {operator.did: operator.signer.get_public_key_multikey()}
+    grant = ed25519_grant(world)
+    assert not refused(guard(world, trust=bare, grant=grant, post_quantum=False), "move_arm", MOVE)
+    grant[part]["proof"] = [grant[part]["proof"]]
+    tools = guard(world, trust=bare, grant=grant, post_quantum=False)
+    assert refused(tools, "move_arm", MOVE)
+    assert world["calls"] == ["move_arm"]
+
+
+def test_a_one_item_proof_list_counts_for_the_kill_switch_check_alone(
+    world: Dict[str, Any],
+) -> None:
+    from vouch.profiles.robotics import build_killswitch_credential, verify_killswitch_credential
+
+    operator = world["operator"]
+    bare = {operator.did: operator.signer.get_public_key_multikey()}
+    stop = as_one_item_list(
+        build_killswitch_credential(operator.signer, target=world["robot"].did, reason="stop")
+    )
+    ok, subject = verify_killswitch_credential(
+        stop, bare, trusted_authorities={operator.did}, require_post_quantum=False
+    )
+    assert ok and subject["command"] == "emergency_stop"
+    # A known ML-DSA key still asks for its proof, as for the single-object form.
+    ok, _ = verify_killswitch_credential(
+        stop,
+        bare,
+        trusted_authorities={operator.did},
+        mldsa_keys={operator.did: operator.signer.public_key_mldsa_multikey()},
+        require_post_quantum=False,
+    )
+    assert not ok
+
+
 LIST_URL = "https://operator.example/status/robots/1"
 
 
