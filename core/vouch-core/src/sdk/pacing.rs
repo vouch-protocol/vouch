@@ -6,8 +6,10 @@
 //! force in a [`LimitStore`], so an older or slower
 //! pace never comes back after a restart.
 //!
-//! The rules are those of `vouch.profiles.pacing.pace` and `load_auth` in
-//! Python, under the same names. Records are JSON values. An error is a
+//! The operator's device census is here too.
+//!
+//! The rules are those of `vouch.profiles.pacing.pace`, `load_auth` and
+//! `census` in Python. Records are JSON values. An error is a
 //! refusal.
 //!
 //! New in the next release.
@@ -423,6 +425,154 @@ pub fn check_load(params: &Value, tensors: &[(&str, &[u8])]) -> Result<Value> {
     rule(&Value::Object(request))
 }
 
+// ---------------------------------------------------------------------------
+// The device census
+// ---------------------------------------------------------------------------
+
+/// An operator's enrolled devices for one period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Census {
+    pub operator: String,
+    pub root: String,
+    pub cardinality: u64,
+    pub device_dids: Vec<String>,
+    pub commitment_digest: String,
+}
+
+impl Census {
+    /// What is published: the operator, the root and the number of devices.
+    pub fn commitment(&self) -> Value {
+        json!({"operator": self.operator, "root": self.root, "cardinality": self.cardinality})
+    }
+
+    /// True when the device is in this census.
+    pub fn contains(&self, device_did: &str) -> bool {
+        self.device_dids.iter().any(|did| did == device_did)
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "operator": self.operator, "root": self.root, "cardinality": self.cardinality,
+            "deviceDids": self.device_dids, "commitmentDigest": self.commitment_digest,
+        })
+    }
+
+    fn read(value: &Value) -> Result<Census> {
+        let one = |name: &str| text(value[name].clone());
+        Ok(Census {
+            operator: one("operator")?,
+            root: one("root")?,
+            cardinality: value["cardinality"]
+                .as_u64()
+                .ok_or_else(|| refused(NO_ANSWER))?,
+            device_dids: texts(&value["deviceDids"])?,
+            commitment_digest: one("commitmentDigest")?,
+        })
+    }
+}
+
+/// A census, or why there is none. With any reason there is no census.
+#[must_use]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CensusAnswer {
+    pub census: Option<Census>,
+    pub reasons: Vec<String>,
+}
+
+fn census_answer(name: &str, params: Value) -> Result<CensusAnswer> {
+    let answer = rule(&Value::Object(named(&format!("pacing.{name}"), &params)?))?;
+    let census = match &answer["census"] {
+        Value::Null => None,
+        census => Some(Census::read(census)?),
+    };
+    let reasons = texts(&answer["reasons"])?;
+    if census.is_some() != reasons.is_empty() {
+        return Err(refused(NO_ANSWER));
+    }
+    Ok(CensusAnswer { census, reasons })
+}
+
+/// The operator's signed record that a device joins its census. The hardware
+/// attestation is carried as it is given. `device_class` is `"accelerator"`
+/// when left out.
+pub fn enroll_census_device(
+    operator: &dyn RecordSigner,
+    device_did: &str,
+    device_id: &str,
+    hardware_attestation: &Value,
+    device_class: Option<&str>,
+    now: Option<SystemTime>,
+) -> Result<Value> {
+    let params = given(json!({
+        "operator": operator.did(), "deviceDid": device_did, "deviceId": device_id,
+        "hardwareAttestation": hardware_attestation, "deviceClass": device_class,
+        "validFrom": time_text(now)?,
+    }));
+    with_proof(
+        operator,
+        ask("census.enrollDevice", params, "credential")?,
+        now,
+    )
+}
+
+/// The operator's signed record of why a device does no work in a period.
+pub fn decommission_census_device(
+    operator: &dyn RecordSigner,
+    device_did: &str,
+    period: &str,
+    reason: &str,
+    census_commitment: Option<&str>,
+    now: Option<SystemTime>,
+) -> Result<Value> {
+    let params = given(json!({
+        "operator": operator.did(), "deviceDid": device_did, "period": period,
+        "reason": reason, "censusCommitment": census_commitment,
+        "validFrom": time_text(now)?,
+    }));
+    with_proof(
+        operator,
+        ask("census.decommissionDevice", params, "credential")?,
+        now,
+    )
+}
+
+/// The census over enrollments signed by the operator. `public_keys` maps the
+/// operator's DID to its key.
+pub fn build_census(
+    operator: &str,
+    enrollments: &[Value],
+    public_keys: &Value,
+) -> Result<CensusAnswer> {
+    let params = json!({
+        "operator": operator, "enrollments": enrollments, "publicKeys": public_keys,
+    });
+    census_answer("census.buildCensus", params)
+}
+
+/// The next period's census, from the last one and the signed changes.
+/// `prior_enrollments` are the records behind `prior`.
+pub fn chain_census(
+    prior: &Census,
+    period: &str,
+    enrollments: &[Value],
+    decommissions: &[Value],
+    prior_enrollments: &[Value],
+    public_keys: &Value,
+) -> Result<CensusAnswer> {
+    let params = json!({
+        "prior": prior.json(), "period": period, "enrollments": enrollments,
+        "decommissions": decommissions, "priorEnrollments": prior_enrollments,
+        "publicKeys": public_keys,
+    });
+    census_answer("census.chainCensus", params)
+}
+
+/// The devices a set of enrollments names, in order.
+pub fn census_device_dids(enrollments: &[Value]) -> Result<Vec<String>> {
+    let params = json!({"enrollments": enrollments});
+    texts(&ask("census.censusDeviceDids", params, "deviceDids")?)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -517,6 +667,89 @@ mod tests {
             ["routine", "elevated"]
         );
         assert_eq!(half_life_seconds(0.0).unwrap(), f64::INFINITY);
+    }
+
+    #[test]
+    fn the_shared_census_vectors() {
+        let vector: Value =
+            serde_json::from_str(include_str!("../../../../test-vectors/pacing/vector.json"))
+                .unwrap();
+        let census = &vector["census"];
+        let keys = &census["publicKeys"];
+        let list = |v: &Value| v.as_array().unwrap().clone();
+        let expected = |one: &Value| {
+            let reasons = texts(&one["reasons"]).unwrap();
+            let census = match &one["census"] {
+                Value::Null => None,
+                made => Some(Census::read(made).unwrap()),
+            };
+            CensusAnswer { census, reasons }
+        };
+        for one in list(&census["build"]) {
+            let made = build_census(
+                one["operator"].as_str().unwrap(),
+                &list(&one["enrollments"]),
+                keys,
+            )
+            .unwrap();
+            assert_eq!(made, expected(&one), "{}", one["name"]);
+        }
+        for one in list(&census["chain"]) {
+            let made = chain_census(
+                &Census::read(&one["prior"]).unwrap(),
+                one["period"].as_str().unwrap(),
+                &list(&one["enrollments"]),
+                &list(&one["decommissions"]),
+                &list(&one["priorEnrollments"]),
+                keys,
+            )
+            .unwrap();
+            assert_eq!(made, expected(&one), "{}", one["name"]);
+            assert_eq!(
+                census_device_dids(&list(&one["enrollments"])).unwrap(),
+                texts(&one["deviceDids"]).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn a_device_signed_record_builds_a_census() {
+        let operator = AgentIdentity::create().unwrap();
+        let key = crate::multikey::encode_ed25519_public(&operator.public_key()).unwrap();
+        let mut keys = Map::new();
+        keys.insert(operator.did().into(), json!(key));
+        let keys = Value::Object(keys);
+        let record = enroll_census_device(
+            &operator,
+            "did:web:gpu.example",
+            "serial-1",
+            &json!({"quote": "q"}),
+            None,
+            None,
+        )
+        .unwrap();
+        let made = build_census(operator.did(), std::slice::from_ref(&record), &keys).unwrap();
+        let census = made.census.expect("a census");
+        assert!(census.contains("did:web:gpu.example"));
+        let gone = decommission_census_device(
+            &operator,
+            "did:web:gpu.example",
+            "2026-02",
+            "retired",
+            Some(&census.commitment_digest),
+            None,
+        )
+        .unwrap();
+        let next = chain_census(
+            &census,
+            "2026-02",
+            &[],
+            std::slice::from_ref(&gone),
+            std::slice::from_ref(&record),
+            &keys,
+        )
+        .unwrap();
+        assert_eq!(next.census.expect("a census").cardinality, 0);
     }
 
     #[test]

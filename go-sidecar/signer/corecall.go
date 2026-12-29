@@ -9,8 +9,7 @@ import (
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
-// coreError turns a core refusal into a Go error with the reference's text
-// (the core prefixes its own error kind, "json error: ").
+// coreError turns a core refusal into a Go error with the reference's text.
 func coreError(err error) error {
 	var ce *core.Error
 	if errors.As(err, &ce) {
@@ -21,7 +20,7 @@ func coreError(err error) error {
 
 // coreText strips the core's error-kind prefix from a message.
 func coreText(msg string) string {
-	for _, prefix := range []string{"json error: ", "crypto error: ", "invalid did: "} {
+	for _, prefix := range []string{"crypto error: ", "invalid did: "} {
 		if strings.HasPrefix(msg, prefix) {
 			return msg[len(prefix):]
 		}

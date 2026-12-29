@@ -56,13 +56,10 @@ inline std::vector<uint8_t> base64_bytes(const std::string& text) {
   return out;
 }
 
-// A core refusal without its "json error: " or "crypto error: " prefix.
+// A core refusal without its "crypto error: " prefix.
 inline std::string core_text(const std::string& message) {
-  for (const char* prefix : {"json error: ", "crypto error: "}) {
-    const std::string p = prefix;
-    if (message.compare(0, p.size(), p) == 0) return message.substr(p.size());
-  }
-  return message;
+  const std::string prefix = "crypto error: ";
+  return message.compare(0, prefix.size(), prefix) == 0 ? message.substr(prefix.size()) : message;
 }
 
 // Ask one rule of the core. A refusal throws Error with the core's words.

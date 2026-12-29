@@ -149,6 +149,26 @@ chain rule.
 
 A verified result also carries `issuerKey`, the key the proof checked against.
 
+## Heartbeats and a vitals service
+
+An agent sends a signed heartbeat every interval, and a vitals service answers
+with a live pass. Both sides run in TypeScript, on the same rules as Python:
+
+```typescript
+import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+
+const vitals = new Vitals(vitalsIdentity);
+const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
+
+await agent.startHeartbeats(vitals, { every: 60 }); // agent.livePass stays fresh
+agent.stopHeartbeats();
+```
+
+`vitals.check` throws `HeartbeatRefused`, whose message says why in the same
+words as Python. A vitals service refuses a heartbeat from its own DID or key.
+`HeartbeatSession` is the step-by-step form, and `CanaryChain` the chain of
+secrets that links one heartbeat to the next.
+
 ## Live passes
 
 A heartbeat vitals service gives a live agent a short-lived LivePass: a signed

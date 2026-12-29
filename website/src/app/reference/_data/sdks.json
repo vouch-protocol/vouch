@@ -1752,6 +1752,89 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "Census",
+          "kind": "class",
+          "summary": "An operator's enrolled devices for one period (new in the next release).",
+          "members": [
+            {
+              "signature": "public string Operator",
+              "summary": ""
+            },
+            {
+              "signature": "public string Root",
+              "summary": ""
+            },
+            {
+              "signature": "public long Cardinality",
+              "summary": ""
+            },
+            {
+              "signature": "public IReadOnlyList<string> DeviceDids",
+              "summary": ""
+            },
+            {
+              "signature": "public string CommitmentDigest",
+              "summary": "The digest of the commitment, which records name a census by."
+            },
+            {
+              "signature": "public string CommitmentJson",
+              "summary": "What is published, as JSON: the operator, the root and the number of devices."
+            },
+            {
+              "signature": "public bool Contains(string deviceDid)",
+              "summary": "Whether the device is in this census."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Pacing.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CensusAnswer",
+          "kind": "class",
+          "summary": "A census, or why there is none. With any reason there is no census.",
+          "members": [
+            {
+              "signature": "public Census? Census",
+              "summary": ""
+            },
+            {
+              "signature": "public IReadOnlyList<string> Reasons",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Pacing.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static string EnrollCensusDevice(VouchAgent operatorIdentity, string deviceDid, string deviceId, string hardwareAttestation, string? deviceClass = null, DateTimeOffset? validFrom = null)",
+              "summary": "The operator's signed record that a device joins its census. The hardware attestation (a JSON object) is carried as given. The device class is \"accelerator\" when left out."
+            },
+            {
+              "signature": "public static string DecommissionCensusDevice(VouchAgent operatorIdentity, string deviceDid, string period, string reason, string? censusCommitment = null, DateTimeOffset? validFrom = null)",
+              "summary": "The operator's signed record of why a device does no work in a period. A census commitment digest ties it to that census."
+            },
+            {
+              "signature": "public static CensusAnswer BuildCensus(string operatorDid, IEnumerable<string> enrollments, IReadOnlyDictionary<string, string> publicKeys)",
+              "summary": "The census over enrollments the operator signed. publicKeys maps the operator's DID to its key."
+            },
+            {
+              "signature": "public static CensusAnswer ChainCensus(Census prior, string period, IEnumerable<string> enrollments, IEnumerable<string> decommissions, IEnumerable<string> priorEnrollments, IReadOnlyDictionary<string, string> publicKeys)",
+              "summary": "The next period's census, from the last one and the signed changes. priorEnrollments are the records behind prior."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> CensusDeviceDids(IEnumerable<string> enrollments)",
+              "summary": "The devices a set of enrollments names, in order."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Pacing.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "PolicyException",
           "kind": "class",
           "summary": "A policy cannot be used, so nothing starts on it. `Exception.Message` has one line for each problem.",
@@ -2740,7 +2823,7 @@
             },
             {
               "signature": "public string? Help",
-              "summary": "What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent.",
+              "summary": "What to do next, in one or two plain sentences. A message with no help of its own gets a general line. Fixed text from the core's table. It never repeats what the caller sent.",
               "newIn": "4.5.0"
             },
             {
@@ -4757,8 +4840,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 912,
-      "undocumented": 200
+      "memberCount": 926,
+      "undocumented": 206
     },
     {
       "id": "jvm",
@@ -5170,6 +5253,60 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/CallNotSentException.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Census",
+          "kind": "class",
+          "summary": "An operator's enrolled devices for one period (new in the next release).",
+          "members": [
+            {
+              "signature": "public String operator()",
+              "summary": "The operator's DID."
+            },
+            {
+              "signature": "public String root()",
+              "summary": "The root of the tree over the enrollments."
+            },
+            {
+              "signature": "public long cardinality()",
+              "summary": "How many devices there are."
+            },
+            {
+              "signature": "public List<String> deviceDids()",
+              "summary": "The devices, in order."
+            },
+            {
+              "signature": "public String commitmentDigest()",
+              "summary": "The digest of the commitment, which records name a census by."
+            },
+            {
+              "signature": "public String commitmentJson()",
+              "summary": "What is published, as JSON: the operator, the root and the number of devices."
+            },
+            {
+              "signature": "public boolean contains(String deviceDid)",
+              "summary": "Whether a device is in this census."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Census.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CensusAnswer",
+          "kind": "class",
+          "summary": "A census, or why there is none (new in the next release). With any reason there is no census.",
+          "members": [
+            {
+              "signature": "public Census census()",
+              "summary": "The census, or null when there is a reason."
+            },
+            {
+              "signature": "public List<String> reasons()",
+              "summary": "Why there is no census; empty when there is one."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/CensusAnswer.java",
           "newIn": "4.5.0"
         },
         {
@@ -6145,6 +6282,30 @@
             {
               "signature": "public static double halfLifeSeconds(double paceLambda)",
               "summary": "How long standing takes to halve."
+            },
+            {
+              "signature": "public static String enrollCensusDevice(VouchAgent operator, String deviceDid, String deviceId, String hardwareAttestation)",
+              "summary": "The operator's signed record that a device joins its census."
+            },
+            {
+              "signature": "public static String enrollCensusDevice(VouchAgent operator, String deviceDid, String deviceId, String hardwareAttestation, String deviceClass, Instant validFrom)",
+              "summary": "`#enrollCensusDevice(VouchAgent, String, String, String)` with a device class and a time."
+            },
+            {
+              "signature": "public static String decommissionCensusDevice(VouchAgent operator, String deviceDid, String period, String reason, String censusCommitment)",
+              "summary": "The operator's signed record of why a device does no work in a period."
+            },
+            {
+              "signature": "public static CensusAnswer buildCensus(String operator, List<String> enrollments, Map<String, String> publicKeys)",
+              "summary": "The census over enrollments the operator signed."
+            },
+            {
+              "signature": "public static CensusAnswer chainCensus(Census prior, String period, List<String> enrollments, List<String> decommissions, List<String> priorEnrollments, Map<String, String> publicKeys)",
+              "summary": "The next period's census, from the last one and the signed changes."
+            },
+            {
+              "signature": "public static List<String> censusDeviceDids(List<String> enrollments)",
+              "summary": "The devices a set of enrollments names, in order."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Pacing.java",
@@ -9060,7 +9221,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 888,
+      "memberCount": 903,
       "undocumented": 98
     },
     {
@@ -10316,6 +10477,60 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "Census",
+          "kind": "struct",
+          "summary": "An operator's enrolled devices for one period.",
+          "members": [
+            {
+              "signature": "public let operatorDid: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let root: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let cardinality: Int",
+              "summary": ""
+            },
+            {
+              "signature": "public let deviceDids: [String]",
+              "summary": ""
+            },
+            {
+              "signature": "public let commitmentDigest: String",
+              "summary": "The digest of the commitment, which records name a census by."
+            },
+            {
+              "signature": "public var commitment: String",
+              "summary": "What is published, as JSON: the operator, the root and the number of devices."
+            },
+            {
+              "signature": "public func contains(_ deviceDid: String) -> Bool",
+              "summary": "Whether a device is in this census."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Pacing.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CensusAnswer",
+          "kind": "struct",
+          "summary": "A census, or why there is none. With any reason there is no census.",
+          "members": [
+            {
+              "signature": "public let census: Census?",
+              "summary": ""
+            },
+            {
+              "signature": "public let reasons: [String]",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Pacing.swift",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Pacing",
           "kind": "enum",
           "summary": "The pace and load authorization rules.",
@@ -10399,6 +10614,26 @@
             {
               "signature": "public static func checkLoad(record: String, endorsements: [String], policy: QuorumPolicy, holderPublicKeys: [String: String], tensors: [(name: String, bytes: Data)], deploymentClass: String, at: Date? = nil, paceLambda: Double? = nil, thresholds: [String: Double]? = nil, runtimeClass: String? = nil) throws -> LoadDecision",
               "summary": "Whether these exact parameters may be loaded now, and under what envelope. Pass a later `at` to check parameters that stay loaded."
+            },
+            {
+              "signature": "public static func enrollCensusDevice(_ operatorSigner: RecordSigner, deviceDid: String, deviceId: String, hardwareAttestation: String, deviceClass: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "The operator's signed record that a device joins its census. The hardware attestation (a JSON object) is carried as given. The device class is \"accelerator\" when nil."
+            },
+            {
+              "signature": "public static func decommissionCensusDevice(_ operatorSigner: RecordSigner, deviceDid: String, period: String, reason: String, censusCommitment: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "The operator's signed record of why a device does no work in a period. A census commitment digest ties it to that census."
+            },
+            {
+              "signature": "public static func buildCensus(_ operatorDid: String, enrollments: [String], publicKeys: [String: String]) throws -> CensusAnswer",
+              "summary": "The census over enrollments the operator signed. `publicKeys` maps the operator's DID to its key."
+            },
+            {
+              "signature": "public static func chainCensus(_ prior: Census, period: String, enrollments: [String], decommissions: [String], priorEnrollments: [String], publicKeys: [String: String]) throws -> CensusAnswer",
+              "summary": "The next period's census, from the last one and the signed changes. `priorEnrollments` are the records behind `prior`."
+            },
+            {
+              "signature": "public static func censusDeviceDids(_ enrollments: [String]) throws -> [String]",
+              "summary": "The devices a set of enrollments names, in order."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Pacing.swift",
@@ -11818,7 +12053,7 @@
             },
             {
               "signature": "public var help: String?",
-              "summary": "What to do next, in one or two plain sentences, or nil when there is none. Fixed text from the core's table. The error and its message are unchanged.",
+              "summary": "What to do next, in one or two plain sentences: a general line when the message has no help of its own. Fixed text from the core's table. The error and its message are unchanged.",
               "newIn": "4.5.0"
             },
             {
@@ -13373,8 +13608,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 815,
-      "undocumented": 239
+      "memberCount": 829,
+      "undocumented": 245
     }
   ],
   "released": {

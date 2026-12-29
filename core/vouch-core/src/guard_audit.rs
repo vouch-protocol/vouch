@@ -163,6 +163,8 @@ pub fn records_in(path: &str) -> String {
 
 /// The words a guard says when it cannot record. `reason` is why.
 pub fn cannot_record(path: &str, reason: &str) -> String {
+    // The words alone: the error's kind means nothing to the person reading.
+    let reason = reason.strip_prefix("json error: ").unwrap_or(reason);
     format!(
         "Vouch Protocol cannot record decisions in {path} ({reason}). Name a folder it can \
          write with \"audit\": {{\"file\": \"...\"}} in the policy file, or turn recording off \
@@ -208,8 +210,13 @@ fn place(members: &Map<String, Value>) -> Result<Place> {
         Some(Value::String(text)) => text,
         _ => return refuse("policy must be the policy's JSON text"),
     };
-    let policy = crate::policy::load_bytes(text.as_bytes(), "<policy>", None)
-        .map_err(|problems| refused(format!("the policy cannot be read: {}", problems.join("; "))))?;
+    let policy =
+        crate::policy::load_bytes(text.as_bytes(), "<policy>", None).map_err(|problems| {
+            refused(format!(
+                "the policy cannot be read: {}",
+                problems.join("; ")
+            ))
+        })?;
     let setting = match given {
         Some(setting) => setting,
         None => Setting {
@@ -235,7 +242,9 @@ fn place(members: &Map<String, Value>) -> Result<Place> {
     let folder = match (text_member("policyFile")?, text_member("folder")?) {
         (Some(file), _) => policy_folder(Path::new(file)),
         (None, Some(folder)) => PathBuf::from(folder),
-        (None, None) => return refuse("folder (the current folder) is required with no policy file"),
+        (None, None) => {
+            return refuse("folder (the current folder) is required with no policy file")
+        }
     };
     let path = folder.join(setting.file.as_deref().unwrap_or(AUDIT_FILE));
     Ok(Place {
@@ -273,7 +282,9 @@ fn clean(text: &str) -> String {
 }
 
 fn some_text(value: Option<&Value>) -> Option<&str> {
-    value.and_then(Value::as_str).filter(|text| !text.is_empty())
+    value
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
 }
 
 /// The entry for one decision: `{"action", "actor"?, "resource"?, "decision",
@@ -458,7 +469,10 @@ mod writing {
                 Some(f) if !f.as_os_str().is_empty() => f,
                 _ => Path::new("."),
             };
-            let mode = std::fs::metadata(folder).map_err(|e| why(&e))?.permissions().mode();
+            let mode = std::fs::metadata(folder)
+                .map_err(|e| why(&e))?
+                .permissions()
+                .mode();
             if mode & 0o002 != 0 && mode & 0o1000 == 0 {
                 return Err("other users can write to its folder".into());
             }
@@ -624,13 +638,22 @@ mod tests {
         .unwrap()
     }
 
+    /// A file in the folder of `place_of`, written as this system writes a
+    /// path: Windows puts a `\` between the folder and the name.
+    fn in_app(name: &str) -> String {
+        Path::new("/srv/app").join(name).display().to_string()
+    }
+
     #[test]
     fn by_default_the_trail_is_in_the_current_folder() {
         let got = place_of(Value::Null, POLICY, None);
-        assert_eq!(got["path"], "/srv/app/vouch-audit.jsonl");
+        assert_eq!(got["path"], in_app("vouch-audit.jsonl"));
         assert_eq!(got["named"], false);
         assert_eq!(got["required"], false);
-        assert!(got["info"].as_str().unwrap().contains("/srv/app/vouch-audit.jsonl"));
+        assert!(got["info"]
+            .as_str()
+            .unwrap()
+            .contains(&in_app("vouch-audit.jsonl")));
         assert!(got["policyId"].as_str().unwrap().starts_with("sha256:"));
     }
 
@@ -640,7 +663,7 @@ mod tests {
         assert_eq!(place_of(Value::Null, off, None)["path"], Value::Null);
         let named = r#"{"version": 1, "audit": {"file": "logs/a.jsonl", "required": true}}"#;
         let got = place_of(Value::Null, named, None);
-        assert_eq!(got["path"], "/srv/app/logs/a.jsonl");
+        assert_eq!(got["path"], in_app("logs/a.jsonl"));
         assert_eq!(got["named"], true);
         assert_eq!(got["required"], true);
         // The code wins.
@@ -655,11 +678,23 @@ mod tests {
 
     #[test]
     fn a_bad_setting_is_refused() {
-        for given in [json!(""), json!(7), json!({"file": 1}), json!({"other": 1}), json!("a\nb")] {
+        for given in [
+            json!(""),
+            json!(7),
+            json!({"file": 1}),
+            json!({"other": 1}),
+            json!("a\nb"),
+        ] {
             let asked = json!({"fn": "place", "policy": POLICY, "folder": "/x", "given": given});
             assert!(rules_json(&asked).is_err(), "{given}");
         }
-        for audit in ["7", "\"yes\"", "{\"file\": \"\"}", "{\"required\": 1}", "{\"x\": 1}"] {
+        for audit in [
+            "7",
+            "\"yes\"",
+            "{\"file\": \"\"}",
+            "{\"required\": 1}",
+            "{\"x\": 1}",
+        ] {
             let policy = format!(r#"{{"version": 1, "audit": {audit}}}"#);
             let asked = json!({"fn": "place", "policy": policy, "folder": "/x"});
             assert!(rules_json(&asked).is_err(), "{audit}");
@@ -692,8 +727,20 @@ mod tests {
                                      "policyId": "sha256:00", "call": call, "decision": decision}))
         .unwrap();
         assert_eq!(got["entry"]["action"], "a b");
-        assert_eq!(got["entry"]["resource"].as_str().unwrap().chars().count(), MAX_TEXT + 3);
+        assert_eq!(
+            got["entry"]["resource"].as_str().unwrap().chars().count(),
+            MAX_TEXT + 3
+        );
         assert!(got["entry"].get("actor").is_none());
         assert_eq!(got["entry"]["metadata"]["reason"], "no credential");
+    }
+}
+
+#[cfg(test)]
+mod cannot_record_tests {
+    #[test]
+    fn the_reason_is_its_words_alone() {
+        let said = super::cannot_record("a.jsonl", "json error: permission denied");
+        assert!(said.contains("in a.jsonl (permission denied)."), "{said}");
     }
 }
