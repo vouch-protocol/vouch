@@ -371,6 +371,12 @@ pub fn links_from_parent(
     let capability = grant_chain::chain_capability(&grants, false)?;
     if let Err(dimension) = attenuation::non_expansion(&capability, &child) {
         // What a caller cannot guess from the dimension's name.
+        if let Some(currency) = attenuation::currency_mismatch(&capability, &child) {
+            return Err(refused(format!(
+                "Delegation refused (currency_mismatch): {}",
+                attenuation::currency_help(&currency)
+            )));
+        }
         let cap = capability
             .pointer("/policy/maxSpend")
             .filter(|cap| dimension == attenuation::Dimension::Policy && !cap.is_null());
@@ -1178,7 +1184,26 @@ mod tests {
         assert!(under(json!({"maxSpend": 100}), grant)
             .contains("so maxSpend must be a number of zero or more"));
         assert!(!under(json!({"maxSpend": null}), pay.clone()).contains(hint));
-        assert!(!under(json!({"minAge": 18}), pay).contains(hint));
+        assert!(!under(json!({"minAge": 18}), pay.clone()).contains(hint));
+        // Under a cap in INR, an amount is in INR.
+        let inr = json!({"maxSpend": 100, "currency": "INR"});
+        let mut spend = pay.clone();
+        spend["amount"] = json!(5);
+        for currency in [None, Some(json!("USD")), Some(json!("inr"))] {
+            let mut action = spend.clone();
+            if let Some(c) = currency {
+                action["currency"] = c;
+            }
+            let refused = under(inr.clone(), action.clone());
+            assert!(refused.contains("currency_mismatch"), "{action}: {refused}");
+            assert!(refused.contains("Set intent.currency to INR"), "{refused}");
+        }
+        spend["currency"] = json!("INR");
+        let same = under(inr, spend);
+        assert!(
+            !same.contains("currency") && !same.contains("non-expansion"),
+            "{same}"
+        );
     }
 
     #[test]

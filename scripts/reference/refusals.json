@@ -443,6 +443,10 @@
     "meaning": "A step in the chain asks for more than the grant above it gives. The part after the colon says which: the action, the resource, the target, the time window or another limit.",
     "fix": "Narrow that step to fit inside the grant above it."
   },
+  "currency_mismatch": {
+    "meaning": "The money limit is in one currency, and this amount names another currency or none.",
+    "fix": "State the amount in the currency the grant or budget names, spelled exactly the same, for example INR."
+  },
   "delegation_parent_mismatch": {
     "meaning": "A grant in a grant chain does not name the grant above it (its parent grant digest is wrong or missing).",
     "fix": "Pass on authority with the SDK, which records the parent grant's digest."

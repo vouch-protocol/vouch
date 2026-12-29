@@ -1,5 +1,5 @@
 {
-  "description": "v1.7 capability-attenuation delegation-chain validation vectors. Each case is a request to the delegation validator and the expected verdict. Every conforming implementation (Rust core, Python, Go, TypeScript) MUST produce the expected verdict. Request/verdict schema is defined in core::attenuation::validate_chain_json. A runner sends `requestJson` as is when a case has it; otherwise it serialises `request`, first setting the value at `inflate.path` to `inflate.char` repeated `inflate.count` times when a case has `inflate`. Only `valid`, `code`, `dimension`, `limit` and `linkIndex` are pinned. Rules: a dimension a link writes as null or with the wrong type is refused on every link, and a malformed root bound refuses the chain; a resource with a backslash, %2F or %5C (any case), an ASCII control character, or a '.' or '..' segment (with %2e read as '.') before the first '?' or '#' is refused; a child rate (cl per cw seconds) is within its parent (pl per pw seconds) only if cl <= pl and cl * ceil(pw / cw) <= pl, in exact integers (no burst the parent forbids), limits are integers 0..2^53-1, windows are P[nM][nD][T[nH][nM][nS]] with ASCII digits, a month of 30 days and at most 2^53-1 seconds; budget numbers and revokedIndices are integers 0..2^53-1 and clockSkewSeconds 0..120 (an integral float such as 2.0 counts as 2); a request option that is present must be well formed (null included); trustedRoots is a list of strings and an empty list trusts nobody; times follow test-vectors/time and compare to the nanosecond; policies compare in the JSON data model (true is not 1, 9 equals 9.0); there is no fixed depth limit, a caller's maxDepth still applies, a chain whose JCS form (RFC 8785, UTF-8) is larger than 1 MiB is refused with limit 'size', and JSON nested deeper than 128 levels, a lone surrogate anywhere in the request, or a number that is not finite (1e400) is malformed; a TTL budget refuses a link whose effective window is open.",
+  "description": "v1.7 capability-attenuation delegation-chain validation vectors. Each case is a request to the delegation validator and the expected verdict. Every conforming implementation (Rust core, Python, Go, TypeScript) MUST produce the expected verdict. Request/verdict schema is defined in core::attenuation::validate_chain_json. A runner sends `requestJson` as is when a case has it; otherwise it serialises `request`, first setting the value at `inflate.path` to `inflate.char` repeated `inflate.count` times when a case has `inflate`. Only `valid`, `code`, `dimension`, `limit`, `linkIndex` and `reason` are pinned. Rules: a dimension a link writes as null or with the wrong type is refused on every link, and a malformed root bound refuses the chain; a resource with a backslash, %2F or %5C (any case), an ASCII control character, or a '.' or '..' segment (with %2e read as '.') before the first '?' or '#' is refused; a child rate (cl per cw seconds) is within its parent (pl per pw seconds) only if cl <= pl and cl * ceil(pw / cw) <= pl, in exact integers (no burst the parent forbids), limits are integers 0..2^53-1, windows are P[nM][nD][T[nH][nM][nS]] with ASCII digits, a month of 30 days and at most 2^53-1 seconds; budget numbers and revokedIndices are integers 0..2^53-1 and clockSkewSeconds 0..120 (an integral float such as 2.0 counts as 2); a request option that is present must be well formed (null included); trustedRoots is a list of strings and an empty list trusts nobody; times follow test-vectors/time and compare to the nanosecond; policies compare in the JSON data model (true is not 1, 9 equals 9.0); there is no fixed depth limit, a caller's maxDepth still applies, a chain whose JCS form (RFC 8785, UTF-8) is larger than 1 MiB is refused with limit 'size', and JSON nested deeper than 128 levels, a lone surrogate anywhere in the request, or a number that is not finite (1e400) is malformed; a TTL budget refuses a link whose effective window is open; a numeric policy key is a ceiling only when it is 'max' followed by an ASCII uppercase letter, an ASCII digit, '_' or nothing, and a floor by the same rule with 'min', and every other numeric key is restated unchanged; under a policy that names a currency, a link that states intent.amount states the same intent.currency, else the reason is 'currency_mismatch'.",
   "spec": "w3c-cg-report v1.7 §9.3-9.6",
   "now": "2026-04-26T10:00:00Z",
   "cases": [
@@ -6008,6 +6008,1401 @@
         ],
         "char": "a",
         "count": 1040000
+      }
+    },
+    {
+      "name": "policy_lookalike_minutesPerDay_raised_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minutesPerDay": 60
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minutesPerDay": 600
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_lookalike_minutesPerDay_lowered_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minutesPerDay": 600
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minutesPerDay": 60
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_lookalike_minutesPerDay_restated_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minutesPerDay": 60
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minutesPerDay": 60
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_lookalike_mintLimit_raised_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "mintLimit": 1
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "mintLimit": 1000
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_lookalike_mintLimit_lowered_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "mintLimit": 1000
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "mintLimit": 1
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_lookalike_mintLimit_restated_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "mintLimit": 1
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "mintLimit": 1
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_lookalike_minorUnitsCap_raised_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minorUnitsCap": 100
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minorUnitsCap": 1000000
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_lookalike_minorUnitsCap_lowered_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minorUnitsCap": 1000000
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minorUnitsCap": 100
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_lookalike_minorUnitsCap_restated_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minorUnitsCap": 100
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minorUnitsCap": 100
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_lookalike_maximumSpend_lowered_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maximumSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maximumSpend": 10
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_lookalike_maximumSpend_raised_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maximumSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maximumSpend": 100
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_lookalike_maximumSpend_restated_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maximumSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maximumSpend": 50
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_lookalike_MAXspend_lowered_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "MAXspend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "MAXspend": 10
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_lookalike_MAXspend_raised_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "MAXspend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "MAXspend": 100
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_lookalike_MAXspend_restated_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "MAXspend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "MAXspend": 50
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_ceiling_maxSpend_raised_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 100
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_ceiling_maxSpend_lowered_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 100
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 50
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_ceiling_max_calls_raised_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "max_calls": 5
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "max_calls": 6
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_ceiling_max_calls_lowered_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "max_calls": 6
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "max_calls": 5
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_ceiling_max_raised_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "max": 5
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "max": 6
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_ceiling_max_lowered_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "max": 6
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "max": 5
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_floor_minScore_lowered_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minScore": 80
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minScore": 50
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_floor_minScore_raised_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minScore": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "minScore": 80
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_floor_min_age_lowered_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "min_age": 21
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "min_age": 18
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_floor_min_age_raised_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "min_age": 18
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "min_age": 21
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_floor_min_lowered_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "min": 3
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "min": 2
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_floor_min_raised_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "min": 2
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "min": 3
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "currency_same_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay",
+              "amount": 5000,
+              "currency": "INR"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "currency_switched_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay",
+              "amount": 5000,
+              "currency": "USD"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy",
+        "reason": "currency_mismatch"
+      }
+    },
+    {
+      "name": "currency_missing_on_action_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay",
+              "amount": 5000
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy",
+        "reason": "currency_mismatch"
+      }
+    },
+    {
+      "name": "currency_other_case_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay",
+              "amount": 1,
+              "currency": "inr"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy",
+        "reason": "currency_mismatch"
+      }
+    },
+    {
+      "name": "currency_null_on_action_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay",
+              "amount": 1,
+              "currency": null
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy",
+        "reason": "currency_mismatch"
+      }
+    },
+    {
+      "name": "currency_same_over_cap_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay",
+              "amount": 5001,
+              "currency": "INR"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "currency_changed_by_child_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "USD"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "currency_dropped_by_child_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 100
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "currency_kept_by_child_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 100,
+              "currency": "INR"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "currency_inherited_binds_grandchild",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "pay",
+              "amount": 10,
+              "currency": "USD"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy",
+        "reason": "currency_mismatch"
+      }
+    },
+    {
+      "name": "currency_not_named_any_currency_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay",
+              "amount": 5000,
+              "currency": "USD"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
       }
     }
   ]

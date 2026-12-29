@@ -28,6 +28,13 @@
 //! * Under an effective `policy.maxSpend`, an action (a view whose subject
 //!   names nobody, [`is_action_view`]) states `intent.amount`, a number from
 //!   zero up to the cap. A grant states none and hands the cap on.
+//! * A numeric policy key is a ceiling only when its name is `max` followed by
+//!   an uppercase letter, a digit, `_` or nothing, and a floor only by the same
+//!   rule with `min` ([`limit_direction`]). Any other numeric key, such as
+//!   `minutesPerDay`, is restated unchanged.
+//! * Under an effective `policy.currency`, an amount is in that currency:
+//!   `intent.currency` is the same text, and a missing one is refused
+//!   ([`currency_mismatch`]).
 //! * Times follow the one strict grammar in [`crate::time`], compared to the
 //!   nanosecond.
 //! * There is no fixed depth limit; a caller may set `maxDepth`. An encoded
@@ -102,12 +109,17 @@ pub enum DelegationReject {
     OutsideValidityWindow,
     /// The chain or a link is structurally malformed.
     Malformed { detail: String },
+    /// A link states an amount under a policy that names a currency, and the
+    /// link's `intent.currency` is missing or different. On the wire it is a
+    /// `scope_exceeds_parent` on `policy`, with reason `currency_mismatch`.
+    CurrencyMismatch { currency: String },
 }
 
 impl DelegationReject {
     pub fn code(&self) -> &'static str {
         match self {
-            DelegationReject::ScopeExceedsParent { .. } => "scope_exceeds_parent",
+            DelegationReject::ScopeExceedsParent { .. }
+            | DelegationReject::CurrencyMismatch { .. } => "scope_exceeds_parent",
             DelegationReject::VerifierBudgetExceeded { .. } => "verifier_budget_exceeded",
             DelegationReject::DelegationRevoked { .. } => "delegation_revoked",
             DelegationReject::SubjectIssuerMismatch { .. } => "subject_issuer_mismatch",
@@ -480,13 +492,50 @@ pub fn rate_within(
     cl <= pl && cl * repeats <= pl
 }
 
+/// Which way a numeric limit may move when it is handed on, by its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LimitDirection {
+    /// An upper bound: a child may lower it, never raise it.
+    Ceiling,
+    /// A lower bound: a child may raise it, never lower it.
+    Floor,
+    /// No known direction: a child must restate it unchanged.
+    Fixed,
+}
+
+/// The direction of a numeric limit, read from its name. A name is a ceiling
+/// only when it is `max` followed by an ASCII uppercase letter, an ASCII
+/// digit, `_`, or nothing (`max`, `maxSpend`, `max_calls`), and a floor only by
+/// the same rule with `min` (`min`, `minScore`, `min_age`). Every other name,
+/// such as `minutesPerDay`, `maximumSpend` or `MAXspend`, is
+/// [`LimitDirection::Fixed`]. Every check in the core that reads a direction
+/// from a name uses this one function.
+pub fn limit_direction(key: &str) -> LimitDirection {
+    let word_ends = |rest: &str| match rest.as_bytes().first() {
+        None => true,
+        Some(b) => b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_',
+    };
+    if let Some(rest) = key.strip_prefix("max") {
+        if word_ends(rest) {
+            return LimitDirection::Ceiling;
+        }
+    }
+    if let Some(rest) = key.strip_prefix("min") {
+        if word_ends(rest) {
+            return LimitDirection::Floor;
+        }
+    }
+    LimitDirection::Fixed
+}
+
 /// Child policy must be equal to or stricter than the parent's. Numeric values
-/// narrow by the key's name: a key starting with "max" is a ceiling (the child
-/// may lower it, never raise it), a key starting with "min" is a floor (the
-/// child may raise it, never lower it), and any other numeric key must be
-/// restated unchanged. Other values must be equal in the JSON data model
-/// (`true` is not `1`). A parent key the child omits means the child dropped a
-/// constraint, which is broader, and is rejected.
+/// narrow by the key's name ([`limit_direction`]): a ceiling such as
+/// `maxSpend` may be lowered, never raised; a floor such as `minScore` may be
+/// raised, never lowered; and any other numeric key, such as `minutesPerDay`,
+/// must be restated unchanged. Other values (`currency` among them) must be
+/// equal in the JSON data model (`true` is not `1`). A parent key the child
+/// omits means the child dropped a constraint, which is broader, and is
+/// rejected.
 fn policy_not_weaker(parent: &Value, child: &Value) -> bool {
     let (pobj, cobj) = match (parent.as_object(), child.as_object()) {
         (Some(p), Some(c)) => (p, c),
@@ -505,12 +554,13 @@ fn policy_not_weaker(parent: &Value, child: &Value) -> bool {
                 let Some(order) = compare_numbers(cn, pn) else {
                     return false;
                 };
-                let weaker = if k.starts_with("max") {
-                    order == core::cmp::Ordering::Greater // a raised ceiling is broader
-                } else if k.starts_with("min") {
-                    order == core::cmp::Ordering::Less // a lowered floor is broader
-                } else {
-                    !json_equal(pv, cv) // unknown direction: must be restated
+                let weaker = match limit_direction(k) {
+                    // A raised ceiling is broader.
+                    LimitDirection::Ceiling => order == core::cmp::Ordering::Greater,
+                    // A lowered floor is broader.
+                    LimitDirection::Floor => order == core::cmp::Ordering::Less,
+                    // Unknown direction: must be restated.
+                    LimitDirection::Fixed => order != core::cmp::Ordering::Equal,
                 };
                 if weaker {
                     return false;
@@ -661,6 +711,12 @@ pub fn non_expansion(parent: &Value, child: &Value) -> core::result::Result<(), 
         }
     }
 
+    // currency: an amount under a policy that names a currency is in that
+    // currency, stated and spelled the same (Specification 9.3).
+    if currency_mismatch(parent, child).is_some() {
+        return Err(Dimension::Policy);
+    }
+
     // spend: under the parent's maxSpend, an action states its intent.amount
     // and it stays within the cap (Specification 9.3).
     if let Some(cap) = p_pol
@@ -691,6 +747,40 @@ pub fn non_expansion(parent: &Value, child: &Value) -> core::result::Result<(), 
     }
 
     Ok(())
+}
+
+/// The currency a link's amount must be in, when it is not: `Some(currency)`
+/// when the parent's effective policy names a `currency` and the child states
+/// an `intent.amount` whose `intent.currency` is missing or is not exactly that
+/// text. The amount is then refused, the same way the budgets profile refuses
+/// it (`currency_mismatch`). A policy `currency` that is not text refuses every
+/// amount (shown as the JSON it holds). With no policy currency, or no amount,
+/// there is nothing to compare and the answer is None.
+pub fn currency_mismatch(parent: &Value, child: &Value) -> Option<String> {
+    crate::nesting::deep_guard!(Some(String::new()); parent, child);
+    let wanted = parent
+        .get("policy")
+        .and_then(Value::as_object)
+        .and_then(|p| p.get("currency"))
+        .filter(|c| !c.is_null())?;
+    let c_intent = intent(child)?;
+    c_intent.get("amount")?;
+    match (
+        wanted.as_str(),
+        c_intent.get("currency").and_then(Value::as_str),
+    ) {
+        (Some(w), Some(c)) if !w.is_empty() && w == c => None,
+        (Some(w), _) => Some(w.to_string()),
+        (None, _) => Some(wanted.to_string()),
+    }
+}
+
+/// The plain help for a [`currency_mismatch`] refusal.
+pub fn currency_help(currency: &str) -> String {
+    format!(
+        "The grant's money limits are in {currency}, so an amount under it must be in \
+         {currency} too. Set intent.currency to {currency}, exactly as the grant spells it."
+    )
 }
 
 /// True when `view` is an action: its `subject` is present and names nobody
@@ -860,8 +950,12 @@ pub fn validate_chain(
         if link_str(parent, "subject") != link_str(child, "issuer") {
             return Err(DelegationReject::SubjectIssuerMismatch { link_index: i });
         }
-        non_expansion(&effective, child)
-            .map_err(|dimension| DelegationReject::ScopeExceedsParent { dimension })?;
+        if let Err(dimension) = non_expansion(&effective, child) {
+            if let Some(currency) = currency_mismatch(&effective, child) {
+                return Err(DelegationReject::CurrencyMismatch { currency });
+            }
+            return Err(DelegationReject::ScopeExceedsParent { dimension });
+        }
         effective = inherit(&effective, child);
         windows.push(window(&effective).map_err(|e| malformed(e.to_string()))?);
     }
@@ -1054,6 +1148,11 @@ fn reject_to_json(r: &DelegationReject) -> Value {
     match r {
         DelegationReject::ScopeExceedsParent { dimension } => {
             o.insert("dimension".into(), json!(dimension.as_str()));
+        }
+        DelegationReject::CurrencyMismatch { currency } => {
+            o.insert("dimension".into(), json!(Dimension::Policy.as_str()));
+            o.insert("reason".into(), json!("currency_mismatch"));
+            o.insert("help".into(), json!(currency_help(currency)));
         }
         DelegationReject::VerifierBudgetExceeded { limit } => {
             o.insert("limit".into(), json!(limit));
@@ -1671,6 +1770,137 @@ mod tests {
             link("did:web:a", "did:web:b")
         ]));
         assert_eq!(straight, json!({"valid": true}));
+    }
+
+    /// The verdict for a two-link chain: the root grant has `parent` as its
+    /// policy and the child link has `child_intent` and `child_policy`.
+    fn two_links(parent: Value, child_intent: Value, child_policy: Option<Value>) -> Value {
+        let mut a = json!({"issuer": "did:web:root", "subject": "did:web:a",
+                           "intent": {"action": "pay"}, "policy": parent});
+        let mut b = json!({"issuer": "did:web:a", "subject": "did:web:b", "intent": child_intent});
+        if let Some(p) = child_policy {
+            b["policy"] = p;
+        }
+        a["validUntil"] = json!("2026-04-26T12:00:00Z");
+        serde_json::from_str(&validate_chain_json(
+            &json!({"chain": [a, b], "nowIso": "2026-04-26T10:00:00Z"}).to_string(),
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_max_and_min_words_set_a_direction() {
+        use LimitDirection::*;
+        for (key, want) in [
+            ("max", Ceiling),
+            ("maxSpend", Ceiling),
+            ("max_calls", Ceiling),
+            ("max2", Ceiling),
+            ("min", Floor),
+            ("minScore", Floor),
+            ("min_age", Floor),
+            ("minutesPerDay", Fixed),
+            ("mintLimit", Fixed),
+            ("minorUnitsCap", Fixed),
+            ("maximumSpend", Fixed),
+            ("maxed", Fixed),
+            ("MAXspend", Fixed),
+            ("Max", Fixed),
+            ("retries", Fixed),
+            ("", Fixed),
+            ("max\u{00c9}", Fixed),
+        ] {
+            assert_eq!(limit_direction(key), want, "{key}");
+        }
+    }
+
+    #[test]
+    fn a_limit_that_only_looks_like_a_floor_or_ceiling_is_held_fixed() {
+        let read = json!({"action": "pay"});
+        for (key, from, to) in [
+            ("minutesPerDay", 60, 600),
+            ("mintLimit", 1, 1000),
+            ("minorUnitsCap", 100, 1_000_000),
+            ("maximumSpend", 50, 10),
+            ("MAXspend", 50, 10),
+        ] {
+            let v = two_links(json!({key: from}), read.clone(), Some(json!({key: to})));
+            assert_eq!(v["dimension"], json!("policy"), "{key}: {v}");
+            let same = two_links(json!({key: from}), read.clone(), Some(json!({key: from})));
+            assert_eq!(same, json!({"valid": true}), "{key}");
+        }
+        for (key, from, to, ok) in [
+            ("maxSpend", 50, 100, false),
+            ("maxSpend", 50, 10, true),
+            ("max_calls", 5, 6, false),
+            ("max", 5, 6, false),
+            ("max", 5, 4, true),
+            ("minScore", 80, 50, false),
+            ("minScore", 80, 90, true),
+            ("min", 3, 2, false),
+            ("min", 3, 4, true),
+        ] {
+            let v = two_links(json!({key: from}), read.clone(), Some(json!({key: to})));
+            assert_eq!(v["valid"], json!(ok), "{key} {from} -> {to}: {v}");
+        }
+    }
+
+    #[test]
+    fn money_limits_hold_the_policy_currency() {
+        let cap = json!({"maxSpend": 5000, "currency": "INR"});
+        let pay = |extra: Value| {
+            let mut intent = json!({"action": "pay", "amount": 5000});
+            for (k, v) in extra.as_object().unwrap() {
+                intent[k] = v.clone();
+            }
+            intent
+        };
+        let ok = two_links(cap.clone(), pay(json!({"currency": "INR"})), None);
+        assert_eq!(ok, json!({"valid": true}));
+        for (name, intent) in [
+            ("switched", pay(json!({"currency": "USD"}))),
+            ("missing", pay(json!({}))),
+            ("lower case", pay(json!({"currency": "inr"}))),
+            ("not text", pay(json!({"currency": 356}))),
+            ("null", pay(json!({"currency": null}))),
+        ] {
+            let v = two_links(cap.clone(), intent, None);
+            assert_eq!(v["code"], json!("scope_exceeds_parent"), "{name}: {v}");
+            assert_eq!(v["dimension"], json!("policy"), "{name}: {v}");
+            assert_eq!(v["reason"], json!("currency_mismatch"), "{name}: {v}");
+            assert!(v["help"].as_str().unwrap().contains("INR"), "{name}: {v}");
+        }
+        // A child grant may not change or drop the parent's currency.
+        let grant = json!({"action": "pay"});
+        for policy in [
+            json!({"maxSpend": 5000, "currency": "USD"}),
+            json!({"maxSpend": 5000}),
+            json!({"maxSpend": 100, "currency": null}),
+        ] {
+            let v = two_links(cap.clone(), grant.clone(), Some(policy.clone()));
+            assert_eq!(v["dimension"], json!("policy"), "{policy}: {v}");
+            assert!(v.get("reason").is_none(), "{policy}: {v}");
+        }
+        let narrower = json!({"maxSpend": 100, "currency": "INR"});
+        assert_eq!(
+            two_links(cap.clone(), grant, Some(narrower)),
+            json!({"valid": true})
+        );
+        // A cap that names no currency still takes any currency, as before.
+        let plain = two_links(
+            json!({"maxSpend": 5000}),
+            pay(json!({"currency": "USD"})),
+            None,
+        );
+        assert_eq!(plain, json!({"valid": true}));
+        // The amount over the cap is still a plain policy refusal.
+        let over = two_links(
+            cap,
+            json!({"action": "pay", "amount": 5001, "currency": "INR"}),
+            None,
+        );
+        assert_eq!(over["dimension"], json!("policy"));
+        assert!(over.get("reason").is_none(), "{over}");
     }
 
     #[test]

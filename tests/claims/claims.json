@@ -1149,6 +1149,17 @@
       ]
     },
     {
+      "id": "cl-robot-condition-needs-max-or-min-name",
+      "source": "CHANGELOG.md",
+      "text": "A condition named any other way, such as `minutesAloft`, is now refused as badly formed instead of being read as a lower bound.",
+      "tests": [
+        "core/vouch-core/src/robotics_domain.rs::a_condition_bound_reads_its_direction_from_the_whole_word"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-44-a-credential-can-say-where-to-look-up-whether",
       "source": "CHANGELOG.md",
       "text": "A credential can say where to look up whether it was taken back.",
@@ -12127,6 +12138,20 @@
         "tests/test_grant_lifetime.py::test_a_long_grant_is_refused_and_the_call_is_not_used_up"
       ],
       "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-policy-currency-holds-every-amount",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the effective policy names a `currency`, every amount under it is in that currency: a link or action that states `intent.amount` MUST state `intent.currency` as exactly the same text, and a verifier refuses one that leaves it out or names another, with `scope_exceeds_parent` on `policy` and the reason `currency_mismatch`.",
+      "tests": [
+        "core/vouch-core/src/attenuation.rs::money_limits_hold_the_policy_currency",
+        "core/vouch-core/src/issuance.rs::a_spending_cap_says_what_an_action_under_it_must_state",
+        "tests/test_delegation_attenuation.py::test_money_limits_hold_the_policy_currency"
+      ],
+      "languages": [
+        "rust",
         "python"
       ]
     },

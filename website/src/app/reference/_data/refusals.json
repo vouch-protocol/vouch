@@ -1344,6 +1344,17 @@
           "sources": [
             "core/vouch-core/src/grant_chain.rs"
           ]
+        },
+        {
+          "reason": "currency_mismatch",
+          "meaning": "The money limit is in one currency, and this amount names another currency or none.",
+          "fix": "State the amount in the currency the grant or budget names, spelled exactly the same, for example INR.",
+          "help": "The money limit is in one currency, and this amount names another or none. State the amount in the currency the grant or budget names, spelled the same.",
+          "code": null,
+          "sources": [
+            "test-vectors"
+          ],
+          "newIn": "4.5.0"
         }
       ]
     },

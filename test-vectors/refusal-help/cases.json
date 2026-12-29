@@ -2045,6 +2045,11 @@
       "code": "scope_exceeds_parent"
     },
     {
+      "reason": "currency_mismatch",
+      "help": "The money limit is in one currency, and this amount names another or none. State the amount in the currency the grant or budget names, spelled the same.",
+      "code": null
+    },
+    {
       "reason": "delegation_parent_mismatch",
       "help": "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it.",
       "code": "delegation_parent_mismatch"
