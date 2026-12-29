@@ -6107,9 +6107,9 @@ pub extern "C" fn vouch_status_list_rules(
 /// "ed25519SignatureProblem" | "ed25519Verify" | "mldsa44KeysMatch" |
 /// "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
 /// "documentPublishes", ...} to that rule's JSON answer (bytes in standard
-/// base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
-/// or signature the strict Ed25519 rules refuse, and the words alone
-/// otherwise, each with the reference's text. A request may carry an ML-DSA-44 secret
+/// base64). A refusal is NULL with *err_out set to the reference's words; a key
+/// or signature the strict Ed25519 rules refuse starts "Ed25519 public key "
+/// or "Ed25519 signature ". A request may carry an ML-DSA-44 secret
 /// key: the core wipes its copy.
 #[no_mangle]
 pub extern "C" fn vouch_proof_rules(
@@ -6428,6 +6428,21 @@ pub extern "C" fn vouch_limits_rules(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     secret_json_entry(request_json, err_out, vouch_core::limits::rules_json_text)
+}
+
+/// The job card rules (vouch_core::job::rules_json), one JSON request with
+/// the rule's name in "fn": "job.validate", "job.issue", "job.callResource",
+/// "job.check", "job.takeStep", "job.answer", the counter on disk
+/// ("job.storeOpen", "job.storeTake", "job.storeFree", "job.storeStop",
+/// "job.storeRead", "job.storeApprove") and the owner's approval
+/// ("approval.build", "approval.verify"). Returns the answer as JSON text;
+/// free it with vouch_string_free.
+#[no_mangle]
+pub extern "C" fn vouch_job_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(request_json, err_out, vouch_core::job::rules_json_text)
 }
 
 /// The media rules (vouch_core::media_rules::rules_json), one JSON request

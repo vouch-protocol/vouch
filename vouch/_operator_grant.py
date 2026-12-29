@@ -582,10 +582,16 @@ class Under(NamedTuple):
             )
 
     def grant(
-        self, signer: Signer, intent: Dict[str, Any], **options: Any
+        self,
+        signer: Signer,
+        intent: Dict[str, Any],
+        suites: Optional[Sequence[str]] = None,
+        **options: Any,
     ) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """Sign the grant ``intent`` describes. Under ``VOUCH_GRANT`` the caller
-        never held the grant above it, so the whole chain comes back."""
+        never held the grant above it, so the whole chain comes back.
+        ``suites``: the post-quantum proofs to add next to the Ed25519 one, as
+        for :meth:`sign`."""
         from vouch.delegation.grants import grant_chain, grant_resource_problem, is_grant_intent
 
         if self.path is not None and not is_grant_intent(intent):
@@ -594,7 +600,7 @@ class Under(NamedTuple):
         if problem is not None:
             raise ValueError(problem)
         try:
-            made = self._signed(signer, intent, options)
+            made = self._signed(signer, intent, options, suites=suites)
             return made if self.path is None else grant_chain(self.parent, made)
         except ValueError as e:
             self.refuse(e)

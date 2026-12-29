@@ -368,6 +368,26 @@ public struct VouchAgent {
         return agent
     }
 
+    /// This identity's Ed25519 seed as hex, for the core to sign the owner's
+    /// yes or stop of a job card.
+    func ownerSeedHex() throws -> String {
+        if let refusal = refusal { throw refusal }
+        if backend != nil {
+            throw CoreError.Core(
+                message: "the key of \(did) is held elsewhere, so this identity cannot sign the owner's yes or stop here")
+        }
+        return seed.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The ML-DSA-44 key pair this identity keeps (base64), or nil. With one, a
+    /// job card, its yes and its stop carry two proofs; the core decides by the card.
+    func ownMldsa44() -> (secret: String, publicKey: String)? {
+        guard backend == nil, let secret = extra["mldsa44SecretKey"] as? String,
+            let publicKey = extra["mldsa44PublicKey"] as? String
+        else { return nil }
+        return (secret, publicKey)
+    }
+
     /// Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked
     /// with `passphrase`. With none a random lock is made and kept in the OS
     /// vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret
@@ -562,6 +582,51 @@ public struct VouchAgent {
         ])
         guard let made = answer["credential"] else { throw CoreError.Core(message: "nothing was signed") }
         return try VouchAgent.jsonValue(made)
+    }
+
+    // Sign `intent` as a root grant: with this identity's key alone, never under
+    // a grant, not even the one VOUCH_GRANT names. A job card is made so.
+    func signRoot(intent: Json, now: String, validFrom: String, validSeconds: Json) throws -> String {
+        if let refusal = refusal { throw refusal }
+        var request = [
+            Json.Member("issuer", .string(did)), Json.Member("intent", intent), Json.Member("now", .string(now)),
+            Json.Member("validFrom", .string(validFrom)), Json.Member("validSeconds", validSeconds),
+        ]
+        guard let backend = backend else {
+            request.append(Json.Member("ed25519Seed", .string(seed.base64EncodedString())))
+            // Two proofs exactly when the card names the key. Only the ML-DSA-44 key
+            // is given, so the proofs are Ed25519 then ML-DSA-44.
+            if intent["policy"]?["job"]?["mldsa44PublicKey"] != nil, let own = ownMldsa44() {
+                request.append(Json.Member("postQuantum", .bool(true)))
+                request.append(Json.Member("mldsa44SecretKey", .string(own.secret)))
+                request.append(Json.Member("mldsa44PublicKey", .string(own.publicKey)))
+            }
+            return try VouchCore.issueCredential(requestJson: Json.object(request).text)
+        }
+        request.append(Json.Member("prepare", .bool(true)))
+        let prepared = try JsonReader.read(try VouchCore.issueCredential(requestJson: Json.object(request).text))
+        guard let unsigned = prepared["credential"], let proof = prepared["proof"],
+            let input = prepared["signingInput"]?.string.flatMap({ Data(base64Encoded: $0) })
+        else { throw CoreError.Core(message: "the core gave nothing to sign") }
+        let signature: Data
+        do {
+            signature = try backend(input)
+        } catch {
+            throw CoreError.Core(message: "the signing backend did not sign")
+        }
+        let attached = try JsonReader.read(
+            try identityRules(
+                requestJson: Json.object([
+                    Json.Member("fn", .string("attach")),
+                    Json.Member("prepared", .object([Json.Member("credential", unsigned), Json.Member("proof", proof)])),
+                    Json.Member("publicKey", .string(publicKey.base64EncodedString())),
+                    Json.Member("signature", .string(signature.base64EncodedString())),
+                ]).text))
+        if let refused = attached["refusal"]?.string { throw CoreError.Core(message: refused) }
+        guard let credential = attached["credential"], credential.members != nil else {
+            throw CoreError.Core(message: "the signing backend did not sign")
+        }
+        return credential.text
     }
 
     /// Call `tool` on a guarded MCP server: sign exactly what the server

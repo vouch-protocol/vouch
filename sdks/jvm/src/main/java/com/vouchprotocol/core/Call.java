@@ -1,6 +1,8 @@
 package com.vouchprotocol.core;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -24,6 +26,8 @@ public final class Call {
     private String livePass;
     private String peerSpiffeId;
     private String spiffeBinding;
+    private String arguments;
+    private List<byte[]> peerCertificate;
 
     /**
      * A call.
@@ -116,6 +120,44 @@ public final class Call {
     public Call spiffeBinding(String bindingJson) {
         this.spiffeBinding = bindingJson;
         return this;
+    }
+
+    /**
+     * The call's arguments, for a call under a job card: the card's lines
+     * read them, and the counter counts them. Such a call signs
+     * {@link Job#callResource} of these arguments, so give that as the
+     * call's resource.
+     *
+     * @param argumentsJson the arguments, as the text of a JSON object
+     * @return this call
+     */
+    public Call arguments(String argumentsJson) {
+        this.arguments = argumentsJson;
+        return this;
+    }
+
+    /** The arguments as the job step reads them, or null when none were given. */
+    Map<String, Object> jobArguments() {
+        String given = arguments;
+        return given == null ? null : JsonReader.objectStrict(given);
+    }
+
+    /**
+     * The client certificate the caller's TLS connection showed, in DER, leaf
+     * first. When it is set, or the guard reads certificates
+     * ({@link Guard.Options#peerCertificate}), the workload comes from it
+     * alone and {@link #peerSpiffeId} is ignored.
+     *
+     * @param chain the certificates, each {@code getEncoded()}
+     * @return this call
+     */
+    public Call peerCertificate(List<byte[]> chain) {
+        this.peerCertificate = chain == null ? null : new ArrayList<>(chain);
+        return this;
+    }
+
+    List<byte[]> certificate() {
+        return peerCertificate;
     }
 
     String action() {

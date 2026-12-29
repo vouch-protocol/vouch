@@ -111,7 +111,10 @@ class Place:
         # The command sets this one itself: here it is put back after the test.
         monkeypatch.setenv("VOUCH_POLICY", "")
         monkeypatch.delenv("VOUCH_POLICY")
-        monkeypatch.setenv("PYTHONPATH", str(ROOT))
+        # The server runs in its own process: this checkout first, then
+        # whatever the caller's path holds (such as another mcp release).
+        caller = os.environ.get("PYTHONPATH", "")
+        monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in (str(ROOT), caller) if p))
         # The key itself is in the environment, so no test reads a real home.
         self.me = Agent(persist=False, allow_key_export=True)
         monkeypatch.setenv("VOUCH_KEY", self.me.private_key_jwk)
@@ -851,10 +854,18 @@ def test_an_assistant_that_reads_no_more_holds_nothing_up(place, run):
     )
     try:
         assert program.stdout.read(1) == b"{"
+
+        def written():
+            # The server prints its first line before it writes the file.
+            try:
+                return started.read_text()
+            except FileNotFoundError:
+                return None
+
         until, seen = time.monotonic() + 20, None
-        while seen is None or seen != started.read_text():  # nobody takes more
+        while seen is None or seen != written():  # nobody takes more
             assert time.monotonic() < until
-            seen = started.read_text()
+            seen = written()
             time.sleep(0.5)
         program.terminate()
         assert program.wait(10) == 0

@@ -176,6 +176,23 @@ options.audit = vouch::Audit::default_place().required();           // the defau
 - When the default place cannot be written, the guard keeps serving and says how to fix it. A file you named that cannot be written stops the guard from starting with `vouch::PolicyError`. With `required()`, a call whose entry cannot be written is refused with `vouch::REASON_AUDIT_NOT_WRITTEN`.
 - Several processes, in any language, can share one trail: every writer takes the same lock.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```cpp
+#include <vouch_guard.hpp>
+
+vouch::GuardOptions options;
+options.spiffe = bindings;  // which workload each agent runs as
+options.peer_certificate = std::make_shared<vouch::PeerCertificate>(
+    std::map<std::string, std::string>{{"example.org", ca_pem}}, verify);
+call.peer_certificate = chain;  // DER or PEM, leaf first, from your TLS layer
+```
+
+`verify` is your function that checks ECDSA and RSA signatures. Leave it out for Ed25519 certificates only.
+`vouch::call_resource(arguments_json, "reports/{path}")` gives what a call must name as its resource.
+
 ## Trust data
 
 `vouch_trust.hpp` has status lists (`vouch::StatusList`), the narrowing check (`vouch::attenuation`), the root of trust (`vouch::root_of_trust`), fleet records (`vouch::VouchFleet::DeviceRegistry`), `did:key`, `vouch::multikey` and protocol times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
@@ -1000,3 +1017,26 @@ Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`)
 Also new in the next release: a signed list of an operator's devices. Start with `vouch::pacing::enroll_census_device` and `vouch::pacing::build_census`.
 
 The rest of the pacing profile is there too (new in the next release): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one function for each rule in `vouch::pacing`, in the `vouch_pacing_<part>.hpp` headers that `vouch_pacing.hpp` includes. Start with `vouch::pacing::prove_position` or `vouch::pacing::register_concern`.
+
+## Job cards
+
+One signed card for a whole job. It says what your agent, and every helper it makes, may do freely, only so many times, or only after asking you. The guard counts every call in one place, so the whole family shares one set of limits. Include `vouch_job.hpp`.
+
+```cpp
+auto store = std::make_shared<vouch::job::MemoryJobStore>();  // or vouch::job::FileJobStore(id, "", true)
+vouch::JobCardOptions options;
+options.to = agent.did();
+options.tools_json = R"([{"name": "crm_lookup", "arguments": ["customer_id"]}])";
+options.target = "acme-dev";
+options.store = store;
+options.approve = [](const std::string& screen, const std::string&) { std::cout << screen; return true; };
+const std::string card = owner.job_card("Look up 20 customers", options);
+
+vouch::GuardOptions guard_options;
+guard_options.job_store = store;
+vouch::Guard guard(vouch::Policy::load("vouch-policy.json"), guard_options);
+```
+
+The agent signs each call under the card, for the resource `vouch::job::call_resource(card_id, arguments_json)`, and the guard gets the arguments as `Call::arguments`. A call that needs your yes waits as a request: sign it with `owner.sign_job_approval(card, request)` and hand it to `store->approve`. `owner.sign_job_stop(card)` signs a stop of that card, for `store->stop`. With no `options.store`, `job_card` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.
+
+When the owner's key has an ML-DSA-44 part, as `Agent::create` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.

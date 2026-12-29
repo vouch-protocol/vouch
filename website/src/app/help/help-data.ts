@@ -1614,6 +1614,14 @@ The verifier also stops downgrades, where someone strips the post-quantum proof 
 
 **Servers in Go** need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves.
 
+## Job cards, yeses and stops
+
+When your key has an ML-DSA-44 part, \`vouch job\` signs the job card with both proofs, Ed25519 first and then ML-DSA-44. The card names your ML-DSA-44 key in \`policy.job.mldsa44PublicKey\`. Your yes to a waiting call (\`vouch job approve\`) and your stop (\`vouch revoke <card file>\`) carry both proofs too. In code, \`job_card\`, \`sign_job_approval\` and \`sign_job_stop\` do this for you.
+
+The guard checks both proofs, the second under the key the card names. A card is refused with \`job_no_card\` when its ML-DSA-44 proof is missing, made with another key, copied from another card, or comes first. A yes or a stop like that counts for nothing.
+
+The card names your ML-DSA-44 key itself, under its Ed25519 signature. So without a pin, that key adds nothing beyond Ed25519: someone who could forge Ed25519 could name a key of their own. To be safe even then, pin your ML-DSA-44 key in each guard's policy (\`trust.keys\`, \`mldsa44\`). \`vouch job\` prints the exact pin line to copy. Then the pin is the key: a card that names another key is refused, and so is a card that lost both its ML-DSA-44 proof and the key name. Set \`credential.requirePostQuantumJobCards\` too, and a guard refuses a job card whose owner has no pinned key, so the yeses and stops it counts are checked under your pinned key. It asks nothing of your agents' own calls, which can stay Ed25519. (\`credential.requirePostQuantum\` is a different switch: it asks every call for two signatures, the agent's included.)
+
 ## Each proof names the issuer
 
 In a set of proofs, every proof must name the credential's issuer. This holds in the two checks for a set of proofs too: \`verify_proof_set\` and \`verify_dual\` in Python, \`verifyProofSet\` and \`verifyDualProof\` in TypeScript, and \`VerifyProofSet\` and \`VerifyDualProof\` in Go.
@@ -2605,7 +2613,7 @@ Python and TypeScript also read \`.yaml\` and \`.yml\` (Python needs \`pip insta
 | \`version\` | Always \`1\` |
 | \`target\` | The name of the service. A credential must carry this target |
 | \`trust\` | \`issuers\` (DIDs you accept), \`keys\` (a DID and the Multikey it is checked against), \`roots\` (where a delegation chain may start), \`acceptDelegates\`, \`allowAnyIssuer\` |
-| \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requireSuites\`, \`maxBytes\`, \`maxGrantLifetime\` (new in 4.5.0; not in 4.4.1) |
+| \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requirePostQuantumJobCards\`, \`requireSuites\`, \`maxBytes\`, \`maxGrantLifetime\` (new in 4.5.0; not in 4.4.1) |
 | \`checks\` | \`revocation\`, \`chain\` (\`"auto"\` or \`"required"\`), \`requireResource\`, \`revokedList\` (the file \`vouch revoke\` keeps) |
 | \`rules\` | A list of \`{did, allow: [{id, action, target, resource, tier, except}]}\`. \`"*"\` matches any DID. In a resource, \`*\` is one path segment and \`**\` is any number. \`except\` lists the parts an entry leaves out |
 | \`freshness\` | \`defaultTier\`, \`authorityEpochMaxStep\`, and the tiers \`routine\`, \`sensitive\` and \`critical\` |
@@ -2914,6 +2922,16 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`malformed_delegation\` | The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for. |
 | \`delegation_chain_required\` | The server needs a chain of grants, and the call came without one. |
 | \`nonce_replay\` | The credential was already accepted once, and each credential works only once. |
+| \`job_outside\` | The call is not on the job card the owner approved. |
+| \`job_full\` | A limited line of the job card has used up its number, for the whole family of agents. |
+| \`job_ask\` | The job card says this action needs the owner's yes first. |
+| \`job_arguments_mismatch\` | The call's arguments are not the ones its credential signed. |
+| \`job_no_card\` | The call names a job, and no job card is in its chain. |
+| \`job_card_misplaced\` | A job card sits somewhere other than the first grant of the chain. |
+| \`job_wrong_store\` | The server counts the job in another place than the one the card names. |
+| \`job_store_unavailable\` | The job's counter could not be read or written. |
+| \`job_stopped\` | The owner stopped the job. |
+| \`job_already_used\` | This signed call was counted once already. |
 
 Where you find the code:
 
@@ -3488,7 +3506,7 @@ The [transparency log demo](/demos/transparency-log/) shows this step by step in
 
 ## How they compose
 
-None of these can read an agent's mind. Together, they make harm hard to hide, even for an agent that's gone wrong. It must:
+None of these can read an agent's mind. Together, they make what an agent did hard to hide, even for an agent that's gone wrong. It must:
 
 1. put its reason on the record
 2. wait out a window a person can veto
@@ -5359,6 +5377,20 @@ const guard = new Guard(policy, { spiffe: bindings });
 
 Pass the peer with each call as \`peerSpiffeId\`, or let \`checkRequest\` read it from the socket. A binding made in TypeScript is byte for byte the one Python and Go make from the same inputs. The repository has a runnable example, \`packages/sdk-ts/examples/spiffe-peer-guard.ts\`.
 
+## Rust, C++, .NET, Java and Swift
+
+New in the next release, these guards read the caller's SPIFFE ID from its certificate too. You give the guard the authorities of each trust domain you accept, and give each call the certificate chain your TLS layer checked (DER, leaf first). An ID your code passes in then does not count.
+
+\`\`\`csharp
+var guard = new Guard(policy, new GuardOptions {
+    Spiffe = new SpiffeBindings(binding),
+    PeerCertificate = new PeerCertificate(new Dictionary<string, string> { ["example.org"] = caPem }),
+});
+var decision = guard.Check(credential, new Call("read", resource) { PeerCertificate = chain });
+\`\`\`
+
+Ed25519 certificates work everywhere. ECDSA and RSA certificates, SPIRE's default among them, work as they are in .NET, Java and Swift on Apple platforms. In Rust, C++ and Swift on Linux, give \`PeerCertificate\` a function that checks those signatures; without one, they are refused.
+
 The bridge relies on SPIFFE to hand each workload's SVID only to that workload. Mutual TLS relies on the same thing.
 `,
       },
@@ -5715,7 +5747,7 @@ A 4.3 server doesn't read the list that \`vouch revoke\` writes, so upgrade your
     title: 'Revocation and live trust',
     aliases: ['state-verifiability'],
     description:
-      'Take back one credential or a whole agent, and try it on a live test registry. Then keep trust fresh with heartbeats, which stop working when an agent goes quiet or loses its authority.',
+      'Take back one credential or a whole agent, and try it on a live test registry. Then keep trust fresh with heartbeats, which stop working when an agent goes quiet or loses its authority. This applies where your guard requires a live pass.',
     articles: [
       {
         id: 'stop-an-agent',
@@ -6254,13 +6286,13 @@ To block a DID in a guard, revoke it. That's the way to do it. The vitals servic
         id: 'state-verifiability-quickstart',
         title: 'Heartbeat quickstart',
         summary:
-          'Prove an agent is still alive and on track, and only let it act while that proof is fresh.',
+          'Prove an agent is still alive and checking in, and only let it act while that proof is fresh.',
         body: `
 This guide helps you keep trust in an agent live while it works. Use it when a credential signed this morning isn't enough, and you want proof the agent is still running, in order, right now.
 
-A **heartbeat** is a short signed report the agent sends every minute or so. It says "I'm still here, and here's what I did since last time." A **vitals service** checks each heartbeat and hands back a **live pass**: a signed note that the agent checked out a moment ago. Trust in the live pass fades over time, so the agent has to keep sending heartbeats to keep acting.
+A **heartbeat** is a short signed report the agent sends every minute or so. It says "I'm still here, and here's what I did since last time." A **vitals service** checks each heartbeat and hands back a **live pass**: a signed note that the agent checked out a moment ago. Trust in the live pass fades over time, so the agent has to keep sending heartbeats to keep acting. This applies where the guard requires a live pass.
 
-Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working.
+Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working at every door that asks to see it.
 
 
 This runs in Python, TypeScript, Go and Rust. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1. The Python steps come first, and the other three follow under "In TypeScript, Go and Rust".
@@ -7004,7 +7036,7 @@ For the full design, see [PAD-016](https://github.com/vouch-protocol/vouch/blob/
         summary:
           'Refuse an action the moment the authority behind an agent changes its mind, even if the live pass is still fresh.',
         body: `
-This guide helps you stop an agent the instant whoever stands behind it suspends it. Use it for actions where a few seconds of delay could cost real money or cause real harm.
+This guide helps you stop an agent the instant whoever stands behind it suspends it. Use it for actions where a few seconds of delay could cost real money or cause real harm. This applies to sensitive and critical actions, where the guard requires a live pass and has the new counter from the authority.
 
 Fading trust answers one question: how long ago was this live pass issued? Authority Freshness adds two more:
 
@@ -8931,7 +8963,7 @@ The robotics profile answers each of those with a signed credential. A credentia
 The guides in this part group the capabilities by the job they do:
 
 - **Identity, bodies and ownership**: tie a robot to its hardware, record which software it runs, and follow it from one owner to the next.
-- **Limits, stops and live trust**: physical limits checked before every move, an emergency stop you can verify, and trust that fades when a robot goes quiet.
+- **Limits, stops and live trust**: physical limits checked before every move, an emergency stop you can verify, and trust that fades when a robot goes quiet, where the verifier asks for a heartbeat.
 - **Evidence, logs and regulations**: a tamper-evident black box, signed sensor frames, and evidence mapped to safety regulations.
 - **Fleets, partners and buildings**: robots from different companies working together, door and elevator access, and handoffs between people and robots.
 - **Working without a connection**: authority a robot can check with no network at all, in a mine, at sea or in orbit.
@@ -9291,7 +9323,7 @@ When authority is handed down, \`attenuates(parent, child)\` makes sure it only 
 
 ## Trust that fades when a robot goes quiet {#robotics-liveness}
 
-An identity or limits credential stays valid until someone revokes it. A robot that drifts, gets tampered with or goes dark should lose trust on its own. The robot heartbeat does that.
+An identity or limits credential stays valid until someone revokes it. A robot that drifts, gets tampered with or goes dark should lose trust on its own. The robot heartbeat does that, where the verifier asks for it.
 
 Every interval, the robot signs a \`RobotHeartbeatCredential\` with a short summary of what it physically did. A \`MotionCollector\` records each commanded move and checks it against the signed limits. Its summary holds:
 
@@ -9359,7 +9391,7 @@ The kill switch stops one robot on the spot. To take away a credential for every
 
 Some actions are serious enough that no single person should order them alone: large force near a person, or a move that cannot be undone. A physical quorum asks for several approvals first.
 
-Think of a bank vault that needs two keyholders. Each approver signs a \`PhysicalActionApprovalCredential\` for the same action and robot. \`verify_action_authorization\` counts the different approvers from the approved set, and says yes only when enough of them agreed.
+Think of a bank vault that needs two keyholders. Each approver signs a \`VouchApproval\` for the same action and robot. \`verify_action_authorization\` counts the different approvers from the approved set, and says yes only when enough of them agreed.
 
 \`\`\`python
 from vouch.keys import generate_identity
@@ -9429,7 +9461,7 @@ New in the next release: the \`scopeChecked\` rule, the grace of 2 and the Rust 
         id: 'robotics-ros2',
         title: 'The ROS 2 action gate',
         summary:
-          'A ROS 2 node that lets only signed, safe actions reach the motors, and records every decision.',
+          'A ROS 2 node that lets only signed actions inside the robot\'s limits reach the motors, and records every decision.',
         body: `
 This guide helps you put a checkpoint between your robot's planner and its motors on ROS 2. Use it when you want every move signed, inside the robot's limits, and on record.
 
@@ -9658,6 +9690,15 @@ Your tool names, arguments and docstrings stay the same. The guard reads the poi
 For a risky tool, add \`@robot_tool(needs_approval=True)\`, and give the guard \`approve=\` (asks a person) and \`approvers=\` (who may say yes). The approval holds for that one call.
 
 ## Give the tools to the model {#robotics-gemini-calls}
+
+ER 2 is a preview model, so make the client on Gemini's preview API (\`v1beta\`). The stable API answers "404 NOT_FOUND" for it:
+
+\`\`\`python
+from google import genai
+from google.genai import types
+
+client = genai.Client(http_options=types.HttpOptions(api_version="v1beta"))  # reads GEMINI_API_KEY
+\`\`\`
 
 For plain calls, pass the wrapped tools as usual:
 

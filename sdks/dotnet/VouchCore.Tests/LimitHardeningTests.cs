@@ -66,6 +66,8 @@ public class LimitHardeningTests
     }
 
     // Read, add one, swap; a false swap is tried again. The total is the count of true swaps.
+    // A file store that waited too long for the folder's lock says so and changes nothing:
+    // on a busy computer 16 threads can keep one waiting, so that is tried again too.
     private static void CountersAgree(Func<ILimitStore> storeForEachThread)
     {
         int written = 0;
@@ -76,12 +78,19 @@ public class LimitHardeningTests
             {
                 while (true)
                 {
-                    string? old = store.Read("counter");
-                    string next = ((old is null ? 0 : int.Parse(old)) + 1).ToString();
-                    if (store.Swap("counter", old, next, null))
+                    try
                     {
-                        Interlocked.Increment(ref written);
-                        break;
+                        string? old = store.Read("counter");
+                        string next = ((old is null ? 0 : int.Parse(old)) + 1).ToString();
+                        if (store.Swap("counter", old, next, null))
+                        {
+                            Interlocked.Increment(ref written);
+                            break;
+                        }
+                    }
+                    catch (VouchException e) when (e.Message.Contains("locked. Nothing was changed", StringComparison.Ordinal))
+                    {
+                        // Busy: nothing was written, so the count is still right. Try again.
                     }
                 }
             }

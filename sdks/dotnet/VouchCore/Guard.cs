@@ -41,7 +41,24 @@ public sealed record Call(string Action, string Resource)
     /// <summary>Your server looked which workload calls, whatever it found.</summary>
     public bool PeerRead { get; init; }
 
-    internal void Write(Utf8JsonWriter writer, bool withAmount = true)
+    /// <summary>
+    /// The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard
+    /// reads certificates (<see cref="GuardOptions.PeerCertificate"/>), the workload comes from it alone and
+    /// <see cref="PeerSpiffeId"/> is ignored.
+    /// </summary>
+    public IReadOnlyList<byte[]>? PeerCertificate { get; init; }
+
+    /// <summary>
+    /// The call's arguments, as the text of a JSON object, for a call under a job card:
+    /// the card's lines read them, and the counter counts them. Such a call signs
+    /// <see cref="Job.CallResource"/> of these arguments, so give that as <see cref="Resource"/>.
+    /// </summary>
+    public string? Arguments { get; init; }
+
+    /// <summary>The arguments as the job step reads them, or null when none were given.</summary>
+    internal JsonObject? JobArguments() => Arguments is null ? null : LimitRules.Object(Arguments, "arguments");
+
+    internal void Write(Utf8JsonWriter writer, string? peer, bool withAmount = true)
     {
         writer.WriteStartObject("call");
         writer.WriteText("action", Action);
@@ -56,7 +73,7 @@ public sealed record Call(string Action, string Resource)
         }
         writer.WriteBoolean("consume", Consume);
         if (LivePass is not null) writer.WriteJson("livePass", LivePass);
-        if (PeerSpiffeId is not null) writer.WriteText("peerSpiffeId", PeerSpiffeId);
+        if (peer is not null) writer.WriteText("peerSpiffeId", peer);
         if (SpiffeBinding is not null) writer.WriteJson("spiffeBinding", SpiffeBinding);
         if (PeerRead) writer.WriteBoolean("peerRead", true);
         writer.WriteEndObject();
@@ -135,6 +152,20 @@ public sealed class Decision
         };
     }
 
+    /// <summary>
+    /// The yes a call under a job card would get, for a rule beside the guard to judge
+    /// before the call is marked: who the core knows the caller to be, from one of its refusals.
+    /// </summary>
+    internal static Decision WouldBeYes(Decision known, JsonElement arguments)
+        => new(true, null)
+        {
+            Issuer = known.Issuer,
+            Tier = known.Tier,
+            Passport = known.Passport,
+            Arguments = arguments,
+            LogLine = known.LogLine,
+        };
+
     /// <summary>The refusal for a check that could not be finished.</summary>
     internal static Decision NotFinished(string? action, Exception why)
     {
@@ -176,7 +207,7 @@ public sealed class Decision
     }
 
     /// <summary>The refusal when the policy requires an entry in the audit trail and it could not be written.</summary>
-    internal static Decision AuditNotWritten(Decision was)
+    internal static Decision AuditNotWritten(Decision? was)
     {
         string? help = null;
         try
@@ -191,8 +222,8 @@ public sealed class Decision
         {
             Help = help,
             Note = "audit_not_written",
-            Issuer = was.Issuer,
-            Tier = was.Tier,
+            Issuer = was?.Issuer,
+            Tier = was?.Tier,
             LogLine = $"DENY   -  -  -  {GuardReason.AuditNotWritten} [audit_not_written]",
         };
     }
@@ -272,6 +303,12 @@ public sealed class GuardOptions
     /// <summary>Check which workload calls, against these bindings.</summary>
     public SpiffeBindings? Spiffe { get; init; }
 
+    /// <summary>
+    /// Read each caller's workload from its client certificate (<see cref="Call.PeerCertificate"/>).
+    /// Then an ID your code passes in never counts. It needs <see cref="Spiffe"/>.
+    /// </summary>
+    public PeerCertificate? PeerCertificate { get; init; }
+
     /// <summary>Takes one span for each decision, as JSON <c>{"name", "attributes", "events"}</c>, to put on your tracer. A span never changes a decision.</summary>
     public Action<string>? OnSpan { get; init; }
 
@@ -280,6 +317,14 @@ public sealed class GuardOptions
 
     /// <summary>The time now. Leave it out for the computer's clock.</summary>
     public Func<DateTimeOffset>? Clock { get; init; }
+
+    /// <summary>
+    /// Where calls under a job card are counted, such as a <see cref="MemoryJobStore"/>:
+    /// give it the same store the card was signed for. Left out, a call under a card
+    /// is counted in the <see cref="FileJobStore"/> the card names, in its default
+    /// folder, and is refused when that folder is not there.
+    /// </summary>
+    public IJobStore? JobStore { get; init; }
 
     /// <summary>Takes one line for each decision. Leave it out to write them to standard error.</summary>
     public Action<string>? Log { get; init; }
@@ -310,7 +355,7 @@ public sealed class GuardOptions
 /// </example>
 public sealed class Guard
 {
-    /// <summary>The most questions to the core one call may take. The core needs one for each key in a chain of grants.</summary>
+    /// <summary>The most questions to the core one call may take. The core needs one for each key in a chain of grants, and three for a call under a job card.</summary>
     private const int MaxRounds = 64;
 
     private const string OldLog = "a newer version of a DID log was read meanwhile";
@@ -329,8 +374,10 @@ public sealed class Guard
     private readonly Recording? _recording;
     private readonly Action<string, string> _say;
     private readonly SpiffeBindings? _spiffe;
+    private readonly PeerCertificate? _peer;
     private readonly Action<string>? _onSpan;
     private readonly string[] _partners;
+    private readonly IJobStore? _jobStore;
     // What this guard can be asked for, by the name the core uses. Each is handed the name of what is asked, and the call's live pass.
     private readonly Dictionary<string, Func<string, string?, JsonNode?>> _fetch = new(StringComparer.Ordinal);
 
@@ -355,6 +402,11 @@ public sealed class Guard
         if (options.ReplayStore is null && policy.SharesReplayStore)
             throw new PolicyException("network.replayStore names a store that servers share, and this package has none built in: "
                 + "give the guard yours, new GuardOptions { ReplayStore = ... }");
+        // What is read would be of no use, and a call would run whatever workspace it came from.
+        if (options.PeerCertificate is not null && options.Spiffe is null)
+            throw new PolicyException("PeerCertificate says which workspace a call comes from, and the guard does not check it. "
+                + "Say which workspace each agent may call from: "
+                + "new GuardOptions { Spiffe = SpiffeBindings.FromFile(\"bindings.json\") }");
         _core = core;
         _policy = JsonEncodedText.Encode(policy.Text);
         _fetchBudget = policy.FetchBudget;
@@ -365,8 +417,10 @@ public sealed class Guard
         _log = options.Log ?? (line => Console.Error.WriteLine(line));
         _seen = seen ?? SeenVersions.Shared;
         _spiffe = options.Spiffe;
+        _peer = options.PeerCertificate;
         _onSpan = options.OnSpan;
         _partners = options.SpanPartners?.ToArray() ?? Array.Empty<string>();
+        _jobStore = options.JobStore;
         Target = policy.Target;
         foreach (string root in policy.Roots) _seen.KeepRoot(root);
         if (options.FetchDocument is { } document) _fetch["documents"] = (did, _) => Text(document(did));
@@ -456,7 +510,9 @@ public sealed class Guard
         => Answer("function", call?.Action, call?.Tier, () =>
         {
             ArgumentNullException.ThrowIfNull(call);
-            return Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, default);
+            // The certificate is read once, so every round decides on the same workload.
+            string? peer = PeerOf(call);
+            return Decide(Input(credential, w => call.Write(w, peer)), call.LivePass, call.Consume, default, job: call.JobArguments());
         }, Plain(call));
 
     /// <summary>
@@ -469,7 +525,9 @@ public sealed class Guard
         {
             ArgumentNullException.ThrowIfNull(call);
             ArgumentNullException.ThrowIfNull(amount);
-            return Decide(Input(credential, w => call.Write(w, withAmount: false)), call.LivePass, call.Consume, default, amount);
+            string? peer = PeerOf(call);
+            return Decide(Input(credential, w => call.Write(w, peer, withAmount: false)), call.LivePass, call.Consume, default, amount,
+                job: call.JobArguments());
         }, Plain(call));
 
     /// <summary>
@@ -508,7 +566,9 @@ public sealed class Guard
             JsonElement call = read.GetProperty("call");
             if (call.ValueKind != JsonValueKind.Object) throw new JsonException("the tool call cannot be read");
             Shown(seen, ToolSeen(call));
-            return DecideRaw(credential, call.GetRawText(), read.GetProperty("arguments"));
+            JsonElement arguments = read.GetProperty("arguments");
+            (string asked, JsonObject? job) = JobCall(credential, call, Arguments(arguments));
+            return DecideRaw(credential, asked, arguments, job);
         }, seen);
     }
 
@@ -532,8 +592,15 @@ public sealed class Guard
     /// before the credential is marked used. It gives the refusal, or null to go on.
     /// </summary>
     internal Decision CheckHooked(string? credential, Call call, JsonElement arguments, Func<Decision, Decision?> last)
-        => Answer("function", call.Action, call.Tier,
-            () => Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, arguments, last: last), Plain(call));
+        => Answer("function", call.Action, call.Tier, () =>
+        {
+            // A call under a job card signs the hash of its arguments, under the card's resource.
+            JsonObject? job = Arguments(arguments);
+            if (job is not null && Job.ResourceOf(Job.ClaimedResource(credential), job) is string resource) call = call with { Resource = resource };
+            // The certificate is read once, so every round decides on the same workload.
+            string? peer = PeerOf(call);
+            return Decide(Input(credential, w => call.Write(w, peer)), call.LivePass, call.Consume, arguments, last: last, job: job);
+        }, Plain(call));
 
     /// <summary>Record and log a refusal made before the guard was asked.</summary>
     internal Decision RefuseCall(Call call, Decision refusal)
@@ -591,7 +658,8 @@ public sealed class Guard
     /// <param name="resource">What the call acts on, as a template over its arguments, such as "customers/{id}". Leave it out and a credential is for exactly these arguments.</param>
     /// <param name="amount">The argument that holds what the call spends, such as "cost".</param>
     /// <param name="inputSchema">The tool's input schema, as JSON text. Its defaults are filled in for arguments the caller left out, and <paramref name="resource"/> and <paramref name="amount"/> can then name only arguments the tool has.</param>
-    public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null)
+    public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null,
+        IReadOnlyList<byte[]>? peerCertificate = null)
     {
         // The call as the trail shows it: never its arguments.
         JsonObject seen = ToolSeen(default);
@@ -609,7 +677,8 @@ public sealed class Guard
             if (arguments.ValueKind != JsonValueKind.Object) throw new JsonException("the answer has no arguments");
             JsonElement call = read.GetProperty("call");
             Shown(seen, ToolSeen(call));
-            return DecideRaw(credential, call.GetRawText(), arguments);
+            (string asked, JsonObject? job) = JobCall(credential, call, Arguments(arguments), AsSent(paramsJson));
+            return DecideRaw(credential, WithPeer(asked, peerCertificate), arguments, job);
         }, seen, failedAs: "tools/call");
     }
 
@@ -647,6 +716,39 @@ public sealed class Guard
         ArgumentNullException.ThrowIfNull(body);
         Demand(await Task.Run(() => Check(credential, call)));
         await body();
+    }
+
+    // Whether the workload comes from a certificate, so an ID your code passed in never counts.
+    private string? PeerOf(Call call) => _peer is null && call.PeerCertificate is null
+        ? call.PeerSpiffeId
+        : ReadPeer(call.PeerCertificate);
+
+    private string? ReadPeer(IReadOnlyList<byte[]>? chain) => _peer is not null && chain is not null ? _peer.ReadOrNull(chain, _clock()) : null;
+
+    private string WithPeer(string callJson, IReadOnlyList<byte[]>? chain)
+    {
+        if (ReadPeer(chain) is not string id) return callJson;
+        JsonObject with = JsonNode.Parse(callJson, documentOptions: DeepRead)!.AsObject();
+        with["peerSpiffeId"] = id;
+        return with.ToJsonString(TrustNative.Writing);
+    }
+
+    /// <summary>
+    /// What a call with these arguments must name as its resource, so the sending side signs the same text a guard
+    /// checks. <paramref name="argumentsJson"/> is the call's arguments as a JSON object; an argument named
+    /// "credential" is left out. Without <paramref name="template"/> it is the canonical text of all of them; with
+    /// one, such as "reports/{path}", the template filled from them.
+    /// </summary>
+    /// <exception cref="VouchException">The arguments cannot make a resource.</exception>
+    public static string CallResource(string argumentsJson, string? template = null)
+    {
+        ArgumentNullException.ThrowIfNull(argumentsJson);
+        JsonElement answer = GuardNative.Parse(GuardNative.GuardRules(GuardNative.Request("callResource", w =>
+        {
+            w.WriteText("arguments", argumentsJson);
+            w.WriteText("resource", template);
+        })));
+        return answer.Text("resource") ?? throw new VouchException(answer.Text("problem") ?? "the arguments cannot make a resource");
     }
 
     private static void Demand(Decision decision)
@@ -758,6 +860,25 @@ public sealed class Guard
         return written || !recording.Required ? decision : Decision.AuditNotWritten(decision);
     }
 
+    /// <summary>
+    /// Whether the entry the policy requires could be written to the trail now (the core's
+    /// "ready"). A trail that is off or not required is ready.
+    /// </summary>
+    private bool AuditReady()
+    {
+        if (_recording is not { } recording || !recording.Required) return true;
+        if (_audit is null) return false;
+        try
+        {
+            JsonElement answer = GuardNative.Parse(_audit(GuardNative.Request("ready", w => w.WriteText("path", recording.Path))));
+            return answer.TryGetProperty("ready", out JsonElement ready) && ready.ValueKind == JsonValueKind.True;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Say what the core's answer says about the audit trail, if anything. Saying it never fails a call.</summary>
     private void Say(JsonElement answer)
     {
@@ -821,22 +942,76 @@ public sealed class Guard
     private sealed record Recording(string Path, bool Required, string PolicyId, bool On);
 
     /// <summary>Decide a call the core has written, handed back to it exactly as it came. Its credential is good for one call.</summary>
-    internal Decision DecideRaw(string? credential, string callJson, JsonElement arguments)
+    internal Decision DecideRaw(string? credential, string callJson, JsonElement arguments, JsonObject? job = null)
     {
         JsonElement call = GuardNative.Parse(callJson);
         string? livePass = call.TryGetProperty("livePass", out JsonElement sent) ? sent.GetRawText() : null;
         bool consume = !call.TryGetProperty("consume", out JsonElement said) || said.ValueKind != JsonValueKind.False;
-        return Decide(Input(credential, w => w.WriteJson("call", callJson)), livePass, consume, arguments);
+        return Decide(Input(credential, w => w.WriteJson("call", callJson)), livePass, consume, arguments, job: job);
     }
+
+    /// <summary>Arguments the core read, as an object the job step can be given, or null when they are none.</summary>
+    private static JsonObject? Arguments(JsonElement arguments)
+        => arguments.ValueKind == JsonValueKind.Object ? JsonNode.Parse(arguments.GetRawText(), documentOptions: DeepRead) as JsonObject : null;
+
+    /// <summary>A tool call's arguments as they were sent, without the credential, or null when they cannot be read.</summary>
+    private static JsonObject? AsSent(string paramsJson)
+    {
+        try
+        {
+            if (JsonNode.Parse(paramsJson, documentOptions: DeepRead) is JsonObject read && read["arguments"] is JsonObject given)
+            {
+                var sent = (JsonObject)given.DeepClone();
+                sent.Remove("credential");
+                return sent;
+            }
+        }
+        catch (JsonException)
+        {
+            // Not read: there are no arguments as sent.
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The call with a job card's resource, when its credential signed one for exactly
+    /// these arguments (as checked, or as sent), and the arguments the job step reads.
+    /// Taken only when the hash is of these very arguments; the job step checks the card
+    /// id against the card.
+    /// </summary>
+    private static (string Call, JsonObject? Arguments) JobCall(string? credential, JsonElement call, params JsonObject?[] candidates)
+    {
+        JsonObject? first = candidates.FirstOrDefault(c => c is not null);
+        string callJson = call.GetRawText();
+        if (Job.ClaimedResource(credential) is not string claimed || call.ValueKind != JsonValueKind.Object) return (callJson, first);
+        foreach (JsonObject? arguments in candidates)
+        {
+            if (arguments is null || Job.ResourceOf(claimed, arguments) is null) continue;
+            var asked = (JsonObject)JsonNode.Parse(callJson, documentOptions: DeepRead)!;
+            asked["resource"] = claimed;
+            return (asked.ToJsonString(TrustNative.Writing), arguments);
+        }
+        return (callJson, first);
+    }
+
+    private static readonly JsonDocumentOptions DeepRead = new() { MaxDepth = 256 };
 
     /// <summary>
     /// Ask the core until it is done. The core keeps the order of the checks. This
     /// only fetches what it asks for, and marks the credential used when it says so.
     /// </summary>
     /// <param name="input">Says which call: "credential" and "call", or "card" and "singleUse".</param>
+    /// <param name="job">The call's arguments as the job step reads them. Left out, the arguments the core read, or none.</param>
     private Decision Decide(Action<Utf8JsonWriter> input, string? livePass, bool consume, JsonElement arguments, Func<double?>? amount = null,
-        Func<Decision, Decision?>? last = null)
+        Func<Decision, Decision?>? last = null, JsonObject? job = null)
     {
+        // What this guard did so far for a call under a job card. The core says each step: mark, take, done.
+        JsonObject jobArguments = job ?? Arguments(arguments) ?? new JsonObject();
+        string? jobStore = _jobStore?.StoreId;
+        bool marked = false;
+        JsonObject? taken = null;
+        // Whether the rule beside the guard has run, at a job's mark.
+        bool hooked = false;
         // Read once, so that the whole call is decided on one reading of it.
         string? listed = _revoked?.ForCall();
         string? bound = _spiffe?.ToJson();
@@ -846,7 +1021,9 @@ public sealed class Guard
         DateTimeOffset now = DateTimeOffset.MinValue;
         for (int round = 0; round < MaxRounds; round++)
         {
-            now = Later(now);
+            // After the take the answer is given on the take's moment: a credential that ends in
+            // between has its slot taken already, so it is not refused for that.
+            if (taken is null) now = Later(now);
             JsonElement answer = GuardNative.Parse(_core(GuardNative.Request("step", w =>
             {
                 w.WriteString("policy", _policy);
@@ -858,26 +1035,88 @@ public sealed class Guard
                 w.WritePropertyName("answers");
                 answers.WriteTo(w);
                 if (_escrowKey is not null) w.WriteText("escrowKey", _escrowKey);
+                w.WriteStartObject("job");
+                w.WriteText("storeId", jobStore);
+                w.WritePropertyName("arguments");
+                jobArguments.WriteTo(w);
+                if (marked) w.WriteBoolean("marked", true);
+                if (taken is not null)
+                {
+                    w.WritePropertyName("taken");
+                    taken.WriteTo(w);
+                }
+                w.WriteEndObject();
             })));
             switch (answer.Text("next"))
             {
+                case "take":
+                    if (taken is not null) throw new JsonException("the core asked the job store twice");
+                    // The entry the policy requires must be writable before a slot or a yes is taken.
+                    if (!AuditReady()) return Decision.AuditNotWritten(null);
+                    now = Later(now);
+                    taken = TakeJob(answer.GetProperty("take"), jobArguments, now);
+                    break;
                 case "fetch":
                     Fetch(answer.GetProperty("fetch"), livePass, answers, spent, amount);
                     break;
                 case "mark":
                     if (!KeepSeen(answer)) throw new InvalidOperationException(OldLog);
-                    return Mark(answer, now, arguments, last);
+                    // A job's mark: mark, then step again for the count.
+                    bool jobMark = answer.Text("then") == "step";
+                    if (jobMark != (answer.GetProperty("ifFirst").ValueKind == JsonValueKind.Null) || (jobMark && (marked || taken is not null)))
+                        throw new JsonException("a mark this guard does not know");
+                    if (!jobMark) return Mark(answer, now, arguments, last);
+                    // A rule beside the guard judges the call before it is marked, so a call it refuses
+                    // uses no credential, no slot and no yes. The core names the caller in each refusal.
+                    if (last is not null)
+                    {
+                        hooked = true;
+                        if (last(Decision.WouldBeYes(Decision.Read(answer.GetProperty("ifUsed")), arguments)) is { } refused)
+                            return refused.Allowed ? throw new JsonException("a refusal that allows") : refused;
+                    }
+                    // A call the trail cannot record is refused before its credential is used up, so it
+                    // can be sent again.
+                    if (!AuditReady()) return Decision.AuditNotWritten(Decision.Read(answer.GetProperty("ifUsed"), arguments));
+                    if (MarkUsed(answer, now) is { } notFirst) return notFirst;
+                    marked = true;
+                    break;
                 case "done":
                     bool newest = KeepSeen(answer);
                     Decision decision = Decision.Read(answer.GetProperty("decision"), arguments);
-                    if (decision.Allowed && consume) throw new JsonException("a yes that did not go through the replay store");
+                    // A call under a job card went through the replay store before it was counted.
+                    if (decision.Allowed && consume && !marked) throw new JsonException("a yes that did not go through the replay store");
                     if (decision.Allowed && !newest) throw new InvalidOperationException(OldLog);
-                    return decision.Allowed && last?.Invoke(decision) is { } refused ? refused : decision;
+                    // A call that was not marked (one that is not used up) has no mark to judge it at,
+                    // so its rule beside the guard runs here, as before.
+                    return decision.Allowed && !hooked && last?.Invoke(decision) is { } refusal ? refusal : decision;
                 default:
                     throw new JsonException("an answer this version does not know");
             }
         }
         throw new InvalidOperationException("too many rounds");
+    }
+
+    /// <summary>
+    /// Ask the job store what the core said to ask: this guard's store, else the folder
+    /// store the card names in the default folder. A store that cannot answer is
+    /// unavailable, and the core refuses the call.
+    /// </summary>
+    private JsonObject TakeJob(JsonElement take, JsonObject arguments, DateTimeOffset now)
+    {
+        try
+        {
+            IJobStore store = _jobStore ?? new FileJobStore(take.GetProperty("storeId").GetString()!);
+            JsonElement check = take.GetProperty("check");
+            if (check.ValueKind != JsonValueKind.Object) throw new JsonException("a take without its check");
+            string said = take.Text("store") == "free"
+                ? store.Free(check.GetRawText())
+                : store.Take(check.GetRawText(), arguments.ToJsonString(TrustNative.Writing), Job.Time(now));
+            return LimitRules.Object(said, "the store's answer");
+        }
+        catch (Exception)
+        {
+            return new JsonObject { ["answer"] = "unavailable" };
+        }
     }
 
     /// <summary>Get what the core asks for. What cannot be had is null, never left out, and the core refuses a call that needs it.</summary>
@@ -944,19 +1183,31 @@ public sealed class Guard
     /// <summary>The last step: mark the credential used, and take the decision the core has ready for what the store says.</summary>
     private Decision Mark(JsonElement answer, DateTimeOffset now, JsonElement arguments, Func<Decision, Decision?>? last)
     {
+        // Read before the store is asked, so an answer that cannot be used uses nothing up.
+        Decision first = Decision.Read(answer.GetProperty("ifFirst"), arguments);
+        if (Decision.Read(answer.GetProperty("ifUsed")).Allowed || Decision.Read(answer.GetProperty("ifFailed")).Allowed)
+            throw new JsonException("an answer that cannot be used");
+        // A rule of this SDK's own may still refuse, before anything is used up.
+        if (first.Allowed && last?.Invoke(first) is { } refusal)
+            return refusal.Allowed ? throw new JsonException("a refusal that allows") : refusal;
+        return MarkUsed(answer, now) ?? first;
+    }
+
+    /// <summary>
+    /// Mark the credential used. Null on its first use, else the core's answer for what
+    /// the store said. A job's mark has no decision for a first use: the core is asked again.
+    /// </summary>
+    private Decision? MarkUsed(JsonElement answer, DateTimeOffset now)
+    {
         JsonElement replay = answer.GetProperty("replay");
         string? key = replay.GetProperty("key").GetString();
         // Rounded up, so that the store never forgets too early.
         double ticks = Math.Ceiling(replay.GetProperty("expiresAt").GetDouble() * TimeSpan.TicksPerSecond);
         DateTimeOffset expiresAt = DateTimeOffset.UnixEpoch.AddTicks(checked((long)ticks));
-        // All three are read before the store is asked, so an answer that cannot be used uses nothing up.
-        Decision first = Decision.Read(answer.GetProperty("ifFirst"), arguments);
+        // Both are read before the store is asked, so an answer that cannot be used uses nothing up.
         Decision used = Decision.Read(answer.GetProperty("ifUsed"));
         Decision failed = Decision.Read(answer.GetProperty("ifFailed"));
         if (string.IsNullOrEmpty(key) || used.Allowed || failed.Allowed) throw new JsonException("an answer that cannot be used");
-        // A rule of this SDK's own may still refuse, before anything is used up.
-        if (first.Allowed && last?.Invoke(first) is { } refusal)
-            return refusal.Allowed ? throw new JsonException("a refusal that allows") : refusal;
         // A store forgets a credential that has ended, so its "first use" counts only
         // while the credential is good: right before it is asked, and when it has answered.
         now = Later(now);
@@ -979,7 +1230,7 @@ public sealed class Guard
             if (ended.Allowed) throw new JsonException("an answer that cannot be used");
             return ended;
         }
-        return first;
+        return null;
     }
 
     private static JsonNode? Text(string? text)

@@ -13,7 +13,17 @@
     "verifier_budget_exceeded",
     "malformed_delegation",
     "delegation_chain_required",
-    "nonce_replay"
+    "nonce_replay",
+    "job_outside",
+    "job_full",
+    "job_ask",
+    "job_arguments_mismatch",
+    "job_no_card",
+    "job_card_misplaced",
+    "job_wrong_store",
+    "job_store_unavailable",
+    "job_stopped",
+    "job_already_used"
   ],
   "reasons": [
     {
@@ -3917,6 +3927,61 @@
       "reason": "verification_failed",
       "help": "The credential did not pass verification. Ask the signer for a fresh credential, and check that it reached you unchanged.",
       "code": null
+    },
+    {
+      "reason": "outside the job card",
+      "help": "The job card the owner approved does not allow this call. Stay inside the job, or ask the owner for a new job card.",
+      "code": "job_outside"
+    },
+    {
+      "reason": "job limit reached",
+      "help": "This kind of action has used up its number on the job card, for the agent and all its helpers. The rest of the work can go on, and the owner can allow one more with vouch job approve.",
+      "code": "job_full"
+    },
+    {
+      "reason": "needs the owner's approval",
+      "help": "The job card says this action needs the owner's yes first. Wait for the owner to approve the request, then sign the call again.",
+      "code": "job_ask"
+    },
+    {
+      "reason": "no job card",
+      "help": "The call names a job, but no job card from the owner is in its chain. Sign the call under the job card you were given.",
+      "code": "job_no_card"
+    },
+    {
+      "reason": "job counted elsewhere",
+      "help": "This server counts the job in another place than the job card names, so it cannot count this call. Ask the owner of this server to use the counter the job card names.",
+      "code": "job_wrong_store"
+    },
+    {
+      "reason": "job counter unavailable",
+      "help": "The job's counter could not be read or written, so the call was refused and nothing was counted. Try again later, or ask the owner to check the job with vouch job.",
+      "code": "job_store_unavailable"
+    },
+    {
+      "reason": "job stopped",
+      "help": "The owner stopped this job, so nothing more runs under its job card. Ask the owner whether to start a new job.",
+      "code": "job_stopped"
+    },
+    {
+      "reason": "job card in the wrong place",
+      "help": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
+      "code": "job_card_misplaced"
+    },
+    {
+      "reason": "job_card_misplaced",
+      "help": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
+      "code": "job_card_misplaced"
+    },
+    {
+      "reason": "arguments do not match the credential",
+      "help": "The arguments sent with this call are not the ones its credential signed. Sign a new credential for exactly these arguments.",
+      "code": "job_arguments_mismatch"
+    },
+    {
+      "reason": "call already counted",
+      "help": "This signed call was counted once already, and each signed call counts once. Sign the call again to make a new one, and check whether the earlier call already ran.",
+      "code": "job_already_used"
     },
     {
       "reason": "Refused by Vouch Protocol, so the tool did not run: no credential",

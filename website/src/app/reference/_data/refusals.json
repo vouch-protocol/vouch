@@ -1346,6 +1346,17 @@
           ]
         },
         {
+          "reason": "job_card_misplaced",
+          "meaning": "A grant after the first in the chain carries a job card, or changes the one the owner signed. A job card may only be the first grant of a chain.",
+          "fix": "Delegate under the job card the owner signed, exactly as it was given, and leave the card part out of each grant below it.",
+          "help": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
+          "code": "job_card_misplaced",
+          "sources": [
+            "core/vouch-core/src/grant_chain.rs"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
           "reason": "currency_mismatch",
           "meaning": "The money limit is in one currency, and this amount names another currency or none.",
           "fix": "State the amount in the currency the grant or budget names, spelled exactly the same, for example INR.",
@@ -2471,6 +2482,56 @@
     {
       "code": "nonce_replay",
       "meaning": "The credential was already accepted once, and each credential works only once.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_outside",
+      "meaning": "The call is not on the job card the owner approved.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_full",
+      "meaning": "A limited line of the job card has used up its number, for the whole family of agents.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_ask",
+      "meaning": "The job card says this action needs the owner's yes first.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_arguments_mismatch",
+      "meaning": "The call's arguments are not the ones its credential signed.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_no_card",
+      "meaning": "The call names a job, and no job card is in its chain.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_card_misplaced",
+      "meaning": "A job card sits somewhere other than the first grant of the chain.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_wrong_store",
+      "meaning": "The server counts the job in another place than the one the card names.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_store_unavailable",
+      "meaning": "The job's counter could not be read or written.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_stopped",
+      "meaning": "The owner stopped the job.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_already_used",
+      "meaning": "This signed call was counted once already.",
       "newIn": "4.5.0"
     }
   ],

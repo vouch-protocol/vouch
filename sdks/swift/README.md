@@ -171,6 +171,20 @@ try Guard(policy, audit: .required)                                // the usual 
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```swift
+let gate = try Guard(
+    policy, spiffe: bindings,  // which workload each agent runs as
+    peerCertificate: try PeerCertificate(bundles: ["example.org": caPem]))
+gate.check(credential, Call("read", resource, peerCertificate: chain))  // DER, leaf first
+```
+
+On Linux, give `PeerCertificate` a `verify:` function for ECDSA and RSA certificates.
+`Guard.callResource(argumentsJson, template: "reports/{path}")` gives what a call must name as its resource.
+
 ## Trust data
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. `Policy.checkRules` asks the policy rules alone. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
@@ -370,6 +384,39 @@ let answer = hook.authenticate([])  // no credential: 401
 // What to say after a no.
 print(Vouch.help(forReason: GuardReason.alreadyUsed) ?? "")
 ```
+
+### Job cards (new in the next release)
+
+A job card is one grant the owner signs for a whole job. It says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask about first. The guard counts every call in one store, so the whole family shares one set of limits.
+
+```swift
+let owner = try AgentIdentity.create()
+let agent = try AgentIdentity.create()
+let store = try MemoryJobStore()
+
+// The owner reads the card and says yes. Only true signs.
+let card = try owner.jobCard(
+    "Look up 20 customers", to: agent.did, tools: #"[{"name":"crm_lookup","arguments":["customer_id"]}]"#,
+    target: "acme-dev",
+    options: JobCardOptions(store: store, approve: { screen, _ in print(screen); return true }))
+
+// The guard trusts the owner and gets the same store.
+let policy = try Rules(target: "acme-dev", trustedRoot: owner.did).allow("crm_lookup", resource: "**").policy()
+let gate = try Guard(policy, jobStore: store)
+
+// A call under the card signs the hash of its arguments.
+let cardId = String((VouchCredentials.Credential(card).resource ?? "").dropFirst("job:".count))
+let arguments = #"{"customer_id":"C1"}"#
+let resource = try Job.callResource(cardId: cardId, arguments: arguments)
+let credential = try agent.sign(
+    action: "crm_lookup", target: "acme-dev", resource: resource,
+    options: SignOptions(parentCredential: card))
+let decision = gate.check(credential, Call("crm_lookup", resource, arguments: arguments))
+```
+
+`MemoryJobStore` counts in this program. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`, or under `VOUCH_DIR`), shared by every guard on the computer. Without a `store`, `jobCard` makes a new `FileJobStore` there. `Job.rule` runs any of the core's job rules on JSON, and `Job.callResource` gives the resource a call signs. A guard refuses every call under a card when it has no `jobStore` and the card's folder is not there. Sign your yes to a waiting call with `owner.signJobApproval(card:request:)` and keep it with `store.approve`. `owner.signJobStop(card:)` signs a stop of that card, for `store.stop`.
+
+When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
 ### More checks on a guard (new in the next release)
 

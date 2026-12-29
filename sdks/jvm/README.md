@@ -135,6 +135,34 @@ The guard also takes a revocation registry, authority epochs, SPIFFE bindings an
 
 `Telemetry.enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
 
+## Job cards (new in the next release)
+
+You give your agent one job. A job card says what it, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
+
+```java
+import com.vouchprotocol.core.*;
+
+AgentIdentity owner = AgentIdentity.create((String) null);
+AgentIdentity agent = AgentIdentity.create((String) null);
+MemoryJobStore store = new MemoryJobStore();
+
+String card = owner.jobCard("Look up 20 customers", new VouchAgent.JobCardOptions()
+        .to(agent.did())
+        .tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
+        .target("acme-dev")
+        .store(store)
+        .approve((screen, body) -> { System.out.println(screen); return true; }));   // only true signs
+
+Guard gate = new Guard(Policy.load(), new Guard.Options().jobStore(store));     // the same store
+```
+
+- `approve` gets the card's screen and its body. Without `approve` nothing is signed, and a "no" signs nothing either.
+- `MemoryJobStore` counts in this process. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`) that every guard on the computer shares. Both are a `JobStore`.
+- The agent signs each call under the card for `Job.callResource(cardId, argumentsJson)`. `Job.rule(fn, requestJson)` runs any of the core's job rules.
+- A guard with no `jobStore` counts in the folder the card names. Without a store or that folder, every call under a card is refused.
+- Sign your yes to a waiting call with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card, null)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card, null)`.
+- When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
@@ -177,6 +205,19 @@ new Guard(policy, new Guard.Options().audit(Audit.defaultPlace().required()));  
 - When the usual place cannot be written, such as in a read-only container, the guard keeps serving and logs one warning with the fix. A file you named that cannot be written stops the guard from starting, with a `PolicyException`.
 - With `required()`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
+
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```java
+Guard gate = new Guard(policy, new Guard.Options()
+        .spiffe(bindings)  // which workload each agent runs as
+        .peerCertificate(new PeerCertificate(Map.of("example.org", caPem))));
+gate.check(credential, new Call("read", resource).peerCertificate(chain));  // DER, leaf first
+```
+
+`Guard.callResource(argumentsJson, "reports/{path}")` gives what a call must name as its resource.
 
 ## Check a credential with your agent
 
