@@ -867,7 +867,8 @@ def test_a_missing_audience_says_what_to_do():
     s = Setup(require_audience=True)
     text = str(s.beat())
     assert "audience_missing" in text
-    assert "GET /healthz" in text and "audience" in text and "vitals_url" not in text
+    assert "prints when it starts" in text and "audience" in text and "vitals_url" not in text
+    assert "/healthz" not in text
 
 
 def test_a_missing_audience_in_an_http_error_is_explained_in_the_log(caplog):

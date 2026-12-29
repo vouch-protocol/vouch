@@ -218,7 +218,10 @@ def approve_request(
       ValueError: there is no such request, the job was stopped, the key is
         not the card owner's, or the request was approved already.
     """
-    request = next((r for r in store.read()["requests"] if r.get("n") == n), None)
+    # A counter on another server shows a card's requests to its owner only.
+    requests_as = getattr(store, "requests_as", None)
+    filed = requests_as(owner, card, n) if callable(requests_as) else store.read()["requests"]
+    request = next((r for r in filed if r.get("n") == n), None)
     if request is None:
         raise ValueError(f"there is no request {n}")
     approval = sign_approval(owner, card, request, seconds=seconds)

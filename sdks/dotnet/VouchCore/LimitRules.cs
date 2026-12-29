@@ -23,7 +23,6 @@ internal static class LimitRules
     private const string Lib = "vouch_core_uniffi";
 
     [DllImport(Lib)] private static extern IntPtr vouch_limits_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string request, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_ed25519_sign([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string seedB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string messageB64, out IntPtr err);
     [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
 
     private static string Take(IntPtr result, IntPtr err)
@@ -265,11 +264,8 @@ internal static class LimitRules
 
     internal static string? Amount(decimal? amount) => amount?.ToString(CultureInfo.InvariantCulture);
 
-    internal static byte[] Ed25519(string seedB64, byte[] input)
-        => Convert.FromBase64String(Take(vouch_ed25519_sign(seedB64, Convert.ToBase64String(input), out IntPtr err), err));
-
     private static string Signature(VouchAgent signer, JsonNode? signingInput)
-        => Convert.ToBase64String(signer.SignRaw(Convert.FromBase64String(Text(signingInput))));
+        => Convert.ToBase64String(signer.SignBytes(Convert.FromBase64String(Text(signingInput))));
 
     /// <summary>The document with the signer's eddsa-jcs-2022 proof, made by the proof rules.</summary>
     internal static JsonObject WithProof(VouchAgent signer, JsonObject document, DateTimeOffset now)
@@ -314,19 +310,5 @@ internal static class LimitRules
 
 public partial class VouchAgent
 {
-    // Raw bytes, signed with the key this identity holds or with its signing function.
-    internal byte[] SignRaw(byte[] input)
-    {
-        if (_backend is null) return LimitRules.Ed25519(_seedB64, input);
-        try
-        {
-            return _backend(input) ?? System.Array.Empty<byte>();
-        }
-        catch (Exception e) when (e is not VouchException)
-        {
-            throw new VouchException("the signing backend did not sign");
-        }
-    }
-
     internal static JsonObject IdentityRule(JsonObject request) => Rules(request);
 }

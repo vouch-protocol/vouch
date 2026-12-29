@@ -30,8 +30,6 @@ final class LimitRules {
     interface Lib extends Library {
         Pointer vouch_limits_rules(String request, PointerByReference err);
 
-        Pointer vouch_ed25519_sign(String seedB64, String messageB64, PointerByReference err);
-
         Pointer vouch_grant_chain_rules(String request, PointerByReference err);
 
         void vouch_string_free(Pointer text);
@@ -258,12 +256,6 @@ final class LimitRules {
     }
 
     // -- signing -----------------------------------------------------------------------
-
-    static byte[] ed25519(String seedB64, byte[] input) {
-        PointerByReference err = new PointerByReference();
-        return Base64.getDecoder().decode(take(Loaded.LIB.vouch_ed25519_sign(
-                seedB64, Base64.getEncoder().encodeToString(input), err), err));
-    }
 
     private static String signature(VouchAgent signer, Object signingInput) {
         byte[] signature = signer.signBytes(Base64.getDecoder().decode((String) signingInput));

@@ -1707,8 +1707,16 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
         ("job.fromText", crate::job_text::from_text_json),
         ("job.show", crate::job_text::show),
         ("job.family", crate::job_text::family),
+        ("job.familyOf", crate::job_text::family_of),
         ("job.lookAlike", crate::job_text::look_alike_json),
+        // A job counter folder on Windows, for a package that cannot ask
+        // Windows itself (the core in WebAssembly, under Node).
+        ("job.windowsFolderRule", crate::windows_acl::jobs_folder_json),
+        ("job.windowsFolderCheck", crate::windows_acl::jobs_folder_json),
     ]);
+    // Counting at a vitals service, for guards on many servers.
+    #[cfg(feature = "std")]
+    table.extend_from_slice(crate::job_count::RULES);
     #[cfg(feature = "revoked-file")]
     table.extend_from_slice(crate::job_store::RULES);
     table

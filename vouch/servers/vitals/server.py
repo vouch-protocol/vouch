@@ -19,6 +19,16 @@ Endpoints:
   GET  /sessions/{did}/{session_id}   session status
   GET  /live-passes/{did}/{session_id}   the last issued live pass while it is current
   POST /revoke                        revoke a DID (requires the configured credential)
+  POST /count                         count one job card call for a guard on
+                                      another server (with --counter)
+  POST /still-allowed                 whether a call's job card was stopped
+  POST /stop                          the owner's signed stop of one job card
+  POST /requests                      a job card's open requests (owner-signed)
+  POST /approve                       the owner's signed yes to one request
+  POST /family                        a job card's family now (owner-signed)
+  POST /family/events                 the family as a live stream (owner-signed)
+  POST /family/code                   a one-time code for the family page
+  GET  /family/view                   the live family page (this machine only)
   POST /reset                         clear one session, a lapse or a broken chain
                                       included (requires the same credential);
                                       {"unlisted_lapsed": true} clears every lapsed
@@ -72,6 +82,7 @@ import contextlib
 import errno
 import glob
 import hashlib
+import functools
 import hmac
 import json
 import logging
@@ -90,6 +101,7 @@ from typing import (
     Dict,
     Iterator,
     List,
+    Mapping,
     Optional,
     Sequence,
     Set,
@@ -515,6 +527,8 @@ def create_vitals_app(
     co_signers: Optional[Sequence[Any]] = None,
     loopback_only: bool = False,
     allowed_hosts: Optional[Sequence[str]] = None,
+    counter: Optional[Any] = None,
+    count_token: Optional[str] = None,
 ) -> FastAPI:
     """
     Build the vitals service FastAPI app.
@@ -546,6 +560,13 @@ def create_vitals_app(
         (set it when listening on a loopback address).
       allowed_hosts: host names (optionally with a port) the Host header may
         name, for example the public name a TLS proxy passes on.
+      counter: a ``vouch.servers.vitals.count.VitalsCounter``. With it, POST
+        /count counts job card calls for guards on other servers, in its one
+        store, with /still-allowed, /stop, /requests and /approve. Without
+        it, those routes answer 404.
+      count_token: a shared secret; every counter route then requires
+        ``Authorization: Bearer <count_token>``. ``vouch vitals`` requires it
+        when it listens beyond this machine.
 
     With neither `revoke_token` nor `revoke_authorizer`, POST /revoke is
     disabled and answers 403.
@@ -563,6 +584,10 @@ def create_vitals_app(
         raise ValueError("vitals service server requires a Signer with an Ed25519 key")
     if revoke_token is not None and not _token_can_be_sent(revoke_token):
         raise ValueError(_TOKEN_TEXT_RULE)
+    if count_token is not None and not _token_can_be_sent(count_token):
+        raise ValueError(_TOKEN_TEXT_RULE.replace("revoke token", "count token"))
+    if counter is not None and getattr(counter, "vitals", None) != signer.did:
+        raise ValueError("the counter must sign as this vitals service")
     members = _coordinator_dids(coordinator)
     if signer.did not in members:
         raise ValueError(
@@ -677,6 +702,17 @@ def create_vitals_app(
         result["livePass"] = live_pass
         return result
 
+    async def _job_refusal(did: str, live_pass: Any = None) -> Optional[str]:
+        """``job_stopped`` when ``did`` belongs to a job card the owner
+        stopped at this vitals service's counter, or ``live_pass`` is a job
+        pass for such a card (no live pass for it), the counter's reason when
+        it cannot say, or None."""
+        if counter is None:
+            return None
+        subject = live_pass.get("credentialSubject") if isinstance(live_pass, dict) else None
+        card = subject.get("job") if isinstance(subject, dict) else None
+        return await run_in_threadpool(counter.pass_refusal, did, card)
+
     @app.get("/healthz")
     async def healthz() -> Dict[str, Any]:
         answer: Dict[str, Any] = {"ok": True, "vitals": signer.get_did()}
@@ -762,6 +798,10 @@ def create_vitals_app(
             return JSONResponse({"ok": False, "revoked": True}, status_code=403)
         if _authority_revoked(result["livePass"]):
             return _refused("authority_revoked", 422)
+        stopped = await _job_refusal(did, result.get("livePass"))
+        if stopped is not None:
+            live_pass_store.delete(did, session_id)
+            return _refused(stopped, 503 if stopped == "counter_unavailable" else 403)
 
         signed = await run_in_threadpool(_sign_and_store, result, did, session_id)
         if signed is None:
@@ -770,6 +810,64 @@ def create_vitals_app(
             return JSONResponse(refusal, status_code=422)
         return JSONResponse(signed, status_code=200)
 
+    async def _counter_answer(request: Request, name: str) -> JSONResponse:
+        """One counter route: the count token, a JSON body, and the counter's
+        answer from a worker thread."""
+        if counter is None:
+            return _refused("counter_not_enabled", 404)
+        if count_token is not None:
+            header = request.headers.get("authorization", "")
+            scheme, _, presented = header.partition(" ")
+            if scheme.lower() != "bearer" or not hmac.compare_digest(
+                presented.encode("utf-8"), count_token.encode("utf-8")
+            ):
+                return _refused("unauthorized", 401)
+        if not _is_json(request):
+            return _refused("content_type_must_be_application_json", 415)
+        from vouch.servers.vitals.count import MAX_COUNT_BYTES
+
+        raw, status = await _read_limited(request, MAX_COUNT_BYTES)
+        if status == 413:
+            return _refused("body_too_large", 413)
+        if status:
+            return _refused("bad_content_length")
+        try:
+            body = await run_in_threadpool(_parse_json, raw)
+        except (ValueError, RecursionError):
+            return _refused("body_not_json")
+        answer = counter.count if name == "count" else functools.partial(counter.answer, name)
+        status, reply = await run_in_threadpool(answer, body)
+        return JSONResponse(reply, status_code=status)
+
+    @app.post("/count")
+    async def count(request: Request) -> JSONResponse:
+        # Counts one job card call for a guard on another server. The vitals
+        # service checks the signed call again itself and signs its answer.
+        return await _counter_answer(request, "count")
+
+    @app.post("/still-allowed")
+    async def still_allowed(request: Request) -> JSONResponse:
+        # Whether a call's job card was stopped, asked right before the tool
+        # runs. Signed like a count answer; nothing is counted.
+        return await _counter_answer(request, "still_allowed")
+
+    @app.post("/stop")
+    async def stop(request: Request) -> JSONResponse:
+        # The owner's signed stop of one card: every call under it is refused
+        # from the next count on, at every guard.
+        return await _counter_answer(request, "stop")
+
+    @app.post("/requests")
+    async def requests(request: Request) -> JSONResponse:
+        # The open ask-first requests of one card, for its owner only (an
+        # owner-signed read).
+        return await _counter_answer(request, "requests")
+
+    @app.post("/approve")
+    async def approve(request: Request) -> JSONResponse:
+        # The owner's signed yes to one request, kept here and used once.
+        return await _counter_answer(request, "approve")
+
     @app.get("/sessions/{did}/{session_id}")
     async def session_status(did: str, session_id: str) -> Dict[str, Any]:
         # Needs no credential, by design: it tells anyone who can reach the
@@ -777,7 +875,8 @@ def create_vitals_app(
         revoked = await _revoked(did)
         latch = _session_latch(coordinator, did, session_id)
         live_pass = live_pass_store.get(did, session_id, now=_coordinator_now(coordinator))
-        live = revoked is False and live_pass is not None and latch is None
+        stopped = await _job_refusal(did, live_pass)
+        live = revoked is False and live_pass is not None and latch is None and stopped is None
         status: Dict[str, Any] = {
             "subject_did": did,
             "session_id": session_id,
@@ -787,6 +886,8 @@ def create_vitals_app(
             "superseded": latch == LATCH_SUPERSEDED,
             "revoked": revoked,
         }
+        if stopped is not None:
+            status["job"] = stopped
         if revoked is None:
             status["error"] = "revocation_unavailable"
         return status
@@ -808,6 +909,10 @@ def create_vitals_app(
             return JSONResponse({"error": "revoked"}, status_code=404)
         if _authority_revoked(live_pass):
             return JSONResponse({"error": "authority_revoked"}, status_code=404)
+        stopped = await _job_refusal(did, live_pass)
+        if stopped is not None:
+            live_pass_store.delete(did, session_id)
+            return JSONResponse({"error": stopped}, status_code=404)
         # Asking takes time: a live pass that ended meanwhile, or that a newer
         # one replaced, is not served. The store drops an ended one. A store
         # may hand back a copy, so the two are compared by value.
@@ -1055,9 +1160,20 @@ def create_vitals_app(
                 heads.append({"session": head["session"]})
         return {"did": did, "head": heads[0] if heads else None}
 
+    if counter is not None:
+        # The owner's family view: who made whom, what each used, who is
+        # quiet, paused or stopped. Read-only.
+        from vouch.servers.vitals.family import FamilyWatch, add_routes
+
+        watch = getattr(counter, "family", None)
+        if watch is None:
+            watch = FamilyWatch(counter, coordinator=coordinator, revocation=revocation)
+        add_routes(app, watch, count_token)
+
     # Expose the wiring for tests and embedding.
     app.state.coordinator = coordinator
     app.state.revocation = revocation
+    app.state.counter = counter
     app.state.live_pass_store = live_pass_store
     return app
 
@@ -1068,6 +1184,7 @@ def create_vitals_app(
 
 from vouch.servers.vitals.flags import (  # noqa: E402 - flags live apart so the CLI needs no FastAPI
     DEFAULT_VITALS_PORT,
+    VITALS_COUNT_TOKEN_ENV,
     VITALS_DATA_DIR_ENV,
     VITALS_HOST_ENV,
     VITALS_PORT_ENV,
@@ -2118,6 +2235,7 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         evict_idle_seconds=vitals.session_evict_seconds(),
     )
     token = os.environ.pop(VITALS_REVOKE_TOKEN_ENV, "") or None
+    counter, count_token = _counter(args, data_dir, signer, trusted, vitals, revocation)
     for name in (
         "VOUCH_KEY",
         "VOUCH_ED25519_SEED",
@@ -2134,6 +2252,8 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         revoke_token=token,
         loopback_only=is_loopback_host(args.host),
         allowed_hosts=allowed_hosts,
+        counter=counter,
+        count_token=count_token,
     )
     app.state.agent_keys = agent_keys
     app.state.accepts = _accepts_text(agents, any_did_key)
@@ -2141,6 +2261,119 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
     app.state.revocation_file = revocation_file
     app.state.quorum = quorum_members
     return app, did
+
+
+def _counter_store_id(jobs_dir: str) -> Optional[str]:
+    """The id of the one counter store kept in `jobs_dir`, or None when there
+    is none yet.
+
+    Raises:
+      VitalsSetupError: the folder holds more than one store.
+    """
+    found = sorted(
+        os.path.basename(p) for p in glob.glob(os.path.join(jobs_dir, "st_*")) if os.path.isdir(p)
+    )
+    if len(found) > 1:
+        raise VitalsSetupError(
+            f"the data directory holds {len(found)} job counters ({', '.join(found)}): one "
+            "vitals service counts one store. Give each job its own vouch vitals and --data-dir"
+        )
+    return found[0] if found else None
+
+
+def _counter(
+    args: Any,
+    data_dir: str,
+    signer: Any,
+    trusted: Mapping[str, Optional[str]],
+    vitals: Any,
+    revocation: RevocationRegistry,
+) -> Tuple[Optional[Any], Optional[str]]:
+    """The job counter `--counter` asks for, and the count token, from the
+    flags and the environment. The token is taken out of the environment.
+
+    Raises:
+      VitalsSetupError: the counter cannot work as asked.
+    """
+    from vouch.servers.common import is_loopback_host
+
+    count_token = os.environ.pop(VITALS_COUNT_TOKEN_ENV, "") or None
+    if count_token is not None and not _token_can_be_sent(count_token):
+        raise VitalsSetupError(
+            f"{VITALS_COUNT_TOKEN_ENV}: {_TOKEN_TEXT_RULE.replace('revoke token', 'count token')}"
+        )
+    if not getattr(args, "counter", False):
+        return None, count_token
+    if not trusted:
+        raise VitalsSetupError(
+            "--counter needs --trusted-authority: the owners whose job cards are counted here"
+        )
+    if not str(signer.did).startswith("did:key:"):
+        raise VitalsSetupError(
+            "--counter needs a did:key identity for this vitals service: each guard reads the "
+            "key that signs its count answers from the DID. Start it with --create-identity, "
+            "or give --did a did:key from the keystore"
+        )
+    if count_token is None and not is_loopback_host(args.host):
+        raise VitalsSetupError(
+            f"refusing to count job calls on {args.host!r} without {VITALS_COUNT_TOKEN_ENV}: "
+            f"anyone who can reach this address could use up a job's limits. Set "
+            f"{VITALS_COUNT_TOKEN_ENV} and give it to each guard, or keep the default --host "
+            "127.0.0.1"
+        )
+    from vouch.job import FileJobStore
+    from vouch.job._rules import new_ids
+    from vouch.servers.vitals.count import VitalsCounter
+
+    jobs_dir = os.path.join(data_dir, "jobs")
+    store_id = _counter_store_id(jobs_dir)
+    try:
+        if store_id is None:
+            store_id = new_ids()["storeId"]
+            store = FileJobStore(store_id, os.path.join(jobs_dir, store_id), create=True)
+        else:
+            store = FileJobStore(store_id, os.path.join(jobs_dir, store_id))
+            store.read()
+    except (OSError, ValueError) as e:
+        raise VitalsSetupError(f"cannot use the job counter in {jobs_dir}: {_short(e)}") from None
+    real = os.path.realpath(data_dir)
+
+    def held() -> bool:
+        with _HELD_DATA_DIRS_LOCK:
+            return real in _HELD_DATA_DIRS
+
+    try:
+        counter = VitalsCounter(
+            store,
+            signer=signer,
+            owners=list(trusted),
+            clock=lambda: _coordinator_now(vitals),
+            held=held,
+            revocation=revocation,
+            # The agents of each job, kept next to its counter so a stop still
+            # ends their live passes after a restart.
+            families_file=os.path.join(jobs_dir, f"{store_id}.families.jsonl"),
+        )
+    except (OSError, ValueError) as e:
+        raise VitalsSetupError(f"cannot use the job counter in {jobs_dir}: {_short(e)}") from None
+    from vouch.servers.vitals.family import FamilyWatch
+
+    try:
+        FamilyWatch(
+            counter,
+            folder=os.path.join(data_dir, "family"),
+            coordinator=vitals,
+            revocation=revocation,
+            # Each family record's length and head, next to the job counter.
+            heads=os.path.join(jobs_dir, f"{store_id}.family-heads.jsonl"),
+        )
+    except (OSError, ValueError) as e:
+        raise VitalsSetupError(
+            f"cannot keep the family view in {data_dir}: {_short(e)}. If you removed or "
+            "changed a file there yourself, move the family folder and its heads file aside "
+            "to start the family view again"
+        ) from None
+    return counter, count_token
 
 
 def run(args: Any) -> int:
@@ -2187,6 +2420,11 @@ def run(args: Any) -> int:
                 "vitals": did,
                 "accepts": app.state.accepts,
                 "revocations": app.state.revocation_file,
+                **(
+                    {"counter": app.state.counter.store_id}
+                    if getattr(app.state, "counter", None) is not None
+                    else {}
+                ),
                 **({"quorum": app.state.quorum} if app.state.quorum else {}),
             }
         ),
@@ -2200,6 +2438,7 @@ __all__ = [
     "DEFAULT_VITALS_PORT",
     "MAX_ACTION_LEAF_HASHES",
     "MAX_HEARTBEAT_BYTES",
+    "VITALS_COUNT_TOKEN_ENV",
     "VITALS_DATA_DIR_ENV",
     "VITALS_HOST_ENV",
     "VITALS_PORT_ENV",

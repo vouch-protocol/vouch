@@ -1316,19 +1316,57 @@ pub fn show(request: &Value) -> Result<Value> {
 /// The most members the family view reads.
 const MAX_MEMBERS: usize = 1_000_000;
 
+/// What a member may carry into the family view besides its DID and its
+/// parent: passed through as given (each only when given).
+const MEMBER_FACTS: &[&str] = &["replica", "may", "used", "refused", "seenAt", "activeAt"];
+
+/// A member counts as quiet after this many seconds without a call, unless
+/// the request says otherwise.
+const QUIET_AFTER: f64 = 60.0;
+
+/// Growth is measured over this many seconds, unless the request says
+/// otherwise.
+const GROWTH_WINDOW: f64 = 10.0;
+
 /// `job.family`: the tree of the agents that called under a card, from the
 /// store's members (each its DID and its parent's DID), with how deep it
 /// goes. `last` is the member count when a growth note was last given, and
 /// `lastAt`/`now` its time in seconds: a note is given when the count has
 /// doubled since, at most once in 10 minutes.
+///
+/// The live view adds facts per member: `replica`, `may` (the actions its
+/// grant allows), `used` (line key to the slots it took), `refused`,
+/// `seenAt` and `activeAt` (seconds), each passed through when given; and
+/// `held`, `revoked` (both true or absent) and `lapsed` (why its session
+/// ended), which decide its state. With `now`, each member gets `state`
+/// (running, quiet, paused or stopped) and `why`, and the answer gets
+/// `growth`: how many helpers joined in the last `window` seconds (default
+/// 10), and whether that is unusual. Growth is information only: nothing is
+/// refused for it. `stopped` says the owner stopped the whole card;
+/// `quietAfter` (default 60) is how long without a call makes a member
+/// quiet. A hold or a revocation covers the member and every helper below
+/// it; a lapsed session covers the member alone.
 pub fn family(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "members", "last", "lastAt", "now"])?;
+    let m = object(
+        request,
+        &[
+            "fn",
+            "members",
+            "last",
+            "lastAt",
+            "now",
+            "stopped",
+            "quietAfter",
+            "window",
+        ],
+    )?;
     let members = m
         .get("members")
         .and_then(Value::as_array)
         .filter(|l| l.len() <= MAX_MEMBERS)
         .ok_or_else(|| bad("\"members\" must be a list of {did, parent}"))?;
-    let mut parent_of: alloc::collections::BTreeMap<String, Option<String>> = Default::default();
+    let mut parent_of: BTreeMap<String, Option<String>> = Default::default();
+    let mut facts: BTreeMap<String, &Value> = Default::default();
     for member in members {
         let did = member
             .get("did")
@@ -1338,9 +1376,12 @@ pub fn family(request: &Value) -> Result<Value> {
             .get("parent")
             .and_then(Value::as_str)
             .map(String::from);
-        parent_of.entry(did.into()).or_insert(parent);
+        if !parent_of.contains_key(did) {
+            parent_of.insert(did.into(), parent);
+            facts.insert(did.into(), member);
+        }
     }
-    let mut children: alloc::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let mut children: BTreeMap<String, Vec<String>> = Default::default();
     let mut roots: Vec<String> = Vec::new();
     for (did, parent) in &parent_of {
         match parent {
@@ -1350,11 +1391,40 @@ pub fn family(request: &Value) -> Result<Value> {
             _ => roots.push(did.clone()),
         }
     }
+    // Helpers in the order they joined, when the members say (`seenAt`);
+    // else by DID.
+    let joined = |did: &String| {
+        facts
+            .get(did)
+            .and_then(|f| f.get("seenAt"))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+    };
+    for kids in children.values_mut() {
+        kids.sort_by(|a, b| joined(a).total_cmp(&joined(b)).then_with(|| a.cmp(b)));
+    }
+    roots.sort_by(|a, b| joined(a).total_cmp(&joined(b)).then_with(|| a.cmp(b)));
+    let now = m.get("now").and_then(Value::as_f64);
+    let card_stopped = m.get("stopped").and_then(Value::as_bool).unwrap_or(false);
+    let quiet_after = m
+        .get("quietAfter")
+        .and_then(Value::as_f64)
+        .filter(|q| *q > 0.0)
+        .unwrap_or(QUIET_AFTER);
+    let window = m
+        .get("window")
+        .and_then(Value::as_f64)
+        .filter(|w| *w > 0.0)
+        .unwrap_or(GROWTH_WINDOW);
     // Walk from each root, breadth first; a member reached twice (a loop in
-    // what the store holds) is shown once.
+    // what the store holds) is shown once. A parent is always walked before
+    // its helpers, so what covers a parent is known when a helper is reached.
     let mut seen = BTreeSet::new();
     let mut deepest = 0usize;
+    let mut recent = 0u64;
     let mut tree: Vec<Value> = Vec::new();
+    // (held, revoked) inherited from above, per member.
+    let mut covered: BTreeMap<String, (bool, bool)> = Default::default();
     let mut queue: alloc::collections::VecDeque<(String, usize)> =
         roots.iter().map(|r| (r.clone(), 0)).collect();
     while let Some((did, depth)) = queue.pop_front() {
@@ -1363,12 +1433,62 @@ pub fn family(request: &Value) -> Result<Value> {
         }
         deepest = deepest.max(depth);
         let kids = children.get(&did).cloned().unwrap_or_default();
-        tree.push(json!({
+        let parent = parent_of.get(&did).cloned().flatten();
+        let mut out = json!({
             "did": did,
-            "parent": parent_of.get(&did).cloned().flatten(),
+            "parent": parent,
             "depth": depth,
             "helpers": kids.len(),
-        }));
+        });
+        let given = facts.get(&did).copied().unwrap_or(&Value::Null);
+        for k in MEMBER_FACTS {
+            if let Some(v) = given.get(*k) {
+                out[*k] = v.clone();
+            }
+        }
+        let flag = |k: &str| given.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let (above_held, above_revoked) = parent
+            .as_ref()
+            .and_then(|p| covered.get(p).copied())
+            .unwrap_or((false, false));
+        let held = flag("held") || above_held;
+        let revoked = flag("revoked") || above_revoked;
+        covered.insert(did.clone(), (held, revoked));
+        if let Some(now) = now {
+            let lapsed = given.get("lapsed").and_then(Value::as_str);
+            let active = given.get("activeAt").and_then(Value::as_f64);
+            let (state, why): (&str, Option<String>) = if card_stopped {
+                ("stopped", Some("the owner stopped the job".into()))
+            } else if revoked {
+                let why = if flag("revoked") {
+                    "revoked"
+                } else {
+                    "an agent above it was revoked"
+                };
+                ("stopped", Some(why.into()))
+            } else if let Some(why) = lapsed {
+                ("stopped", Some(why.chars().take(120).collect()))
+            } else if held {
+                let why = if flag("held") {
+                    "paused"
+                } else {
+                    "an agent above it is paused"
+                };
+                ("paused", Some(why.into()))
+            } else if active.is_some_and(|a| now - a >= quiet_after) {
+                let idle = active.map(|a| (now - a) as u64).unwrap_or(0);
+                ("quiet", Some(format!("no call for {idle} s")))
+            } else {
+                ("running", None)
+            };
+            out["state"] = json!(state);
+            out["why"] = json!(why);
+            let joined = given.get("seenAt").and_then(Value::as_f64);
+            if depth > 0 && joined.is_some_and(|j| now - j < window && j <= now) {
+                recent += 1;
+            }
+        }
+        tree.push(out);
         for k in kids {
             queue.push_back((k, depth + 1));
         }
@@ -1377,9 +1497,9 @@ pub fn family(request: &Value) -> Result<Value> {
     let helpers = count.saturating_sub(roots.len() as u64);
     let last = m.get("last").and_then(Value::as_u64).unwrap_or(0);
     let last_at = m.get("lastAt").and_then(Value::as_i64);
-    let now = m.get("now").and_then(Value::as_i64);
+    let now_whole = now.map(|n| n as i64);
     let doubled = helpers >= 2 && helpers >= last.saturating_mul(2).max(2);
-    let quiet = match (last_at, now) {
+    let quiet = match (last_at, now_whole) {
         (Some(at), Some(now)) => now - at >= 600,
         _ => true,
     };
@@ -1391,13 +1511,101 @@ pub fn family(request: &Value) -> Result<Value> {
             if deepest == 1 { "" } else { "s" }
         )
     });
-    Ok(json!({
+    let mut out = json!({
         "members": tree,
         "count": count,
         "helpers": helpers,
         "depth": deepest,
         "note": note,
-    }))
+    });
+    if now.is_some() {
+        out["growth"] = growth(recent, helpers, window);
+    }
+    Ok(out)
+}
+
+/// How fast the family grew: `recent` helpers joined in the last `window`
+/// seconds, out of `helpers`. Unusual is 10 or more in the window, or 4 or
+/// more that at least doubled the family.
+fn growth(recent: u64, helpers: u64, window: f64) -> Value {
+    let unusual = recent >= 10 || (recent >= 4 && recent * 2 >= helpers);
+    let secs = window.round() as u64;
+    json!({
+        "recent": recent,
+        "window": secs,
+        "unusual": unusual,
+        "text": format!(
+            "{recent} helper{} in {secs} s",
+            if recent == 1 { "" } else { "s" }
+        ),
+    })
+}
+
+/// `job.familyOf`: who a signed call says it is in the family, from its
+/// chain of grants, root first: `{members: [{did, parent, replica, may}]}`.
+/// The card's agent may do the card's actions; each helper what its grant
+/// names; a replica is marked. The caller, when no grant names it, acts on
+/// the last grant. The view trusts this only once the call's signatures
+/// and chain have been checked.
+pub fn family_of(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let m = object(request, &["fn", "credential"])?;
+    let credential = m
+        .get("credential")
+        .filter(|c| c.is_object())
+        .ok_or_else(|| bad("\"credential\" must be a signed call"))?;
+    let grants = crate::job::chain_grants(credential);
+    let issuer = |v: &Value| crate::decision::issuer_did(v).map(String::from);
+    let actions = |g: &Value, root: bool| -> Vec<String> {
+        if root {
+            if let Some(card) = crate::job::job_of(g).and_then(|j| Card::read(j).ok()) {
+                let set: BTreeSet<String> = card.lines.iter().map(|l| l.action.clone()).collect();
+                return set.into_iter().collect();
+            }
+        }
+        let action = g
+            .get("credentialSubject")
+            .and_then(|s| s.get("intent"))
+            .and_then(|i| i.get("action"));
+        let mut out: Vec<String> = match action {
+            Some(Value::String(a)) => vec![a.clone()],
+            Some(Value::Array(list)) => list
+                .iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect(),
+            _ => Vec::new(),
+        };
+        out.sort();
+        out.dedup();
+        out
+    };
+    let mut members: Vec<Value> = Vec::new();
+    for (i, g) in grants.iter().enumerate() {
+        let Some(who) = g
+            .get("credentialSubject")
+            .and_then(|s| s.get("intent"))
+            .and_then(|i| i.get("delegatee"))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        members.push(json!({
+            "did": who,
+            "parent": issuer(g),
+            "replica": crate::grant_chain::is_replica_grant(g),
+            "may": actions(g, i == 0),
+        }));
+    }
+    let caller = issuer(credential).unwrap_or_default();
+    if !caller.is_empty() && !members.iter().any(|x| x["did"] == caller.as_str()) {
+        let (parent, may) = members
+            .last()
+            .map(|x| (x["did"].clone(), x["may"].clone()))
+            .unwrap_or((Value::Null, json!([])));
+        members.push(json!({"did": caller, "parent": parent, "replica": false, "may": may}));
+    }
+    Ok(json!({"members": members}))
 }
 
 // ---------------------------------------------------------------------------

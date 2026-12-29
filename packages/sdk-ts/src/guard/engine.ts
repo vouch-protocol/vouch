@@ -75,7 +75,9 @@ import {
 } from '../policy/rules';
 import type { RuleDecision, RuleSet } from '../policy/rules';
 import { type ReplayStore } from '../replay';
-import { jobCallResource, jobOf, jobRule, jobTime, JOB_RESOURCE_PREFIX, type JobCheck, type JobDecision, type JobStore, type JobTaken } from '../job';
+import { jobAnswer, jobCallResource, jobOf, jobRule, jobTime, JOB_RESOURCE_PREFIX, type JobCheck, type JobDecision, type JobStore, type JobTaken } from '../job';
+import { FileJobStore } from '../job-file';
+import { countsSignedCalls } from '../job-vitals';
 import {
   REASON_AUDIT_NOT_WRITTEN,
   ready as auditReady,
@@ -341,6 +343,12 @@ export interface Call {
    * lines read them.
    */
   arguments?: Record<string, unknown>;
+  /**
+   * The same arguments as the caller sent them, before the tool's defaults
+   * were filled in, set by an adapter that fills defaults. A call under a job
+   * card may sign either set; the card's lines then read the set it signed.
+   */
+  argumentsAsSent?: Record<string, unknown>;
   tier?: string;
   livePass?: unknown;
   /**
@@ -448,8 +456,13 @@ export interface GuardOptions {
   replayStore?: ReplayStore;
   /**
    * Where calls under a job card are counted, such as a `MemoryJobStore`. Its
-   * `storeId` must be the one the card names. Without one, every call under a
-   * card that needs counting is refused.
+   * `storeId` must be the one the card names. Without one, a guard in Node
+   * counts in the folder store the card names on this computer
+   * (`FileJobStore`, made by `vouch job`), shared by every guard here; where
+   * there is none, every call under a card is refused. When the guards of
+   * one job run on several servers, a `VitalsJobStore`: each call is counted
+   * at the vitals service, and looked at there once more right before the
+   * tool runs.
    */
   jobStore?: JobStore;
   statusFetch?: JsonFetcher;
@@ -781,6 +794,8 @@ export class Guard {
   // could not be written.
   private readonly marked = new WeakMap<Decision, string>();
   private readonly perHost = new Map<string, number>();
+  /** The folder stores of the cards this guard counted for, by store id (a few at most). */
+  private readonly folderStores = new Map<string, FileJobStore>();
   private readonly named: Set<string>;
   /** The log notes that name a rule of this policy with an except. */
   private readonly fenceNotes: Set<string>;
@@ -1087,11 +1102,15 @@ export class Guard {
       call = { ...call, resource: call.resourceAsSent };
     } else if (call.arguments !== undefined) {
       // A call under a job card signs the hash of its arguments, under the
-      // card's resource. Taken only when the hash is of these very arguments;
-      // the job step checks the card id against the card.
+      // card's resource. Taken only when the hash is of these very arguments
+      // (as sent, or with defaults filled in); the job step checks the card
+      // id against the card, on the set that was signed.
       const claimedResource = asObj(subject?.intent)?.resource;
-      if (jobResourceOf(claimedResource, call.arguments) !== undefined) {
-        call = { ...call, resource: claimedResource as string };
+      for (const args of [call.arguments, call.argumentsAsSent]) {
+        if (args !== undefined && jobResourceOf(claimedResource, args) !== undefined) {
+          call = { ...call, resource: claimedResource as string, arguments: args };
+          break;
+        }
       }
     }
     let refusal =
@@ -1269,10 +1288,17 @@ export class Guard {
     if (other) return other;
 
     if (job !== undefined) {
-      // A call under a job card: the core says what comes next.
+      // A call under a job card: the core says what comes next. A call
+      // counted at a vitals service gets a last look there once the core says
+      // yes, as the guard's last step before the tool runs.
+      let counted: JobCheck | undefined;
       for (let round = 0; round < 4; round++) {
         if (job.next === 'done') {
           if (!job.decision?.allowed) return withExtra(jobRefusal(job.decision), { issuer: shown, passport });
+          if (counted !== undefined) {
+            const looked = await this.lastLook(credential, counted);
+            if (looked) return withExtra(looked, { issuer: shown, passport });
+          }
           if (call.amount === undefined) this.sayUncounted(call, credential);
           return allowed;
         }
@@ -1293,7 +1319,8 @@ export class Guard {
             if (key !== undefined) (this.store as { releaseKey?: (key: string) => void }).releaseKey?.(key);
             return deny(REASON_AUDIT_NOT_WRITTEN, undefined, { issuer: shown, note: 'audit_not_written' });
           }
-          jobDone.taken = this.jobTake(job, call);
+          jobDone.taken = await this.jobTake(job, call, credential);
+          counted = (job.check ?? {}) as JobCheck;
         } else {
           break;
         }
@@ -1376,20 +1403,71 @@ export class Guard {
   }
 
   /**
-   * Ask the job store what the core said to ask. This package has no folder
-   * store: without a `jobStore`, the store cannot be reached and the call is
-   * refused, with nothing counted.
+   * Ask the job store what the core said to ask. Without a `jobStore`, the
+   * folder store the card names on this computer (`$VOUCH_DIR/jobs/<store
+   * id>`, the one `vouch job` makes), as every other language does. Where
+   * there is none (a browser, or no such folder) the call is refused, with
+   * nothing counted. The guard keeps one folder store per store id, so on
+   * Windows its folder's access list is asked about once.
    */
-  private jobTake(step: JobGuardStep, call: Call): JobTaken {
-    const store = this.options.jobStore;
-    if (store === undefined) return { answer: 'unavailable' };
+  private async jobTake(step: JobGuardStep, call: Call, credential: Record<string, unknown>): Promise<JobTaken> {
     const check = (step.check ?? {}) as JobCheck;
+    let store = this.options.jobStore;
+    if (countsSignedCalls(store)) {
+      // A store on another server (a vitals counter) is handed the signed
+      // call, which it checks again before it counts.
+      try {
+        return await store.count(check, call.arguments ?? {}, jobTime(this.now()), {
+          credential,
+          livePass: call.livePass,
+        });
+      } catch {
+        return { answer: 'unavailable' };
+      }
+    }
+    if (store === undefined) {
+      const id = String(step.storeId);
+      try {
+        store = this.folderStores.get(id) ?? new FileJobStore(id);
+      } catch {
+        return { answer: 'unavailable' };
+      }
+      if (this.folderStores.size >= 64) this.folderStores.clear();
+      this.folderStores.set(id, store as FileJobStore);
+    }
     try {
       if (step.store === 'free') return store.free(check);
       return store.take(check, call.arguments ?? {}, jobTime(this.now()));
     } catch {
       return { answer: 'unavailable' };
     }
+  }
+
+  /**
+   * Right before the tool runs, ask a vitals counter whether the job was
+   * stopped after this call was counted. A stop, or a counter that cannot
+   * answer at this moment, refuses the call. The slot or the yes the count
+   * took stays used: a stopped job runs nothing more, and a limit is never
+   * passed. Undefined when the call may run.
+   */
+  private async lastLook(credential: Record<string, unknown>, checked: JobCheck): Promise<Decision | undefined> {
+    const store = this.options.jobStore;
+    if (!countsSignedCalls(store)) return undefined;
+    let said: string;
+    try {
+      said = await store.lastLook(credential, jobTime(this.now()));
+    } catch {
+      said = 'unavailable';
+    }
+    if (said === 'allowed') return undefined;
+    if (said === 'stopped') return jobRefusal(jobAnswer(checked, { answer: 'stopped' }));
+    return jobRefusal({
+      allowed: false,
+      code: 'job_store_unavailable',
+      detail:
+        'The job counter could not be reached right before the tool was to run, so the call was refused. ' +
+        'It was counted already.',
+    });
   }
 
   /**

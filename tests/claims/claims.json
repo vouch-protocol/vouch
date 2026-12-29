@@ -290,6 +290,17 @@
       ]
     },
     {
+      "id": "cl-l7b-token-count-too-large-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "**A token count too large to check is refused when you record it.** In Python, a heartbeat could be built that no vitals service would accept.",
+      "tests": [
+        "tests/test_behavioral_attestation.py::test_tokens_stay_below_2_to_the_53"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-call-wide-number-refused-everywhere",
       "source": "CHANGELOG.md",
       "text": "**A tool call with a huge whole number is refused the same way in every language.** Before, Python sent a call with an argument such as `1e20` or `1e21`, and TypeScript refused it.",
@@ -6834,6 +6845,32 @@
       ]
     },
     {
+      "id": "cl-l7b-heartbeat-answers-match-every-language",
+      "source": "CHANGELOG.md",
+      "text": "The answers and the refusal words are the same as in the other languages.",
+      "tests": [
+        "sdks/cpp/test/test_heartbeat.cpp::a replayed heartbeat is refused",
+        "sdks/cpp/test/test_heartbeat.cpp::a heartbeat to itself is refused",
+        "sdks/cpp/test/test_heartbeat.cpp::an ok answer with no live pass is not a pass",
+        "sdks/dotnet/VouchCore.Tests/HeartbeatTests.cs::AHeartbeatToItselfIsRefused",
+        "sdks/dotnet/VouchCore.Tests/HeartbeatTests.cs::ALapsedSessionIsRefused",
+        "sdks/dotnet/VouchCore.Tests/HeartbeatTests.cs::TheSameHeartbeatTwiceIsRefused",
+        "sdks/dotnet/VouchCore.Tests/HeartbeatTests.cs::TheVitalsServiceAnswersAsTheReference",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HeartbeatTest.java::neverLetsAnAgentBeItsOwnVitalsService",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HeartbeatTest.java::lapsesASessionThatMissedTooManyHeartbeats",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HeartbeatTest.java::refusesTheSameHeartbeatTwice",
+        "sdks/swift/Tests/VouchCoreTests/HeartbeatTests.swift::testAnAgentIsNeverItsOwnVitalsService",
+        "sdks/swift/Tests/VouchCoreTests/HeartbeatTests.swift::testLapsesASessionThatMissedTooManyHeartbeats",
+        "sdks/swift/Tests/VouchCoreTests/HeartbeatTests.swift::testRefusesAReplayedHeartbeat"
+      ],
+      "languages": [
+        "cpp",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-32-the-authority-freshness-check-refuses-a-pol",
       "source": "CHANGELOG.md",
       "text": "The authority freshness check refuses a policy flag that is not true or false.",
@@ -11255,6 +11292,20 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-mcp-sign-under-a-job-card-checks-the-card-first",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Issue | `sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state` | `sign` issues one short-lived credential for one intent (`action`, `target`, `resource`, and `amount` when the action spends), on the signer's own authority or under the grant in `parent`. The default lifetime is `signing.defaultValidity` (5 minutes) and a caller may ask for up to `signing.maxValidity` (default 1 hour). With `post_quantum` set, the credential carries the dual-proof profile of Section 13. `delegate` issues a narrowed grant to a worker agent, and with `parent` it passes authority on and returns the grant chain (Section 9). `create_session` issues a session voucher whose trust decays (Section 11.5). `disclose_ai_origin` signs a statement that this agent produced content with a given hash. `create_authority_state` publishes an AuthorityState (Section 11.11). Under a job card (Section 9.2.1), `sign` takes the call's `arguments` in place of `resource` and signs `job:<card id>/sha256:<hex>` of their JCS form; when the card is at hand, the job check runs first and a call the card does not allow is refused with the job reason, detail and code, before anything is signed.",
+      "tests": [
+        "tests/test_mcp_signer_job.py::test_the_wire_checks_decide_before_anything_is_signed",
+        "tests/test_mcp_signer_job.py::test_a_call_off_the_card_is_never_signed",
+        "tests/test_mcp_signer_job.py::test_a_call_under_the_card_signs_the_job_resource_and_runs_once_counted",
+        "tests/test_mcp_signer_job.py::test_under_a_card_the_arguments_are_needed_and_the_resource_is_not_taken"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

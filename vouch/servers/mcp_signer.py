@@ -27,6 +27,7 @@ Tools:
     create_session     Issue a trust-decaying live pass (Heartbeat).
     check_revocation   Check whether a credential or a grant chain was taken back.
     get_identity       Return this agent's DID.
+    job_status         Show the job card it signs under: counts and waiting requests.
     evaluate_freshness Bounded-staleness revocation gate for offline/DTN use.
     verify_disconnected_edge  Authenticate a disconnected-edge (DTN) credential.
     scan               Scan text for leaked private keys and key material.
@@ -893,6 +894,75 @@ def _parent_argument(parent: Any) -> "tuple[Any, Optional[str]]":
     return (value, None) if value and isinstance(value, (dict, list)) else (None, problem)
 
 
+#: Why a call under a job card needs its arguments.
+JOB_ARGUMENTS_NEEDED = (
+    "this server signs under a job card, so give the call's arguments as 'arguments': "
+    "a JSON object with exactly the ones the tool will run with, its defaults filled in"
+)
+#: Why a call under a job card names no resource of its own.
+JOB_RESOURCE_GIVEN = (
+    "under a job card the resource is made from 'arguments', so leave 'resource' out"
+)
+#: Why 'arguments' is refused when there is no job card.
+JOB_ARGUMENTS_UNUSED = (
+    "'arguments' is only for a call under a job card, and this server signs under none. "
+    "Leave it out, and give the resource instead"
+)
+
+
+def _job_refusal(action: str, target: str, refusal: Dict[str, Any]) -> str:
+    """The core's refusal of a job call, in its own words, as the JSON
+    refusal every signing tool gives: ``code`` and ``help`` are added from
+    the help table."""
+    out = {"error": "refused", "reason": refusal.get("reason"), "action": action, "target": target}
+    if refusal.get("detail"):
+        out["detail"] = refusal["detail"]
+    return json.dumps(out, separators=(",", ":"))
+
+
+def _job_resource(
+    grant: Any, action: str, target: str, resource: str, arguments: Optional[str]
+) -> "tuple[str, Optional[str]]":
+    """``(the resource to sign, None)``, else ``("", the answer that refuses)``.
+
+    Under a job card the resource is ``job:<card id>/sha256:<hex>``, made
+    from the arguments the tool will run with, as the core's ``toolCall``
+    hands them to the tool. When the card is at hand, the core's job check
+    runs first, so a call the card does not allow is never signed, and the
+    refusal is the core's. Anywhere else it is ``resource`` (default: the
+    target).
+    """
+    from vouch.autosign import _job_card_id, job_call_checked
+
+    def error(problem: str) -> "tuple[str, Optional[str]]":
+        return "", f"Error issuing Vouch Credential: {problem}"
+
+    card_id = _job_card_id(grant) if grant is not None else None
+    if card_id is None:
+        if arguments is not None:
+            return error(JOB_ARGUMENTS_UNUSED)
+        return resource or target, None
+    if arguments is None:
+        return error(JOB_ARGUMENTS_NEEDED)
+    if resource:
+        return error(JOB_RESOURCE_GIVEN)
+    try:
+        given = _load_json(arguments)
+    except ValueError as exc:
+        return error(f"'arguments' is not valid JSON ({exc})")
+    if not isinstance(given, dict):
+        return error("'arguments' must be a JSON object: the names and values of the call")
+    try:
+        made, refusal = job_call_checked(card_id, grant, action, target, given)
+    except ValueError as exc:
+        # Arguments the core cannot name (two spellings of one name, a number
+        # JSON cannot hold) cannot be the ones a credential signs.
+        refusal = {"reason": "arguments do not match the credential", "detail": str(exc)}
+    if refusal is not None:
+        return "", _job_refusal(action, target, refusal)
+    return made, None
+
+
 @mcp.tool()
 @_helped
 def sign(
@@ -903,6 +973,7 @@ def sign(
     valid_seconds: Optional[int] = None,
     parent: OptionalJsonText = None,
     amount: Optional[float] = None,
+    arguments: OptionalJsonText = None,
 ) -> str:
     """Issue a Vouch Credential authorizing a single sensitive action.
 
@@ -931,6 +1002,11 @@ def sign(
         amount: What this action spends, as a number. A grant with a spending
             cap (maxSpend) needs it on every action: 0 for one that spends
             nothing.
+        arguments: Under a job card only: the tool call's arguments, as a JSON
+            object. Give exactly the ones the tool will run with, its defaults
+            filled in. The resource is made from them, so leave 'resource'
+            out. A call the card does not allow is refused here, before
+            anything is signed. See job_status for what is used so far.
 
     Signing needs policy rules that allow the action. Without
     one every request is refused, and the refusal carries a "fix": what the
@@ -945,7 +1021,6 @@ def sign(
     signer = resolve_signer()
     if signer is None:
         return _no_identity_message()
-    resolved_resource = resource or target
     requested = valid_seconds
     valid_seconds, problem = _lifetime(valid_seconds, _default_validity())
     if problem is not None:
@@ -963,6 +1038,10 @@ def sign(
         spends = None if amount is None else check_amount(amount)
     except ValueError as exc:
         return f"Error issuing Vouch Credential: {exc}"
+
+    resolved_resource, refused = _job_resource(grant, action, target, resource, arguments)
+    if refused is not None:
+        return refused
 
     # Consult the policy rules before signing. A credential is a statement this agent
     # authorised the action; if policy says it may not, there is nothing to
@@ -1822,6 +1901,124 @@ def get_identity() -> str:
     if signer is None:
         return _no_identity_message()
     return f"Agent DID: {signer.did}"
+
+
+#: What job_status says when this server signs under no job card.
+NO_JOB_CARD = (
+    "This server signs under no job card, so there are no job counts to show. "
+    "A job card is the one grant an owner signs for a whole job (vouch job)."
+)
+
+
+def _card_at_hand(
+    signer: Any, grant: Any, *, operator: bool
+) -> "tuple[Optional[Dict[str, Any]], Optional[str]]":
+    """``(the job card, None)`` from the grant this server signs under, else
+    ``(None, why there is none to show)``. The card counts only when its
+    owner's proof holds and the grant it hands down ends at this server. A
+    card the caller passes (not the operator's) counts only when its owner is
+    one this server's policy trusts, so a card made up to name another job's
+    counter shows nothing of it."""
+    from vouch.crypto.data_integrity import verify_proof
+    from vouch.job._rules import card_id_of, job_of
+    from vouch.verifier import _resolve_did_key
+
+    chain = list(grant) if isinstance(grant, (list, tuple)) else [grant]
+    card = chain[0] if chain and isinstance(chain[0], dict) else None
+    if job_of(card) is None:
+        granted = _intent_of(chain[-1]).get("resource")
+        if isinstance(granted, str) and card_id_of(granted) is not None:
+            return None, (
+                "The grant this server signs under is below a job card, but the card itself is not "
+                "here. Give the whole grant chain, the card first."
+            )
+        return None, NO_JOB_CARD
+    if _intent_of(chain[-1]).get("delegatee") != signer.get_did():
+        return None, "The grant this server signs under is not for this server's DID."
+    try:
+        issuer = card.get("issuer")
+        issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
+        key = _resolve_did_key(issuer) if isinstance(issuer, str) else None
+        holds = key is not None and verify_proof(card, key)
+    except Exception:  # noqa: BLE001 - a card that cannot be checked is no card
+        holds = False
+    if not holds:
+        return None, "The job card's signature does not check out, so it is not shown."
+    if not operator and issuer not in set(_tool_trusted_roots() or []) | set(
+        _policy_trusted_issuers()
+    ):
+        return None, (
+            "The job card's owner is not one this server's policy trusts, so the card is not "
+            "shown. The operator can add the owner to trust.roots, or set VOUCH_GRANT to the card."
+        )
+    return card, None
+
+
+def _intent_of(grant: Any) -> Dict[str, Any]:
+    subject = grant.get("credentialSubject") if isinstance(grant, dict) else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    return intent if isinstance(intent, dict) else {}
+
+
+@mcp.tool()
+@_helped
+def job_status(parent: OptionalJsonText = None) -> str:
+    """Show the job card this server signs under, in plain words: how much of
+    each limited line is used, the helpers that called under it, and the
+    calls that wait for the owner's yes.
+
+    Only the card's owner can say yes to a waiting call (vouch job approve N)
+    or stop the job (vouch revoke), on their own computer, with their own key.
+    No tool here does either, since this server never holds the owner's key.
+
+    Args:
+        parent: The grant chain this server signs under (the job card first),
+            as for sign. Leave it out when the operator of this server set
+            the grant (VOUCH_GRANT).
+
+    Returns:
+        The card's title, the family, the counts and the open requests, one
+        per line.
+    """
+    from vouch.job import FileJobStore
+    from vouch.job._report import report_lines
+    from vouch.job._rules import job_of
+
+    signer = resolve_signer()
+    if signer is None:
+        return _no_identity_message()
+    if parent is not None:
+        grant, problem = _parent_argument(parent)
+        if problem is not None:
+            return f"Error: {problem}"
+    else:
+        try:
+            grant = _operator_grant(signer).parent
+        except ValueError as exc:
+            return f"Error: {exc}"
+    if grant is None:
+        return NO_JOB_CARD
+    card, why = _card_at_hand(signer, grant, operator=parent is None)
+    if card is None:
+        return str(why)
+    store_id = str((job_of(card).get("countedAt") or {}).get("store") or "")
+    try:
+        state = FileJobStore(store_id).read()
+    except ValueError:
+        return (
+            f'The job card "{job_of(card).get("title", "")}" is counted at store {store_id}, '
+            "which is not on this computer, so its counts cannot be shown here."
+        )
+    from vouch.delegation.grants import grant_digest
+
+    stopped = bool(state.get("stopped")) or grant_digest(card) in (state.get("stoppedCards") or [])
+    lines = report_lines(store_id, card, state, stopped=stopped)
+    if any(not r.get("used") and not r.get("approved") for r in state.get("requests") or []):
+        lines.append(
+            "Only the owner can say yes to a waiting request, on their own computer: "
+            "vouch job approve <number>"
+        )
+    return "\n".join(lines)
 
 
 # Disconnected-edge / DTN trust surface (PAD-106 to PAD-124). These let an MCP

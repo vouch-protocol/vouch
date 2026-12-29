@@ -982,6 +982,8 @@ class Agent:
         *,
         every: float = 60,
         on_problem: Optional[Callable[[Exception], Any]] = None,
+        vitals_did: Any = None,
+        card: Any = None,
     ) -> None:
         """Keep sending heartbeats on a timer, until :meth:`stop_heartbeats`.
 
@@ -993,20 +995,25 @@ class Agent:
 
         Args:
           to: a vitals service's address (``https://...``, the ``vouch vitals``
-            service; its DID is read once from ``GET /healthz``), a
-            :class:`~vouch.heartbeat.vitals.Vitals` in this program, or a
-            list of them.
+            service), a :class:`~vouch.heartbeat.vitals.Vitals` in this
+            program, or a list of them.
           every: seconds between heartbeats; the same as the vitals service's.
           on_problem: called with each problem the timer meets (a refused
             heartbeat, a vitals service out of reach). By default it is logged.
+          vitals_did: for an address in ``to``, the vitals service's DID (the
+            did:key ``vouch vitals`` prints when it starts), or one per
+            address. The service is never asked who it is: something on the
+            way could name its own key.
+          card: instead of ``vitals_did``, a job card that names its vitals
+            service (``countedAt.vitals``).
 
         Raises:
-          HeartbeatError: the timer already runs, ``to`` cannot be used, or a
-            vitals service's DID cannot be read.
+          HeartbeatError: the timer already runs, ``to`` cannot be used, or an
+            address in ``to`` has no DID from ``vitals_did`` or ``card``.
         """
         from vouch.heartbeat import _beats as beats
 
-        beats.start(self, to, every, on_problem)
+        beats.start(self, to, every, on_problem, vitals_did, card)
 
     def stop_heartbeats(self) -> None:
         """Stop the heartbeats and end the session. It waits for the send in

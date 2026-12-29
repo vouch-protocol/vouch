@@ -420,15 +420,14 @@ def test_timer_refuses_bad_settings():
         agent.start_heartbeats(Vitals(agent))
 
 
-def test_timer_talks_to_a_vitals_at_an_address(monkeypatch):
-    agent = _agent()
-    vitals = Vitals(_agent(), every=1)
+def _address(monkeypatch, answer, asked):
+    """Serve a vitals service at https://vitals.example/ through ``answer``
+    (a heartbeat body to a reply), noting every path asked."""
 
     def route(request):
-        if request.url.path == "/healthz":
-            return httpx.Response(200, json={"ok": True, "vitals": vitals.did})
+        asked.append(request.url.path)
         if request.url.path == "/heartbeat":
-            reply = vitals._answer(json.loads(request.content))
+            reply = answer(json.loads(request.content))
             return httpx.Response(200 if reply["ok"] else 422, json=reply)
         return httpx.Response(404)
 
@@ -438,18 +437,47 @@ def test_timer_talks_to_a_vitals_at_an_address(monkeypatch):
         httpx, "get", lambda url, **kw: httpx.Client(transport=transport).get(url, **kw)
     )
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real_client(transport=transport, **kw))
-    agent.start_heartbeats("https://vitals.example/", every=1)
+
+
+def test_timer_talks_to_a_vitals_at_an_address(monkeypatch):
+    agent = _agent()
+    vitals = Vitals(_agent(), every=1)
+    asked = []
+    _address(monkeypatch, vitals._answer, asked)
+    agent.start_heartbeats("https://vitals.example/", every=1, vitals_did=vitals.did)
     _wait(lambda: agent.live_pass is not None)
     agent.stop_heartbeats()
+    # The service was never asked who it is.
+    assert "/healthz" not in asked
 
 
-def test_timer_says_when_the_address_does_not_answer(monkeypatch):
-    def fail(url, **kw):
-        raise httpx.ConnectError("no route")
+def test_an_address_needs_its_pinned_did():
+    agent = _agent()
+    with pytest.raises(HeartbeatError, match='vitals_did="did:key:..."'):
+        agent.start_heartbeats("https://vitals.example")
+    with pytest.raises(HeartbeatError, match="one vitals_did for each"):
+        agent.start_heartbeats(
+            ["https://a.example", "https://b.example"], vitals_did="did:key:z6Mkexample"
+        )
+    with pytest.raises(HeartbeatError, match="does not name its vitals"):
+        agent.start_heartbeats("https://vitals.example", card={"credentialSubject": {}})
 
-    monkeypatch.setattr(httpx, "get", fail)
-    with pytest.raises(HeartbeatError, match="Could not read the vitals service's DID"):
-        _agent().start_heartbeats("https://vitals.example")
+
+def test_a_service_that_signs_with_a_key_of_its_own_gives_no_live_pass(monkeypatch):
+    """Something at the address answers with live passes signed by its own
+    key. Pinned to the real vitals service, the agent believes none."""
+    agent = _agent()
+    real = Vitals(_agent(), every=1)
+    impostor = Vitals(_agent(), every=1)
+    asked, problems = [], []
+    _address(monkeypatch, impostor._answer, asked)
+    agent.start_heartbeats(
+        "https://vitals.example/", every=1, vitals_did=real.did, on_problem=problems.append
+    )
+    _wait(lambda: problems)
+    assert agent.live_pass is None
+    agent.stop_heartbeats()
+    assert "/healthz" not in asked
 
 
 # -- Call, policy, the CLI and the lower-level classes ----------------------

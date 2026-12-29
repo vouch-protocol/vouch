@@ -2509,6 +2509,94 @@ The [one agent, many copies demo](/demos/replicas/) shows this step by step in y
 `,
       },
       {
+        id: 'watch-a-swarm',
+        title: 'Watch a swarm grow',
+        summary:
+          'See your agent, its helpers and its copies live, and what each one has used.',
+        body: `
+A job card is one signed permission you give an agent for a job. The agent can make helpers and copies of itself, and they all share the card's limits. This guide shows the whole family live. New in the next release.
+
+## Try the demo {#watch-demo}
+
+From a copy of the repo, this one command starts a vitals service on your computer (the service that counts every call in one place), prints a link to the live page, and grows a swarm while you watch. Press Enter at the end to stop the whole job.
+
+\`\`\`bash
+pip install "vouch-protocol[vitals]" && python examples/swarm_family_live.py
+\`\`\`
+
+## Watch your own job {#watch-own-job}
+
+1. Find your DID (your identity's name) with \`vouch whoami\`.
+
+2. Save this as \`vitals-policy.json\`. It is the smallest set of settings the vitals service starts with.
+
+\`\`\`json
+{"version": 1, "heartbeat": {"vitalsService": {}}}
+\`\`\`
+
+3. Start the vitals service, and leave it running. Put your DID in place of \`YOUR_DID\`.
+
+\`\`\`bash
+vouch vitals --counter --trusted-authority YOUR_DID --policy vitals-policy.json
+\`\`\`
+
+It prints one line. \`vitals\` is the service's DID, and \`counter\` is the id of its count.
+
+4. Make \`card.json\`, a job card counted at that service. Put the two values from step 3 in place of \`VITALS_DID\` and \`COUNTER_ID\`, and your agent's DID in place of \`AGENT_DID\`. It shows you the card and asks before it signs.
+
+\`\`\`python
+import json
+from vouch import AgentIdentity
+from vouch.job import job_card
+from vouch.job.vitals import VitalsJobStore
+
+store = VitalsJobStore("http://127.0.0.1:8088", vitals="VITALS_DID", store_id="COUNTER_ID")
+card = job_card(AgentIdentity.load(), "Read the files and run the tests", to="AGENT_DID",
+                tools=["read_file", "run_tests"], target="acme-dev", store=store)
+with open("card.json", "w") as f:
+    json.dump(card, f)
+\`\`\`
+
+5. Watch it, in a second terminal. Put the vitals DID from step 3 in place of \`VITALS_DID\`.
+
+\`\`\`bash
+vouch job watch card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID
+\`\`\`
+
+6. Open the link it prints, in a browser on the same computer. The link works once, within 2 minutes, and only for the first browser that opens it. Run the command again for a new one.
+
+## Can I trust what it shows? {#watch-trust}
+
+Every answer and every change comes signed by the vitals service, for your read only. The command checks each one against the vitals DID you gave it. If another program answers at that address, or anything was changed on the way, it prints **NOT confirmed** in red and shows nothing from it. The page checks each change too, and shows NOT confirmed instead of the family.
+
+The terminal also tells you when the page link is used. If anyone tries it again, it is refused and the terminal says so. If the terminal says the page was opened but your browser shows nothing, someone else on that computer opened it first. Run the command again for a new link.
+
+## What you see {#watch-what-you-see}
+
+- A tree of who made whom, starting from your agent. Each one appears at its first call under the card.
+- What each one may do, and what it has used on each line that has a limit.
+- Its refusals.
+- Whether it is running, quiet (no call for 60 seconds), paused or stopped.
+- A note when the family grows fast, such as 40 helpers in 10 seconds. It is there to tell you.
+
+The terminal redraws the tree as things change. If you send the output to a file, it prints one line for each change. Add \`--once\` to print the family one time and stop.
+
+## Stop the job {#watch-stop}
+
+The page and the command only read. To stop the job for every agent in the family:
+
+\`\`\`bash
+vouch revoke card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID
+\`\`\`
+
+To say yes to a request that is waiting for you, where \`1\` is its number:
+
+\`\`\`bash
+vouch job approve 1 --vitals http://127.0.0.1:8088 --card card.json --vitals-did VITALS_DID
+\`\`\`
+`,
+      },
+      {
         id: 'grant-checks',
         title: 'Check grants',
         summary:
@@ -3164,9 +3252,11 @@ What to know:
   languages, can share it. Python keeps its own database file, so give Python
   and the others different files. For several computers, write a store over
   your own database: two methods, \`read\` and \`swap\`.
-- **Not on Windows.** The file store does not open there, because on Windows it
-  cannot check who else may change the file. Use a \`MemoryLimitStore\` there,
-  or keep the file on Linux or macOS.
+- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
+  folder and who may change them, and a new file is made for your user only. If
+  other users could change them, the store refuses and shows the command that
+  fixes it. In TypeScript the file store does not open on Windows, so use a
+  \`MemoryLimitStore\` there.
 - **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
@@ -6271,7 +6361,7 @@ A **heartbeat** is a short signed report the agent sends every minute or so. It 
 Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working.
 
 
-This runs in Python, TypeScript, Go and Rust. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1. The Python steps come first, and the other three follow under "In TypeScript, Go and Rust".
+This runs in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1. The Python steps come first, and the other seven follow under "In the other languages".
 
 ## Install
 
@@ -6302,14 +6392,15 @@ call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
 For an agent that keeps running, one call keeps the heartbeats going on a timer, and one stops them:
 
 \`\`\`python
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# vitals_did: the did:key \`vouch vitals\` prints when it starts. The service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 \`\`\`
 
 The timer also resends a heartbeat whose answer was lost, opens a new session after a lapse, and sends a lost opening again after a restart. Over HTTP the live pass goes in the \`Vouch-Live-Pass\` header, and over MCP in \`_meta["com.vouch-protocol/live-pass"]\`.
 
-## In TypeScript, Go and Rust
+## In the other languages
 
 The same calls, in each language's style. Each one checks with the same shared rules, and a refusal says why in the same words as Python.
 
@@ -6350,6 +6441,54 @@ let live_pass = vitals.check(&agent.heartbeat(vitals.did())?)?;
 agent.start_heartbeats(&vitals, Duration::from_secs(60))?;
 let pass = agent.live_pass();
 agent.stop_heartbeats();
+\`\`\`
+
+C++ (include \`vouch_heartbeat.hpp\`):
+
+\`\`\`cpp
+vouch::Vitals vitals(vitals_identity);
+std::string live_pass = vitals.check(agent.heartbeat(vitals.did()));
+
+agent.stop_heartbeats();
+agent.start_heartbeats(vitals, 60);
+std::string pass = agent.live_pass();
+agent.stop_heartbeats();
+\`\`\`
+
+.NET:
+
+\`\`\`csharp
+var vitals = new Vitals(vitalsIdentity);
+JsonObject livePass = vitals.Check(agent.Heartbeat(vitals.Did));   // a refusal throws HeartbeatRefused
+
+agent.StopHeartbeats();
+agent.StartHeartbeats(vitals, every: 60);
+JsonObject? pass = agent.LivePass;
+agent.StopHeartbeats();
+\`\`\`
+
+Java:
+
+\`\`\`java
+Vitals vitals = new Vitals(vitalsIdentity);
+String livePass = vitals.check(agent.heartbeat(vitals.did()));   // a refusal throws HeartbeatRefused
+
+agent.stopHeartbeats();
+agent.startHeartbeats(vitals, 60, System.err::println);
+String pass = agent.livePass();
+agent.stopHeartbeats();
+\`\`\`
+
+Swift:
+
+\`\`\`swift
+let vitals = try Vitals(vitalsIdentity)
+let livePass = try vitals.check(agent.heartbeat(to: vitals.did))   // a refusal throws HeartbeatRefused
+
+agent.stopHeartbeats()
+try agent.startHeartbeats(vitals, every: 60)
+let pass = agent.livePass
+agent.stopHeartbeats()
 \`\`\`
 
 \`HeartbeatSession\` (\`signer.NewHeartbeatSession\` in Go) is the step-by-step form, and \`CanaryChain\` holds the chain of secrets that links one heartbeat to the next.
@@ -6997,7 +7136,7 @@ Each secret is a fresh random value, and the commitment is its hash. A vitals se
 
 ## Going further
 
-- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here are the Python ones. TypeScript, Go and Rust have their own, under "In TypeScript, Go and Rust" in the Heartbeat quickstart.
+- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here are the Python ones. The other seven languages have their own, under "In the other languages" in the Heartbeat quickstart.
 - Sessions are kept in \`MemoryHeartbeatStore\` by default. To keep them elsewhere, write a store on \`HeartbeatStoreInterface\` (\`get\`, \`put\`, \`delete\`, \`known_sessions\`).
 - Behaviour drift is scored with \`mean_drift_scorer\`, \`max_drift_scorer\` or \`ewma_drift_scorer\`. Subclass \`BehavioralCollector\` to add your own.
 - Heartbeats, LivePasses and AuthorityState credentials carry an Ed25519 proof.
@@ -9607,7 +9746,9 @@ This guide helps you put a permission check between Gemini Robotics-ER 2 and you
 
 Think of a work permit. The operator writes down which jobs the robot may do, where, and how hard. A guard reads the permit before every move.
 
-Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python and TypeScript, new in the next release.
+Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in the next release.
+
+The guard's entry point in each language: Python \`guard_robot_tools\`, TypeScript \`guardRobotTools\`, Rust \`RobotTools::new\`, Go \`robotics.GuardRobotTools\`, C++ \`vouch::robotics::RobotTools\`, and \`RobotTools\` in .NET, Java and Swift.
 
 ## Install {#robotics-gemini-install}
 

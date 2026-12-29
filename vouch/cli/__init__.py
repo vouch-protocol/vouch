@@ -3171,6 +3171,15 @@ def cmd_revoke(args: argparse.Namespace) -> int:
                 f"Stopped the job {stopped_job}: every call under its card, by the agent and "
                 "every helper it made, is refused from now on."
             )
+        if getattr(args, "vitals", None):
+            from vouch.cli._job import stop_at_vitals
+
+            at = stop_at_vitals(args.what, args.vitals, args.vitals_did)
+            print(
+                f"Stopped the job {at} at {args.vitals}: every server that counts there refuses "
+                "its calls, by the agent and every helper it made, from the next one on."
+            )
+            stopped_job = stopped_job or at
         if is_stop_file(args.what):
             if stopped_job is None:
                 print(
@@ -3179,6 +3188,12 @@ def cmd_revoke(args: argparse.Namespace) -> int:
                 )
                 return 1
             return 0  # a stop file is for the job's counters only
+    elif getattr(args, "vitals", None):
+        print(
+            "Error: --vitals goes with a job card file: vouch revoke CARD --vitals URL",
+            file=sys.stderr,
+        )
+        return 1
     try:
         if args.list is not None and (args.what or args.undo or args.refresh):
             print("Error: --list stands alone: vouch revoke --list FILE", file=sys.stderr)
@@ -7126,6 +7141,18 @@ def _run_command(argv: "list[str] | None") -> int:
         help="The agent's DID, the file its grant is in, a job card file, or a job's stop file "
         "(a card file writes one for devices that count on their own). With nothing, show the "
         "list",
+    )
+    p_revoke.add_argument(
+        "--vitals",
+        metavar="URL",
+        help="With a job card file: also stop the job at the vitals service that counts it for "
+        "its servers (vouch vitals --counter)",
+    )
+    p_revoke.add_argument(
+        "--vitals-did",
+        metavar="DID",
+        help="With --vitals, when the card does not name its vitals service: the did:key "
+        "`vouch vitals` prints when it starts. Its answers must be signed by this DID",
     )
     p_revoke.add_argument("--undo", action="store_true", help="Take it off the list again")
     p_revoke.add_argument(

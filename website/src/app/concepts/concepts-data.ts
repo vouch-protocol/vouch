@@ -1222,7 +1222,7 @@ That is about 17,000 heartbeats a second. Your options:
 
 ## Part of every install
 
-Heartbeats are not an add-on. They come with every install of Vouch Protocol. An agent can send heartbeats, and a program can run the vitals service, in Python, TypeScript, Go and Rust. Each one runs the same shared rules, so a refusal reads the same in all four.
+Heartbeats are not an add-on. They come with every install of Vouch Protocol. An agent can send heartbeats, and a program can run the vitals service, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). Each one runs the same shared rules, so a refusal reads the same in all eight.
 `,
     related: [
       { label: 'Help: heartbeat quickstart', href: '/help/#state-verifiability-quickstart' },
@@ -1293,7 +1293,8 @@ The policy asks routine calls for a live session, so the call without a live pas
 For an agent that keeps running, one call keeps the heartbeats going on a timer, and \`agent.live_pass\` always holds the latest pass:
 
 \`\`\`python
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# vitals_did: the did:key \`vouch vitals\` prints when it starts. The service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 \`\`\`

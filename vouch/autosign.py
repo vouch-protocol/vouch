@@ -1042,6 +1042,25 @@ def _job_call(
     Raises:
       ValueError: the call is off the card, or its arguments cannot be hashed.
     """
+    resource, refusal = job_call_checked(card_id, parent, action, target, arguments)
+    if refusal is not None:
+        raise ValueError(f"{refusal.get('reason')}: {refusal.get('detail')}")
+    return resource
+
+
+def job_call_checked(
+    card_id: str,
+    parent: Optional[ParentCredential],
+    action: str,
+    target: str,
+    arguments: Mapping[str, Any],
+) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """``(the resource of a call under a job card, None)``, or ``("", the
+    core's refusal)`` when the card is at hand and does not allow the call.
+
+    Raises:
+      ValueError: the arguments cannot be hashed (the core's words).
+    """
     from vouch.job import _rules as job_rules
 
     resource = job_rules.call_resource(card_id, arguments)
@@ -1054,19 +1073,23 @@ def _job_call(
                 "delegationChain": [{"parentCredential": g} for g in chain],
             },
         }
-        checked = job_rules.check(
-            made,
-            action=action,
-            target=target,
-            resource=resource,
-            arguments=arguments,
-            store_id=None,
-            chain=chain,
-        )
+        try:
+            checked = job_rules.check(
+                made,
+                action=action,
+                target=target,
+                resource=resource,
+                arguments=arguments,
+                store_id=None,
+                chain=chain,
+            )
+        except ValueError as e:
+            # The guard's words for a card it cannot read.
+            detail = f"the job card could not be checked: {e}"
+            return "", {"code": "job_outside", "reason": "outside the job card", "detail": detail}
         if checked.get("kind") == "refused":
-            refusal = checked.get("refusal") or {}
-            raise ValueError(f"{refusal.get('reason')}: {refusal.get('detail')}")
-    return resource
+            return "", dict(checked.get("refusal") or {})
+    return resource, None
 
 
 def _parent_intent(parent: Optional[ParentCredential]) -> Dict[str, Any]:

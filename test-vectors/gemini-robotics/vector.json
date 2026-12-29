@@ -1,5 +1,5 @@
 {
- "description": "What the Gemini Robotics guard answers for each function call. Parties are Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers '<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); 'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its arguments' default values. A step's approval says what the approve function returns: approve (the person approves this call), none (no answer), reject (the person says no), stranger (someone not listed approves), otherCall (an approval for another action id), otherRobot (for another robot), repeat (the approval of the step before), supersede (new text or speech comes while the person decides: supersede() is called, then the person approves). A case's 'stops' names the emergency stops seen (the operator is the only stop authority) and 'fleet' the fleet names the robot answers to; 'heartbeat' names the latest heartbeat (none: there is none); 'statusList' names the list the status fetch returns (left out: no fetch is given); 'resolve' is what the image-point resolver returns ('nan': a point whose first number is NaN; left out: no resolver); 'repeatWindow' is the repeat window in seconds. A call's 'id' is its function call id; in a repeat answer the time of the first run is written as <time>.",
+ "description": "What the Gemini Robotics guard answers for each function call. Parties are Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers '<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); 'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its arguments' default values and its 'description' is what its declaration says about it. A step's approval says what the approve function returns: approve (the person approves this call), none (no answer), reject (the person says no), stranger (someone not listed approves), otherCall (an approval for another action id), otherRobot (for another robot), repeat (the approval of the step before), supersede (new text or speech comes while the person decides: supersede() is called, then the person approves). A case's 'stops' names the emergency stops seen (the operator is the only stop authority) and 'fleet' the fleet names the robot answers to; 'heartbeat' names the latest heartbeat (none: there is none); 'statusList' names the list the status fetch returns (left out: no fetch is given); 'resolve' is what the image-point resolver returns ('nan': a point whose first number is NaN; left out: no resolver); 'repeatWindow' is the repeat window in seconds. A call's 'id' is its function call id; in a repeat answer the time of the first run is written as <time>.",
  "version": "2.0",
  "parties": {
   "operator": {
@@ -116,6 +116,22 @@
      "vy"
     ]
    }
+  },
+  {
+   "name": "label_item",
+   "description": "Write a label on the item the arm holds.",
+   "parameters": {
+    "fields": "object",
+    "style": "any",
+    "note": "string"
+   },
+   "defaults": {
+    "note": null
+   },
+   "robotTool": {
+    "force": 0,
+    "speed": 0
+   }
   }
  ],
  "grants": {
@@ -126,14 +142,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
+    "id": "urn:uuid:e1dfff54-7c02-4b4c-8cc1-0d34cef8e21a",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -158,10 +174,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zX6JsiqxDaNgdDiK1QB6V6jQir2ie432gqHUXfaTy7Kqck1iArSE8AkTzjdimjuXLcRdBpv5yY2rPRf1Rug9VxY6"
+     "proofValue": "zxu2ixUZMkbsGvmit6sTXXbbgkV8kTJAP4TtMrm8vj3iP7a2pw9qbsViv2Zp9EpWS164K2UfQrdkghwCupKwabyE"
     }
    },
    "areaGrant": {
@@ -174,8 +190,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-1",
@@ -204,10 +220,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zeijEEVxxycG8SUDmJrMkGXzQrycVJoZDGbttGBRVMetcNWcQMbHhnig4fJC7EsDrdri5VmomB66Q3gqRfoib5nk"
+     "proofValue": "z4L1sHknRs4eGo6qifizxGFcU6Nd9e2h6xFz3PoXKtqhJWLehYM6t4kDkecBXg6xBzDf12F57fuu63BXEXSRyA4q"
     }
    }
   },
@@ -218,14 +234,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:abf2aecb-aeaa-492b-8cd0-03d5256de8aa",
+    "id": "urn:uuid:60a493f2-dcca-4471-b299-fb87e29bb350",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -243,10 +259,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z5T3eUMX8jdAUJaMEcdY3j6qFGgTQo1tWZ7Edk9oJscKnxbxyFEE4UbbLPnSC2WrLBvxSE6rbdY4ETkbZcYuJzh42"
+     "proofValue": "zxozGSvNkUcNGKKYaQB5k9GqmdhThGg4WGCuMhxYeRgNusGacgYPFKzEZpqaAHWsFq6uCcMjK8s5FKX7uq6uHynG"
     }
    },
    "areaGrant": {
@@ -259,8 +275,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-near-people",
@@ -290,10 +306,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2oLexHDCtukCYBnw4qMAj8bkFE9sojCWDSitfNM6Wn3qynzY9g7NQrVGKecUCZT4KSyV2pWKEFdT8LynoxqQuY6y"
+     "proofValue": "z4b9VwPqLrSmCjuGYJoRuepCd7M9wbfToMkUTZX4BtJGEkX9ANSnH6ANcR4Y74ihEFJHmPjYwA8UQxeU54XNe5utW"
     }
    }
   },
@@ -304,14 +320,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
+    "id": "urn:uuid:e1dfff54-7c02-4b4c-8cc1-0d34cef8e21a",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -336,10 +352,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zX6JsiqxDaNgdDiK1QB6V6jQir2ie432gqHUXfaTy7Kqck1iArSE8AkTzjdimjuXLcRdBpv5yY2rPRf1Rug9VxY6"
+     "proofValue": "zxu2ixUZMkbsGvmit6sTXXbbgkV8kTJAP4TtMrm8vj3iP7a2pw9qbsViv2Zp9EpWS164K2UfQrdkghwCupKwabyE"
     }
    },
    "areaGrant": {
@@ -396,14 +412,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
+    "id": "urn:uuid:e1dfff54-7c02-4b4c-8cc1-0d34cef8e21a",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -428,10 +444,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zX6JsiqxDaNgdDiK1QB6V6jQir2ie432gqHUXfaTy7Kqck1iArSE8AkTzjdimjuXLcRdBpv5yY2rPRf1Rug9VxY6"
+     "proofValue": "zxu2ixUZMkbsGvmit6sTXXbbgkV8kTJAP4TtMrm8vj3iP7a2pw9qbsViv2Zp9EpWS164K2UfQrdkghwCupKwabyE"
     }
    },
    "areaGrant": {
@@ -444,8 +460,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
      "grantId": "urn:vouch:test:cell-other",
@@ -474,10 +490,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zaAkWVSGuTnxuumntvE8vmxUpGQiqHR462aWZSrE92NL8GERMnPhCPea5TnHXudAanW25KMGW9Vb8o4EXDcbpYQT"
+     "proofValue": "z2u4bt391BLPwAfBJAYtz6QMjE6ehD1zzxcQp1TVuPaTEC3poaLrTcqPJMgpGk7m2C1KvZYbCv2Cu8Cd69JmPv1Rt"
     }
    }
   },
@@ -488,14 +504,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
+    "id": "urn:uuid:e1dfff54-7c02-4b4c-8cc1-0d34cef8e21a",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -520,10 +536,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zX6JsiqxDaNgdDiK1QB6V6jQir2ie432gqHUXfaTy7Kqck1iArSE8AkTzjdimjuXLcRdBpv5yY2rPRf1Rug9VxY6"
+     "proofValue": "zxu2ixUZMkbsGvmit6sTXXbbgkV8kTJAP4TtMrm8vj3iP7a2pw9qbsViv2Zp9EpWS164K2UfQrdkghwCupKwabyE"
     }
    },
    "areaGrant": {
@@ -536,8 +552,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-1",
@@ -566,10 +582,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zeijEEVxxycG8SUDmJrMkGXzQrycVJoZDGbttGBRVMetcNWcQMbHhnig4fJC7EsDrdri5VmomB66Q3gqRfoib5nk"
+     "proofValue": "z4L1sHknRs4eGo6qifizxGFcU6Nd9e2h6xFz3PoXKtqhJWLehYM6t4kDkecBXg6xBzDf12F57fuu63BXEXSRyA4q"
     }
    }
   },
@@ -580,14 +596,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
+    "id": "urn:uuid:e1dfff54-7c02-4b4c-8cc1-0d34cef8e21a",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -613,10 +629,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zX6JsiqxDaNgdDiK1QB6V6jQir2ie432gqHUXfaTy7Kqck1iArSE8AkTzjdimjuXLcRdBpv5yY2rPRf1Rug9VxY6"
+     "proofValue": "zxu2ixUZMkbsGvmit6sTXXbbgkV8kTJAP4TtMrm8vj3iP7a2pw9qbsViv2Zp9EpWS164K2UfQrdkghwCupKwabyE"
     }
    },
    "areaGrant": {
@@ -629,8 +645,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-1",
@@ -659,10 +675,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zeijEEVxxycG8SUDmJrMkGXzQrycVJoZDGbttGBRVMetcNWcQMbHhnig4fJC7EsDrdri5VmomB66Q3gqRfoib5nk"
+     "proofValue": "z4L1sHknRs4eGo6qifizxGFcU6Nd9e2h6xFz3PoXKtqhJWLehYM6t4kDkecBXg6xBzDf12F57fuu63BXEXSRyA4q"
     }
    }
   },
@@ -673,14 +689,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:43db4cd5-38c0-4d13-a27c-226411ea3dd5",
+    "id": "urn:uuid:6b3a3caa-b07a-4a1f-99a1-74869d9dec4e",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
      "vouchVersion": "1.0",
@@ -698,10 +714,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z3dt74Wvwp3HyiNPVcevFxix8z8rQvQLo245y3prgJAUKFxpPYi937Di2G413jyVoNebEg6ErwLji4gQMfZv8WqFA"
+     "proofValue": "z2cADdevoDtzbeymBnRUDn3TBpxCFwkm8GGCVRCvSVqxT2z5yVhcjwHccjjJRQMvQhZbj4nE85ao1yWUWcfQEyvtF"
     }
    },
    "areaGrant": {
@@ -714,8 +730,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-stranger",
@@ -744,10 +760,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2Xh1HAoTvBGk3xDHVi4snb4dJcd8bRCNN58gUp9nwKgLG8UGv8brYpzD5Khkn6epm9FFMWHUBYLijAYVdEEPXiSj"
+     "proofValue": "z3wRKfjxZYzZ6V4ECrcvESSRQsgz7TNWSezKzkTMgEE2sqsLgJtbv7ncxm7JQDnckJcCePhWDXwNoreB8FmeuYACK"
     }
    }
   },
@@ -758,14 +774,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:edaf282f-ca7d-4764-8a5f-d3db5af5edbf",
+    "id": "urn:uuid:4f9f5e71-441d-495f-95eb-47d5fd695b8e",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -794,10 +810,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z4Y3RSqGbgGECAoRNvodafxpHURr45G1b5aM2y7iSGoyCQmUg9Dx6yDLH3SQNtNHwiZp7tNEjSNjxVvNJSVPFiwJ9"
+     "proofValue": "z2CEVxrcXBxRv2aVRhvPoWX8mjuvGD5SkHAgxsBFcfbL9dMCC5oDX2cnMepZ4WqoeTGVdHCDKr1qN7zjRkGABa2nD"
     }
    },
    "areaGrant": {
@@ -810,8 +826,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-rate",
@@ -840,10 +856,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z3KnwjBQXEvtungknUpMcJu695mM4bq8jjcU5VrMB7azFPAzzfYi3KeVbZqorAUhCAZsG1dGoaMAeoFUzk82o3QMv"
+     "proofValue": "z5FVHY77hh3kQZGUp63P2SLmYypS9zbJ6YRTL6NHCCKpnqBN4meUyZVwEvwhHR2VDM1nT5zpBNwGC85wD6mnQiiDP"
     }
    }
   },
@@ -854,14 +870,14 @@
      "https://www.w3.org/ns/credentials/v2",
      "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:2c490be8-7df8-4226-880e-6ae5dcc60423",
+    "id": "urn:uuid:e1dfff54-7c02-4b4c-8cc1-0d34cef8e21a",
     "type": [
      "VerifiableCredential",
      "VouchCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "vouchVersion": "1.0",
@@ -893,10 +909,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zxSwJjwEEhDVFzqUU5pYEa83xsm3eo1Bg2PsqWPDuUmGnwFY36t7TgcKAVc3oHnPGZAUvm9nEUmhK43PBwV4huQP"
+     "proofValue": "z5RPXiohjgv8tBPQyEZpHVBsiY8eXJb2E8EBPR1dxS6KBEA7sSLmidMQRUXBL3hHsfU4CDX4WnhV5jF91AqbwFqNz"
     }
    },
    "areaGrant": {
@@ -909,8 +925,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "validFrom": "2026-12-28T13:57:49Z",
-    "validUntil": "2046-12-23T13:57:49Z",
+    "validFrom": "2026-12-28T23:20:03Z",
+    "validUntil": "2046-12-23T23:20:03Z",
     "credentialSubject": {
      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "grantId": "urn:vouch:test:cell-1",
@@ -939,10 +955,10 @@
      ],
      "type": "DataIntegrityProof",
      "cryptosuite": "eddsa-jcs-2022",
-     "created": "2026-12-28T13:57:49Z",
+     "created": "2026-12-28T23:20:03Z",
      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "proofPurpose": "assertionMethod",
-     "proofValue": "zeijEEVxxycG8SUDmJrMkGXzQrycVJoZDGbttGBRVMetcNWcQMbHhnig4fJC7EsDrdri5VmomB66Q3gqRfoib5nk"
+     "proofValue": "z4L1sHknRs4eGo6qifizxGFcU6Nd9e2h6xFz3PoXKtqhJWLehYM6t4kDkecBXg6xBzDf12F57fuu63BXEXSRyA4q"
     }
    }
   }
@@ -958,8 +974,8 @@
     "BitstringStatusListCredential"
    ],
    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-   "validFrom": "2026-12-28T13:57:49Z",
-   "validUntil": "2046-12-23T13:57:49Z",
+   "validFrom": "2026-12-28T23:20:03Z",
+   "validUntil": "2046-12-23T23:20:03Z",
    "credentialSubject": {
     "id": "https://operator.example/status/robots/1#list",
     "type": "BitstringStatusList",
@@ -972,10 +988,10 @@
     ],
     "type": "DataIntegrityProof",
     "cryptosuite": "eddsa-jcs-2022",
-    "created": "2026-12-28T13:57:49Z",
+    "created": "2026-12-28T23:20:03Z",
     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "proofPurpose": "assertionMethod",
-    "proofValue": "z3uqYGA5WViyuKyUA48ZX7YqSoQkPJFUnVxmLUH1emkY2eEjw8p6veZchmwFJVKFZ9WufqzmouvEp12TzFAFQJvVj"
+    "proofValue": "z56D1o1h2SPVRbpttUvt3vs9c7URcyoATAq35WsTHAU8RLd21MSnKECJZrfZXaGm6KXGMMUGxNy65Sd1mPj5L6svB"
    }
   },
   "revoked": {
@@ -988,8 +1004,8 @@
     "BitstringStatusListCredential"
    ],
    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-   "validFrom": "2026-12-28T13:57:49Z",
-   "validUntil": "2046-12-23T13:57:49Z",
+   "validFrom": "2026-12-28T23:20:03Z",
+   "validUntil": "2046-12-23T23:20:03Z",
    "credentialSubject": {
     "id": "https://operator.example/status/robots/1#list",
     "type": "BitstringStatusList",
@@ -1002,10 +1018,10 @@
     ],
     "type": "DataIntegrityProof",
     "cryptosuite": "eddsa-jcs-2022",
-    "created": "2026-12-28T13:57:49Z",
+    "created": "2026-12-28T23:20:03Z",
     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "proofPurpose": "assertionMethod",
-    "proofValue": "z2n57xPbSobNCb6YAcRRagdgC5LfXnHvzcvXhZnQ8mdmJ8JqNq6574JiT1zgZaiZ2KpQYdV9sKYQXcuQcA4Wbvsrb"
+    "proofValue": "zpbf7WG7gfjRBwH2955Lj96ckEkNU2h8foicxKNSgYUC1FmsBDamvdKSLSTCWiBgrAaCXZyEM25jDLLEYsSghPjU"
    }
   },
   "byStranger": {
@@ -1018,8 +1034,8 @@
     "BitstringStatusListCredential"
    ],
    "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
-   "validFrom": "2026-12-28T13:57:49Z",
-   "validUntil": "2046-12-23T13:57:49Z",
+   "validFrom": "2026-12-28T23:20:03Z",
+   "validUntil": "2046-12-23T23:20:03Z",
    "credentialSubject": {
     "id": "https://operator.example/status/robots/1#list",
     "type": "BitstringStatusList",
@@ -1032,10 +1048,10 @@
     ],
     "type": "DataIntegrityProof",
     "cryptosuite": "eddsa-jcs-2022",
-    "created": "2026-12-28T13:57:49Z",
+    "created": "2026-12-28T23:20:03Z",
     "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
     "proofPurpose": "assertionMethod",
-    "proofValue": "z62XeTdXBxuojuENMf88WMPUFEgNYvw1PTZvDpBEVF2La77fSeaVv52m1185ACFGrqPdBHmqpJL2AmwHwDVA4V9tc"
+    "proofValue": "zxnnxth9SFty1ZoVXGDHjq2QkaQcJRr5SNrd7p9Y6Aw5Am5tZJTt1vKw1qtz74iuJgbPDXaUPF9sVb2N2uUdRaP7"
    }
   }
  },
@@ -1050,7 +1066,7 @@
     "KillSwitchCredential"
    ],
    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-   "validFrom": "2026-12-28T13:57:49Z",
+   "validFrom": "2026-12-28T23:20:03Z",
    "credentialSubject": {
     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "command": "emergency_stop",
@@ -1064,10 +1080,10 @@
     ],
     "type": "DataIntegrityProof",
     "cryptosuite": "eddsa-jcs-2022",
-    "created": "2026-12-28T13:57:49Z",
+    "created": "2026-12-28T23:20:03Z",
     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "proofPurpose": "assertionMethod",
-    "proofValue": "z21haXzXMCNyfo4KqJsB9quw3Xh8uryyeBk1PykmMXQ2ewCv88FgQ9UrhA22ZXuP7TAQiDiYnRvfavXocJiH2ki8n"
+    "proofValue": "z5iRH58CEFf8YVBfAaUYwvkijQg6hd71yrejFSMMGJSKUVNm7iFYu3HLdU6SxPsVrgq2VbW1V6pu21sBf2kt1Txmb"
    }
   },
   "forFleet": {
@@ -1080,7 +1096,7 @@
     "KillSwitchCredential"
    ],
    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-   "validFrom": "2026-12-28T13:57:49Z",
+   "validFrom": "2026-12-28T23:20:03Z",
    "credentialSubject": {
     "id": "fleet:cell-1",
     "command": "emergency_stop",
@@ -1094,10 +1110,10 @@
     ],
     "type": "DataIntegrityProof",
     "cryptosuite": "eddsa-jcs-2022",
-    "created": "2026-12-28T13:57:49Z",
+    "created": "2026-12-28T23:20:03Z",
     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "proofPurpose": "assertionMethod",
-    "proofValue": "zmn7oCMQBSwhhutYacZKokccMAhKxJqq8UE3JPk4nFrxogrVbLp5g2PizLDZqtgCUvMeewncWNaco5TPVdwtbmae"
+    "proofValue": "z2dZ7RKvr8ZAcLfRo9R8K3zVhb6Mu1AJ626SUu1v1AmhtdqwsXnr32gtSq7TdfTEAY44Z7BhG8bkUb8WbNTpBu9Hc"
    }
   },
   "forAnotherRobot": {
@@ -1110,7 +1126,7 @@
     "KillSwitchCredential"
    ],
    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-   "validFrom": "2026-12-28T13:57:49Z",
+   "validFrom": "2026-12-28T23:20:03Z",
    "credentialSubject": {
     "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
     "command": "emergency_stop",
@@ -1124,10 +1140,10 @@
     ],
     "type": "DataIntegrityProof",
     "cryptosuite": "eddsa-jcs-2022",
-    "created": "2026-12-28T13:57:49Z",
+    "created": "2026-12-28T23:20:03Z",
     "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "proofPurpose": "assertionMethod",
-    "proofValue": "z5r7qyWN3QUNUuWeDTD7DCCzYpmi6rngLRXpnBAFnEuL7NJSfUr9Q77hCCGit1DTVyNV1T6rByVFtcjsagEkJUPEU"
+    "proofValue": "z4NQeECfx2pgdkPwNcU1NTk4KB6Vr5RZHhavw1rhdoWWUX1pxKXxmhwUCVNAMULF5v9hH69RPxLJZ1paVJyPWHbjp"
    }
   },
   "byStranger": {
@@ -1140,7 +1156,7 @@
     "KillSwitchCredential"
    ],
    "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
-   "validFrom": "2026-12-28T13:57:49Z",
+   "validFrom": "2026-12-28T23:20:03Z",
    "credentialSubject": {
     "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "command": "emergency_stop",
@@ -1154,10 +1170,10 @@
     ],
     "type": "DataIntegrityProof",
     "cryptosuite": "eddsa-jcs-2022",
-    "created": "2026-12-28T13:57:49Z",
+    "created": "2026-12-28T23:20:03Z",
     "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
     "proofPurpose": "assertionMethod",
-    "proofValue": "z5AwyN2B92AfQVbF587pTth3xSpv1qyeq9vS3VwxVSSHr3FHYDTRy6Gy7eux84jGw32ooYGDe8MJQg7MsXYkhkEFj"
+    "proofValue": "z5j7tEbjR4qBYSgAzKX1MXyweGKEG9KyBCnuBkuz4b944PA7tGWweQFvTrYGNxEmHykD6UiuMy3zWwzQ2yx6m5fQx"
    }
   }
  },

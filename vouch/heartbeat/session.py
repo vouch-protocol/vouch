@@ -757,7 +757,8 @@ class HeartbeatSession:
       audience: The vitals service DID (or, for a quorum, the list of vitals service
         DIDs) the heartbeats are meant for. It is signed into every
         heartbeat, so a vitals service refuses a copy meant for another one. Set
-        it whenever the vitals service is known (its /healthz names it).
+        it whenever the vitals service is known (pin the did:key `vouch vitals`
+        prints when it starts, never what the service itself says).
       earlier_reveals: How many earlier canary reveals each heartbeat
         carries (`canaryEarlierReveals`), 0 to 16. A vitals service that missed
         up to that many heartbeats (a quorum member that was down, or a

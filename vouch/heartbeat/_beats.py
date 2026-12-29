@@ -29,8 +29,6 @@ from vouch.heartbeat.session import MAX_AUDIENCE, HeartbeatError, HeartbeatSessi
 
 log = logging.getLogger("vouch.heartbeat")
 
-#: How long `start_heartbeats` waits for a vitals service's `GET /healthz`.
-HEALTHZ_TIMEOUT_SECONDS = 10.0
 #: How long one heartbeat send to a vitals service may take.
 SEND_TIMEOUT_SECONDS = 30.0
 #: How long `stop_heartbeats` waits for the send in flight.
@@ -184,22 +182,40 @@ def session_of(agent: Any) -> Optional[HeartbeatSession]:
 # -- the timer --------------------------------------------------------------
 
 
-def _healthz_did(url: str) -> str:
-    """The vitals service's DID, as its `GET /healthz` names it."""
-    import httpx
+def _pinned_dids(vitals_did: Any, card: Any) -> List[str]:
+    """The vitals DIDs the caller pinned for the addresses in ``to``: from
+    ``vitals_did`` (one DID, or one per address), or from the job card's
+    ``countedAt.vitals``. A vitals service's own word on who it is
+    (``GET /healthz``) is never asked: something on the way could name its
+    own key there and sign live passes with it."""
+    pinned: List[str] = []
+    if vitals_did is not None:
+        given = list(vitals_did) if isinstance(vitals_did, (list, tuple)) else [vitals_did]
+        for did in given:
+            if not isinstance(did, str) or not did.startswith("did:"):
+                raise HeartbeatError(
+                    "vitals_did must be the vitals service's DID, or a list of them"
+                )
+        pinned = list(given)
+    if card is not None:
+        from vouch.job._rules import job_of
 
-    try:
-        response = httpx.get(f"{url}/healthz", timeout=HEALTHZ_TIMEOUT_SECONDS)
-        response.raise_for_status()
-        did = response.json().get("vitals")
-    except Exception as e:  # noqa: BLE001 - said plainly, with what to check
-        raise HeartbeatError(
-            f"Could not read the vitals service's DID from {_plain(url)}/healthz "
-            f"({type(e).__name__}). Check the address and that the vitals service runs."
-        ) from None
-    if not isinstance(did, str) or not did.startswith("did:"):
-        raise HeartbeatError(f"{_plain(url)}/healthz does not name the vitals service's DID")
-    return did
+        named = ((job_of(dict(card)) or {}).get("countedAt") or {}).get("vitals")
+        if not isinstance(named, str):
+            raise HeartbeatError("the card does not name its vitals service: give vitals_did")
+        if pinned and pinned != [named]:
+            raise HeartbeatError(
+                f"the card names the vitals service {_plain(named)}, and vitals_did names another"
+            )
+        pinned = [named]
+    return pinned
+
+
+_NO_DID = (
+    "A vitals service's address needs its DID too, because what it says about itself cannot be "
+    'checked: agent.start_heartbeats(to="{url}", vitals_did="did:key:...") with the did:key '
+    "that vouch vitals prints when it starts, or card=<the job card> when the card names it."
+)
 
 
 def _base_url(url: str) -> str:
@@ -297,7 +313,14 @@ class _Timer:
         self._thread.join(STOP_TIMEOUT_SECONDS)
 
 
-def start(agent: Any, to: Any, every: float = 60.0, on_problem: Any = None) -> None:
+def start(
+    agent: Any,
+    to: Any,
+    every: float = 60.0,
+    on_problem: Any = None,
+    vitals_did: Any = None,
+    card: Any = None,
+) -> None:
     """See `Agent.start_heartbeats`."""
     if isinstance(every, bool) or not isinstance(every, (int, float)) or every <= 0:
         raise HeartbeatError("every must be a number of seconds above 0")
@@ -308,11 +331,19 @@ def start(agent: Any, to: Any, every: float = 60.0, on_problem: Any = None) -> N
         raise HeartbeatError(f"to must name 1 to {MAX_AUDIENCE} vitals services")
     targets: List[Any] = []
     dids: List[str] = []
+    pinned = _pinned_dids(vitals_did, card)
+    addresses = [_base_url(item) for item in items if isinstance(item, str)]
+    if addresses and len(pinned) != len(addresses):
+        if not pinned:
+            raise HeartbeatError(_NO_DID.format(url=_plain(addresses[0])))
+        raise HeartbeatError("give one vitals_did for each vitals service address in to")
+    if pinned and not addresses:
+        raise HeartbeatError("vitals_did and card are for addresses in to")
+    pins = iter(pinned)
     for item in items:
         if isinstance(item, str):
-            base = _base_url(item)
-            targets.append(base)
-            dids.append(_healthz_did(base))
+            targets.append(_base_url(item))
+            dids.append(next(pins))
         elif callable(getattr(item, "_answer", None)) and isinstance(
             getattr(item, "did", None), str
         ):
