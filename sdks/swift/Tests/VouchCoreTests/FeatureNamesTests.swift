@@ -14,6 +14,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.delegate(to:action:target:resource:options:)
         _ = AgentIdentity.fromBackend(did:publicKey:sign:)
         _ = AgentIdentity.issueReplica(action:target:resource:options:)
+        _ = AgentIdentity.jobCard(_:to:tools:target:options:)
         _ = AgentIdentity.load(did:)
         _ = AgentIdentity.save(passphrase:keyDir:)
         _ = AgentIdentity.sign(action:target:resource:options:)
