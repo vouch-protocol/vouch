@@ -258,7 +258,7 @@ A span never carries the call's arguments, the resource, keys or proof values. A
 An agent sends a signed heartbeat every interval. A vitals service checks it and gives back a live pass. A refusal says why in plain words, the same words as every other Vouch Protocol SDK.
 
 ```typescript
-import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
 
 const vitals = new Vitals(vitalsIdentity);
 const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));

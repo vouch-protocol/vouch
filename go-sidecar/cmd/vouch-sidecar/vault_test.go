@@ -85,6 +85,7 @@ func TestTheVaultSubcommand(t *testing.T) {
 // post-quantum key. A vault that refuses, or a file changed after it was
 // locked, is an error that says so, and no passphrase is asked for.
 func TestTheSidecarOpensAVaultLockedIdentity(t *testing.T) {
+	realPQDefaults(t)
 	tools := fakeVaultHere(t)
 	dir := t.TempDir()
 	made, err := signer.NewAgentIdentity("")

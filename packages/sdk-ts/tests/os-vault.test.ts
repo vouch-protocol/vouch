@@ -14,12 +14,12 @@ import * as path from 'path';
 
 import { describe, expect, test } from 'vitest';
 
-import { Agent } from '../src/agent';
+import { AgentIdentity } from '../src/agent';
 import {
   EncryptedFileKeyStore,
   IdentityDamagedError,
   MLDSA44,
-  MLDSA44_KEY_ID,
+  MLDSA_KEY_ID,
   NoVaultError,
   StoredIdentity,
   Vault,
@@ -27,8 +27,8 @@ import {
   VaultLock,
   sidecarVault,
 } from '../src/keystore';
-import { generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
-import { encodeMLDSA44Public } from '../src/multikey';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
+import { encodeMLDSAPublic } from '../src/multikey';
 import { generateIdentity } from '../src/signer';
 
 class FakeVault implements Vault {
@@ -59,12 +59,12 @@ function folder(): string {
 
 async function identity(domain?: string): Promise<StoredIdentity> {
   const made = await generateIdentity(domain);
-  const pq = generateMLDSA44KeyPair();
+  const pq = generateMLDSAKeyPair();
   return {
     did: made.did ?? `did:key:${made.publicKeyMultikey}`,
     privateKeyJwk: made.privateKeyJwk,
     publicKeyJwk: made.publicKeyJwk,
-    additionalKeys: [{ id: MLDSA44_KEY_ID, alg: MLDSA44, publicKey: encodeMLDSA44Public(pq.publicKey), privateKey: pq.secretKey }],
+    additionalKeys: [{ id: MLDSA_KEY_ID, alg: MLDSA44, publicKey: encodeMLDSAPublic(pq.publicKey), privateKey: pq.secretKey }],
   };
 }
 
@@ -219,19 +219,19 @@ describe('the OS vault keeps the lock', () => {
     }
   });
 
-  test('an Agent with no vault and no passphrase is kept in memory, with a warning', async () => {
+  test('an AgentIdentity with no vault and no passphrase is kept in memory, with a warning', async () => {
     const none = new FakeVault();
     none.none = true;
     const store = new EncryptedFileKeyStore({ keyDir: folder(), vault: none });
     // A store given by the caller: its refusal reaches the caller.
-    await expect(Agent.create(undefined, { store })).rejects.toThrow(NoVaultError);
+    await expect(AgentIdentity.create(undefined, { store })).rejects.toThrow(NoVaultError);
   });
 
-  test('an Agent saved with the vault signs as the same identity after a restart', async () => {
+  test('an AgentIdentity saved with the vault signs as the same identity after a restart', async () => {
     const vault = new FakeVault();
     const store = new EncryptedFileKeyStore({ keyDir: folder(), vault });
-    const agent = await Agent.create('vault.example', { store });
-    const again = await Agent.create('vault.example', { store });
+    const agent = await AgentIdentity.create('vault.example', { store });
+    const again = await AgentIdentity.create('vault.example', { store });
     expect(again.did).toBe(agent.did);
   });
 });

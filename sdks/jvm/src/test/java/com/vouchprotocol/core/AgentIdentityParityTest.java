@@ -112,8 +112,8 @@ class AgentIdentityParityTest {
         env.put("PATH", tools + java.io.File.pathSeparator + System.getenv("PATH"));
         env.put("VOUCH_VAULT", "secret-service");
         env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent-test-bus");
-        Function<Void, Map<String, String>> before = VouchAgent.environmentSource;
-        VouchAgent.environmentSource = none -> env;
+        Function<Void, Map<String, String>> before = AgentIdentity.environmentSource;
+        AgentIdentity.environmentSource = none -> env;
         try {
             AgentIdentity me = AgentIdentity.create((String) null);
             assertTrue(me.save(null).contains("locked by the Secret Service"));
@@ -122,11 +122,11 @@ class AgentIdentityParityTest {
             }
             assertEquals(me.did(), AgentIdentity.load().did());
             env.put("VOUCH_VAULT", "none");
-            VouchAgent.VouchAgentException refused = assertThrows(VouchAgent.VouchAgentException.class,
+            AgentIdentity.AgentIdentityException refused = assertThrows(AgentIdentity.AgentIdentityException.class,
                     () -> AgentIdentity.create((String) null).save(null, folder.resolve("other").toString()));
             assertTrue(refused.getMessage().contains("--no-passphrase"), refused.getMessage());
         } finally {
-            VouchAgent.environmentSource = before;
+            AgentIdentity.environmentSource = before;
             try (var files = Files.walk(folder)) {
                 files.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
             }

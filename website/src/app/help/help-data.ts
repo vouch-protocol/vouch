@@ -6349,7 +6349,7 @@ The same calls, in each language's style. Each one checks with the same shared r
 TypeScript:
 
 \`\`\`typescript
-import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
 
 const vitals = new Vitals(vitalsIdentity);
 const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));

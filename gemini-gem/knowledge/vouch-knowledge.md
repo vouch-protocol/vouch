@@ -14354,7 +14354,7 @@ An agent sends a signed heartbeat every interval, and a vitals service answers
 with a live pass. Both sides run in TypeScript, on the same rules as Python:
 
 ```typescript
-import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
 
 const vitals = new Vitals(vitalsIdentity);
 const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
