@@ -3528,7 +3528,13 @@ a key of their own. Pin the owner's ML-DSA-44 key in each guard's
 `trust.keys` (`mldsa44`); `vouch job` prints the pin line to copy. The pin
 is then the key: a card that names another key is refused, and so is one
 that lost both its ML-DSA-44 proof and the key name. With
-`credential.requirePostQuantum`, a card, yes or stop whose owner has no
+`credential.requirePostQuantumJobCards` in a guard's policy, a job card
+whose owner has no ML-DSA-44 key pinned in `trust.keys` is refused, so the
+yeses and stops the guard counts are checked under the pinned key. It asks
+nothing of the agent's own calls, which can stay Ed25519. (Do not use
+`credential.requirePostQuantum` for this: it asks every call for both
+proofs, the agent's included.) The JSON rules that check a card, a yes or a
+stop on their own take `requirePostQuantum`: then one whose owner has no
 pinned (or published) key is refused.
 
 Every count, request id, yes and stop names the card by its digest, which

@@ -1257,6 +1257,12 @@ class Guard:
         from vouch.job import _rules as job_rules
 
         store = self._job_store
+        # credential.requirePostQuantumJobCards: the owners pinned with an
+        # ML-DSA-44 key, each with that key.
+        pinned = None
+        if self._policy.credential.require_post_quantum_job_cards:
+            keys = self._policy.trust.keys
+            pinned = {did: k.mldsa44 for did, k in keys.items() if k.mldsa44}
         try:
             return job_rules.guard_step(
                 credential,
@@ -1267,6 +1273,7 @@ class Guard:
                 store_id=None if store is None else store.store_id,
                 consume=spend,
                 done=done,
+                pinned_owners=pinned,
             )
         except ValueError as e:
             refused = {

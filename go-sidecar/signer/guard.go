@@ -232,8 +232,12 @@ type GuardPolicy struct {
 	MaxGrantLifetime        int64  // seconds, the longest any grant in a chain may last (1m to 400d); 0 is no limit
 	ClockSkew               *int64 // seconds; nil is the 30 second default, Seconds(0) is exactly zero
 	RequirePostQuantum      bool
-	RequireSuites           []string // credential.requireSuites
-	MaxBytes                int64    // default 256 KiB
+	// RequirePostQuantumJobCards is credential.requirePostQuantumJobCards: a
+	// call under a job card is refused unless the card's owner is in Keys
+	// with an ML-DSA-44 key and the card names that key.
+	RequirePostQuantumJobCards bool
+	RequireSuites              []string // credential.requireSuites
+	MaxBytes                   int64    // default 256 KiB
 	// FetchHosts is network.fetchHosts: when it lists any host, a DID
 	// document is looked up, and a status list fetched, only from a listed
 	// host (lower case, with its port when it has one; a name with no port

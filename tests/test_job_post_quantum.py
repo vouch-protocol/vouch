@@ -69,7 +69,12 @@ def mldsa_of(doc: Dict[str, Any], other: Dict[str, Any]) -> Dict[str, Any]:
 class Job:
     """An owner, a lead, a card, a store and a guard with two tools."""
 
-    def __init__(self, owner: Any = None, keys: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(
+        self,
+        owner: Any = None,
+        keys: Optional[Dict[str, Any]] = None,
+        credential: Optional[Dict[str, Any]] = None,
+    ) -> None:
         self.owner = owner if owner is not None else AgentIdentity(persist=False)
         self.lead = AgentIdentity(persist=False)
         self.store = MemoryJobStore()
@@ -81,8 +86,9 @@ class Job:
         trust: Dict[str, Any] = {"roots": [did]}
         if keys is not None:
             trust["keys"] = {did: keys}
+        sections: Dict[str, Any] = {} if credential is None else {"credential": credential}
         rules = (
-            Rules(target=TARGET, trust=trust)
+            Rules(target=TARGET, trust=trust, **sections)
             .allow("crm_lookup", resource="job:*/*")
             .allow("deploy", resource="job:*/*")
         )
@@ -214,6 +220,28 @@ def test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with():
     stranger = AgentIdentity(persist=False)
     wrong = Job(owner=owner, keys=pins(owner, stranger._signer.public_key_mldsa44_multikey()))
     assert not wrong.refused("crm_lookup", customer_id="C1").allowed
+
+
+def test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents():
+    owner = AgentIdentity(persist=False)
+    switch = {"requirePostQuantumJobCards": True}
+    job = Job(owner=owner, keys=pins(owner), credential=switch)
+    # The lead's own call carries the Ed25519 proof alone, and passes.
+    assert suites(job.sign("crm_lookup", customer_id="C1")) == "eddsa-jcs-2022"
+    assert job.call("crm_lookup", customer_id="C1") == "C1"
+    # A yes from the pinned owner counts.
+    assert job.refused("deploy", env="prod").code == "job_ask"
+    approve_request(owner, job.store, 1, job.card)
+    assert job.call("deploy", env="prod") == "prod"
+    # No pin, or a pin with Ed25519 alone: the card is refused.
+    for keys in (None, {"ed25519": owner._signer.get_public_key_multikey()}):
+        unpinned = Job(owner=owner, keys=keys, credential=switch)
+        decision = unpinned.refused("crm_lookup", customer_id="C1")
+        assert not decision.allowed
+        assert decision.code == "job_no_card"
+        assert unpinned.ran == []
+    # Off, the same unpinned card is used as before.
+    assert Job(owner=owner).call("crm_lookup", customer_id="C1") == "C1"
 
 
 def test_an_owner_with_ed25519_alone_signs_once_as_before():

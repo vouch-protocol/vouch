@@ -1383,6 +1383,11 @@ export class Guard {
         storeId: this.options.jobStore?.storeId ?? null,
         consume: spend,
         done,
+        // credential.requirePostQuantumJobCards: the owners pinned with an
+        // ML-DSA-44 key, each with that key.
+        ...(this.policy.credential.requirePostQuantumJobCards
+          ? { pinnedOwners: Object.fromEntries([...this.policy.trust.keys].flatMap(([did, k]) => (k.mldsa44 ? [[did, k.mldsa44]] : []))) }
+          : {}),
       });
     } catch (error) {
       const detail = `the job card could not be checked: ${error instanceof Error ? error.message : String(error)}`;

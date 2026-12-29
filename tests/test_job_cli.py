@@ -205,7 +205,7 @@ def test_revoking_the_card_file_stops_every_call_under_the_card(home, monkeypatc
     assert "Give each guard this pin, under trust.keys" in said
     pin = json.loads(
         "{"
-        + said.split("requirePostQuantum there to refuse cards with no pin:\n")[1]
+        + said.split("requirePostQuantumJobCards there to refuse cards with no pin:\n")[1]
         .split("\n")[0]
         .strip()
         + "}"

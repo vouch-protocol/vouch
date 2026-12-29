@@ -1525,7 +1525,7 @@ A guard checks both. If one is missing, made with another key, or copied from an
 
 Now, the card names your ML-DSA-44 key under its own Ed25519 signature. So on its own, that key is only as strong as Ed25519. Someone who could forge Ed25519 could name a key of their own.
 
-So pin your key. \`vouch job\` prints the line to give each guard, under \`trust.keys\`. Then a card made with any other key is refused, and so is a card that has lost its ML-DSA-44 signature. Set \`credential.requirePostQuantum\` too, and a guard refuses any card, yes or stop whose owner has no pinned key.
+So pin your key. \`vouch job\` prints the line to give each guard, under \`trust.keys\`. Then a card made with any other key is refused, and so is a card that has lost its ML-DSA-44 signature. Set \`credential.requirePostQuantumJobCards\` too, and a guard refuses any job card whose owner has no pinned key, so every yes and stop it counts is checked under your pinned key. Your agents' own calls can stay Ed25519.
 
 A key with Ed25519 alone works as before: one signature on the card, the yes and the stop.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],

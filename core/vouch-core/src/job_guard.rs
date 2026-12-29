@@ -64,14 +64,25 @@ fn refused_answer(checked: &Value) -> Option<Value> {
 
 /// The job check. A card the core cannot read is a refusal, never an error a
 /// host might take for "no job"; a request that is not a call is an error.
+///
+/// `pinned_owners` is set when the guard's policy has
+/// `credential.requirePostQuantumJobCards`: each DID in `trust.keys` with an
+/// ML-DSA-44 key, mapped to that key. A card is then used only when its owner
+/// is one of them and the card names that same key, so the card, its yeses
+/// and its stop are all checked under the owner's pinned key. The agent's own
+/// call is left as it is.
 pub(crate) fn checked(
     credential: &Value,
     chain: Option<&[Value]>,
     call: &Value,
     store_id: Option<&str>,
+    pinned_owners: Option<&Map<String, Value>>,
 ) -> Result<Value> {
     match job::check(credential, chain, call, store_id) {
-        Ok(checked) => Ok(checked),
+        Ok(checked) => Ok(match pinned_owners {
+            Some(pins) => owner_pinned(checked, pins),
+            None => checked,
+        }),
         Err(e) => {
             let resource = call.get("resource").and_then(Value::as_str);
             if !resource.is_some_and(|r| job::under_card(credential, r)) {
@@ -87,6 +98,44 @@ pub(crate) fn checked(
             }))
         }
     }
+}
+
+/// `checked`, or a refusal when its card's owner has no pinned ML-DSA-44 key
+/// in `pins`, or the card names another key.
+fn owner_pinned(checked: Value, pins: &Map<String, Value>) -> Value {
+    if !matches!(
+        checked.get("kind").and_then(Value::as_str),
+        Some("free" | "limited" | "ask")
+    ) {
+        return checked;
+    }
+    let key = |v: Option<&Value>| v.and_then(crate::decision::mldsa44_key_from_json);
+    let owner = checked
+        .get("cardIssuer")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let refused = |detail: String| {
+        json!({
+            "kind": "refused",
+            "refusal": {
+                "code": job::CODE_NO_CARD,
+                "reason": reason_for(job::CODE_NO_CARD),
+                "detail": detail,
+            },
+        })
+    };
+    let Some(pinned) = key(pins.get(owner)) else {
+        return refused(format!(
+            "the job card's owner {owner} has no ML-DSA-44 key pinned in trust.keys, and \
+             credential.requirePostQuantumJobCards asks for one"
+        ));
+    };
+    if key(checked.get("cardMldsa44PublicKey")) != Some(pinned) {
+        return refused(format!(
+            "the job card does not name the ML-DSA-44 key pinned for its owner {owner}"
+        ));
+    }
+    checked
 }
 
 /// The next step for a call whose job check said `checked`.
@@ -162,9 +211,12 @@ fn reply(checked: &Value, next: Next) -> Value {
 /// `job.guard`: the guard's job step for one call, one step at a time.
 ///
 /// Request: `{credential, chain?, call: {action, target, resource, arguments},
-/// storeId, consume?, done?: {marked, late, taken}}`. `credential` is the
-/// verified call credential. `storeId` is the store this guard counts in, or
-/// null to count in the store the card names.
+/// storeId, consume?, done?: {marked, late, taken}, pinnedOwners?}`.
+/// `credential` is the verified call credential. `storeId` is the store this
+/// guard counts in, or null to count in the store the card names.
+/// `pinnedOwners`, given when the policy has
+/// `credential.requirePostQuantumJobCards`, maps each DID pinned in
+/// `trust.keys` with an ML-DSA-44 key to that key (see [`checked`]).
 ///
 /// Reply: `{next: "done", job: false}` for a call not under a card, and
 /// otherwise `{next, job: true}` with `next` one of:
@@ -189,6 +241,7 @@ pub fn guard_json(request: &Value) -> Result<Value> {
             "storeId",
             "consume",
             "done",
+            "pinnedOwners",
         ],
     )?;
     let credential = m
@@ -233,8 +286,17 @@ pub fn guard_json(request: &Value) -> Result<Value> {
         late: flag("late")?,
         taken: done.get("taken").filter(|t| !t.is_null()),
     };
+    let pinned_owners = match m.get("pinnedOwners") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(pins)) => Some(pins),
+        Some(_) => {
+            return Err(bad(
+                "\"pinnedOwners\" must map each pinned DID to its ML-DSA-44 key, or be null",
+            ))
+        }
+    };
     let call = m.get("call").unwrap_or(&Value::Null);
-    let checked = checked(credential, chain, call, store)?;
+    let checked = checked(credential, chain, call, store, pinned_owners)?;
     let step = next(&checked, consume, done)?;
     Ok(reply(&checked, step))
 }

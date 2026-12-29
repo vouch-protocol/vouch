@@ -5902,15 +5902,18 @@
     {
       "id": "cl-50-pq-require-refuses-unpinned",
       "source": "CHANGELOG.md",
-      "text": "Set `credential.requirePostQuantum` and a card, yes or stop with no pinned key is refused.",
+      "text": "Set `credential.requirePostQuantumJobCards` in a guard's policy and it refuses a job card whose owner has no pinned key.",
       "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop",
-        "core/vouch-core/src/job_pq_tests.rs::a_plain_verify_of_a_card_uses_the_key_it_names",
-        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
       ],
       "languages": [
+        "go",
         "python",
-        "rust"
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -9681,6 +9684,23 @@
       ]
     },
     {
+      "id": "spec-815-pq-job-cards-guard-switch",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard's policy asks for this with `credential.requirePostQuantumJobCards`: it refuses a call under a card whose owner has no ML-DSA-44 key pinned in `trust.keys`, or whose card names another key, and it asks nothing more of the agent's own call.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "spec-787-a-heartbeat-older-than-the-last-one-the-validato",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A heartbeat older than the last one the validator accepted is refused as out of order, and its canary values are not checked, unless it is dated after the newest heartbeat the validator accepted (11.7).",
@@ -10448,17 +10468,18 @@
     {
       "id": "spec-1553-pq-pin-for-broken-ed25519",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A verifier that needs protection against a broken Ed25519 MUST pin the owner's ML-DSA-44 key, and SHOULD set `requirePostQuantum` so a card with no pinned key is refused.",
+      "text": "A verifier that needs protection against a broken Ed25519 MUST pin the owner's ML-DSA-44 key, and SHOULD refuse a card whose owner has no pinned key: a guard does so with `credential.requirePostQuantumJobCards`, which asks nothing of the agent's own calls.",
       "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
-        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
-        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
-        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector",
-        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop"
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
       ],
       "languages": [
+        "go",
         "python",
-        "rust"
+        "rust",
+        "typescript"
       ]
     },
     {

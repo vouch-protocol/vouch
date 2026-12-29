@@ -647,3 +647,56 @@ func TestJobAnEd25519OwnerSignsOneProof(t *testing.T) {
 		t.Fatalf("the stop: %s %v", proofSuites(stop), err)
 	}
 }
+
+// TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents: with
+// credential.requirePostQuantumJobCards, a pinned owner's card lets the
+// agent's Ed25519-only calls through, and a card whose owner is not pinned,
+// or is pinned with Ed25519 alone, is refused with nothing counted.
+func TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents(t *testing.T) {
+	f := newJobFamily(t, jobPrompt, true)
+	ed, err := f.owner.Signer().PublicKeyMultikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ml, err := f.owner.Signer().PublicKeyMLDSA44Multikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	guardWith := func(keys map[string]any) *signer.Guard {
+		trust := map[string]any{"roots": []any{f.owner.DID()}}
+		if keys != nil {
+			trust["keys"] = map[string]any{f.owner.DID(): keys}
+		}
+		doc := map[string]any{
+			"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
+			"trust": trust, "credential": map[string]any{"requirePostQuantumJobCards": true},
+		}
+		guard, err := loadPolicy(t, doc).Guard(
+			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+			signer.WithGuardClock(time.Now),
+			signer.WithGuardLog(nil),
+			signer.WithGuardJobStore(f.store),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return guard
+	}
+	f.guard = guardWith(map[string]any{"ed25519": ed, "mldsa44": ml})
+	call := f.signCall(t, "crm_lookup", map[string]any{"customer_id": "C1"})
+	if got := proofSuites(call); got != "eddsa-jcs-2022" {
+		t.Fatalf("the agent's call carries %s", got)
+	}
+	if got := f.check(call, "crm_lookup", map[string]any{"customer_id": "C1"}); got != "allowed" {
+		t.Fatalf("a pinned owner's card: %s", got)
+	}
+	for _, keys := range []map[string]any{nil, {"ed25519": ed}} {
+		f.guard = guardWith(keys)
+		if got := f.run(t, "crm_lookup", map[string]any{"customer_id": "C2"}); got != "job_no_card" {
+			t.Fatalf("an unpinned owner's card (%v): %s", keys, got)
+		}
+	}
+	if lines := f.lines(t); len(lines) != 1 {
+		t.Fatalf("a refused card counted: %v", lines)
+	}
+}

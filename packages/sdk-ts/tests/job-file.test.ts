@@ -240,20 +240,33 @@ describe('a guard in Node counts in the folder store by default', { timeout: SLO
 describe.runIf(windows)('on Windows the folder is this user\'s alone, by the core\'s rule', { timeout: SLOW }, () => {
   const system = (name: string) => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name);
   const icacls = (...args: string[]) => execFileSync(system('icacls.exe'), args, { encoding: 'utf8' });
+  const powershell = (command: string, env: Record<string, string> = {}) =>
+    execFileSync(system(path.join('WindowsPowerShell', 'v1.0', 'powershell.exe')), ['-NoProfile', '-NonInteractive', '-Command', command], {
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    }).trim();
   /** The folder's access list in Windows' text form. */
-  const sddl = (folder: string) =>
-    execFileSync(
-      system(path.join('WindowsPowerShell', 'v1.0', 'powershell.exe')),
-      ['-NoProfile', '-NonInteractive', '-Command', '(Get-Acl -LiteralPath $env:VOUCH_TEST_FOLDER).Sddl'],
-      { encoding: 'utf8', env: { ...process.env, VOUCH_TEST_FOLDER: folder } },
-    ).trim();
+  const sddl = (folder: string) => powershell('(Get-Acl -LiteralPath $env:VOUCH_TEST_FOLDER).Sddl', { VOUCH_TEST_FOLDER: folder });
+  /**
+   * How Windows writes this user in that text form: the full SID, or a short
+   * name for a well-known account (`LA` for the built-in Administrator, which
+   * the CI runner is). Windows makes it from this user's own SID, so it names
+   * this user and nobody else.
+   */
+  const me = () =>
+    powershell(
+      '$s = New-Object System.Security.AccessControl.DirectorySecurity; ' +
+        '$s.SetOwner([System.Security.Principal.WindowsIdentity]::GetCurrent().User); ' +
+        "$s.GetSecurityDescriptorSddlForm('Owner')",
+    ).replace(/^O:/, '');
   const EVERYONE = '*S-1-1-0';
 
   it('makes the store folder owned by this user, with an access list that names this user alone', () => {
     const store = new FileJobStore(newJobIds().storeId, { create: true });
     const text = sddl(store.folder);
-    const owner = /^O:(S-[0-9-]+)/.exec(text)?.[1];
-    expect(owner, text).toBeDefined();
+    const owner = me();
+    expect(owner).toMatch(/^([A-Z]{2}|S-1-[0-9-]+)$/);
+    expect(text.startsWith(`O:${owner}G:`) || text.startsWith(`O:${owner}D:`), text).toBe(true);
     expect(text.endsWith(`D:P(A;OICI;FA;;;${owner})`), text).toBe(true);
     // What is made inside takes the same entry on, and nothing else.
     expect(sddl(path.join(store.folder, 'lines'))).toMatch(new RegExp(`D:(AI|PAI)?\\(A;OICIID;FA;;;${owner}\\)$`));
@@ -261,7 +274,8 @@ describe.runIf(windows)('on Windows the folder is this user\'s alone, by the cor
   });
 
   it('refuses a folder others may change, names the icacls command, and counts again once it is run', () => {
-    const made = new FileJobStore(newJobIds().storeId, { create: true });
+    // The step counts in the vectors' store, so the store has that id.
+    const made = new FileJobStore(COUNTER.storeId, { create: true });
     const step = COUNTER.steps[0];
     icacls(made.folder, '/grant', `${EVERYONE}:(OI)(CI)M`);
     const store = new FileJobStore(made.storeId);

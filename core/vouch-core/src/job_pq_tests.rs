@@ -502,6 +502,86 @@ fn the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade() {
     assert!(took(&answer), "{answer}");
 }
 
+/// `credential.requirePostQuantumJobCards` asks for the owner's pinned
+/// ML-DSA-44 key and nothing of the agent: a pinned owner's card lets the
+/// agent's Ed25519-only calls through, and a card whose owner is not pinned,
+/// or is pinned with Ed25519 alone, or under another key, is refused.
+#[test]
+fn require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents() {
+    let (o, agent) = (owner(1), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    let args = json!({"customer_id": "C1"});
+    let call = call_cred(&agent, core::slice::from_ref(&card), "crm_lookup", &args);
+    // The agent's call carries the Ed25519 proof alone.
+    let suites = crate::proof_json::proof_suites(&call);
+    assert_eq!(
+        suites,
+        vec![crate::data_integrity::CRYPTOSUITE_ID],
+        "{call}"
+    );
+    let ed = crate::multikey::encode_ed25519_public(
+        &crate::keys::Ed25519KeyPair::from_seed_slice(&o.who.seed)
+            .unwrap()
+            .public_key(),
+    )
+    .unwrap();
+    let policy = |pins: Value, on: bool| {
+        json!({"version": 1, "target": "acme-dev",
+               "trust": {"roots": [o.who.did], "keys": pins},
+               "credential": {"requirePostQuantumJobCards": on},
+               "rules": [{"did": "*", "allow": [{"action": "*", "resource": "job:*/*"}]}]})
+    };
+    let took = |answer: &Value| answer["next"] == "mark" || answer["next"] == "take";
+    let pinned = json!({o.who.did.clone(): {"ed25519": ed, "mldsa44": o.key}});
+    let answer = guard_says(&policy(pinned, true), &call, &args);
+    assert!(took(&answer), "{answer}");
+
+    let refused = |pins: Value, why: &str| {
+        let answer = guard_says(&policy(pins, true), &call, &args);
+        assert_eq!(answer["decision"]["allowed"], false, "{answer}");
+        assert_eq!(
+            answer["decision"]["code"],
+            crate::job::CODE_NO_CARD,
+            "{answer}"
+        );
+        let detail = answer["decision"]["detail"].as_str().unwrap_or_default();
+        assert!(detail.contains(why), "{answer}");
+    };
+    refused(json!({}), "has no ML-DSA-44 key pinned");
+    refused(
+        json!({o.who.did.clone(): {"ed25519": ed}}),
+        "has no ML-DSA-44 key pinned",
+    );
+    // Off, the same unpinned card is used as before.
+    assert!(took(&guard_says(&policy(json!({}), false), &call, &args)));
+
+    // The rule itself, as `job.guard` takes it: a pin under another key is
+    // refused even where the chain was not checked against it.
+    let step = |pins: Value| {
+        crate::job_guard::guard_json(&json!({
+            "fn": "job.guard", "credential": call,
+            "call": call_of("crm_lookup", &args),
+            "storeId": STORE_ID, "pinnedOwners": pins,
+        }))
+        .unwrap()
+    };
+    assert!(took(&step(json!({o.who.did.clone(): o.key}))));
+    assert!(took(&step(Value::Null)));
+    let other = owner(9);
+    let answer = step(json!({o.who.did.clone(): other.key}));
+    assert_eq!(answer["decision"]["allowed"], false, "{answer}");
+    assert!(answer["decision"]["detail"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("does not name the ML-DSA-44 key pinned"));
+    let answer = step(json!({}));
+    assert_eq!(answer["decision"]["allowed"], false, "{answer}");
+    assert!(crate::job_guard::guard_json(&json!({
+        "fn": "job.guard", "credential": call, "call": {}, "pinnedOwners": "yes"
+    }))
+    .is_err());
+}
+
 // --- The shared vector --------------------------------------------------------
 
 fn edge_path() -> std::path::PathBuf {
