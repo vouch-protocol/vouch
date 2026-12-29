@@ -339,7 +339,9 @@ public sealed class RobotTools : IDisposable
         JsonObject started = Rules(req);
 
         _robotDid = robotDid;
-        _seed = (byte[])robotSeed.Clone();
+        // Pinned, so the garbage collector never moves it and leaves a copy behind.
+        _seed = GC.AllocateUninitializedArray<byte>(robotSeed.Length, pinned: true);
+        robotSeed.CopyTo(_seed, 0);
         _grant = (JsonObject)Plain(grant)!;
         _trust = (JsonObject)Plain(trust)!;
         _resource = Plain(started["resource"]);
@@ -582,7 +584,8 @@ public sealed class RobotTools : IDisposable
         lock (_mu)
         {
             ThrowIfDisposed();
-            copy = (byte[])_seed.Clone();
+            copy = GC.AllocateUninitializedArray<byte>(_seed.Length, pinned: true);
+            _seed.CopyTo(copy, 0);
         }
         try
         {

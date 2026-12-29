@@ -51,7 +51,9 @@ internal static class VouchRules
         int seedLength = (seed.Length + 2) / 3 * 4;
         bool more = rest.Length > 2;
         // head, the base64 seed, "}, the rest after its "{" (or "}" when empty), NUL.
-        byte[] text = new byte[head.Length + seedLength + 2 + (more ? rest.Length : 1) + 1];
+        // Pinned, so the garbage collector never moves it and leaves a copy behind.
+        byte[] text = GC.AllocateUninitializedArray<byte>(head.Length + seedLength + 2 + (more ? rest.Length : 1) + 1,
+            pinned: true);
         try
         {
             // The library reads up to the first zero byte, so there is only the last one.
