@@ -54,7 +54,7 @@ import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from vouch.job._rules import now_text, rule
 from vouch.job.store import JobStore
@@ -425,6 +425,53 @@ class VitalsJobStore(JobStore):
         if said.get("answer") != "resumed" or not isinstance(said.get("pause"), str):
             raise NotConfirmed("the vitals service did not say the agent may go on")
         return str(said["pause"])
+
+    def report(self, report: Mapping[str, Any], card: Mapping[str, Any]) -> Dict[str, Any]:
+        """Send a signed report of tries (``job.reportBuild``) to the vitals
+        service: ``{counted, pause?}``, how many of its tries were new real
+        ones, and the pause id when they paused the agent. A guard made with
+        ``Guard(identity=...)`` sends these itself.
+
+        Raises:
+          ValueError: the vitals service refused it (a guard the card does
+            not name, another card), could not be reached, or sent no signed
+            answer to it.
+        """
+        said = self._owner_post("/report", {"report": dict(report), "card": dict(card)}, "report")
+        if said.get("answer") != "read":
+            raise NotConfirmed("the vitals service did not say it read the report")
+        out: Dict[str, Any] = {"counted": said.get("counted")}
+        if said.get("pause") is not None:
+            out["pause"] = said["pause"]
+        return out
+
+    def self_report(
+        self, agent: Any, card: Mapping[str, Any], refused: Sequence[Mapping[str, Any]]
+    ) -> Dict[str, Any]:
+        """Report calls ``agent`` (its own ``AgentIdentity`` or ``Signer``)
+        refused itself before signing them: ``[{action, target, resource,
+        at}]``, 1 to 8. Signed by the agent, so it can only pause the agent
+        itself. ``{counted, pause?}``, as for :meth:`report`.
+
+        Raises:
+          ValueError: as for :meth:`report`, or the agent was never seen
+            working under the card here.
+        """
+        signer = getattr(agent, "_signer", agent)
+        key = getattr(signer, "_raw_priv", None)
+        if key is None:
+            raise ValueError("a self-report is signed with the agent's own Ed25519 key")
+        digest = rule("job.lines", card=dict(card))["cardDigest"]
+        report = rule(
+            "job.reportBuild",
+            kind="self",
+            by=signer.get_did(),
+            seed=key.private_bytes_raw().hex(),
+            job=digest,
+            refused=[dict(r) for r in refused],
+            now=now_text(),
+        )["report"]
+        return self.report(report, card)
 
     def frozen(self, did: str) -> Dict[str, Any]:
         """Whether the vitals service gives ``did`` no job pass:

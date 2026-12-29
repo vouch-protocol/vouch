@@ -260,7 +260,7 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
    * or `look`) to the very body `sent`, from this store, fresh. Throws for
    * anything else, such as an answer to another route or another body.
    */
-  private verified(kind: 'count' | 'look', sent: Record<string, unknown>, signed: unknown, now: string): JobTaken {
+  private verified(kind: 'count' | 'look' | 'report', sent: Record<string, unknown>, signed: unknown, now: string): JobTaken {
     const { said } = jobRule<{ said: JobTaken }>('job.countVerify', {
       answer: signed,
       vitals: this.vitals,
@@ -275,6 +275,34 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
   /** True only when the counter says, signed for this call, that calls under its card may still run. */
   async stillAllowed(credential: Record<string, unknown>, now?: string): Promise<boolean> {
     return (await this.lastLook(credential, now)) === 'allowed';
+  }
+
+  /**
+   * Send a signed report of tries (`job.reportBuild`) to the vitals service:
+   * `{counted, pause?}`, how many of its tries were new real ones, and the
+   * pause id when they paused the agent. A guard made with `identity` sends
+   * these itself.
+   *
+   * @throws Error the vitals service refused it (a guard the card does not
+   *   name, another card), could not be reached, or sent no signed answer.
+   */
+  async report(report: Record<string, unknown>, card: Record<string, unknown>): Promise<{ counted: number; pause?: string }> {
+    const body = { report, card };
+    const reply = await this.post('/report', body);
+    const signed = reply.answer;
+    if (reply.ok !== true || signed === null || typeof signed !== 'object' || Array.isArray(signed)) {
+      const reasons = reply.reasons;
+      const said = Array.isArray(reasons) && reasons.length > 0 ? String(reasons[0]) : 'refused';
+      const detail = typeof reply.detail === 'string' ? `: ${reply.detail}` : '';
+      throw new Error(`the vitals service said ${said}${detail}`);
+    }
+    const taken = this.verified('report', body, signed, jobTime()) as unknown as Record<string, unknown>;
+    if (taken.answer !== 'read' || typeof taken.counted !== 'number') {
+      throw new Error('the vitals service did not say it read the report');
+    }
+    const out: { counted: number; pause?: string } = { counted: taken.counted };
+    if (typeof taken.pause === 'string') out.pause = taken.pause;
+    return out;
   }
 
   take(): JobTaken {

@@ -353,6 +353,8 @@ class VitalsCounter:
         # credential once; and the calls each agent was told are full.
         self._tries: "OrderedDict[Tuple[str, str], Dict[str, Dict[str, Any]]]" = OrderedDict()
         self._told: "OrderedDict[Tuple[str, str, str], None]" = OrderedDict()
+        # Every try counted here, by its signed call, kept past a resume.
+        self._counted: "OrderedDict[str, None]" = OrderedDict()
         self._tries_lock = threading.Lock()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._held = held or (lambda: True)
@@ -411,8 +413,8 @@ class VitalsCounter:
 
     def answer(self, name: str, body: Any) -> Tuple[int, Dict[str, Any]]:
         """Answer one body of the counter route ``name`` (``count``,
-        ``still_allowed``, ``stop``, ``requests``, ``approve``, ``pause`` or
-        ``resume``):
+        ``still_allowed``, ``stop``, ``requests``, ``approve``, ``pause``,
+        ``resume`` or ``report``):
         ``(HTTP status, reply)``. A failure is a refusal: nothing is counted,
         stopped or approved on a guess."""
         routes = {
@@ -423,6 +425,7 @@ class VitalsCounter:
             "approve": self._approve,
             "pause": self._pause,
             "resume": self._resume,
+            "report": self._report,
         }
         if not self._held():
             return 503, _no("data_dir_not_held")
@@ -802,28 +805,61 @@ class VitalsCounter:
             ],
         )
 
-    def note_tries(self, card: str, did: str, tries: Sequence[Mapping[str, Any]]) -> Optional[str]:
+    def note_tries(
+        self, card: str, did: str, tries: Sequence[Mapping[str, Any]]
+    ) -> Tuple[int, Optional[str]]:
         """Count ``did``'s tries under the card with digest ``card``, each
-        signed call (``credentialKey``) once, and pause it at
-        ``pause_after``. The pause id when it is paused; None otherwise.
-        Only ``did`` is paused, with the helpers under it: never an agent
-        above it or beside it."""
+        signed call (``credentialKey``) once ever, and pause it at
+        ``pause_after``: ``(how many were new, the pause id or None)``. A try
+        counted before the owner let the agent go on never counts again. Only
+        ``did`` is paused, with the helpers under it: never an agent above it
+        or beside it."""
         if self._pause_after is None:
-            return None
+            return 0, None
         key = (card, did)
+        new = 0
         with self._tries_lock:
             seen = self._tries.setdefault(key, {})
             self._tries.move_to_end(key)
             for t in tries:
                 cred = t.get("credentialKey")
-                if isinstance(cred, str) and cred not in seen:
-                    seen[cred] = dict(t)
+                if not isinstance(cred, str) or cred in self._counted:
+                    continue
+                self._counted[cred] = None
+                seen[cred] = dict(t)
+                new += 1
+            while len(self._counted) > MAX_TRIES_KEPT * 8:
+                self._counted.popitem(last=False)
             while len(self._tries) > MAX_TRIES_KEPT:
                 self._tries.popitem(last=False)
             if len(seen) < self._pause_after:
-                return None
+                return new, None
             counted = list(seen.values())
-        return self.pauses.by_rule(did, card, counted)
+        return new, self.pauses.by_rule(did, card, counted)
+
+    def _report(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """``{report, card}``: a report of tries (``job.reportVerify``), from
+        a guard the card names in ``watchedBy`` or from the agent itself.
+        Every reported call is checked again here (``reports.read``); only
+        real tries count, each once. Signed as a ``report`` answer:
+        ``{answer: "read", counted, pause?}``."""
+        from vouch.servers.vitals import reports
+
+        if set(body) != {"report", "card"}:
+            return 400, _no("not_a_report", "send {report, card}: the signed report and its card")
+        digest, refused = self._card_here(body.get("card"))
+        if refused is not None:
+            return refused
+        assert digest is not None
+        try:
+            read = reports.read(self, body, digest, self._clock())
+        except ValueError as e:
+            return 422, _no("report_refused", str(e))
+        counted, pause = self.note_tries(digest, read["member"], read["tries"])
+        said: Dict[str, Any] = {"answer": "read", "counted": counted}
+        if pause is not None:
+            said["pause"] = pause
+        return self._signed("report", body, said, None)
 
     def _word_body(
         self, body: Dict[str, Any], what: str

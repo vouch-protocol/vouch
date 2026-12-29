@@ -78,6 +78,9 @@ import { type ReplayStore } from '../replay';
 import { jobAnswer, jobCallResource, jobOf, jobRule, jobTime, JOB_RESOURCE_PREFIX, type JobCheck, type JobDecision, type JobStore, type JobTaken } from '../job';
 import { FileJobStore } from '../job-file';
 import { countsSignedCalls } from '../job-vitals';
+import { TryReporter, type TakesReports } from './reports';
+import type { Agent } from '../agent';
+import type { Signer } from '../signer';
 import {
   REASON_AUDIT_NOT_WRITTEN,
   ready as auditReady,
@@ -471,6 +474,15 @@ export interface GuardOptions {
    * tool runs.
    */
   jobStore?: JobStore;
+  /**
+   * This guard's own identity (a did:key `Agent` or `Signer`). A job card
+   * whose `watchedBy` names it gets a report of each call this guard refuses
+   * as outside the card, sent to the card's vitals service in the background
+   * (`jobStore` must be a `VitalsJobStore`). The vitals service checks each
+   * reported call again, and pauses an agent after three real tries. A report
+   * never holds up or changes an answer.
+   */
+  identity?: Agent | Signer;
   statusFetch?: JsonFetcher;
   didFetch?: JsonFetcher;
   authoritySource?: AuthoritySource;
@@ -813,6 +825,8 @@ export class Guard {
   private readonly epochs: EpochSource | undefined;
   /** Where each decision is recorded, or undefined when recording is off. */
   private readonly recording: Recording | undefined;
+  /** Reports this guard's tries under cards that name it, or undefined without an identity. */
+  private readonly reporter: TryReporter | undefined;
 
   /**
    * @param given a Policy, a policy file, or a policy as an object. Left out:
@@ -859,6 +873,24 @@ export class Guard {
     // Where each decision is recorded. A file named on purpose that cannot be
     // written stops the start.
     this.recording = startRecording(policy, options.audit);
+    if (options.identity !== undefined) {
+      const store = options.jobStore as Partial<TakesReports> | undefined;
+      if (typeof store?.report !== 'function') {
+        throw new PolicyError(
+          'a guard with an identity reports tries to a vitals service: give it jobStore: new VitalsJobStore(url, ...)',
+        );
+      }
+      try {
+        this.reporter = new TryReporter(options.identity, store as TakesReports);
+      } catch (error) {
+        throw new PolicyError((error as Error).message);
+      }
+    }
+  }
+
+  /** Wait until the reports of tries on their way now are sent or given up, for tests and a clean stop. */
+  async reportsSent(): Promise<void> {
+    await this.reporter?.settle();
   }
 
   /**
@@ -1002,6 +1034,11 @@ export class Guard {
         help: helpFor(reason, detail, decision.helpCase, decision.helpTime),
         code: codeFor(reason, detail),
       });
+    }
+    if (this.reporter !== undefined && !decision.allowed) {
+      const parsed = typeof credential === 'string' ? safeParsed(credential, this.policy.credential.maxBytes) : credential;
+      const asObject = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
+      if (asObject !== undefined) this.reporter.note(asObject, call, decision.code);
     }
     const recorded = this.recorded(decision, call);
     const key = this.marked.get(decision);
@@ -2493,3 +2530,11 @@ function fetchHosts(credential: Record<string, unknown>, named: Set<string>, pin
 }
 
 export { PolicyError } from '../policy';
+
+function safeParsed(raw: string, maxBytes: number): unknown {
+  try {
+    return parseCredential(raw, maxBytes)[0];
+  } catch {
+    return undefined;
+  }
+}

@@ -2941,6 +2941,10 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 
 **When the vitals service stops giving an agent job passes.** It does this when it sees two copies of one agent's key at work, such as two sessions running at once. The counter then refuses every job pass that agent holds, old ones too. An agent that crashed and came back while its old session still looked live is stopped the same way. The vitals service prints the command for it, and only the job's owner can run it: \`vouch job unfreeze <agent DID> --vitals <URL> --card <card file>\`. An agent that stops with \`stop_heartbeats()\` and starts again keeps getting job passes.
 
+**When one helper drifts, pause it, and the rest keep working.** Run \`vouch job pause <helper DID> --vitals <URL> --card <card file>\`. Its calls, and the calls of every helper it made, are refused as \`job_paused\` at every guard, and it gets no job pass. A restart or a new session does not lift it. The command prints the line that lets it go on, and only your key can sign it: \`vouch job resume <helper DID> <pause id> --vitals <URL> --card <card file>\`.
+
+The vitals service also pauses a helper on its own after three tries the card does not allow. A try is a call outside the card that a guard you named in the card's \`watchedBy\` reported, or one more call on a line that is full after the helper was told so. The vitals service checks each reported call again itself, so a guard cannot report a good agent into a pause. It logs why, in plain words, with the command to let the helper go on.
+
 Where you find the code:
 
 - **MCP guard and HTTP guard:** a \`code\` key in the JSON, right before \`help\`. The HTTP status stays the same.

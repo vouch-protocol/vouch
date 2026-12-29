@@ -250,8 +250,9 @@ class JobPauses:
             except OSError as e:
                 logger.warning("vouch vitals: a pause could not be saved (%s)", e)
         logger.warning(
-            "vouch vitals: %s tried %d things outside its job. It is paused, with any helper "
-            "it made. The rest of the job keeps working. Only the owner can let it go on: %s",
+            "vouch vitals: %s tried %d times what its job card does not allow. It is paused, "
+            "with any helper it made. The rest of the job keeps working. Only the owner can "
+            "let it go on: %s",
             did,
             len(tries),
             RESUME_COMMAND.format(did=did, pause=pid),

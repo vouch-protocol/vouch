@@ -237,6 +237,45 @@ static void one_limit_one_use_one_stop() {
   check(!f.store()->still_allowed(f.sign("run_tests", "{}")), "the last look says stopped");
 }
 
+// After the owner's stop, a call with no job pass says the job was stopped,
+// the refusal every guard gives: the guard asks the counter's signed look
+// first. Before the stop it is the missing pass.
+static void after_a_stop_no_pass_says_stopped() {
+  Family f;
+  Json command = Json::object();
+  command.set("op", Json::text("vitalsCard"));
+  command.set("agent", Json::text(f.agent.did()));
+  const Json made = f.vitals.send(command);
+  const std::string card = made.at("card").dump();
+  const std::string vitals = made.at("vitals").as_text();
+  Json policy = Json::parse(R"({"version": 1, "target": "acme-dev", "audit": false, "checks": {"revocation": false},
+    "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
+  Json trust = Json::object();
+  Json roots = Json::array();
+  roots.push(made.at("owner"));
+  trust.set("roots", roots);
+  policy.set("trust", trust);
+  vouch::GuardOptions options;
+  options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  options.job_store = f.store(made.at("url").as_text(), vitals, vitals);
+  vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
+  const std::string card_id = made.at("card").at("credentialSubject").at("intent").at("resource").as_text().substr(4);
+  const auto run_tests = [&]() {
+    vouch::SignOptions signing;
+    signing.parent_credential = card;
+    const std::string credential = f.agent.sign("run_tests", kTarget, vouch::job::call_resource(card_id, "{}"), signing);
+    vouch::Call call("run_tests", vouch::job::call_resource(card_id, "{}"));
+    call.arguments = "{}";
+    const vouch::Decision d = guard.check(credential, call);
+    return d.allowed() ? std::string("allowed") : d.code();
+  };
+  check(run_tests() == "job_pass_missing", "before the stop, a call with no job pass is refused for it");
+  Json stop = Json::object();
+  stop.set("op", Json::text("stopVitalsCard"));
+  check(f.vitals.send(stop).at("ok").as_boolean(), "the owner's stop of the vitals card is taken");
+  check(run_tests() == "job_stopped", "after the stop, the same refusal says the job was stopped");
+}
+
 static void down_and_back() {
   Family f;
   auto a = f.server(f.store());
@@ -371,6 +410,7 @@ int main() {
     return failures == 0 ? 0 : 1;
   }
   one_limit_one_use_one_stop();
+  after_a_stop_no_pass_says_stopped();
   down_and_back();
   only_its_vitals();
   std::printf("job vitals: %d passed, %d failed\n", passed, failures);

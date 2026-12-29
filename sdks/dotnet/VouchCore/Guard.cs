@@ -958,6 +958,37 @@ public sealed class Guard
     private Decision Decide(Action<Utf8JsonWriter> input, string? livePass, bool consume, JsonElement arguments, Func<double?>? amount = null,
         Func<Decision, Decision?>? last = null, JsonObject? job = null, SignedCall? signed = null)
     {
+        Decision decision = Rounds(input, livePass, consume, arguments, amount, last, job, signed);
+        return decision.Allowed ? decision : StoppedInstead(decision, signed);
+    }
+
+    /// <summary>
+    /// A call refused for a job pass that is gone, or out of date, when the job was stopped or the caller
+    /// paused: that is the reason, so the guard says so, the same way every time. The vitals counter's signed
+    /// look decides; nothing is counted, and any other answer keeps the refusal as it was.
+    /// </summary>
+    private Decision StoppedInstead(Decision decision, SignedCall? signed)
+    {
+        if (decision.Code is not ("job_pass_missing" or "job_pass_stale" or "job_session_proof_missing")) return decision;
+        if (_jobStore is not ISignedCallCounter counter || signed?.Credential is not string credential) return decision;
+        try
+        {
+            string said = counter.LastLook(credential, Job.Time(_clock()));
+            if (said is not ("stopped" or "paused")) return decision;
+            string asked = new JsonObject { ["check"] = new JsonObject(), ["taken"] = new JsonObject { ["answer"] = said } }.ToJsonString();
+            if (JsonNode.Parse(Job.Rule("job.answer", asked)) is not JsonObject answer) return decision;
+            string reason = answer["reason"]?.GetValue<string>() ?? decision.Reason ?? "";
+            return Decision.Refused(reason, answer["detail"]?.GetValue<string>(), "job pass gone after " + said, null, decision);
+        }
+        catch (Exception)
+        {
+            return decision;
+        }
+    }
+
+    private Decision Rounds(Action<Utf8JsonWriter> input, string? livePass, bool consume, JsonElement arguments, Func<double?>? amount,
+        Func<Decision, Decision?>? last, JsonObject? job, SignedCall? signed)
+    {
         // What this guard did so far for a call under a job card. The core says each step: mark, take, done.
         JsonObject jobArguments = job ?? Arguments(arguments) ?? new JsonObject();
         string? jobStore = _jobStore?.StoreId;

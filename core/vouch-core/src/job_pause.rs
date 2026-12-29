@@ -51,8 +51,6 @@ pub const PAUSE_PREFIX: &str = "pz_";
 pub const APPROVES_PREFIX: &str = "pause:";
 /// How long a pause or go-on word lasts when its builder gives no end.
 pub const DEFAULT_WORD_SECONDS: i64 = 300;
-/// The tries from one agent after which a rule pauses it, by default.
-pub const PAUSE_AFTER: u64 = 3;
 
 type PauseRule = fn(&Value) -> Result<Value>;
 

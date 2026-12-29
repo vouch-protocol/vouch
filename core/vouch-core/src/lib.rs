@@ -168,6 +168,8 @@ mod job_approval;
 mod job_count;
 #[cfg(feature = "std")]
 mod job_pause;
+#[cfg(feature = "std")]
+mod job_report;
 pub mod job_counter;
 pub mod job_guard;
 pub mod job_pass_issue;
