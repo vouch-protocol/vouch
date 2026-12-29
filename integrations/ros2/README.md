@@ -455,6 +455,44 @@ Without launch:
 ros2 run vouch_ros2 vouch_action_gate --ros-args --params-file my_gate.yaml
 ```
 
+## From Gemini Robotics-ER 2 to a ROS 2 action
+
+[`examples/gemini_er2_bridge.py`](examples/gemini_er2_bridge.py) is a small
+bridge for a robot whose planner is Gemini Robotics-ER 2 (new in the next
+release). Each function call the model asks for is checked by Vouch Protocol
+first: the tool must be in the robot's signed grant, the point inside its
+signed work area, and the force and speed inside its signed limits. A `grip`
+also waits for a person's signed approval. Only an allowed call is sent on, as
+a `nav2_msgs/action/NavigateToPose` or `control_msgs/action/GripperCommand`
+goal. A refused call sends no goal, and its plain-words refusal goes back to
+the model. See [the integration guide](../../docs/integrations/gemini-robotics.md).
+
+When ER 2 hands a step to the robot's own controller in plain words
+(`run_instruction`), the check happens on both sides. The bridge checks the
+call and publishes the instruction with a signed order on `vouch/instruction`.
+The controller then asks to move by publishing each motor command on
+`vouch/motor_command_request`. The bridge checks it against the order with
+`check_motor_command` (inside the work area, within the force and speed
+limits) and passes it on to `vouch/motor_command` only when it fits. Send
+`{"supersede": true}` on stdin when the app gives ER 2 new text or speech, or
+reconnects: a call still waiting for approval is then dropped.
+
+Emergency stops arrive on `vouch/emergency_stop` and signed status lists on
+`vouch/status_list`. A stop from one of the `stopAuthorities` in the config
+halts every call and every motor command, including the commands of an order
+that was signed before the stop. A revoked grant halts them too, and so does a
+revocable grant whose status list has not arrived yet.
+
+A signed message from another robot comes in as a `{"peerMessage": ...}` line
+on stdin. Its text is printed only when it is from a robot in `peers`, is
+addressed to this robot, is fresh and was not read before. The messages already
+read are kept in a file (`peerReplayStore` in the config, a `FileReplayStore`),
+so a message sent again after the bridge restarts is still dropped.
+
+Vouch Protocol is the permission and record layer. It is not collision
+avoidance and not a safety-rated controller, so keep the robot's own
+emergency stop and safety controller in place.
+
 ## Checking a black box afterwards
 
 `blackbox.log_path` is JSONL, one entry per line. The chain can be checked

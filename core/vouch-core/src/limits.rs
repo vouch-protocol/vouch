@@ -1,5 +1,5 @@
-//! Limits: budgets, the governor of a task, reputation and pacing, as one
-//! JSON entry.
+//! Limits: budgets, call rates, the governor of a task, reputation and
+//! pacing, as one JSON entry.
 //!
 //! The rules read no store, clock or network. A rule that keeps a total says
 //! what to read and what to write, and the host's store does it in one step.
@@ -11,9 +11,10 @@ use serde_json::{json, Value};
 use crate::error::Result;
 use crate::rule_request::{not_built, object, rule_name, unknown_rule, with_secrets};
 use crate::{
-    argument_rules, budget, census, custody, decision_record, disclosure, dissent, fuse, grade,
-    group_commit, limit_record, log_order, oversight, pace, payee, prereg, recursion, redline,
-    reputation, reputation_records, restraint, standing, task_call, task_policy, trust_levels,
+    argument_rules, budget, call_rate, census, custody, decision_record, disclosure, dissent, fuse,
+    grade, group_commit, limit_record, log_order, oversight, pace, payee, prereg, recursion,
+    redline, reputation, reputation_records, restraint, standing, task_call, task_policy,
+    trust_levels,
 };
 
 const RULES: &[&str] = &[
@@ -24,6 +25,7 @@ const RULES: &[&str] = &[
     "budget.spend",
     "budget.check",
     "budget.record",
+    "rate.take",
     "budget.reset",
     "limits.fileRead",
     "limits.fileSwap",
@@ -76,6 +78,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "budget.spend" => budget::spend_json(request),
         "budget.check" => budget::check_json(request),
         "budget.record" => budget::record_json(request),
+        "rate.take" => call_rate::take_json(request),
         "budget.reset" => budget::reset_json(request),
         #[cfg(feature = "revoked-file")]
         "limits.fileRead" => crate::limit_file::read_json(request),
@@ -144,6 +147,7 @@ fn reasons_json(request: &Value) -> Result<Value> {
     let parts = [
         limit_record::REASONS,
         budget::REASONS,
+        call_rate::REASONS,
         payee::REASONS,
         task_policy::REASONS,
         argument_rules::REASONS,

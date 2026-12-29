@@ -227,7 +227,24 @@
         "vouch.integrations.adk.RiskPolicy", "vouch.integrations.adk.RiskPolicy.evaluate",
         "vouch.integrations.adk.RiskPolicy.record_high_risk_call", "signAiSdkTools",
         "SigningRefused", "VouchTools", "VouchTools.SignToolsOptions.*", "SigningRefused.Help",
-        "SignedTool", "SignedTool.run", "SignToolsOptions", "VouchTools.SignToolsOptions"
+        "SignedTool", "SignedTool.run", "SignToolsOptions", "VouchTools.SignToolsOptions",
+        "vouch.integrations.gemini_robotics.guard_robot_tools", "guardRobotTools", "RobotTools",
+        "RobotTools.call", "RobotTools.respond", "RobotTools.supersede",
+        "RobotTools.readPeerMessage", "RobotTools.signedRecord", "issueRobotGrant",
+        "robotRefusalWords", "robotPeerMessage", "currentRobotOrder", "checkMotorCommand",
+        "robotics.GuardRobotTools", "robot_tools::*", "robotToolsRules", "RobotTool",
+        "RobotTool::new", "RobotTools::entries", "RobotTools::new", "RobotTools::robot_did",
+        "RobotTools::trail_text", "robot_tools::rules_json", "robot_tools::rules_json_text",
+        "RobotTools.Call", "RobotTools.Respond", "RobotTools.Supersede",
+        "RobotTools.ReadPeerMessage", "RobotTools.Entries", "RobotTools.TrailText",
+        "RobotTools.SignedRecord", "RobotTools.RobotDid", "RobotTools.RobotPeerMessage",
+        "RobotTools.IssueRobotGrant", "RobotTools.CheckMotorCommand", "RobotToolsOptions",
+        "RobotGrantOptions", "MotorCommand", "MotorCheck", "RobotCall", "RobotApprovalRequest",
+        "RobotWorld", "IssueRobotGrant", "CheckMotorCommand", "RobotPeerMessage", "MotorCheck.*",
+        "MotorCommand.*", "RobotApprovalRequest.*", "RobotCall.*", "RobotGrantOptions.*",
+        "RobotTool.*", "RobotToolsOptions.*", "RobotToolsOptions.peerReplayStore",
+        "RobotTools::declarations", "RobotTools.Declarations", "RobotTools.Dispose",
+        "RobotTools.close", "RobotTools.declarations", "RobotTools.declarations()"
       ]
     },
     {
@@ -1196,7 +1213,8 @@
         "Accountability.ConsistencyProof", "Accountability.EntryDigest",
         "Accountability.InclusionProof", "Accountability.LogRoot", "Accountability.RenderTable",
         "Accountability.SignTreeHead", "Accountability.VerifyExport",
-        "Accountability.VerifyOversight", "Accountability.VerifyTreeHead"
+        "Accountability.VerifyOversight", "Accountability.VerifyTreeHead",
+        "vouch.accountability.bigquery.*"
       ]
     },
     {

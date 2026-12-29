@@ -2442,6 +2442,7 @@ char *vouch_identity_store(const char *request_json, char **err_out);
  * - "limits.reasons": every fixed reason, asked for when an object is made;
  * - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
  * "budget.spend", "budget.check", "budget.record", "budget.reset";
+ * - the call rate of a grant: "rate.take";
  * - the file store of the limits: "limits.fileRead", "limits.fileSwap",
  * "limits.fileCreate";
  * - the governor of a task: "governor.request", "governor.levels",
@@ -2507,6 +2508,27 @@ char *vouch_transport_rules(const char *request_json, char **err_out);
  * read. A caller treats that as a no.
  */
 char *vouch_tool_rules(const char *request_json, char **err_out);
+
+/**
+ * The guard for a robot's tools (vouch_core::robot_tools::rules_json), one
+ * JSON request with the rule's name in "fn":
+ *
+ * - "start" (once, when a guard is made) and "check" (every standing check
+ *   on one function call: stops, heartbeat, the signed grant, revocation,
+ *   the work area and the physical limits);
+ * - a person's approval: "approvalRequest" and "approval";
+ * - the last check before the robot moves: "sameAsLast", "gate", "repeat",
+ *   "allowed" and "refusal";
+ * - the record: "record" and "signedRecord";
+ * - "motorCheck" (a motor command against a signed order), "peerMessage"
+ *   and "readPeer" (signed messages between robots).
+ *
+ * The host keeps the guard's state and reads its own sensors; every
+ * decision and refusal sentence comes from here. The library wipes its copy
+ * of the request, which holds the robot's seed. NULL (with *err_out set) on
+ * a request it cannot read. A caller treats that as a refusal.
+ */
+char *vouch_robot_tools_rules(const char *request_json, char **err_out);
 
 /**
  * The media rules that read a whole file or sound

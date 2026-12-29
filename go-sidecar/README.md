@@ -970,6 +970,74 @@ ok, session := robotics.VerifyAccept(accept, robotics.PinnedDID(peer.DID()),
 fmt.Println(ok, session != nil && session.IsCurrent(time.Now()))
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+```go
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"fmt"
+	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/robotics"
+)
+
+func main() {
+	// Fresh keys, for trying it out.
+	operatorPub, operatorKey, _ := ed25519.GenerateKey(nil)
+	_, robotKey, _ := ed25519.GenerateKey(nil)
+	operatorDID, robotDID := "did:web:operator.example", "did:web:robot.example"
+
+	// The operator signs what this robot may do, once.
+	grant, err := robotics.IssueRobotGrant(operatorDID, operatorKey, robotics.RobotGrantOptions{
+		Robot:  robotDID,
+		Tools:  []string{"move_arm"},
+		Area:   map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
+		Limits: map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
+		Valid:  time.Hour,
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	moveArm := robotics.RobotTool{
+		Spec: map[string]any{
+			"name":       "move_arm",
+			"parameters": map[string]any{"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
+			"robotTool":  map[string]any{"force": 0},
+		},
+		Run: func(call robotics.RobotCall) (any, error) { return "moved", nil },
+	}
+
+	nobodyNear := false
+	tools, err := robotics.GuardRobotTools([]robotics.RobotTool{moveArm}, robotDID, robotKey, grant,
+		map[string]any{operatorDID: base64.RawURLEncoding.EncodeToString(operatorPub)},
+		robotics.RobotToolsOptions{
+			NearHumans: func() (*bool, error) { return &nobodyNear, nil },
+			// The record sink: each decision line, before the tool runs.
+			OnRecord: func(line string) error { fmt.Println(line); return nil },
+		})
+	if err != nil {
+		panic(err)
+	}
+	defer tools.Close()
+
+	fmt.Println(tools.Call("move_arm", map[string]any{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}, ""))
+	// map[output:moved]
+}
+```
+
+- The record sink is `OnRecord`. It gets each decision line before the tool runs. If it fails, the call is refused.
+- `Declarations()` gives the Gemini function declarations to hand to the model. A Go map has no order, so set `ParameterOrder` on a `RobotTool` to keep its required arguments in the order the tool takes them (name order otherwise).
+- `Close()` wipes the guard's copy of the robot's seed. Calls after that fail.
+- For a did:web robot, give `CheckMotorCommand` the robot's public key in `MotorCommand.RobotKey`.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ### Media and transport
 
 (new in the next release: the `media` and `transport` packages)

@@ -74,6 +74,11 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--did-log FILE`: Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked.
 - `--json`: Use it when a script reads the answer: a CI step or a gateway. You get JSON to parse, not text to read.
 
+## vouch audit export
+
+- `--format {bigquery}`: Use it when you want to look at a robot's or agent's decisions in BigQuery. It writes one JSON row per decision and a table schema, ready for 'bq load'. The trail's hash chain is checked first, and a broken trail is not exported.
+- `--out NAME`: Use it when you want the two files somewhere other than vouch-actions.ndjson and vouch-actions.schema.json, for example robot-actions to match the table name.
+
 ## vouch history
 
 - `--audit-trail FILE`: Use it when you want an agent's story from its audit log. Give the JSONL trail and its entries join the timeline. Repeat it for several logs.

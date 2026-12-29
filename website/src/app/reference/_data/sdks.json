@@ -2792,6 +2792,342 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "RobotCall",
+          "kind": "class",
+          "summary": "What a tool function gets: the arguments it runs with (read and checked, defaults filled in), the function call id and, for a hand-off tool, the signed order to hand the robot's own controller with the instruction (see `RobotTools.CheckMotorCommand`).",
+          "members": [
+            {
+              "signature": "public JsonObject Arguments",
+              "summary": "The arguments, read and checked, with defaults filled in."
+            },
+            {
+              "signature": "public string CallId",
+              "summary": "The function call id."
+            },
+            {
+              "signature": "public JsonObject? Order",
+              "summary": "For a hand-off tool, the signed order for the robot's controller. Otherwise null."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/RobotTools.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotTool",
+          "kind": "class",
+          "summary": "One robot tool: how its arguments map to the physical checks, and the function that drives the hardware.\n\nThe spec is {\"name\", \"parameters\": {name: \"number\" | \"integer\" | \"boolean\" | \"string\" | anything else for plain JSON}, \"defaults\"?: {name: value}, \"robotTool\"?: {\"position\"?: [x, y, z names], \"force\"?, \"speed\"?, \"zone\"?, \"needsApproval\"?, \"imagePoints\"?, \"instruction\"?}}. A force or speed is an argument name, a fixed number, or a list of argument names whose vector size is checked. Left out, x, y, z, force_n, speed_mps and zone are read by name.",
+          "members": [
+            {
+              "signature": "public RobotTool(JsonObject spec, Func<RobotCall, object?> run)",
+              "summary": "A tool with its spec and the function that drives the hardware."
+            },
+            {
+              "signature": "public JsonObject Spec",
+              "summary": "The tool's spec (see the remarks of this class)."
+            },
+            {
+              "signature": "public Func<RobotCall, object?> Run",
+              "summary": "The function that drives the hardware. Its answer goes back to the model as the output."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/RobotTools.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotApprovalRequest",
+          "kind": "class",
+          "summary": "One call waiting for a person's approval. The person signs a physical-action approval for `ActionId` and `RobotDid` (`VouchRobotics.BuildActionApproval`), and the Approve function returns it.",
+          "members": [
+            {
+              "signature": "public string Tool",
+              "summary": "The tool's name."
+            },
+            {
+              "signature": "public JsonObject Arguments",
+              "summary": "The arguments the tool would run with."
+            },
+            {
+              "signature": "public string ActionId",
+              "summary": "The action id the approval must name."
+            },
+            {
+              "signature": "public string RobotDid",
+              "summary": "The robot the approval must name."
+            },
+            {
+              "signature": "public string CallId",
+              "summary": "The function call id."
+            },
+            {
+              "signature": "public string Expires",
+              "summary": "When the request ends, as a protocol time."
+            },
+            {
+              "signature": "public JsonObject? World",
+              "summary": "The place in meters the image points were turned into, or null."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/RobotTools.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotToolsOptions",
+          "kind": "class",
+          "summary": "What a `RobotTools` guard can also be given. Every function the guard calls may fail: a failure counts against the call.",
+          "members": [
+            {
+              "signature": "public Func<double[]?>? Where",
+              "summary": "The robot's position [x, y, z] in meters, for a tool with no point."
+            },
+            {
+              "signature": "public Func<bool?>? NearHumans",
+              "summary": "Whether a person is near. Null counts as near."
+            },
+            {
+              "signature": "public Func<string?>? Zone",
+              "summary": "The zone the robot is in."
+            },
+            {
+              "signature": "public Func<string, JsonObject, JsonObject?>? Resolve",
+              "summary": "Turns a tool's image points into meters: {\"point\": [x, y, z], \"forceN\"?, \"speedMps\"?}."
+            },
+            {
+              "signature": "public Func<RobotApprovalRequest, JsonNode?>? Approve",
+              "summary": "Asks a person and returns the signed approvals (one, or a JSON list), or null."
+            },
+            {
+              "signature": "public JsonObject? Approvers",
+              "summary": "The DIDs of the people who may approve, each with its key."
+            },
+            {
+              "signature": "public int Threshold",
+              "summary": "How many of them must approve (0 means 1)."
+            },
+            {
+              "signature": "public TimeSpan ApprovalTimeout",
+              "summary": "How long to wait for a person (zero means 60 seconds; at most 300 seconds, how long the robot's signed call holds)."
+            },
+            {
+              "signature": "public Func<JsonNode?>? Stops",
+              "summary": "The emergency stops seen so far (a JSON list)."
+            },
+            {
+              "signature": "public JsonObject? StopAuthorities",
+              "summary": "The DIDs that may stop this robot, each with its key."
+            },
+            {
+              "signature": "public IReadOnlyList<string>? Fleet",
+              "summary": "The fleets this robot answers to."
+            },
+            {
+              "signature": "public Func<string, JsonObject?>? StatusLists",
+              "summary": "Fetches a signed status list by its URL."
+            },
+            {
+              "signature": "public Func<JsonObject?>? Heartbeat",
+              "summary": "The robot's latest signed heartbeat."
+            },
+            {
+              "signature": "public JsonObject? Peers",
+              "summary": "The DIDs of the robots that may message this one, each with its key."
+            },
+            {
+              "signature": "public IReplayStore? PeerReplayStore",
+              "summary": "Keeps the messages already read (in memory when left out)."
+            },
+            {
+              "signature": "public TimeSpan RepeatWindow",
+              "summary": "How long the same call, sent again, is not run again (zero: it runs again)."
+            },
+            {
+              "signature": "public Func<DateTimeOffset>? Clock",
+              "summary": "The time now, with the local offset from UTC (default: the computer's clock)."
+            },
+            {
+              "signature": "public Action<string>? OnRecord",
+              "summary": "Gets each line of the audit trail (without its newline) as it is written, before the tool runs, to keep the trail in a file or send it away. When it throws, the line is not kept: the call is refused and the robot does not move, and a peer message is refused. It must finish its write before it returns (not an async lambda)."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/RobotTools.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotGrantOptions",
+          "kind": "class",
+          "summary": "What `RobotTools.IssueRobotGrant` is given beside the operator.",
+          "members": [
+            {
+              "signature": "public string Robot",
+              "summary": "The robot's DID (any DID, did:web included)."
+            },
+            {
+              "signature": "public IReadOnlyList<string> Tools",
+              "summary": "The tools the robot may call."
+            },
+            {
+              "signature": "public JsonObject? Area",
+              "summary": "The work area: a box, sphere or altitude band in meters, for example {\"type\": \"box\", \"minM\": [0, 0, 0], \"maxM\": [1, 1, 1]}."
+            },
+            {
+              "signature": "public TimeSpan Valid",
+              "summary": "How long both grants hold (whole seconds)."
+            },
+            {
+              "signature": "public JsonObject? Limits",
+              "summary": "The physical limits (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows), or null."
+            },
+            {
+              "signature": "public JsonObject? Rate",
+              "summary": "The call rate, for example {\"limit\": 30, \"window\": \"PT1M\"}, or null."
+            },
+            {
+              "signature": "public string? Resource",
+              "summary": "The resource (null: robot/&lt;robot DID&gt;)."
+            },
+            {
+              "signature": "public string? GrantId",
+              "summary": "The work area's grant id (null: a fresh urn:uuid)."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/RobotTools.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MotorCommand",
+          "kind": "class",
+          "summary": "What `RobotTools.CheckMotorCommand` is given beside the order.",
+          "members": [
+            {
+              "signature": "public double[] Point",
+              "summary": "Where the command moves to, [x, y, z] in meters."
+            },
+            {
+              "signature": "public double? ForceN",
+              "summary": "The force in newtons, or null."
+            },
+            {
+              "signature": "public double? SpeedMps",
+              "summary": "The speed in meters a second, or null."
+            },
+            {
+              "signature": "public bool? NearHumans",
+              "summary": "Whether a person is near. Null counts as a person near."
+            },
+            {
+              "signature": "public string? Zone",
+              "summary": "The zone the robot is in, or null."
+            },
+            {
+              "signature": "public JsonNode? Stops",
+              "summary": "The emergency stops seen so far, checked with `StopAuthorities` and `Fleet`. Null checks none."
+            },
+            {
+              "signature": "public JsonObject? StopAuthorities",
+              "summary": "The DIDs that may stop the robot, each with its key."
+            },
+            {
+              "signature": "public IReadOnlyList<string>? Fleet",
+              "summary": "The fleets the robot answers to."
+            },
+            {
+              "signature": "public byte[]? RobotKey",
+              "summary": "The robot's 32-byte Ed25519 public key, for a robot whose DID is not a did:key (a did:web robot, for example). Without it such a command is refused with robot_key_needed. Take it from the controller's own configuration, never from the order or a message: it is what ties the order to the robot. It only checks the robot's own signature: it never lets the robot start a grant."
+            },
+            {
+              "signature": "public DateTimeOffset? Now",
+              "summary": "The time to check at (null: now)."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/RobotTools.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MotorCheck",
+          "kind": "class",
+          "summary": "What `RobotTools.CheckMotorCommand` found: send the command only when `Ok`.",
+          "members": [
+            {
+              "signature": "public bool Ok",
+              "summary": "True when the command may go to the motors."
+            },
+            {
+              "signature": "public IReadOnlyList<string> Reasons",
+              "summary": "Why it may not, as short codes such as \"outside_area\"."
+            },
+            {
+              "signature": "public string Instruction",
+              "summary": "The instruction the signed order carries."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/RobotTools.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotTools",
+          "kind": "class",
+          "summary": "The guarded tools of one robot. Each call is checked in the Vouch Protocol core before the tool runs, and a refused call never reaches the hardware. Dispose it to clear the robot's seed from memory.",
+          "members": [
+            {
+              "signature": "public RobotTools(IReadOnlyList<RobotTool> tools, string robotDid, byte[] robotSeed, JsonObject grant, JsonObject trust, RobotToolsOptions? options = null)",
+              "summary": "Guard tools for the robot whose DID is robotDid and whose 32-byte Ed25519 seed is robotSeed (it signs each call under the grant), with the robot's grant (a RobotToolGrant) and trust, the DIDs and keys of the operators whose grants the robot accepts. A `VouchException` says what to fix."
+            },
+            {
+              "signature": "public string RobotDid",
+              "summary": "The robot's DID."
+            },
+            {
+              "signature": "public JsonArray Declarations()",
+              "summary": "The Gemini function declarations for the tools, to give the model ({\"functionDeclarations\": ...} in a tool): the same JSON the Python and TypeScript guards give. A tool's spec may carry a \"description\"."
+            },
+            {
+              "signature": "public void Dispose()",
+              "summary": "Clears the robot's seed. After it, `Call`, `Respond`, `ReadPeerMessage` and `SignedRecord` throw `ObjectDisposedException`, and a call still waiting is refused. The trail stays readable."
+            },
+            {
+              "signature": "public void Supersede(params string[] callIds)",
+              "summary": "Marks calls that have not reached the robot yet as replaced. Call it whenever the app sends new text or speech to a Live session, and after a reconnect: a call still waiting (for a person, for example) is then refused, and an approval that comes later does not move the robot. With call ids, only those calls are replaced."
+            },
+            {
+              "signature": "public JsonObject Call(string name, object? arguments, string? callId = null)",
+              "summary": "Checks one function call and runs it when it is allowed. The answer is the function response: {\"output\": result} when the tool ran (or had already run), {\"error\": words} when it was refused or failed. arguments is the call's arguments (a JSON object, a dictionary, or anything else, which is refused). callId may be null or empty (the guard makes one)."
+            },
+            {
+              "signature": "public IReadOnlyList<JsonObject> Respond(JsonObject toolCall)",
+              "summary": "Answers one Live API tool call message: {\"functionCalls\": [{\"id\", \"name\", \"args\"}]} gives one {\"id\", \"name\", \"response\"} for each call, in order. A cancellation ({\"ids\": [...]}) replaces those calls and gives none."
+            },
+            {
+              "signature": "public string? ReadPeerMessage(JsonObject message)",
+              "summary": "The text of a signed message from another robot, or null. It is accepted only from a robot in Peers, addressed to this robot, signed in the last two minutes, not seen before and its text unchanged. Every message, accepted or not, goes into the audit trail."
+            },
+            {
+              "signature": "public IReadOnlyList<JsonObject> Entries()",
+              "summary": "Every entry of the audit trail so far."
+            },
+            {
+              "signature": "public string TrailText()",
+              "summary": "The audit trail's text, one JSON line for each entry."
+            },
+            {
+              "signature": "public JsonObject? SignedRecord()",
+              "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport)."
+            },
+            {
+              "signature": "public static JsonObject RobotPeerMessage(string senderDid, byte[] senderSeed, string to, string text)",
+              "summary": "A signed message from the robot senderDid (its 32-byte Ed25519 seed senderSeed) to the robot whose DID is to, read with `ReadPeerMessage`."
+            },
+            {
+              "signature": "public static JsonObject IssueRobotGrant(string operatorDid, byte[] operatorSeed, RobotGrantOptions options)",
+              "summary": "A robot's grant for its tools (a RobotToolGrant), signed by the operator whose DID is operatorDid and whose 32-byte Ed25519 seed is operatorSeed: a tool grant naming the tools the robot may call and a work area grant with its area and physical limits. Give it to `RobotTools`; the robot trusts the operator's key."
+            },
+            {
+              "signature": "public static MotorCheck CheckMotorCommand(JsonObject order, string robotDid, JsonObject trust, MotorCommand command, Func<string, JsonObject?>? statusLists = null)",
+              "summary": "Checks one motor command on the robot's side against a signed order from a hand-off tool (`RobotCall.Order`): no trusted stop, the order signed by robotDid under a grant from someone in trust and holding now, no revocation (statusLists fetches a list by URL; null fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/RobotTools.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Rules",
           "kind": "class",
           "summary": "A policy written in code. It is checked exactly as vouch-policy.json is, with the same messages. Nothing is allowed by default, and a policy that trusts nobody accepts nobody.\n\n<example>\n\nvar rules = new Rules(target: \"crm\", trustedRoot: boss.Did) .Allow(\"read_customer\", resource: \"customers/**\") .Allow(\"send_email\", resource: \"mail/**\", tier: \"sensitive\"); var gate = new Guard(rules);\n\n</example>",
@@ -5342,7 +5678,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1029,
+      "memberCount": 1095,
       "undocumented": 206
     },
     {
@@ -6615,6 +6951,76 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/MemoryRevocationStore.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MotorCheck",
+          "kind": "class",
+          "summary": "What `RobotTools#checkMotorCommand` found: send the command only when `#ok()`.",
+          "members": [
+            {
+              "signature": "public boolean ok()",
+              "summary": ""
+            },
+            {
+              "signature": "public List<String> reasons()",
+              "summary": ""
+            },
+            {
+              "signature": "public String instruction()",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/MotorCheck.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MotorCommand",
+          "kind": "class",
+          "summary": "What `RobotTools#checkMotorCommand` is given beside the order.",
+          "members": [
+            {
+              "signature": "public MotorCommand point(double... value)",
+              "summary": "Where the command moves to, [x, y, z] in meters."
+            },
+            {
+              "signature": "public MotorCommand forceN(Double value)",
+              "summary": "The force in newtons."
+            },
+            {
+              "signature": "public MotorCommand speedMps(Double value)",
+              "summary": "The speed in meters a second."
+            },
+            {
+              "signature": "public MotorCommand nearHumans(Boolean value)",
+              "summary": "Whether a person is near. Left out (null), it counts as a person near."
+            },
+            {
+              "signature": "public MotorCommand zone(String value)",
+              "summary": "The zone the robot is in."
+            },
+            {
+              "signature": "public MotorCommand stops(Object value)",
+              "summary": "The emergency stops seen so far (a list), checked with `#stopAuthorities` and `#fleet`. Null checks none."
+            },
+            {
+              "signature": "public MotorCommand stopAuthorities(Map<String, ?> value)",
+              "summary": "The DIDs that may stop the robot, each with its key."
+            },
+            {
+              "signature": "public MotorCommand fleet(List<String> value)",
+              "summary": "The fleets the robot answers to."
+            },
+            {
+              "signature": "public MotorCommand robotKey(byte[] value)",
+              "summary": "The robot's 32-byte Ed25519 public key, for a robot whose DID is not a did:key (a did:web robot, for example). Without it such a command is refused with `robot_key_needed`. Take it from the controller's own configuration, never from the order or a message: it is what ties the order to the robot. It only checks the robot's own signature: it never lets the robot start a grant."
+            },
+            {
+              "signature": "public MotorCommand now(OffsetDateTime value)",
+              "summary": "The time to check at. Left out, now."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/MotorCommand.java",
           "newIn": "4.5.0"
         },
         {
@@ -8387,6 +8793,300 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Revoking.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotApprovalRequest",
+          "kind": "class",
+          "summary": "One call waiting for a person's approval. The person signs a physical-action approval for `#actionId()` and `#robotDid()` (`VouchRobotics#buildActionApproval`), and the approve function returns it.",
+          "members": [
+            {
+              "signature": "public String tool()",
+              "summary": ""
+            },
+            {
+              "signature": "public Map<String, Object> arguments()",
+              "summary": ""
+            },
+            {
+              "signature": "public String actionId()",
+              "summary": ""
+            },
+            {
+              "signature": "public String robotDid()",
+              "summary": ""
+            },
+            {
+              "signature": "public String callId()",
+              "summary": ""
+            },
+            {
+              "signature": "public String expires()",
+              "summary": ""
+            },
+            {
+              "signature": "public Map<String, Object> world()",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RobotApprovalRequest.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotCall",
+          "kind": "class",
+          "summary": "What a robot tool function gets: the arguments it runs with (read and checked, defaults filled in), the function call id and, for a hand-off tool, the signed order to hand the robot's own controller with the instruction (see `RobotTools#checkMotorCommand`).",
+          "members": [
+            {
+              "signature": "public Map<String, Object> arguments()",
+              "summary": "The arguments, read and checked, with defaults filled in."
+            },
+            {
+              "signature": "public String callId()",
+              "summary": "The function call id."
+            },
+            {
+              "signature": "public Map<String, Object> order()",
+              "summary": "For a hand-off tool, the signed order for the robot's controller."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RobotCall.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotGrantOptions",
+          "kind": "class",
+          "summary": "What `RobotTools#issueRobotGrant` is given beside the operator.",
+          "members": [
+            {
+              "signature": "public RobotGrantOptions robot(String value)",
+              "summary": "The robot's DID (any DID, did:web included)."
+            },
+            {
+              "signature": "public RobotGrantOptions tools(List<String> value)",
+              "summary": "The tools the robot may call."
+            },
+            {
+              "signature": "public RobotGrantOptions area(Map<String, ?> value)",
+              "summary": "The work area: a box, sphere or altitude band in meters, for example `{\"type\": \"box\", \"minM\": [0, 0, 0], \"maxM\": [1, 1, 1]`}."
+            },
+            {
+              "signature": "public RobotGrantOptions valid(Duration value)",
+              "summary": "How long both grants hold (whole seconds)."
+            },
+            {
+              "signature": "public RobotGrantOptions limits(Map<String, ?> value)",
+              "summary": "The physical limits (`maxForceN`, `maxSpeedMps`, `maxSpeedNearHumansMps`, `allowedZones`, `shiftWindows`)."
+            },
+            {
+              "signature": "public RobotGrantOptions rate(Map<String, ?> value)",
+              "summary": "The call rate, for example `{\"limit\": 30, \"window\": \"PT1M\"`}."
+            },
+            {
+              "signature": "public RobotGrantOptions resource(String value)",
+              "summary": "The resource. Left out, `robot/<robot DID>`."
+            },
+            {
+              "signature": "public RobotGrantOptions grantId(String value)",
+              "summary": "The work area's grant id. Left out, a fresh `urn:uuid`."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RobotGrantOptions.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotTool",
+          "kind": "class",
+          "summary": "One robot tool: how its arguments map to the physical checks, and the function that drives the hardware.\n\n<p>The spec is `{\"name\", \"description\"?, \"parameters\": {name: \"number\" | \"integer\" | \"boolean\" | \"string\" | anything else for plain JSON`, \"defaults\"?: {name: value}, \"robotTool\"?: {\"position\"?: [x, y, z names], \"force\"?, \"speed\"?, \"zone\"?, \"needsApproval\"?, \"imagePoints\"?, \"instruction\"?}}}. A force or speed is an argument name, a fixed number, or a list of argument names whose vector size is checked. Left out, x, y, z, force_n, speed_mps and zone are read by name. The description goes into the tool's declaration (`RobotTools#declarations()`). Give the parameters as a map that keeps its order (a `LinkedHashMap`), so the declaration lists the required ones in that order.",
+          "members": [
+            {
+              "signature": "public interface Runner",
+              "summary": "The function that drives the hardware. Its answer goes back to the model as the output."
+            },
+            {
+              "signature": "public RobotTool(Map<String, ?> spec, Runner run)",
+              "summary": "A tool with its spec and the function that drives the hardware."
+            },
+            {
+              "signature": "public Map<String, ?> spec()",
+              "summary": "The tool's spec."
+            },
+            {
+              "signature": "public Runner run()",
+              "summary": "The function that drives the hardware."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RobotTool.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotTools",
+          "kind": "class",
+          "summary": "The guard for a robot's tools (Gemini Robotics-ER 2 function calls).\n\n<p>Gemini Robotics-ER 2 plans a task and asks for robot tools with function calls. RobotTools sits between that call and the hardware. It checks each call in the Vouch Protocol core (no emergency stop, a fresh heartbeat, a grant that covers the tool and still holds, the point inside the signed work area, force and speed inside the signed limits, the call rate, a person's signed approval when the tool needs one) and runs the tool only when every check passes. A refused call never reaches the hardware: the model gets the refusal in plain words, so it can plan another step. Every decision goes into a hash-chained audit trail.\n\n<p>Vouch Protocol is the permission and record layer. It is not collision avoidance and not a safety-rated controller: keep the robot's own emergency stop, limits and safety controller in place.\n\n<p>The guard holds a copy of the robot's seed. `#close()` wipes it. A call that signs takes a second copy for that call only and wipes it after.",
+          "members": [
+            {
+              "signature": "public RobotTools(List<RobotTool> tools, String robotDid, byte[] robotSeed, Map<String, ?> grant, Map<String, ?> trust, RobotToolsOptions options)",
+              "summary": "Guard `tools` for the robot whose DID is `robotDid` and whose 32-byte Ed25519 seed is `robotSeed` (it signs each call under the grant), with the robot's `grant` (a RobotToolGrant) and `trust`, the DIDs and keys of the operators whose grants the robot accepts."
+            },
+            {
+              "signature": "public String robotDid()",
+              "summary": "The robot's DID."
+            },
+            {
+              "signature": "public List<Map<String, Object>> declarations()",
+              "summary": "The Gemini function declarations for the tools, to give the model (`{\"functionDeclarations\": ...`} in a tool): the same JSON the Python and TypeScript guards give."
+            },
+            {
+              "signature": "public void close()",
+              "summary": "Wipes the guard's copy of the robot's seed. Calls still waiting are refused, and `#call`, `#respond` with function calls, `#readPeerMessage` and `#signedRecord` then throw `IllegalStateException`. The trail can still be read. The seed array you passed in is yours to wipe."
+            },
+            {
+              "signature": "public void supersede(String... callIds)",
+              "summary": "Marks calls that have not reached the robot yet as replaced. Call it whenever the app sends new text or speech to a Live session, and after a reconnect: a call still waiting (for a person, for example) is then refused, and an approval that comes later does not move the robot. With call ids, only those calls are replaced."
+            },
+            {
+              "signature": "public Map<String, Object> call(String name, Object arguments)",
+              "summary": "Checks one function call and runs it when it is allowed. The guard makes the call id.\n\nran (or had already run), `{\"error\": words`} when it was refused or failed"
+            },
+            {
+              "signature": "public Map<String, Object> call(String name, Object arguments, String callId)",
+              "summary": "Checks one function call and runs it when it is allowed.\n\nran (or had already run), `{\"error\": words`} when it was refused or failed"
+            },
+            {
+              "signature": "public List<Map<String, Object>> respond(Map<String, ?> toolCall)",
+              "summary": "Answers one Live API tool call message: `{\"functionCalls\": [{\"id\", \"name\", \"args\"`]}} gives one `{\"id\", \"name\", \"response\"`} for each call, in order. A cancellation (`{\"ids\": [...]`}) replaces those calls and gives none."
+            },
+            {
+              "signature": "public Optional<String> readPeerMessage(Map<String, ?> message)",
+              "summary": "The text of a signed message from another robot. It is accepted only from a robot in the peers option, addressed to this robot, signed in the last two minutes, not seen before and its text unchanged. Every message, accepted or not, goes into the audit trail."
+            },
+            {
+              "signature": "public List<Map<String, Object>> entries()",
+              "summary": "Every entry of the audit trail so far."
+            },
+            {
+              "signature": "public String trailText()",
+              "summary": "The audit trail's text, one JSON line for each entry."
+            },
+            {
+              "signature": "public Map<String, Object> signedRecord()",
+              "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport)."
+            },
+            {
+              "signature": "public static Map<String, Object> robotPeerMessage(String senderDid, byte[] senderSeed, String to, String text)",
+              "summary": "A signed message from the robot `senderDid` (its 32-byte Ed25519 seed `senderSeed`) to the robot whose DID is `to`, read with `#readPeerMessage`."
+            },
+            {
+              "signature": "public static Map<String, Object> issueRobotGrant(String operatorDid, byte[] operatorSeed, RobotGrantOptions options)",
+              "summary": "A robot's grant for its tools (a RobotToolGrant), signed by the operator whose DID is `operatorDid` and whose 32-byte Ed25519 seed is `operatorSeed`: a tool grant naming the tools the robot may call and a work area grant with its area and physical limits. Give it to `RobotTools`; the robot trusts the operator's key."
+            },
+            {
+              "signature": "public static MotorCheck checkMotorCommand(Map<String, ?> order, String robotDid, Map<String, ?> trust, MotorCommand command)",
+              "summary": "`#checkMotorCommand(Map, String, Map, MotorCommand, RobotToolsOptions.StatusFetch)` with no status lists fetched."
+            },
+            {
+              "signature": "public static MotorCheck checkMotorCommand(Map<String, ?> order, String robotDid, Map<String, ?> trust, MotorCommand command, RobotToolsOptions.StatusFetch statusLists)",
+              "summary": "Checks one motor command on the robot's side against a signed order from a hand-off tool (`RobotCall#order()`): no trusted stop, the order signed by `robotDid` under a grant from someone in `trust` and holding now, no revocation (`statusLists` fetches a list by URL; null fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RobotTools.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotToolsOptions",
+          "kind": "class",
+          "summary": "What a `RobotTools` guard can also be given. Every function the guard calls may fail: a failure counts against the call.",
+          "members": [
+            {
+              "signature": "public interface Resolver",
+              "summary": "Turns a tool's image points into meters."
+            },
+            {
+              "signature": "public interface Approver",
+              "summary": "Asks a person to approve one call."
+            },
+            {
+              "signature": "public interface StatusFetch",
+              "summary": "Fetches a signed status list by its URL."
+            },
+            {
+              "signature": "public interface RecordSink",
+              "summary": "Gets each line of the audit trail as it is written."
+            },
+            {
+              "signature": "public RobotToolsOptions where(Callable<double[]> value)",
+              "summary": "The robot's position [x, y, z] in meters, for a tool with no point."
+            },
+            {
+              "signature": "public RobotToolsOptions nearHumans(Callable<Boolean> value)",
+              "summary": "Whether a person is near. A null answer counts as near."
+            },
+            {
+              "signature": "public RobotToolsOptions zone(Callable<String> value)",
+              "summary": "The zone the robot is in."
+            },
+            {
+              "signature": "public RobotToolsOptions resolve(Resolver value)",
+              "summary": "Turns a tool's image points into meters."
+            },
+            {
+              "signature": "public RobotToolsOptions approve(Approver value)",
+              "summary": "Asks a person and returns the signed approvals."
+            },
+            {
+              "signature": "public RobotToolsOptions approvers(Map<String, ?> value)",
+              "summary": "The DIDs of the people who may approve, each with its key."
+            },
+            {
+              "signature": "public RobotToolsOptions threshold(int value)",
+              "summary": "How many of them must approve. Left out, 1."
+            },
+            {
+              "signature": "public RobotToolsOptions approvalTimeout(Duration value)",
+              "summary": "How long to wait for a person. Left out, 60 seconds. At most 300 seconds: how long the robot's signed call holds."
+            },
+            {
+              "signature": "public RobotToolsOptions stops(Callable<?> value)",
+              "summary": "The emergency stops seen so far (a list)."
+            },
+            {
+              "signature": "public RobotToolsOptions stopAuthorities(Map<String, ?> value)",
+              "summary": "The DIDs that may stop this robot, each with its key."
+            },
+            {
+              "signature": "public RobotToolsOptions fleet(List<String> value)",
+              "summary": "The fleets this robot answers to."
+            },
+            {
+              "signature": "public RobotToolsOptions statusLists(StatusFetch value)",
+              "summary": "Fetches a signed status list by its URL."
+            },
+            {
+              "signature": "public RobotToolsOptions heartbeat(Callable<? extends Map<String, ?>> value)",
+              "summary": "The robot's latest signed heartbeat."
+            },
+            {
+              "signature": "public RobotToolsOptions peers(Map<String, ?> value)",
+              "summary": "The DIDs of the robots that may message this one, each with its key."
+            },
+            {
+              "signature": "public RobotToolsOptions peerReplayStore(ReplayStore value)",
+              "summary": "Keeps the messages already read. Left out, they are kept in memory."
+            },
+            {
+              "signature": "public RobotToolsOptions repeatWindow(Duration value)",
+              "summary": "How long the same call, sent again, is not run again. Left out, it runs again."
+            },
+            {
+              "signature": "public RobotToolsOptions clock(Clock value)",
+              "summary": "The time now, with the local time zone. Left out, the computer's clock."
+            },
+            {
+              "signature": "public RobotToolsOptions onRecord(RecordSink value)",
+              "summary": "Gets each line of the audit trail before it is kept, and before the tool runs. When it throws, the line is not kept: an allowed call is refused and the robot does not move, and a message from a peer is refused."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RobotToolsOptions.java",
           "newIn": "4.5.0"
         },
         {
@@ -10669,8 +11369,8 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 1117,
-      "undocumented": 98
+      "memberCount": 1190,
+      "undocumented": 108
     },
     {
       "id": "swift",
@@ -13160,6 +13860,375 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "RobotCall",
+          "kind": "struct",
+          "summary": "What a tool function gets: the arguments it runs with (read and checked, defaults filled in), the function call id and, for a hand-off tool, the signed order to hand the robot's own controller with the instruction (see `VouchRobotics/checkMotorCommand(order:robotDid:trust:command:statusLists:)`).",
+          "members": [
+            {
+              "signature": "public let arguments: String",
+              "summary": "The arguments, a JSON object."
+            },
+            {
+              "signature": "public let callId: String",
+              "summary": "The function call id."
+            },
+            {
+              "signature": "public let order: String?",
+              "summary": "The signed order (JSON) of a hand-off tool, nil for any other tool."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotTool",
+          "kind": "struct",
+          "summary": "One robot tool: how its arguments map to the physical checks, and the function that drives the hardware.\n\n`spec` is the JSON object {\"name\", \"parameters\": {name: \"number\" | \"integer\" | \"boolean\" | \"string\" | anything else for plain JSON}, \"defaults\"?: {name: value}, \"robotTool\"?: {\"position\"?: [x, y, z names], \"force\"?, \"speed\"?, \"zone\"?, \"needsApproval\"?, \"imagePoints\"?, \"instruction\"?}}. A force or speed is an argument name, a fixed number, or a list of argument names whose vector size is checked. Left out, x, y, z, force_n, speed_mps and zone are read by name.\n\n`run` gives the tool's result as text, and it goes back to the model as that string. When it throws, the call failed.",
+          "members": [
+            {
+              "signature": "public var spec: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var run: (RobotCall) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public init(spec: String, run: @escaping (RobotCall) throws -> String)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotWorld",
+          "kind": "struct",
+          "summary": "Where a tool's image points are in the world: the point [x, y, z] in meters, and the force and speed the move needs, when the resolver knows them.",
+          "members": [
+            {
+              "signature": "public var point: [Double]",
+              "summary": ""
+            },
+            {
+              "signature": "public var forceN: Double?",
+              "summary": ""
+            },
+            {
+              "signature": "public var speedMps: Double?",
+              "summary": ""
+            },
+            {
+              "signature": "public init(point: [Double], forceN: Double? = nil, speedMps: Double? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotApprovalRequest",
+          "kind": "struct",
+          "summary": "One call waiting for a person's approval. The person signs a physical-action approval for `actionId` and `robotDid` (`VouchRobotics/buildActionApproval(approverSeed:paramsJson:)`), and the approve function returns it.",
+          "members": [
+            {
+              "signature": "public let tool: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let arguments: String",
+              "summary": "The arguments it would run with, a JSON object."
+            },
+            {
+              "signature": "public let actionId: String",
+              "summary": "What the approval must name: it holds for this one call only."
+            },
+            {
+              "signature": "public let robotDid: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let callId: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let expires: String",
+              "summary": "When the wait ends."
+            },
+            {
+              "signature": "public let world: String?",
+              "summary": "The place in meters the image points were turned into (JSON), or nil."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotToolsOptions",
+          "kind": "struct",
+          "summary": "What a guard can also be given. Every function the guard calls may throw: a failure counts against the call.",
+          "members": [
+            {
+              "signature": "public var `where`: (() throws -> [Double])?",
+              "summary": "The robot's position [x, y, z] in meters, for a tool with no point."
+            },
+            {
+              "signature": "public var nearHumans: (() throws -> Bool?)?",
+              "summary": "Whether a person is near. nil counts as near."
+            },
+            {
+              "signature": "public var zone: (() throws -> String?)?",
+              "summary": "The zone the robot is in."
+            },
+            {
+              "signature": "public var resolve: ((String, String) throws -> RobotWorld?)?",
+              "summary": "Turns a tool's image points (the tool's name and its arguments as a JSON object) into meters. nil is no real place."
+            },
+            {
+              "signature": "public var approve: ((RobotApprovalRequest) throws -> String?)?",
+              "summary": "Asks a person and returns the signed approvals as JSON (one, or a list), or nil."
+            },
+            {
+              "signature": "public var approvers: [String: String]?",
+              "summary": "The DIDs of the people who may approve, each mapped to its key."
+            },
+            {
+              "signature": "public var threshold: Int?",
+              "summary": "How many of them must approve (1 when not given)."
+            },
+            {
+              "signature": "public var approvalTimeout: TimeInterval?",
+              "summary": "How long to wait for a person, in seconds (60 when not given, at most 300: how long the robot's signed call holds)."
+            },
+            {
+              "signature": "public var stops: (() throws -> String)?",
+              "summary": "The emergency stops seen so far, a JSON list."
+            },
+            {
+              "signature": "public var stopAuthorities: [String: String]?",
+              "summary": "The DIDs that may stop this robot, each mapped to its key."
+            },
+            {
+              "signature": "public var fleet: [String]?",
+              "summary": "The fleets this robot answers to."
+            },
+            {
+              "signature": "public var statusLists: ((String) throws -> String?)?",
+              "summary": "Fetches a signed status list (JSON) by its URL, or nil."
+            },
+            {
+              "signature": "public var heartbeat: (() throws -> String?)?",
+              "summary": "The robot's latest signed heartbeat (JSON), or nil."
+            },
+            {
+              "signature": "public var peers: [String: String]?",
+              "summary": "The DIDs of robots that may message this one, each mapped to its key."
+            },
+            {
+              "signature": "public var peerReplayStore: ReplayStore?",
+              "summary": "Keeps the messages already read (in memory when not given)."
+            },
+            {
+              "signature": "public var repeatWindow: TimeInterval?",
+              "summary": "How long the same call, sent again, is not run again, in seconds."
+            },
+            {
+              "signature": "public var clock: (() -> Date)?",
+              "summary": "The time now (the system clock when not given)."
+            },
+            {
+              "signature": "public var onRecord: ((String) throws -> Void)?",
+              "summary": "Gets each line of the audit trail (without the newline) as it is written, before the line is kept and before the tool runs (to keep the trail in a file or send it away). When it throws, the line is not kept: an allowed call is refused and the robot does not move, and a peer message is refused. Refusals still stand. It is called while the guard holds its lock, so it must not call back into the guard."
+            },
+            {
+              "signature": "public init()",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotTools",
+          "kind": "class",
+          "summary": "The guarded tools. Build them with the robot's DID and its 32-byte Ed25519 seed (it signs each call under the grant), the robot's grant (a RobotToolGrant, JSON) and trust: the DIDs of the operators whose grants the robot accepts, each mapped to its key. A guard that cannot be built throws, saying what to fix.",
+          "members": [
+            {
+              "signature": "public let robotDid: String",
+              "summary": "The robot's DID."
+            },
+            {
+              "signature": "public init(tools: [RobotTool], robotDid: String, robotSeed: Data, grant: String, trust: [String: String], options: RobotToolsOptions = RobotToolsOptions()) throws",
+              "summary": ""
+            },
+            {
+              "signature": "public func declarations() -> String",
+              "summary": "The Gemini function declarations for the tools, a JSON list, to give the model (`{\"functionDeclarations\": ...}` in a tool)."
+            },
+            {
+              "signature": "public func supersede(_ callIds: [String] = [])",
+              "summary": "Marks calls that have not reached the robot yet as replaced. Call it whenever the app sends new text or speech to a Live session, and after a reconnect: a call still waiting (for a person, for example) is then refused, and an approval that comes later does not move the robot. With call ids, only those calls are replaced."
+            },
+            {
+              "signature": "public func call(_ name: String, arguments: String, callId: String? = nil) -> String",
+              "summary": "Checks one function call and runs it when it is allowed. `arguments` is JSON. The answer is the function response as JSON: {\"output\": result} when the tool ran (or had already run), {\"error\": words} when it was refused or failed. With no call id the guard makes one."
+            },
+            {
+              "signature": "public func respond(_ toolCall: String) -> String",
+              "summary": "Answers one Live API tool call message (JSON): {\"functionCalls\": [{\"id\", \"name\", \"args\"}]} gives a JSON list with one {\"id\", \"name\", \"response\"} for each call, in order. A cancellation ({\"ids\": [...]}) replaces those calls and gives an empty list."
+            },
+            {
+              "signature": "public func readPeerMessage(_ message: String) throws -> String?",
+              "summary": "The text of a signed message (JSON) from another robot, or nil. It is accepted only from a robot in `peers`, addressed to this robot, signed in the last two minutes, not seen before and its text unchanged. Every message, accepted or not, goes into the audit trail."
+            },
+            {
+              "signature": "public var entries: [String]",
+              "summary": "Every entry of the audit trail so far, each as JSON."
+            },
+            {
+              "signature": "public var trailText: String",
+              "summary": "The audit trail's text, one JSON line for each entry."
+            },
+            {
+              "signature": "public func signedRecord() throws -> String",
+              "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport, JSON)."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "RobotGrantOptions",
+          "kind": "struct",
+          "summary": "What `VouchRobotics/issueRobotGrant(operatorDid:operatorSeed:options:)` is given beside the operator.",
+          "members": [
+            {
+              "signature": "public var robot: String",
+              "summary": "The robot's DID (any DID, did:web included)."
+            },
+            {
+              "signature": "public var tools: [String]",
+              "summary": "The tools the robot may call."
+            },
+            {
+              "signature": "public var area: String",
+              "summary": "The work area, JSON: a box, sphere or altitude band in meters, for example {\"type\": \"box\", \"minM\": [0, 0, 0], \"maxM\": [1, 1, 1]}."
+            },
+            {
+              "signature": "public var valid: TimeInterval",
+              "summary": "How long both grants hold, in whole seconds."
+            },
+            {
+              "signature": "public var limits: String?",
+              "summary": "The physical limits, JSON (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows); nil leaves them out."
+            },
+            {
+              "signature": "public var rate: String?",
+              "summary": "The call rate, JSON, for example {\"limit\": 30, \"window\": \"PT1M\"}; nil leaves it out."
+            },
+            {
+              "signature": "public var resource: String?",
+              "summary": "The resource (robot/<robot DID> when not given)."
+            },
+            {
+              "signature": "public var grantId: String?",
+              "summary": "The work area's grant id (a fresh urn:uuid when not given)."
+            },
+            {
+              "signature": "public init(robot: String, tools: [String], area: String, valid: TimeInterval)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MotorCommand",
+          "kind": "struct",
+          "summary": "What `VouchRobotics/checkMotorCommand(order:robotDid:trust:command:statusLists:)` is given beside the order.",
+          "members": [
+            {
+              "signature": "public var point: [Double]",
+              "summary": "Where the command moves to, [x, y, z] in meters."
+            },
+            {
+              "signature": "public var forceN: Double?",
+              "summary": ""
+            },
+            {
+              "signature": "public var speedMps: Double?",
+              "summary": ""
+            },
+            {
+              "signature": "public var nearHumans: Bool?",
+              "summary": "nil counts as a person near."
+            },
+            {
+              "signature": "public var zone: String?",
+              "summary": ""
+            },
+            {
+              "signature": "public var stops: String?",
+              "summary": "The emergency stops seen so far (a JSON list), with `stopAuthorities` (who may stop the robot) and `fleet`. nil checks none."
+            },
+            {
+              "signature": "public var stopAuthorities: [String: String]?",
+              "summary": ""
+            },
+            {
+              "signature": "public var fleet: [String]?",
+              "summary": ""
+            },
+            {
+              "signature": "public var robotKey: Data?",
+              "summary": "The robot's 32-byte Ed25519 public key, for a robot whose DID is not a did:key (a did:web robot, for example). Without it such a command is refused with `robot_key_needed`. Take it from the controller's own configuration, never from the order or a message: it is what ties the order to the robot. It only checks the robot's own signature: it never lets the robot start a grant."
+            },
+            {
+              "signature": "public var now: Date?",
+              "summary": "The time to check at (the system clock when not given)."
+            },
+            {
+              "signature": "public init(point: [Double])",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MotorCheck",
+          "kind": "struct",
+          "summary": "What `VouchRobotics/checkMotorCommand(order:robotDid:trust:command:statusLists:)` found: send the command only when `ok`.",
+          "members": [
+            {
+              "signature": "public let ok: Bool",
+              "summary": ""
+            },
+            {
+              "signature": "public let reasons: [String]",
+              "summary": ""
+            },
+            {
+              "signature": "public let instruction: String",
+              "summary": ""
+            },
+            {
+              "signature": "public static func robotPeerMessage(senderDid: String, senderSeed: Data, to: String, text: String) throws -> String",
+              "summary": "A signed message (JSON) from the robot `senderDid` (its 32-byte Ed25519 seed `senderSeed`) to the robot whose DID is `to`, read with `RobotTools/readPeerMessage(_:)`."
+            },
+            {
+              "signature": "public static func issueRobotGrant(operatorDid: String, operatorSeed: Data, options: RobotGrantOptions) throws -> String",
+              "summary": "A robot's grant for its tools (a RobotToolGrant, JSON), signed by the operator whose DID is `operatorDid` and whose 32-byte Ed25519 seed is `operatorSeed`: a tool grant naming the tools the robot may call and a work area grant with its area and physical limits. Give it to `RobotTools`; the robot trusts the operator's key."
+            },
+            {
+              "signature": "public static func checkMotorCommand(order: String, robotDid: String, trust: [String: String], command: MotorCommand, statusLists: ((String) throws -> String?)? = nil) throws -> MotorCheck",
+              "summary": "Checks one motor command on the robot's side against a signed order (JSON) from a hand-off tool (`RobotCall/order`): no trusted stop, the order signed by `robotDid` under a grant from someone in `trust` and holding now, no revocation (`statusLists` fetches a list by URL; nil fetches none), the point inside the signed work area and the force, speed, people-near flag and zone inside the signed limits."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/RobotTools.swift",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Rules",
           "kind": "struct",
           "summary": "Rules written in Swift, checked exactly as `vouch-policy.json` is. Each `allow(_:resource:target:did:tier:id:except:)` gives back a new `Rules` with one rule more. Nothing is allowed by default.",
@@ -15558,8 +16627,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 932,
-      "undocumented": 245
+      "memberCount": 1004,
+      "undocumented": 267
     }
   ],
   "released": {
