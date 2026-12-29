@@ -1134,7 +1134,7 @@ request := must(helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"
 decision := guard.CheckCall(request, signer.CheckCallOptions{LivePass: pass}) // at the tool's server; run the tool with request["arguments"]
 ```
 
-The lead keeps the card it was given once, so its next `Helper` or `SignCall` needs no `ParentChain`. `CheckCall` works out the resource from the arguments that came, so changed arguments are refused. Pass what else came with the call, such as the live pass, in `CheckCallOptions`. A replica made with `IssueReplica` also remembers its grant. Under a card it may make helpers, never another replica.
+The lead keeps the card it was given once, so its next `Helper` or `SignCall` needs no `ParentChain`. `CheckCall` works out the resource from the arguments that came, so changed arguments are refused. Pass what else came with the call, such as the live pass, in `CheckCallOptions`. `IssueReplica` gives back the replica and the chain it works under, root first: the replica grant alone, or under a card the whole chain with the replica grant last. The replica remembers that chain. Under a card it may make helpers, never another replica.
 
 ### More examples
 

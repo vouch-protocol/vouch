@@ -85,6 +85,32 @@ describe('the guard', () => {
     return decision.code ?? undefined;
   }
 
+  async function decideCall(changes: Json = {}): Promise<string | undefined> {
+    const policy = policyFromObject(
+      {
+        version: 1,
+        target: 'acme-dev',
+        trust: { roots: [owner] },
+        checks: { revocation: false },
+        rules: [{ did: '*', allow: [{ action: '*', resource: 'job:*/*' }] }],
+      },
+      { env: {} },
+    );
+    const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), jobStore: new MemoryJobStore(), now: () => NOW });
+    const action = (credential.credentialSubject as { intent: { action: string } }).intent.action;
+    const signed = { action, arguments: {}, credential };
+    const decision = await guard.checkCall(signed, { livePass: request.livePass, sessionProof: request.sessionProof, ...changes });
+    return decision.code ?? undefined;
+  }
+
+  it('checkCall takes the job pass and the session proof beside the signed call', async () => {
+    expect(await decideCall()).toBe('job_wrong_store');
+    expect(await decideCall({ sessionProof: undefined })).toBe('job_session_proof_missing');
+    expect(await decideCall({ livePass: undefined })).toBe('job_pass_missing');
+    expect(await decideCall({ livePass: caseOf('a pass from another vitals service').request.livePass })).toBe('job_pass_wrong_vitals');
+    expect(await decideCall({ sessionProof: caseOf('a session proof by another key').request.sessionProof })).toBe('job_session_proof_invalid');
+  });
+
   it('names the card\'s vitals in the pass context', () => {
     expect(jobPassContext(credential)?.vitals).toBe((request.job as Json).vitals);
   });

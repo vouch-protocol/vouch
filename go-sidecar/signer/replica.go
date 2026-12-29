@@ -20,9 +20,11 @@ type ReplicaOptions struct {
 	CredentialStatus map[string]any
 }
 
-// IssueReplica makes a replica identity of this agent, and the grant it acts
-// under. It is the Go form of Python's
-// vouch.delegation.replica.issue_replica_identity.
+// IssueReplica makes a replica identity of this agent, and the chain it acts
+// under, root first: the replica grant alone when this identity holds no
+// chain, or the held chain with the replica grant last. It is the Go form of
+// Python's vouch.delegation.replica.issue_replica_identity, which gives the
+// same chain.
 //
 // Two running copies of one agent cannot both hold a live session under one
 // DID. So each copy gets a DID of its own, and this agent signs it a replica
@@ -39,7 +41,7 @@ type ReplicaOptions struct {
 // count against the card's limits, and it may make helpers, never another
 // replica. Otherwise the grant is signed by this identity alone, never under
 // the grant VOUCH_GRANT names.
-func (a *AgentIdentity) IssueReplica(action, target, resource string, opts ReplicaOptions) (*AgentIdentity, map[string]any, error) {
+func (a *AgentIdentity) IssueReplica(action, target, resource string, opts ReplicaOptions) (*AgentIdentity, []map[string]any, error) {
 	replica := opts.Replica
 	if replica == nil {
 		made, err := NewAgentIdentity("")
@@ -78,5 +80,5 @@ func (a *AgentIdentity) IssueReplica(action, target, resource string, opts Repli
 		}
 	}
 	replica.hold(chain)
-	return replica, grant, nil
+	return replica, chain, nil
 }

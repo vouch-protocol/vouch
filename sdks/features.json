@@ -1685,7 +1685,8 @@
         "Job.SessionProofProblem", "Call.sessionProof", "Job.passContext", "Job.sessionKeyOf",
         "Job.sessionProof", "Job.sessionProofProblem", "Job.passContext(_:)",
         "Job.sessionKeyOf(_:)", "Job.sessionProof(_:sessionSeed:created:)",
-        "Job.sessionProofProblem(_:call:sessionKey:now:)"
+        "Job.sessionProofProblem(_:call:sessionKey:now:)", "GuardOptions::job_store",
+        "MemoryJobStore::new", "MemoryJobStore::with_id"
       ]
     },
     {

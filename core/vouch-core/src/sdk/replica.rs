@@ -96,14 +96,13 @@ impl AgentIdentity {
         let grant = self.issue_with_status(
             intent,
             Some(options.valid_seconds.unwrap_or(DEFAULT_REPLICA_SECONDS)),
-            self.held.clone(),
+            self.held(),
             false,
             credential_status,
         )?;
-        let mut replica = replica;
         let made: Value = crate::authority_state::parse_json_no_duplicates(&grant)?;
         // Under a chain the whole chain comes back, root first, as in Python.
-        let (held, grant) = match &self.held {
+        let (held, grant) = match &self.held() {
             Some(chain) => {
                 let whole = Value::Array(crate::grant_chain::grant_chain(chain, &made)?);
                 let text = whole.to_string();
@@ -111,7 +110,7 @@ impl AgentIdentity {
             }
             None => (Value::Array(vec![made]), grant),
         };
-        replica.held = Some(held);
+        replica.hold(held);
         Ok((replica, grant))
     }
 }

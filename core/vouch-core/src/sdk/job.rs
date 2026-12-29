@@ -59,8 +59,8 @@ impl AgentIdentity {
                 parse_json_no_duplicates(text)
                     .map_err(|_| refused("parent_credential is not valid JSON"))?,
             ),
-            None => match &self.held {
-                Some(chain) => Some(chain.clone()),
+            None => match self.held() {
+                Some(chain) => Some(chain),
                 None => self.parent_of(None)?,
             },
         };
@@ -71,6 +71,15 @@ impl AgentIdentity {
                 "this agent holds no job card. Give the card the owner signed for it once, as \
                  parent_credential, or run it under: vouch job",
             )),
+        }
+    }
+
+    /// After a call that worked with a card given once, an identity that held
+    /// no chain keeps it, so its next helper or call needs none. A chain it
+    /// already holds is kept as it is.
+    fn keep(&self, chain: &Value, given: Option<&str>) {
+        if given.is_some() && self.held().is_none() && chain.is_array() {
+            self.hold(chain.clone());
         }
     }
 
@@ -89,7 +98,7 @@ impl AgentIdentity {
         let mut names: Vec<&str> = actions.to_vec();
         names.sort_unstable();
         names.dedup();
-        let mut made = AgentIdentity::create()?;
+        let made = AgentIdentity::create()?;
         let intent = json!({
             "action": names,
             "target": own["target"],
@@ -99,9 +108,10 @@ impl AgentIdentity {
         let chain = Value::Array(chain);
         let grant = self.issue(intent, None, Some(chain.clone()), false)?;
         let grant: Value = parse_json_no_duplicates(&grant)?;
-        made.held = Some(Value::Array(crate::grant_chain::grant_chain(
+        made.hold(Value::Array(crate::grant_chain::grant_chain(
             &chain, &grant,
         )?));
+        self.keep(&chain, options.parent_credential);
         Ok(made)
     }
 
@@ -129,6 +139,15 @@ impl AgentIdentity {
             false,
         )?;
         let credential: Value = parse_json_no_duplicates(&credential)?;
+        if let Some(given) = options.parent_credential {
+            if let Ok(chain) = parse_json_no_duplicates(given) {
+                let chain = match chain {
+                    grant @ Value::Object(_) => Value::Array(vec![grant]),
+                    other => other,
+                };
+                self.keep(&chain, Some(given));
+            }
+        }
         Ok(json!({"action": action, "arguments": arguments, "credential": credential}).to_string())
     }
 }
@@ -156,12 +175,14 @@ impl Guard {
         call.live_pass = with.live_pass;
         call.peer_spiffe_id = with.peer_spiffe_id;
         call.spiffe_binding = with.spiffe_binding;
+        call.arguments = Some(asked["arguments"].clone());
         self.check(&read["credential"].to_string(), &call)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::JobStore;
     use super::*;
 
     #[test]
@@ -279,6 +300,189 @@ mod tests {
         assert_ne!(
             passed.detail.as_deref(),
             Some("no live pass came with the call")
+        );
+    }
+
+    /// A card for `lead`, counted at `store`, with Ram's story's lines.
+    fn story_card(owner: &AgentIdentity, lead: &AgentIdentity, store: &str) -> String {
+        let body = json!({"title": "Look up 20 customers, email Asha, deploy", "endsIn": 3600,
+        "lines": [
+            {"action": "crm_lookup", "different": "customer_id", "max": 20},
+            {"action": "send_email", "max": 1, "where": {"to": {"value": "asha@acme.com"}}},
+            {"action": "deploy", "ask": true},
+            {"action": "run_tests"},
+        ]});
+        let ids = crate::job::new_ids().unwrap();
+        let issued = crate::job::issue(
+            &body,
+            ids["cardId"].as_str().unwrap(),
+            store,
+            &super::super::protocol_time(std::time::SystemTime::now()),
+            owner.did(),
+            lead.did(),
+            "shop",
+        )
+        .unwrap();
+        owner
+            .issue(issued["intent"].clone(), Some(3600), None, false)
+            .unwrap()
+    }
+
+    fn story_guard(
+        owner: &AgentIdentity,
+        store: std::sync::Arc<dyn super::super::JobStore>,
+    ) -> Guard {
+        let policy = super::super::Policy::from_json(
+            &json!({
+                "version": 1, "target": "shop", "trust": {"roots": [owner.did()]},
+                "checks": {"revocation": false},
+                "rules": [{"did": "*", "allow": [
+                    {"action": "crm_lookup", "resource": "job:*/*"},
+                    {"action": "send_email", "resource": "job:*/*"},
+                    {"action": "deploy", "resource": "job:*/*"},
+                    {"action": "run_tests", "resource": "job:*/*"},
+                ]}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let options = super::super::GuardOptions::new()
+            .replay_store(super::super::MemoryReplayStore::new())
+            .job_store(store);
+        Guard::with_options(policy, options).unwrap()
+    }
+
+    #[test]
+    fn the_guard_counts_the_story_in_one_shared_store() {
+        let owner = AgentIdentity::create().unwrap();
+        let lead = AgentIdentity::create().unwrap();
+        let store: std::sync::Arc<dyn super::super::JobStore> =
+            std::sync::Arc::new(super::super::MemoryJobStore::new().unwrap());
+        let card = story_card(&owner, &lead, &store.store_id());
+        let first = HelperOptions {
+            parent_credential: Some(&card),
+        };
+        let helpers: Vec<AgentIdentity> = (0..20)
+            .map(|n| {
+                let under = if n == 0 {
+                    first.clone()
+                } else {
+                    HelperOptions::default()
+                };
+                lead.helper(&["crm_lookup", "send_email", "run_tests"], under)
+                    .unwrap()
+            })
+            .collect();
+        // Three guards, as on three servers of one program, share the store.
+        let guards: Vec<Guard> = (0..3).map(|_| story_guard(&owner, store.clone())).collect();
+        let check = |n: usize, agent: &AgentIdentity, action: &str, args: Value| {
+            let request = agent
+                .sign_call(action, &args, SignCallOptions::default())
+                .unwrap();
+            guards[n % 3].check_call(&request, CheckCallOptions::default())
+        };
+        let looked: Vec<Decision> = (0..100)
+            .map(|n| {
+                check(
+                    n,
+                    &helpers[n % 20],
+                    "crm_lookup",
+                    json!({"customer_id": format!("C{n}")}),
+                )
+            })
+            .collect();
+        assert_eq!(looked.iter().filter(|d| d.allowed).count(), 20);
+        let refused: std::collections::BTreeSet<_> = looked
+            .iter()
+            .filter(|d| !d.allowed)
+            .map(|d| d.code.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            refused.into_iter().collect::<Vec<_>>(),
+            vec!["job_full".to_string()]
+        );
+        // The same customer again takes no new slot, and is allowed.
+        assert!(check(0, &helpers[3], "crm_lookup", json!({"customer_id": "C7"})).allowed);
+        let emails = (0..20)
+            .filter(|&n| {
+                check(n, &helpers[n], "send_email", json!({"to": "asha@acme.com"})).allowed
+            })
+            .count();
+        assert_eq!(emails, 1);
+        // A free line goes on, and an email to anyone else is refused (it
+        // may already be refused at signing, which is fine too).
+        assert!(check(1, &helpers[1], "run_tests", json!({})).allowed);
+        let other = helpers[2].sign_call(
+            "send_email",
+            &json!({"to": "eve@evil.example"}),
+            SignCallOptions::default(),
+        );
+        if let Ok(request) = other {
+            assert!(
+                !guards[0]
+                    .check_call(&request, CheckCallOptions::default())
+                    .allowed
+            );
+        }
+        // A deploy waits for one yes.
+        let asked = check(0, &lead, "deploy", json!({"env": "prod"}));
+        assert_eq!(asked.code.as_deref(), Some("job_ask"));
+    }
+
+    /// A store that cannot answer.
+    struct Broken;
+
+    impl super::super::JobStore for Broken {
+        fn store_id(&self) -> String {
+            "st_9QmAqGjPA3PbbJ1ZcDw5Hr".into()
+        }
+        fn take(&self, _: &Value, _: &Value, _: &str) -> std::result::Result<Value, String> {
+            Err("offline".into())
+        }
+        fn free(&self, _: &Value) -> std::result::Result<Value, String> {
+            Err("offline".into())
+        }
+    }
+
+    #[test]
+    fn a_store_that_cannot_answer_refuses_every_call_under_the_card() {
+        let owner = AgentIdentity::create().unwrap();
+        let lead = AgentIdentity::create().unwrap();
+        let card = story_card(&owner, &lead, &Broken.store_id());
+        let guard = story_guard(&owner, std::sync::Arc::new(Broken));
+        let under = SignCallOptions {
+            parent_credential: Some(&card),
+            ..Default::default()
+        };
+        for (action, args) in [
+            ("crm_lookup", json!({"customer_id": "C1"})),
+            ("run_tests", json!({})),
+        ] {
+            let request = lead.sign_call(action, &args, under.clone()).unwrap();
+            let decision = guard.check_call(&request, CheckCallOptions::default());
+            assert!(!decision.allowed, "{action}");
+        }
+    }
+
+    #[test]
+    fn a_call_counted_at_another_store_is_refused() {
+        let owner = AgentIdentity::create().unwrap();
+        let lead = AgentIdentity::create().unwrap();
+        let mine = super::super::MemoryJobStore::new().unwrap();
+        let card = story_card(&owner, &lead, &mine.store_id());
+        let elsewhere = std::sync::Arc::new(super::super::MemoryJobStore::new().unwrap());
+        let guard = story_guard(&owner, elsewhere);
+        let under = SignCallOptions {
+            parent_credential: Some(&card),
+            ..Default::default()
+        };
+        let request = lead
+            .sign_call("crm_lookup", &json!({"customer_id": "C1"}), under)
+            .unwrap();
+        assert!(
+            !guard
+                .check_call(&request, CheckCallOptions::default())
+                .allowed
         );
     }
 }

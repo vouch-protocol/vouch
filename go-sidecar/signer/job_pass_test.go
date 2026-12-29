@@ -68,6 +68,7 @@ func TestTheGoGuardWantsTheJobPassAndTheSessionProof(t *testing.T) {
 		"trust": map[string]any{"roots": []any{owner}},
 		"rules": []any{map[string]any{"did": "*", "allow": []any{map[string]any{"action": "*", "resource": "job:*/*"}}}},
 	}
+	viaCheckCall := false
 	decide := func(livePass, proof any) string {
 		guard, err := loadPolicy(t, doc).Guard(
 			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
@@ -78,10 +79,18 @@ func TestTheGoGuardWantsTheJobPassAndTheSessionProof(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d := guard.Check(credential, signer.GuardCall{
-			Action: "run_tests", Resource: resource, Arguments: map[string]any{},
-			LivePass: livePass, SessionProof: proof,
-		})
+		var d signer.GuardDecision
+		if viaCheckCall {
+			// The signed call as SignCall gives it, with the pass and the
+			// proof beside it.
+			signed := map[string]any{"action": "run_tests", "arguments": map[string]any{}, "credential": credential}
+			d = guard.CheckCall(signed, signer.CheckCallOptions{LivePass: livePass, SessionProof: proof})
+		} else {
+			d = guard.Check(credential, signer.GuardCall{
+				Action: "run_tests", Resource: resource, Arguments: map[string]any{},
+				LivePass: livePass, SessionProof: proof,
+			})
+		}
 		if d.Allowed {
 			return "allowed"
 		}
@@ -106,8 +115,11 @@ func TestTheGoGuardWantsTheJobPassAndTheSessionProof(t *testing.T) {
 		{"another vitals", other, proof, "job_pass_wrong_vitals"},
 		{"another key", pass, thief, "job_session_proof_invalid"},
 	} {
-		if got := decide(c.livePass, c.proof); got != c.want {
-			t.Errorf("%s: got %s, want %s", c.what, got, c.want)
+		for _, call := range []bool{false, true} {
+			viaCheckCall = call
+			if got := decide(c.livePass, c.proof); got != c.want {
+				t.Errorf("%s (CheckCall %v): got %s, want %s", c.what, call, got, c.want)
+			}
 		}
 	}
 }

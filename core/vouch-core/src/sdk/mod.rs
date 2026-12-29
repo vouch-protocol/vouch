@@ -34,6 +34,7 @@
 mod guard;
 mod identity;
 mod job;
+pub mod job_store;
 mod policy;
 mod replay;
 mod replica;
@@ -98,6 +99,7 @@ pub use replay::{
     DEFAULT_REPLAY_CAPACITY,
 };
 pub use job::{CheckCallOptions, HelperOptions, SignCallOptions};
+pub use job_store::{jobs_folder, JobStore, MemoryJobStore};
 pub use replica::ReplicaOptions;
 pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
 pub use robot_tools::{

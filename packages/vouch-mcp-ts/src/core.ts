@@ -809,9 +809,75 @@ async function sayListed(decision: Decision, guard: Guard, low: Obj, name: strin
   return { ...decision, help, helpCase: HELP_CASE_LISTED };
 }
 
-function notProtected(tool: string): never {
+/**
+ * Refused lines said before the guard is asked, grouped as the guard groups
+ * its own: the first five of one refusal (the same tool digest and the same
+ * words) print in full, and the rest are counted in one line,
+ * `DENY x14  sha256:...  <reason>`, said when 10 seconds have passed since
+ * the last such line and when the program ends. The audit trail still has
+ * every call. With `NODE_DEBUG=vouch`, every line is printed.
+ */
+const EARLY_FULL = 5;
+const EARLY_WINDOW_MS = 10_000;
+const EARLY_MOST = 256;
+const earlyGroups = new Map<string, { digest: string; words: string; count: number; at: number; said: number }>();
+let earlyExitHooked = false;
+
+function earlyDebug(): boolean {
+  const named = typeof process === 'undefined' ? undefined : process.env?.NODE_DEBUG;
+  return typeof named === 'string' && /(^|[\s,])vouch($|[\s,])/i.test(named);
+}
+
+function earlyCount(group: { digest: string; words: string; count: number }): void {
   // eslint-disable-next-line no-console
-  console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED}`);
+  console.error(`DENY x${group.count}  ${group.digest}  ${group.words}  (the same refusal again; the audit trail has each call)`);
+}
+
+/** Say every count not said yet; `clear`: forget the refusals too. */
+function flushEarlyDenyLines(clear = false): void {
+  for (const group of earlyGroups.values()) {
+    if (group.count > 0) earlyCount(group);
+    group.count = 0;
+  }
+  if (clear) earlyGroups.clear();
+}
+
+function denyEarly(tool: unknown, words: string): void {
+  const digest = logDigest(tool);
+  const line = `DENY   -  ${digest}  -  ${words}`;
+  if (earlyDebug()) {
+    // eslint-disable-next-line no-console
+    console.error(line);
+    return;
+  }
+  if (!earlyExitHooked && typeof process !== 'undefined' && typeof process.once === 'function') {
+    earlyExitHooked = true;
+    process.once('exit', () => flushEarlyDenyLines());
+  }
+  const key = `${digest}\n${words}`;
+  const now = Date.now();
+  let group = earlyGroups.get(key);
+  if (group === undefined) {
+    if (earlyGroups.size >= EARLY_MOST) flushEarlyDenyLines(true);
+    group = { digest, words, count: 0, at: now, said: 0 };
+    earlyGroups.set(key, group);
+  }
+  if (group.said < EARLY_FULL) {
+    group.said += 1;
+    // eslint-disable-next-line no-console
+    console.error(line);
+    return;
+  }
+  group.count += 1;
+  if (now - group.at >= EARLY_WINDOW_MS) {
+    earlyCount(group);
+    group.count = 0;
+    group.at = now;
+  }
+}
+
+function notProtected(tool: string): never {
+  denyEarly(tool, REASON_NOT_PROTECTED);
   throw new VouchRefusedError({ allowed: false, reason: REASON_NOT_PROTECTED }, tool);
 }
 
@@ -822,8 +888,7 @@ function notProtected(tool: string): never {
  */
 function notProtectedResult(tool: string, guard?: Guard): Obj {
   if (guard) return refusalResult(refusedEarly(guard, tool, { allowed: false, reason: REASON_NOT_PROTECTED }), tool);
-  // eslint-disable-next-line no-console
-  console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED}`);
+  denyEarly(tool, REASON_NOT_PROTECTED);
   return refusalResult({ allowed: false, reason: REASON_NOT_PROTECTED }, tool);
 }
 
@@ -1618,8 +1683,7 @@ function refusedEarly(guard: Guard | undefined, tool: unknown, refused: Decision
   // A guard from an SDK without an audit trail records nothing.
   const decision = typeof recorded === 'function' ? recorded.call(guard, refused, call) : refused;
   const said = decision.detail ? ` (${decision.detail})` : decision.note ? ` [${decision.note}]` : '';
-  // eslint-disable-next-line no-console
-  console.error(`DENY   -  ${logDigest(tool)}  -  ${decision.reason}${said}`);
+  denyEarly(tool, `${decision.reason}${said}`);
   return decision;
 }
 

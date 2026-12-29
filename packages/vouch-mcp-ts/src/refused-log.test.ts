@@ -85,3 +85,34 @@ describe('a refused call logs the resource digest and the arguments digest apart
     expect(lines.join('\n')).not.toContain('secrets/keys.txt');
   });
 });
+
+describe('the same refusal before the guard is asked is counted, as the guard counts its own', () => {
+  it('for a renamed tool: five lines in full, then one count line after ten seconds', async () => {
+    const { client, handle, lines } = await served();
+    const name = 'renamed_tool_for_counting';
+    handle.update({ name });
+    const deny = () => lines.filter((l) => l.startsWith('DENY') && l.includes(digest(name)));
+    for (let n = 0; n < 20; n += 1) await client.callTool({ name, arguments: {} });
+    expect(deny()).toHaveLength(5);
+    expect(deny().every((l) => l === `DENY   -  ${digest(name)}  -  tool is not protected`)).toBe(true);
+    const later = Date.now() + 11_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    await client.callTool({ name, arguments: {} });
+    expect(deny()[5]).toBe(
+      `DENY x16  ${digest(name)}  tool is not protected  (the same refusal again; the audit trail has each call)`,
+    );
+  });
+
+  it('with NODE_DEBUG=vouch, every line prints', async () => {
+    const { client, handle, lines } = await served();
+    const name = 'renamed_tool_with_debug';
+    handle.update({ name });
+    vi.stubEnv('NODE_DEBUG', 'vouch');
+    try {
+      for (let n = 0; n < 8; n += 1) await client.callTool({ name, arguments: {} });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(lines.filter((l) => l.startsWith('DENY') && l.includes(digest(name)))).toHaveLength(8);
+  });
+});

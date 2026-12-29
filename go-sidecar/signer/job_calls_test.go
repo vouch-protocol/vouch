@@ -139,9 +139,21 @@ func TestJobCallsAReplicaIsAnIdentityThatHoldsItsGrant(t *testing.T) {
 	}
 	resource := "job:" + f.cardID
 	var replica *signer.AgentIdentity
-	replica, _, err = helper.IssueReplica("crm_lookup", guardTarget, resource, signer.ReplicaOptions{})
+	var chain []map[string]any
+	replica, chain, err = helper.IssueReplica("crm_lookup", guardTarget, resource, signer.ReplicaOptions{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Under the card the chain is the whole chain, root first: the card, the
+	// helper's grant, then the replica grant, as in every other language.
+	root, _ := json.Marshal(chain[0])
+	card, _ := json.Marshal(f.card)
+	if len(chain) != 3 || string(root) != string(card) {
+		t.Fatalf("the replica's chain: %d links", len(chain))
+	}
+	last := chain[2]["credentialSubject"].(map[string]any)["intent"].(map[string]any)
+	if last[signer.ReplicaOf] != helper.DID() || last["delegatee"] != replica.DID() {
+		t.Fatalf("the replica grant: %v", last)
 	}
 	request, err := replica.SignCall("crm_lookup", map[string]any{"customer_id": "C1"}, signer.SignCallOptions{})
 	if err != nil {

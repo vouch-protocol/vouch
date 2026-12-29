@@ -144,6 +144,20 @@ static std::string tool_code(const Sent& sent) {
   return d.allowed() ? "allowed" : d.code();
 }
 
+// The same call as check_call takes it: the signed call, with the pass and
+// the proof beside it.
+static std::string call_code(const Sent& sent) {
+  Json signed_call = Json::object();
+  signed_call.set("action", Json::text("run_tests"));
+  signed_call.set("arguments", Json::object());
+  signed_call.set("credential", sent.credential);
+  vouch::CheckCallOptions with;
+  if (!sent.live_pass.is_null()) with.live_pass = sent.live_pass.dump();
+  if (!sent.session_proof.is_null()) with.session_proof = sent.session_proof.dump();
+  const vouch::Decision d = new_guard(owner_of(sent.credential))->check_call(signed_call.dump(), with);
+  return d.allowed() ? "allowed" : d.code();
+}
+
 static void guard_wants_the_pass_and_the_proof(const Json& cases) {
   const Json request = request_of(cases, "the call has its job pass and a session proof");
   const Sent good{request.at("call"), request.at("livePass"), request.at("sessionProof")};
@@ -175,6 +189,20 @@ static void guard_wants_the_pass_and_the_proof(const Json& cases) {
   sent = good;
   sent.session_proof = Json();
   check(tool_code(sent) == "job_session_proof_missing", "a tool call without the session proof");
+
+  check(call_code(good) == "job_wrong_store", "check_call with the pass and the proof");
+  sent = good;
+  sent.session_proof = Json();
+  check(call_code(sent) == "job_session_proof_missing", "check_call without the session proof");
+  sent = good;
+  sent.live_pass = Json();
+  check(call_code(sent) == "job_pass_missing", "check_call without the job pass");
+  sent = good;
+  sent.live_pass = request_of(cases, "a pass from another vitals service").at("livePass");
+  check(call_code(sent) == "job_pass_wrong_vitals", "check_call with a pass from another vitals service");
+  sent = good;
+  sent.session_proof = request_of(cases, "a session proof by another key").at("sessionProof");
+  check(call_code(sent) == "job_session_proof_invalid", "check_call with a session proof by another key");
 }
 
 int main(int argc, char** argv) {
