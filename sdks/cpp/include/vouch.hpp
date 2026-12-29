@@ -63,13 +63,17 @@ class VouchError : public std::runtime_error {
     // The core reads text up to a zero byte. A message holding one gets no
     // help, as in every other language, so a cut-off prefix is never looked up.
     if (msg.find('\0') != std::string::npos) return;
-    if (const char* found = vouch_help_for(detail::cstr(msg), nullptr)) {
+    // A message with no row of its own still gets a next step.
+    const char* found = vouch_help_for(detail::cstr(msg), nullptr);
+    if (found == nullptr) found = vouch_help_for("the call was refused", nullptr);
+    if (found != nullptr) {
       help_ = found;
       has_help_ = true;
     }
     if (const char* found = vouch_code_for(detail::cstr(msg), nullptr)) code_ = found;
   }
-  // What to do next, in one or two plain sentences. Empty when there is none.
+  // What to do next, in one or two plain sentences: a general line when the
+  // message has no help of its own. Empty only when it holds a zero byte.
   const std::string& help() const noexcept { return help_; }
   bool has_help() const noexcept { return has_help_; }
   // One fixed word when a chain of grants was refused or a credential was
@@ -818,8 +822,10 @@ class Agent {
   }
 
   // Save this identity in the keystore (~/.vouch/keys) or in key_dir, locked
-  // with passphrase when it is not empty. With no passphrase the private key is
-  // written in the clear. Returns where.
+  // with passphrase when it is not empty. With no passphrase a random lock is
+  // made and kept in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds
+  // or the Secret Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with
+  // neither, nothing is saved and the error says what to do. Returns where.
   std::string save(const std::string& passphrase = "", const std::string& key_dir = "") const {
     if (backend_) {
       throw IdentityError("the key of " + did_ + " is held elsewhere, so there is nothing here to save");

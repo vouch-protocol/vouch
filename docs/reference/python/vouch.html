@@ -1137,9 +1137,10 @@ key, <code><a href="#Agent.from_keypair">from_keypair()</a></code> and <code><a 
 a <code>domain</code> the identity is <code>did:web:&lt;domain&gt;</code>; without one it is a
 self-certifying <code>did:key</code> (verifiable offline, no DID document to host).</p>
 
-<p>Storage (secure by default): a freshly minted identity is persisted to the
-most secure store available (OS keyring, else an encrypted file when a
-password is set) so it is not lost when the process exits. Pass <code>store=</code> to
+<p>Storage (secure by default): a freshly minted identity is saved in a
+sealed file in <code>~/.vouch/keys</code> whose lock the OS vault keeps (the macOS
+Keychain, Windows DPAPI, or the TPM or Secret Service on Linux), or a
+passphrase when one is given, so it is not lost when the process exits. Pass <code>store=</code> to
 choose one explicitly, or <code>persist=False</code> to keep it in memory (logged
 clearly, since an unsaved identity disappears on exit). See
 <code><a href="vouch/keys/store.html">vouch.keys.store</a></code>.</p>
@@ -1825,8 +1826,8 @@ async def read_one(session):
             <div class="docstring"><p>Persist this identity and return where it was saved.</p>
 
 <p>Pass a <code><a href="#KeyStore">KeyStore</a></code> to choose the backend. With no store, this saves
-to the on-disk encrypted keystore (<code>~/.vouch/keys</code>); pass a
-<code>password</code> to encrypt the private key at rest (strongly recommended).</p>
+a sealed file in the keystore (<code>~/.vouch/keys</code>), locked with
+<code>password</code> when one is given, else with a lock the OS vault keeps.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -3108,7 +3109,7 @@ busy limits.</p>
 <li><strong>reasons:</strong>  the refusal codes, such as "canary_chain_broken".</li>
 <li><strong>answer:</strong>  the whole answer, as the <code>vouch vitals</code> service sends it
 ({"ok": false, "reasons": [...], and "evidence", "equivocation" or
-"lineage_head" when there are any}).</li>
+"lineageHead" when there are any}).</li>
 </ul>
 
 <h6 id="example">Example:</h6>
@@ -3197,7 +3198,7 @@ busy limits.</p>
 <p>The scheduler does NOT itself transport the request; it invokes the
 callback so the caller can perform the HTTP submission. The callback
 returns the vitals service's answer: the response body
-({"ok": true, "live_pass": {...}, "reasons": []}) or the live pass.
+({"ok": true, "livePass": {...}, "reasons": []}) or the live pass.
 The scheduler keeps the latest live pass in <code><a href="#HeartbeatScheduler.latest_live_pass">latest_live_pass</a></code>.</p>
 
 <p>A send counts as failed when the callback raises (for example
@@ -3215,7 +3216,7 @@ exactly that). An HTTP error that carries the vitals service's answer
 (httpx.HTTPStatusError and requests.HTTPError keep the response) is read
 as that vitals service's answer, so its refusal reasons count. In a list, an
 answer counts as accepted only when it is a LivePass or a body with
-"ok": true and a "live_pass"; a body with "ok": false is a refusal,
+"ok": true and a "livePass"; a body with "ok": false is a refusal,
 and anything else (None, an error page's JSON) is no answer from that
 vitals service. The scheduler moves on to a new heartbeat when at least one
 vitals service accepted, and resends only when none did. When fewer than
@@ -3264,7 +3265,7 @@ heartbeat.</p>
   <p>async def submit(req):
     resp = await http.post(vitals_url, json=req.to_dict())
     resp.raise_for_status()
-    return resp.json()  # {"ok": true, "live_pass": {...}, ...}</p>
+    return resp.json()  # {"ok": true, "livePass": {...}, ...}</p>
   
   <p>scheduler = HeartbeatScheduler(
     session=session,
@@ -8178,19 +8179,18 @@ one <code><a href="#PolicyError">PolicyError</a></code>, one line each.</p>
     </div>
     <a class="headerlink" href="#open_keystore"></a>
     
-            <div class="docstring"><p>Pick the best available store for secure-by-default persistence.</p>
+            <div class="docstring"><p>Pick the store a new identity is saved in.</p>
 
 <h6 id="order">Order:</h6>
 
 <blockquote>
   <ol>
-  <li>What <code>VOUCH_KEY</code> names: <code>keyring:&lt;did&gt;</code> the OS keyring,
-  <code>ephemeral</code> memory only.</li>
-  <li>The OS keyring, if the <code>keyring</code> package is installed.</li>
-  <li>The encrypted file store, if a password is available (argument or
-  <code>VOUCH_KEY_PASSPHRASE</code>).</li>
-  <li><code>None</code> (no secure persistence available; the caller should keep the
-  identity in memory and tell the user).</li>
+  <li><code>VOUCH_KEY=ephemeral</code> (or <code>ephemeral:&lt;domain&gt;</code>): memory only.</li>
+  <li>A sealed file in ~/.vouch/keys, locked with the password argument
+  when there is one, else with a lock the OS vault keeps, else with
+  <code>VOUCH_KEY_PASSPHRASE</code>: the order every SDK saves in. Saving
+  there is refused when there is none of these; the caller then keeps
+  the identity in memory and says so.</li>
   </ol>
 </blockquote>
 
@@ -8200,7 +8200,7 @@ one <code><a href="#PolicyError">PolicyError</a></code>, one line each.</p>
   <div class="pdoc-code codehilite">
 <pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">open_keystore</span>
 
-<span class="n">store</span> <span class="o">=</span> <span class="n">open_keystore</span><span class="p">()</span>  <span class="c1"># the best store this machine has, or None</span>
+<span class="n">store</span> <span class="o">=</span> <span class="n">open_keystore</span><span class="p">()</span>  <span class="c1"># where a new identity is saved</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">store</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="s2">"save"</span><span class="p">))</span>  <span class="c1"># True</span>
 </code></pre>
   </div>

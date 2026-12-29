@@ -13,6 +13,16 @@
 #include "vouch_live_cosign.hpp"
 #include "vouch_media.hpp"
 #include "vouch_pacing.hpp"
+#include "vouch_pacing_custody.hpp"
+#include "vouch_pacing_disclosure.hpp"
+#include "vouch_pacing_dissent.hpp"
+#include "vouch_pacing_fuse.hpp"
+#include "vouch_pacing_ordering.hpp"
+#include "vouch_pacing_oversight.hpp"
+#include "vouch_pacing_prereg.hpp"
+#include "vouch_pacing_recursion.hpp"
+#include "vouch_pacing_redline.hpp"
+#include "vouch_pacing_restraint.hpp"
 #include "vouch_replay.hpp"
 #include "vouch_reputation.hpp"
 #include "vouch_sidecar.hpp"
@@ -64,23 +74,34 @@ namespace name42 { using vouch::governor::compile_task; }
 namespace name43 { using vouch::help_for; }
 namespace name44 { using vouch::media::sign_image_native; }
 namespace name45 { using vouch::multikey::encode_ed25519_public; }
-namespace name46 { using vouch::pacing::pace_epoch; }
-namespace name47 { using vouch::parse_protocol_time; }
-namespace name48 { using vouch::recovery_split_identity; }
-namespace name49 { using vouch::reputation::ReputationEngine; }
-namespace name50 { using vouch::robotics::mint_identity; }
-namespace name51 { using vouch::root_of_trust::verify_identity_chain; }
-namespace name52 { using vouch::safe_fetch_json; }
-namespace name53 { using vouch::sign_dual; }
-namespace name54 { using vouch::sign_reasoned_action; }
-namespace name55 { using vouch::sign_tools; }
-namespace name56 { using vouch::slhdsa128_sign; }
-namespace name57 { using vouch::threshold_sign_share; }
-namespace name58 { using vouch::transport::TransportManager; }
-namespace name59 { using vouch::verify_authority_state_bound; }
-namespace name60 { using vouch::verify_capability; }
-namespace name61 { using vouch::verify_did_webvh_log; }
-namespace name62 { using vouch::verify_equivocation_proof; }
-namespace name63 { using vouch::verify_live_pass; }
+namespace name46 { using vouch::pacing::admit_workload; }
+namespace name47 { using vouch::pacing::attest_restraint; }
+namespace name48 { using vouch::pacing::authorize_oversight_step; }
+namespace name49 { using vouch::pacing::build_census; }
+namespace name50 { using vouch::pacing::check_advancement; }
+namespace name51 { using vouch::pacing::check_pipeline_step; }
+namespace name52 { using vouch::pacing::check_redline_ordering; }
+namespace name53 { using vouch::pacing::collect_disclosure_round; }
+namespace name54 { using vouch::pacing::decide_step_admission; }
+namespace name55 { using vouch::pacing::pace_epoch; }
+namespace name56 { using vouch::pacing::prove_position; }
+namespace name57 { using vouch::pacing::register_concern; }
+namespace name58 { using vouch::parse_protocol_time; }
+namespace name59 { using vouch::recovery_split_identity; }
+namespace name60 { using vouch::reputation::ReputationEngine; }
+namespace name61 { using vouch::robotics::mint_identity; }
+namespace name62 { using vouch::root_of_trust::verify_identity_chain; }
+namespace name63 { using vouch::safe_fetch_json; }
+namespace name64 { using vouch::sign_dual; }
+namespace name65 { using vouch::sign_reasoned_action; }
+namespace name66 { using vouch::sign_tools; }
+namespace name67 { using vouch::slhdsa128_sign; }
+namespace name68 { using vouch::threshold_sign_share; }
+namespace name69 { using vouch::transport::TransportManager; }
+namespace name70 { using vouch::verify_authority_state_bound; }
+namespace name71 { using vouch::verify_capability; }
+namespace name72 { using vouch::verify_did_webvh_log; }
+namespace name73 { using vouch::verify_equivocation_proof; }
+namespace name74 { using vouch::verify_live_pass; }
 
 int main() { return 0; }

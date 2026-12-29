@@ -26,7 +26,6 @@
 //	VOUCH_POLICY=vouch-policy.json vouch-sidecar --did did:web:agent.example.com
 //	VOUCH_KEY=ephemeral vouch-sidecar --policy vouch-policy.json
 //	VOUCH_KEY=kms:aws:alias/vouch-agent vouch-sidecar --did did:web:agent.example.com
-//	vouch-sidecar --key keyring:did:key:z6Mk...
 //
 // The policy file is required: --policy, else VOUCH_POLICY, else
 // ./vouch-policy.json (`vouch policy init --signer --action ACTION` writes
@@ -40,8 +39,7 @@
 // The sidecar signs as the identity `vouch init` saved in the keystore
 // (~/.vouch/keys, or keys in $VOUCH_DIR): the one for --did (or VOUCH_DID), or the only one there.
 // VOUCH_KEY (or --key, which wins) names another key: a Multikey key file,
-// keyring:<did> for the key file saved for <did> in the operating system's
-// keyring (`vouch keys convert <file> --to-keyring` saves one), kms:aws:<key>
+// kms:aws:<key>
 // or kms:gcp:<key version> for an Ed25519 key held by AWS KMS or Google Cloud
 // KMS, the private key itself (a Multikey or a key file's text), or
 // ephemeral / ephemeral:<domain> for a random key that lasts for this run
@@ -101,11 +99,12 @@ const (
 )
 
 func main() {
+	vaultMain(os.Args[1:])
 	did := flag.String("did", "", "Agent DID (default "+didEnv+"). Optional when the keystore holds exactly one identity")
 	host := flag.String("host", envOr(hostEnv, defaultHost), "Address to listen on (or "+hostEnv+")")
 	port := flag.Int("port", envPort(portEnv, defaultPort), "HTTP listen port (or "+portEnv+")")
 	keyFlag := flag.String("key", "", "Where the signing key is, in place of the keystore (or "+keyEnv+"): a key `file`, "+
-		"keyring:<did>, kms:aws:<key>, kms:gcp:<key version>, or ephemeral[:<domain>]")
+		"kms:aws:<key>, kms:gcp:<key version>, or ephemeral[:<domain>]")
 	otelEndpoint := flag.String("otel-endpoint", os.Getenv(otelEndpointEnv),
 		"OpenTelemetry collector address for traces, for example http://localhost:4318")
 	verbose := flag.Bool("verbose", false, "Log every request and the startup details")
@@ -414,7 +413,7 @@ func envPort(name string, fallback int) int {
 
 // keyChoice is what --key or VOUCH_KEY says about the signing key.
 type keyChoice struct {
-	path            string // a key file, or keyring:<did>
+	path            string // a key file
 	inline          string // the key itself
 	kms             string // a cloud key: aws:<key> or gcp:<key version>
 	ephemeral       bool   // ephemeral[:<domain>]
@@ -442,8 +441,6 @@ func keySettings(keyFlag, envKey string) (keyChoice, error) {
 		out.ephemeral, out.ephemeralDomain = true, spec.value
 	case specInline:
 		out.inline = spec.value
-	case specKeyring:
-		out.path = keyringPrefix + spec.value
 	default:
 		out.path = spec.value
 	}

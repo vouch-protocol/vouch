@@ -1,0 +1,8 @@
+# Test programs built by make; only the sources are kept.
+*
+!*.cpp
+!*.hpp
+!*.h
+!Makefile
+!.gitignore
+!*.md

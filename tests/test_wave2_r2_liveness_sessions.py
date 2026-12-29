@@ -331,7 +331,7 @@ def test_exact_copies_of_a_resend_mint_no_more_live_passes(keystore):
     clock.advance(1)
     later = client.post("/heartbeat", json=session.retry_request(now=clock()).to_dict())
     assert later.status_code == 200
-    assert later.json()["live_pass"]["validFrom"] == answered.json()["live_pass"]["validFrom"]
+    assert later.json()["livePass"]["validFrom"] == answered.json()["livePass"]["validFrom"]
 
 
 def test_library_answers_each_resend_once():

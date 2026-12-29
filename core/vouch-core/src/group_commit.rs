@@ -892,4 +892,50 @@ mod tests {
         assert!(a.usable() && b.usable());
         assert_ne!(*a.0, *b.0);
     }
+
+    /// The shared vectors, which Python writes. They go through the
+    /// `pacing.commit` rules, the JSON entry every SDK reaches, so each
+    /// language gets these exact bytes.
+    #[test]
+    fn the_shared_vectors() {
+        let vector: Value =
+            serde_json::from_str(include_str!("../../../test-vectors/pacing/vector.json")).unwrap();
+        let sealed = &vector["commit"];
+        let call = |name: &str, request: Value| {
+            let mut request = request.as_object().unwrap().clone();
+            request.insert("fn".into(), json!(format!("pacing.commit.{name}")));
+            group_commit_rule(name, &Value::Object(request))
+        };
+        let list = |v: &Value| v.as_array().unwrap().clone();
+
+        for one in list(&sealed["commit"]) {
+            let request = json!({"magnitude": one["magnitude"], "blinding": one["blinding"]});
+            let made = call("commit", request).unwrap();
+            assert_eq!(made["commitment"], one["commitment"]);
+            assert_eq!(made["blinding"], one["blinding"]);
+        }
+        for one in list(&sealed["refused"]) {
+            let request = json!({"magnitude": one["magnitude"], "blinding": one["blinding"]});
+            assert!(call("commit", request).is_err(), "{}", one["name"]);
+        }
+        for sum in [&sealed["aggregate"], &sealed["emptyAggregate"]] {
+            let made = call("aggregate", json!({"commitments": sum["commitments"]})).unwrap();
+            assert_eq!(made["commitment"], sum["commitment"]);
+        }
+        let sum = &sealed["aggregate"];
+        let made = call("aggregateBlindings", json!({"blindings": sum["blindings"]})).unwrap();
+        assert_eq!(made["blinding"], sum["blinding"]);
+        for one in list(&sealed["unsummed"]) {
+            let request = json!({"commitments": one["commitments"]});
+            assert!(call("aggregate", request).is_err(), "{}", one["name"]);
+        }
+        for one in list(&sealed["openings"]) {
+            let request = json!({
+                "commitment": one["commitment"], "magnitude": one["magnitude"],
+                "blinding": one["blinding"], "recordCount": one["recordCount"],
+            });
+            let made = call("verifyOpening", request).unwrap();
+            assert_eq!(made["valid"], one["valid"], "{}", one["name"]);
+        }
+    }
 }

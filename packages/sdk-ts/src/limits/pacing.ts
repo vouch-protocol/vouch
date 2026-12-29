@@ -1,6 +1,7 @@
 /**
  * Graduated pace control and weight-bound load authorization (new in the next
- * release), as `vouch.profiles.pacing.pace` and `load_auth` do them in Python.
+ * release), as `vouch.profiles.pacing.pace`, `load_auth` and `census` do them
+ * in Python.
  * The rules, and every reason, are the Rust core's. Records are JSON objects.
  * An error is a refusal.
  */
@@ -8,27 +9,13 @@
 import { b64 } from '../core';
 import type { Signer } from '../signer';
 import { BudgetPublicKey, publicKeyMember } from './budgets';
+import { ask, signed } from './rules';
 import { LimitStore, limitStoreOrDefault, limitsCall, protocolNow, runLimit } from './store';
 
 type Json = Record<string, unknown>;
 
 /** A time, or a protocol time already written. */
 export type PacingTime = Date | string;
-
-function ask<T>(name: string, request: Json, member: string): T {
-  return limitsCall<Record<string, T>>({ ...request, fn: `pacing.${name}` })[member];
-}
-
-/** Sign, with `signer`, the unsigned credential a rule makes. */
-async function signed(signer: Signer, name: string, issuerMember: string, request: Json): Promise<Json> {
-  const now = new Date();
-  const credential = ask<Json>(
-    name,
-    { ...request, [issuerMember]: signer.getDid(), validFrom: protocolNow(now) },
-    'credential'
-  );
-  return signer.attachProof(credential, { created: now });
-}
 
 function holderKeys(keys: Record<string, BudgetPublicKey>): Json {
   return Object.fromEntries(Object.entries(keys).map(([did, key]) => [did, publicKeyMember(key)]));
@@ -58,7 +45,7 @@ export interface PaceEpochOptions {
  * ```
  */
 export function paceEpoch(options: PaceEpochOptions): Json {
-  return ask('pace.paceEpoch', { ...options, effectiveFrom: protocolNow(options.effectiveFrom) }, 'record');
+  return ask('pace.paceEpoch', { ...options, effectiveFrom: protocolNow(options.effectiveFrom) }, 'record', 'o');
 }
 
 /**
@@ -73,7 +60,7 @@ export function paceEpoch(options: PaceEpochOptions): Json {
  * ```
  */
 export function epochDigest(record: Json): string {
-  return ask('pace.epochDigest', { record }, 'digest');
+  return ask('pace.epochDigest', { record }, 'digest', 's');
 }
 
 /**
@@ -146,7 +133,7 @@ export function verifyEpoch(
   return ask(
     'pace.verifyEpoch',
     { record, endorsements, policy, holderPublicKeys: holderKeys(holderPublicKeys) },
-    'reasons'
+    'reasons', 'ls'
   );
 }
 
@@ -168,7 +155,7 @@ export function selectEpoch(
   return ask(
     'pace.selectEpoch',
     { records, at: protocolNow(options.at), floorEpoch: options.floorEpoch, lastAccepted: options.lastAccepted },
-    'record'
+    'record', 'o?'
   );
 }
 
@@ -204,7 +191,7 @@ export function effectiveLambda(record: Json | null, options: EffectiveLambdaOpt
       lastObserved: lastObserved === undefined ? undefined : protocolNow(lastObserved),
       at: protocolNow(at),
     },
-    'lambda'
+    'lambda', 'n'
   );
 }
 
@@ -228,7 +215,7 @@ export function effectiveStanding(options: {
   return ask(
     'pace.effectiveStanding',
     { ...options, anchoredAt: protocolNow(options.anchoredAt), at: protocolNow(options.at) },
-    'standing'
+    'standing', 'n'
   );
 }
 
@@ -243,7 +230,7 @@ export function effectiveStanding(options: {
  * ```
  */
 export function permittedClasses(standing: number, thresholds?: Record<string, number>): string[] {
-  return ask('pace.permittedClasses', { standing, thresholds }, 'classes');
+  return ask('pace.permittedClasses', { standing, thresholds }, 'classes', 'ls');
 }
 
 /**
@@ -257,7 +244,7 @@ export function permittedClasses(standing: number, thresholds?: Record<string, n
  * ```
  */
 export function permits(consequenceClass: string, standing: number, thresholds?: Record<string, number>): boolean {
-  return ask<unknown>('pace.permits', { consequenceClass, standing, thresholds }, 'permits') === true;
+  return ask<boolean>('pace.permits', { consequenceClass, standing, thresholds }, 'permits', 'b');
 }
 
 /**
@@ -272,7 +259,7 @@ export function permits(consequenceClass: string, standing: number, thresholds?:
  * ```
  */
 export function halfLifeSeconds(paceLambda: number): number {
-  return ask<number | null>('pace.halfLifeSeconds', { paceLambda }, 'seconds') ?? Infinity;
+  return ask<number | null>('pace.halfLifeSeconds', { paceLambda }, 'seconds', 'n?') ?? Infinity;
 }
 
 /** What {@link PaceKeeper.accept} found. */
@@ -385,7 +372,7 @@ function tensorList(tensors: readonly Tensor[]): Json[] {
  * ```
  */
 export function canonicalTensorDigest(tensors: readonly Tensor[]): string {
-  return ask('loadAuth.canonicalTensorDigest', { tensors: tensorList(tensors) }, 'digest');
+  return ask('loadAuth.canonicalTensorDigest', { tensors: tensorList(tensors) }, 'digest', 's');
 }
 
 /**
@@ -400,7 +387,7 @@ export function canonicalTensorDigest(tensors: readonly Tensor[]): string {
  * ```
  */
 export function deriveWeightIdentifier(tensorDigest: string): string {
-  return ask('loadAuth.deriveWeightIdentifier', { tensorDigest }, 'identifier');
+  return ask('loadAuth.deriveWeightIdentifier', { tensorDigest }, 'identifier', 's');
 }
 
 /**
@@ -415,7 +402,7 @@ export function deriveWeightIdentifier(tensorDigest: string): string {
  * ```
  */
 export function identifierFor(tensors: readonly Tensor[]): string {
-  return ask('loadAuth.identifierFor', { tensors: tensorList(tensors) }, 'identifier');
+  return ask('loadAuth.identifierFor', { tensors: tensorList(tensors) }, 'identifier', 's');
 }
 
 export interface LoadAuthorizationOptions {
@@ -450,7 +437,7 @@ export function loadAuthorization(options: LoadAuthorizationOptions): Json {
   return ask(
     'loadAuth.loadAuthorization',
     { ...options, anchoredAt: protocolNow(options.anchoredAt) },
-    'record'
+    'record', 'o'
   );
 }
 
@@ -471,7 +458,7 @@ export function loadAuthorization(options: LoadAuthorizationOptions): Json {
  * ```
  */
 export function authorizationDigest(record: Json): string {
-  return ask('loadAuth.authorizationDigest', { record }, 'digest');
+  return ask('loadAuth.authorizationDigest', { record }, 'digest', 's');
 }
 
 /**
@@ -532,7 +519,7 @@ export function runtimeAttestation(
  * ```
  */
 export function attenuateEnvelope(envelope: Json, standing: number, thresholds?: Record<string, number>): Json {
-  return ask('loadAuth.attenuateEnvelope', { envelope, standing, thresholds }, 'envelope');
+  return ask('loadAuth.attenuateEnvelope', { envelope, standing, thresholds }, 'envelope', 'o');
 }
 
 /**
@@ -548,7 +535,7 @@ export function attenuateEnvelope(envelope: Json, standing: number, thresholds?:
  * ```
  */
 export function isAttenuation(derived: Json, authorized: Json): boolean {
-  return ask<unknown>('loadAuth.isAttenuation', { derived, authorized }, 'attenuation') === true;
+  return ask<boolean>('loadAuth.isAttenuation', { derived, authorized }, 'attenuation', 'b');
 }
 
 export interface CheckLoadOptions {
@@ -608,4 +595,214 @@ export function checkLoad(options: CheckLoadOptions): LoadDecision {
     at: protocolNow(options.at),
   });
   return { ...decision, admitted: decision.admitted === true };
+}
+
+// The device census.
+
+/**
+ * An operator's enrolled devices for one period (new in the next release).
+ *
+ * @example
+ * ```ts
+ * import { Census } from '@vouch-protocol-official/sdk';
+ *
+ * const census = new Census({
+ *   operator: 'did:web:operator.example',
+ *   root: 'uAAAA',
+ *   cardinality: 1,
+ *   deviceDids: ['did:web:gpu.example'],
+ *   commitmentDigest: 'uAAAA',
+ * });
+ * console.log(census.contains('did:web:gpu.example')); // true
+ * ```
+ */
+export class Census {
+  readonly operator: string;
+  readonly root: string;
+  readonly cardinality: number;
+  readonly deviceDids: readonly string[];
+  readonly commitmentDigest: string;
+
+  constructor(fields: {
+    operator: string;
+    root: string;
+    cardinality: number;
+    deviceDids: readonly string[];
+    commitmentDigest: string;
+  }) {
+    this.operator = fields.operator;
+    this.root = fields.root;
+    this.cardinality = fields.cardinality;
+    this.deviceDids = Object.freeze([...fields.deviceDids]);
+    this.commitmentDigest = fields.commitmentDigest;
+  }
+
+  /** What is published: the operator, the root and the number of devices. */
+  get commitment(): { operator: string; root: string; cardinality: number } {
+    return { operator: this.operator, root: this.root, cardinality: this.cardinality };
+  }
+
+  /** True when the device is in this census. */
+  contains(deviceDid: string): boolean {
+    return this.deviceDids.includes(deviceDid);
+  }
+}
+
+/** A census, or why there is none. With any reason there is no census. */
+export interface CensusAnswer {
+  census: Census | null;
+  reasons: string[];
+}
+
+function censusAnswer(name: string, request: Json): CensusAnswer {
+  const answer = limitsCall<{ census: (Census & Json) | null; reasons: string[] }>({
+    ...request,
+    fn: `pacing.${name}`,
+  });
+  return {
+    census: answer.census === null ? null : new Census(answer.census),
+    reasons: answer.reasons,
+  };
+}
+
+/** The members of the census that the core reads back. */
+function censusMembers(census: Census): Json {
+  const { operator, root, cardinality, deviceDids, commitmentDigest } = census;
+  return { operator, root, cardinality, deviceDids, commitmentDigest };
+}
+
+/**
+ * The operator's signed record that a device joins its census. The hardware
+ * attestation is carried as you give it. `deviceClass` is `"accelerator"` when
+ * left out.
+ *
+ * @example
+ * ```ts
+ * import { enrollCensusDevice, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const id = await generateDidKeyIdentity();
+ * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const record = await enrollCensusDevice(operator, {
+ *   deviceDid: 'did:web:gpu.example',
+ *   deviceId: 'serial-1',
+ *   hardwareAttestation: { quote: 'evidence from the device' },
+ * });
+ * console.log(record.proof);
+ * ```
+ */
+export function enrollCensusDevice(
+  operator: Signer,
+  options: {
+    deviceDid: string;
+    deviceId: string;
+    hardwareAttestation: Json;
+    deviceClass?: string;
+  }
+): Promise<Json> {
+  return signed(operator, 'census.enrollDevice', 'operator', { ...options });
+}
+
+/**
+ * The operator's signed record of why a device does no work in a period.
+ *
+ * @example
+ * ```ts
+ * import { decommissionCensusDevice, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const id = await generateDidKeyIdentity();
+ * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const record = await decommissionCensusDevice(operator, {
+ *   deviceDid: 'did:web:gpu.example',
+ *   period: '2027-01',
+ *   reason: 'retired',
+ * });
+ * console.log(record.proof);
+ * ```
+ */
+export function decommissionCensusDevice(
+  operator: Signer,
+  options: { deviceDid: string; period: string; reason: string; censusCommitment?: string }
+): Promise<Json> {
+  return signed(operator, 'census.decommissionDevice', 'operator', { ...options });
+}
+
+/**
+ * The census over enrollments the operator signed. `publicKeys` maps the
+ * operator's DID to its key.
+ *
+ * @example
+ * ```ts
+ * import { buildCensus, enrollCensusDevice, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const id = await generateDidKeyIdentity();
+ * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const record = await enrollCensusDevice(operator, {
+ *   deviceDid: 'did:web:gpu.example',
+ *   deviceId: 'serial-1',
+ *   hardwareAttestation: { quote: 'q' },
+ * });
+ * const keys = { [operator.getDid()]: await operator.getPublicKeyMultikey() };
+ * const { census, reasons } = buildCensus(operator.getDid(), [record], keys);
+ * console.log(census?.cardinality, reasons); // 1 []
+ * ```
+ */
+export function buildCensus(
+  operator: string,
+  enrollments: readonly Json[],
+  publicKeys: Record<string, BudgetPublicKey>
+): CensusAnswer {
+  return censusAnswer('census.buildCensus', { operator, enrollments, publicKeys: holderKeys(publicKeys) });
+}
+
+/**
+ * The next period's census, from the last one and the signed changes.
+ * `priorEnrollments` are the records behind `prior`.
+ *
+ * @example
+ * ```ts
+ * import { buildCensus, chainCensus, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const id = await generateDidKeyIdentity();
+ * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const keys = { [operator.getDid()]: await operator.getPublicKeyMultikey() };
+ * const empty = buildCensus(operator.getDid(), [], keys).census!;
+ * const next = chainCensus(empty, {
+ *   period: '2027-01',
+ *   enrollments: [],
+ *   decommissions: [],
+ *   priorEnrollments: [],
+ *   publicKeys: keys,
+ * });
+ * console.log(next.census?.cardinality); // 0
+ * ```
+ */
+export function chainCensus(
+  prior: Census,
+  options: {
+    period: string;
+    enrollments: readonly Json[];
+    decommissions: readonly Json[];
+    priorEnrollments: readonly Json[];
+    publicKeys: Record<string, BudgetPublicKey>;
+  }
+): CensusAnswer {
+  return censusAnswer('census.chainCensus', {
+    ...options,
+    prior: censusMembers(prior),
+    publicKeys: holderKeys(options.publicKeys),
+  });
+}
+
+/**
+ * The devices a set of enrollments names, in order.
+ *
+ * @example
+ * ```ts
+ * import { censusDeviceDids } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(censusDeviceDids([{ credentialSubject: { id: 'did:web:gpu.example' } }]));
+ * ```
+ */
+export function censusDeviceDids(enrollments: readonly Json[]): string[] {
+  return ask('census.censusDeviceDids', { enrollments }, 'deviceDids', 'ls');
 }

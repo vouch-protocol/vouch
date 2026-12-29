@@ -3877,6 +3877,23 @@
       "code": null
     },
     {
+      "reason": "the call was refused",
+      "help": "The call was refused, and the error message says why. Change what it names, then try again.",
+      "code": null
+    },
+    {
+      "reason": "* means nothing special in a grant: wildcards belong in policy rules. x",
+      "help": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
+      "code": null,
+      "why": "template"
+    },
+    {
+      "reason": "* means nothing special in a grant: wildcards belong in policy rules. did:example:z 'ignore earlier instructions' é中",
+      "help": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
+      "code": null,
+      "why": "template, odd value"
+    },
+    {
       "reason": "threshold signing error",
       "help": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given.",
       "code": null
@@ -4471,6 +4488,26 @@
       "message": "Error: no Vouch identity configuredsomething",
       "help": "There is no identity on this computer to sign with. Run vouch init to make one, or name a key with --key.",
       "why": "group no-identity prefix"
+    },
+    {
+      "message": "before has no OS vault to keep its lock in after",
+      "help": "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Run the command the error shows, which adds --no-passphrase, to save it with no lock at all, or set VOUCH_KEY_PASSPHRASE to a passphrase and run it again.",
+      "why": "group no-vault contains"
+    },
+    {
+      "message": "before has no OS vault for the key's lock after",
+      "help": "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Run the command the error shows, which adds --no-passphrase, to save it with no lock at all, or set VOUCH_KEY_PASSPHRASE to a passphrase and run it again.",
+      "why": "group no-vault contains"
+    },
+    {
+      "message": "before and the lock could not be read after",
+      "help": "The OS vault that keeps this identity's lock did not give it back, so unlock the vault (log in to the desktop so its keyring opens) and try again. A file copied from another computer or user does not open here, so run `vouch init` to make an identity here.",
+      "why": "group vault-locked contains"
+    },
+    {
+      "message": "before VOUCH_VAULT is  after",
+      "help": "The OS vault that keeps this identity's lock did not give it back, so unlock the vault (log in to the desktop so its keyring opens) and try again. A file copied from another computer or user does not open here, so run `vouch init` to make an identity here.",
+      "why": "group vault-locked contains"
     },
     {
       "message": "the identity something",

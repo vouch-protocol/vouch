@@ -89,8 +89,8 @@ def answer_of(vitals: HeartbeatVitals, signer: Signer, body: Dict[str, Any]) -> 
     result = vitals.validate(body)
     if result.ok:
         live_pass = sign_live_pass(result.live_pass, signer)
-        return {"ok": True, "live_pass": live_pass, "reasons": []}
-    refusal: Dict[str, Any] = {"ok": False, "live_pass": None, "reasons": result.reasons}
+        return {"ok": True, "livePass": live_pass, "reasons": []}
+    refusal: Dict[str, Any] = {"ok": False, "livePass": None, "reasons": result.reasons}
     if result.evidence:
         refusal["evidence"] = result.evidence
     return refusal
@@ -484,7 +484,7 @@ def test_state_from_an_older_version_never_latches_on_a_changed_audience():
 def test_only_a_live_pass_counts_as_an_acceptance_in_a_list():
     live_pass = {"type": ["VerifiableCredential", "LivePass"], "issuer": "did:web:a"}
     assert _answer_from(live_pass).accepted
-    assert _answer_from({"ok": True, "live_pass": live_pass}).accepted
+    assert _answer_from({"ok": True, "livePass": live_pass}).accepted
     for body in (
         None,
         {},
@@ -492,9 +492,11 @@ def test_only_a_live_pass_counts_as_an_acceptance_in_a_list():
         {"message": "Forbidden"},
         {"error": "rate limited"},
         {"ok": True},
-        {"ok": True, "live_pass": None},
-        {"ok": "yes", "live_pass": live_pass},
-        {"live_pass": live_pass},
+        {"ok": True, "livePass": None},
+        {"ok": "yes", "livePass": live_pass},
+        {"livePass": live_pass},
+        # The live pass has one name, livePass.
+        {"ok": True, "live_pass": live_pass},
         "ok",
     ):
         answer = _answer_from(body)

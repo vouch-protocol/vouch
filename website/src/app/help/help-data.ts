@@ -413,7 +413,7 @@ VOUCH_KEY=ephemeral ./vouch-sidecar --did did:web:localhost --port 8877
 Optional flags:
 
 - \`--policy\` - the policy file, when it is not \`./vouch-policy.json\` (or set \`VOUCH_POLICY\`)
-- \`--key\` - where the signing key is, in place of the saved identity: a key file, \`keyring:<did>\`, \`kms:aws:<key>\`, \`kms:gcp:<key version>\`, or \`ephemeral\`
+- \`--key\` - where the signing key is, in place of the saved identity: a key file, \`kms:aws:<key>\`, \`kms:gcp:<key version>\`, or \`ephemeral\`
 - \`--verbose\` - detailed startup logs
 
 Other settings live in the policy file's \`signing\` section:
@@ -866,9 +866,29 @@ Each proof also carries a copy of the credential's \`@context\`, as the eddsa-jc
 
 ## Key storage
 
-\`vouch init\` saves the identity as a file in \`~/.vouch/keys\`. If you give a passphrase, the file is locked with it. The \`vouch\` commands, \`vouch.sign_tools\` and the sidecar all read that folder.
+\`vouch init\` saves the identity as a sealed file in \`~/.vouch/keys\`. The \`vouch\` commands, \`vouch.sign_tools\` and the sidecar all read that folder.
 
-In Python, \`AgentIdentity()\` (new in 4.5.0; on 4.4.1 use \`Agent\`) makes an identity and saves it to the most secure store available: the OS keyring when the \`keyring\` package is installed, or a locked file when \`VOUCH_KEY_PASSPHRASE\` is set. With neither, it keeps the identity in memory and says so. \`AgentIdentity(persist=False)\` keeps it in memory. \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it. \`agent.save(password=...)\` locks it.
+The key that opens the file is a small random lock, and your computer's own vault keeps it:
+
+- **macOS:** the Keychain.
+- **Windows:** DPAPI, the encryption Windows ties to your user account. The file also gets an access list that lets only you in.
+- **Linux:** the TPM chip through \`systemd-creds\` (systemd 256 or newer), else your desktop keyring (GNOME Keyring, KWallet) through \`secret-tool\`.
+
+So there is no passphrase to type, and the file opens for you, on this computer only. A copy on a stolen disk or in a backup opens nowhere else. Every SDK saves the same way, in this order: the passphrase you pass; no lock at all with \`--no-passphrase\` (or \`plain\`); the OS vault; \`VOUCH_KEY_PASSPHRASE\`. With none of these, nothing is saved and the message says what to do.
+
+**Keep a backup.** A vault-locked file is lost with this computer or your user account. Export it once and keep that file somewhere safe:
+
+\`\`\`bash
+vouch keys convert --from-keystore did:key:z6Mk... --out my-key.json
+\`\`\`
+
+**No vault?** CI, containers and servers with no desktop session usually have none. Set \`VOUCH_KEY_PASSPHRASE\`, or better, give the service its key through \`VOUCH_KEY\` from the platform's secret store. \`VOUCH_VAULT\` picks one vault by name (\`keychain\`, \`dpapi\`, \`systemd-creds\`, \`secret-service\`), or \`none\` for no vault. A vault you name that says no is an error: the save never falls back to another one.
+
+**On a Mac,** the Keychain trusts the program that saved the lock. The first time another program opens it (Go or .NET after Python saved it, say), macOS asks you once to allow it. Over SSH there is no one to ask, so the call fails with a message, and it gives up after a minute.
+
+Files saved before this change, plain or with a passphrase, still open as they are.
+
+In Python, \`AgentIdentity()\` (new in 4.5.0; on 4.4.1 use \`Agent\`) makes an identity and saves it the same way. With no vault and no \`VOUCH_KEY_PASSPHRASE\`, it keeps the identity in memory and says so. \`AgentIdentity(persist=False)\` keeps it in memory. \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it. \`agent.save(password=...)\` locks it with a passphrase. In TypeScript the vault is reached through the \`vouch-sidecar\` binary (\`npx vouch-sidecar-ts\` gets it).
 
 For servers, use the cloud key helpers in \`vouch/keys/kms.py\`:
 
@@ -882,6 +902,7 @@ Azure Key Vault doesn't offer Ed25519 keys, so it can't sign these credentials. 
 
 - **One saved identity:** every \`vouch\` command, \`vouch.sign_tools\` and the sidecar use it.
 - **Several:** name the one to use with \`--did\` or \`VOUCH_DID\`. If you name none, the command refuses and lists them.
+- **Locked by the OS vault:** nothing to set. If the vault is locked (a locked keyring, say), unlock it and try again.
 - **Locked with a passphrase:** set \`VOUCH_KEY_PASSPHRASE\` to open it.
 
 ## Pointing a service at a key: VOUCH_KEY
@@ -889,12 +910,11 @@ Azure Key Vault doesn't offer Ed25519 keys, so it can't sign these credentials. 
 \`VOUCH_KEY\` is the one environment variable that names a signing key. Use it when a service should sign with a key from somewhere other than the keystore folder. It takes one of these forms:
 
 - a path to a key file
-- \`keyring:<did>\`, an entry in the operating system's keyring (service \`vouch-protocol\`, account the DID)
 - \`kms:aws:<key>\` or \`kms:gcp:<key version>\`, a key held in a cloud KMS
 - the key itself, written inline: a private Multikey, a private JWK, or the text of a key file
 - \`ephemeral\` or \`ephemeral:<domain>\`, a throwaway key for this run. It's used only when you ask for it, never as a quiet fallback.
 
-With \`VOUCH_KEY\` unset, the keystore folder is used. That's \`$VOUCH_DIR/keys\`, which is \`~/.vouch/keys\` unless you set \`VOUCH_DIR\`. \`VOUCH_DID\` says which identity in it.
+With \`VOUCH_KEY\` unset, the keystore folder is used. That's \`$VOUCH_DIR/keys\`, which is \`~/.vouch/keys\` unless you set \`VOUCH_DIR\`. \`VOUCH_DID\` says which identity in it. \`keyring:<did>\` is gone: the identity stays in the keystore folder and only its lock goes to the vault.
 
 \`VOUCH_DIR\`, \`VOUCH_KEY\` and \`VOUCH_GRANT\` can start with \`~\`. \`~/vouch\` is the folder \`vouch\` in your home folder. \`~name/vouch\` is the folder \`vouch\` in the home folder of the user \`name\`, in Python and Go. The TypeScript SDK can look up only the user it runs as, so for another user give the full path, such as \`/home/name/vouch\`.
 
@@ -904,7 +924,7 @@ There is one key file format: JSON with an \`id\` and a \`verificationMethod\` l
 
 \`\`\`bash
 vouch keys convert old-key.jwk --did did:web:agent.example.com --out agent-key.json
-vouch keys convert --from-keystore did:web:agent.example.com --to-keyring
+vouch keys convert --from-keyring did:web:agent.example.com --out agent-key.json
 \`\`\`
 
 The old key stays where it was. Delete it once the new file works.
@@ -926,7 +946,7 @@ Making a key in a script? \`vouch init --yes\` locks the new key with \`VOUCH_KE
 
 ### Load the key file into the signer {#load-key-file}
 
-New in the next release: \`Signer(private_key=...)\` also takes a key file. That is the \`agent.key.json\` the MCP demo setup writes, or the file \`vouch init\` writes in \`~/.vouch/keyfiles\` when you set no passphrase. \`vouch init\` prints its path after \`Key file:\`. Give \`Signer\` the path, and leave \`did\` out, because the file names it. If the file holds a post-quantum key, \`signer.sign_post_quantum(...)\` signs with it.
+New in the next release: \`Signer(private_key=...)\` also takes a key file. That is the \`agent.key.json\` the MCP demo setup writes, or the file \`vouch init --no-passphrase\` writes in \`~/.vouch/keyfiles\`. \`vouch init\` prints its path after \`Key file:\`. Give \`Signer\` the path, and leave \`did\` out, because the file names it. If the file holds a post-quantum key, \`signer.sign_post_quantum(...)\` signs with it.
 
 \`\`\`python
 from pathlib import Path
@@ -939,7 +959,7 @@ Only you may be able to read the file. If other users can read or change it, it 
 
 A wrong DID, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A damaged file is refused too.
 
-A locked identity has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it with its passphrase: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path, passphrase))\`, where \`path\` is that file's full path.
+An identity whose lock is in the OS vault, or that is locked with a passphrase, has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it by its path: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path))\`, adding the passphrase for one saved with a passphrase. \`path\` is that file's full path.
 
 Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.
 
@@ -1009,7 +1029,7 @@ const signer = signerFromVouchKey();   // null when VOUCH_KEY is not set
 
 ## In other languages
 
-Go \`signer.LoadAgentIdentity\`, Rust \`sdk::AgentIdentity::load_saved\`, C++ \`vouch::AgentIdentity::load\`, .NET \`AgentIdentity.Load\`, Java \`AgentIdentity.load\`, Swift \`AgentIdentity.load()\`. They follow \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`, and ask you to choose when several are saved. They do not read a key kept in the OS keyring.
+Go \`signer.LoadAgentIdentity\`, Rust \`sdk::AgentIdentity::load_saved\`, C++ \`vouch::AgentIdentity::load\`, .NET \`AgentIdentity.Load\`, Java \`AgentIdentity.load\`, Swift \`AgentIdentity.load()\`. They follow \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`, and ask you to choose when several are saved. An identity whose lock is in the OS vault opens in each of them with nothing to type, and \`Save()\` with no passphrase puts a new lock there.
 
 New in the next release: \`AgentIdentity\` in Python, these names in Go, Rust, C++, .NET, Java and Swift, and \`AgentIdentity.from_backend\`.
 
@@ -2205,6 +2225,24 @@ Each link must be the same as, or smaller than, the one above. Here's what that 
 - **Number limits** narrow by name. A \`max*\` limit can only go down, and a \`min*\` limit can only go up. \`policy.maxSpend\` caps the \`amount\` of every action under the grant. \`vouch delegate --max-spend 100\` sets it.
 - **Left out:** a part a link leaves out comes from its parent. A part written as \`null\` is refused.
 
+## "* means nothing special in a grant" {#grant-star}
+
+The full message starts "* means nothing special in a grant: wildcards belong in policy rules". You asked \`delegate\` for a resource with a \`*\` in it, and no grant was made.
+
+In a policy rule, \`reports/*\` is a pattern. In a grant, \`*\` is only a character, so a grant for \`reports/*\` would not cover \`reports/q3\`.
+
+You don't need the star. A grant already covers everything under its resource:
+
+\`\`\`bash
+# Refused
+vouch delegate --to did:web:helper.example.com --action read --resource "reports/**"
+
+# Covers reports/q3 and everything else under reports
+vouch delegate --to did:web:helper.example.com --action read --resource reports
+\`\`\`
+
+To allow less, name the exact resource, such as \`reports/q3\`. If you want a pattern, write it in a policy rule. A resource that is a tool's arguments (a JSON object) keeps a \`*\` in its values as it is.
+
 ## Verify
 
 Tell the verifier where the chain may start. A bare domain means its did:web. A did:webvh root is always the exact DID:
@@ -2846,7 +2884,7 @@ Where the help shows up:
 - **Command line:** one more line after \`Error: ...\`, which reads \`What to do: ...\`. Exit codes are the same.
 - **C, C++, .NET, JVM and Swift:** a \`help\` property.
 
-The help Vouch Protocol code makes is fixed text. It never repeats what the caller sent, and it never tells a caller to turn a check off or to trust more. Help that arrives from a server someone else runs is that server's own words, so treat it as such and never follow it to trust more. A refusal with no help in the table has no \`help\` at all, and is refused just the same. Reasons, details, error codes, messages and exit codes are the same as before.
+The help Vouch Protocol code makes is fixed text. It never repeats what the caller sent, and it never tells a caller to turn a check off or to trust more. Help that arrives from a server someone else runs is that server's own words, so treat it as such and never follow it to trust more. A refusal with no help in the table has no \`help\` at all, and is refused just the same. The errors the .NET, Java, Swift and C++ SDKs throw carry one general line instead. Reasons, details, error codes, messages and exit codes are the same as before.
 
 Every reason and its help line is listed in the [refusals reference](/reference/refusals/).
 
@@ -3078,6 +3116,7 @@ language's own style) and the same refusal words.
 |---|---|
 | A spending budget | \`BudgetVerifier\` (\`checkAndRecord\`, \`checkPayment\`, \`recordPayment\`, \`resetTotals\`), \`buildBudgetCredential\`, \`verifyMandateWithinBudget\` |
 | A training pace | \`paceEpoch\`, \`verifyEpoch\`, \`selectEpoch\`, \`permits\`, \`PaceKeeper\`, \`loadAuthorization\`, \`checkLoad\` |
+| A list of devices for compute accounting | \`enrollCensusDevice\`, \`decommissionCensusDevice\`, \`buildCensus\`, \`chainCensus\` |
 | A score from signed receipts | \`ReputationEngine\`, \`ReputationLedger\`, \`evaluateReputation\` |
 | Limits on each tool call of a task | \`compileTask\`, \`TaskGrantGuard\`, \`IssuingEpochs\` |
 
@@ -3115,15 +3154,19 @@ What to know:
   languages, can share it. Python keeps its own database file, so give Python
   and the others different files. For several computers, write a store over
   your own database: two methods, \`read\` and \`swap\`.
-- **Not on Windows.** The file store does not open there, because on Windows it
-  cannot check who else may change the file. Use a \`MemoryLimitStore\` there,
-  or keep the file on Linux or macOS.
+- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
+  folder and who may change them, and a new file is made for your user only. If
+  other users could change them, the store refuses and shows the command that
+  fixes it. In TypeScript the file store does not open on Windows, so use a
+  \`MemoryLimitStore\` there.
 - **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
-- **The other pacing checks** (ordering, device census, disclosure, dissent,
-  prediction records, safety lines, custody and oversight) and the domain grade
-  are used from Python.
+- **The other pacing checks** (ordering, the device census, proof of restraint,
+  compute custody, oversight, registered steps, safety lines, the pipeline
+  bound, two-sided disclosure, sealed concerns and the sequential delay) are in
+  every language too, for example \`provePosition\`, \`collectDisclosureRound\`,
+  \`admitWorkload\` and \`attestRestraint\`. The domain grade is used from Python.
 `,
       },
       {
@@ -3545,13 +3588,14 @@ Each framework has its own extra, so you install only what you use:
 pip install "vouch-protocol[langchain]"
 \`\`\`
 
-The extras are \`langchain\`, \`langgraph\`, \`crewai\`, \`autogen\`, \`openai\`, \`agent-framework\`, \`pydantic-ai\`, \`strands\`, \`llama-index\`, \`claude-agent-sdk\`, \`a2a\`, \`goose\`, \`mlflow\`, \`safetensors\`, \`n8n\`, \`adk\`, \`vertex\`, \`streamlit\`, and \`all\` for everything. The code is under \`vouch/integrations/\`:
+The extras are \`langchain\`, \`langgraph\`, \`crewai\`, \`autogen\`, \`openai\`, \`agent-framework\`, \`pydantic-ai\`, \`strands\`, \`llama-index\`, \`claude-agent-sdk\`, \`a2a\`, \`goose\`, \`mlflow\`, \`safetensors\`, \`n8n\`, \`adk\`, \`vertex\`, \`streamlit\`, \`gemini-robotics\`, and \`all\` for everything. The code is under \`vouch/integrations/\`:
 
 | Framework | Module | What it does |
 |---|---|---|
 | LangChain | \`vouch.integrations.langchain\` | Wraps LangChain tools, sync or async, so each call is signed before the tool runs, and signs MCP tool calls with \`SignEachCall\` |
 | LangGraph | \`vouch.integrations.langgraph\` | Signs LangGraph tool calls and graph nodes, sync or async, across a graph |
 | CrewAI | \`vouch.integrations.crewai\` | Same pattern for crew-style multi-agent flows |
+| Gemini Robotics-ER 2 | \`vouch.integrations.gemini_robotics\` | Checks each robot tool call against the signed grant before it runs (see the Gemini Robotics-ER 2 guide) |
 | AutoGPT | \`vouch.integrations.autogpt\` | Command integration for AutoGPT plugins |
 | AutoGen | \`vouch.integrations.autogen\` | Tool wrapper for AutoGen conversational agents |
 | OpenAI | \`vouch.integrations.openai\` | Signs the tool calls an OpenAI agent makes, across the OpenAI SDK function calling (Chat Completions and the Responses API) and the OpenAI Agents SDK |
@@ -4934,7 +4978,7 @@ To build the image yourself, run \`docker build -t vouch-sidecar .\` inside the 
 Three ways to give the sidecar its key, best first:
 
 1. **Cloud KMS:** mount AWS or Google credentials and start the sidecar with \`--key kms:aws:alias/vouch-agent\` or \`--key kms:gcp:projects/.../cryptoKeyVersions/1\` (or set \`VOUCH_KEY=kms:aws:alias/vouch-agent\`). The private key never leaves the cloud service. A cloud key can't be used with \`signing.hybrid\`.
-2. **Init container:** fetch a key file from Vault or AWS Secrets Manager, write it to an in-memory (tmpfs) volume, and point \`VOUCH_KEY\` at the file (or at \`keyring:<did>\`).
+2. **Init container:** fetch a key file from Vault or AWS Secrets Manager, write it to an in-memory (tmpfs) volume, and point \`VOUCH_KEY\` at the file.
 3. **The key written straight into \`VOUCH_KEY\`:** fine for development only.
 
 A key file uses the one Multikey format (see "Pointing a service at a key" in [Managing DIDs and Keys](#did-management)). \`vouch keys convert\` turns an older key into one.
@@ -5000,7 +5044,7 @@ Turning \`signing.hybrid\` on doesn't add a post-quantum key to an older identit
 
 ### Keys
 
-The sidecar signs as the identity \`vouch init\` saved, or as the key \`VOUCH_KEY\` (or \`--key\`) names: a key file, \`keyring:<did>\`, \`kms:aws:<key>\`, \`kms:gcp:<key version>\`, the key inline, or \`ephemeral\`. See Managing DIDs and Keys. Each sidecar process signs as one DID.
+The sidecar signs as the identity \`vouch init\` saved, or as the key \`VOUCH_KEY\` (or \`--key\`) names: a key file, \`kms:aws:<key>\`, \`kms:gcp:<key version>\`, the key inline, or \`ephemeral\`. See Managing DIDs and Keys. Each sidecar process signs as one DID.
 
 ### The media server
 
@@ -6219,7 +6263,7 @@ A **heartbeat** is a short signed report the agent sends every minute or so. It 
 Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working.
 
 
-This runs in the Python SDK. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1.
+This runs in Python, TypeScript, Go and Rust. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1. The Python steps come first, and the other three follow under "In TypeScript, Go and Rust".
 
 ## Install
 
@@ -6256,6 +6300,53 @@ agent.stop_heartbeats()
 \`\`\`
 
 The timer also resends a heartbeat whose answer was lost, opens a new session after a lapse, and sends a lost opening again after a restart. Over HTTP the live pass goes in the \`Vouch-Live-Pass\` header, and over MCP in \`_meta["com.vouch-protocol/live-pass"]\`.
+
+## In TypeScript, Go and Rust
+
+The same calls, in each language's style. Each one checks with the same shared rules, and a refusal says why in the same words as Python.
+
+TypeScript:
+
+\`\`\`typescript
+import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+
+const vitals = new Vitals(vitalsIdentity);
+const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
+
+await agent.startHeartbeats(vitals, { every: 60 });
+agent.livePass;        // the latest pass
+agent.stopHeartbeats();
+\`\`\`
+
+Go:
+
+\`\`\`go
+v, err := signer.NewVitals(vitalsIdentity)
+hb, err := agent.Heartbeat(v.DID())
+livePass, err := v.Check(hb) // a refusal is a *signer.HeartbeatRefused
+
+err = agent.StartHeartbeats(v, time.Minute, nil)
+pass := agent.LivePass()
+agent.StopHeartbeats()
+\`\`\`
+
+Rust:
+
+\`\`\`rust
+use std::{sync::Arc, time::Duration};
+use vouch_core::sdk::{AgentIdentity, Vitals};
+
+let vitals = Arc::new(Vitals::new(vitals_identity)?);
+let live_pass = vitals.check(&agent.heartbeat(vitals.did())?)?;
+
+agent.start_heartbeats(&vitals, Duration::from_secs(60))?;
+let pass = agent.live_pass();
+agent.stop_heartbeats();
+\`\`\`
+
+\`HeartbeatSession\` (\`signer.NewHeartbeatSession\` in Go) is the step-by-step form, and \`CanaryChain\` holds the chain of secrets that links one heartbeat to the next.
+
+The timer works like Python's. It sends a refused heartbeat again, and starts a new session after a lapse. A broken canary chain is reported to you instead, because it means a second copy of the key is running.
 
 | | Vitals service | Guard |
 |---|---|---|
@@ -6377,7 +6468,7 @@ For the higher thresholds, shorten the heartbeat interval or lower \`decay_lambd
 
 ## Submit each heartbeat over HTTP
 
-The agent posts \`request.to_dict()\` to \`POST /heartbeat\`. The answer is \`{"ok": true, "live_pass": {...}, "reasons": []}\`.
+The agent posts \`request.to_dict()\` to \`POST /heartbeat\`. The answer is \`{"ok": true, "livePass": {...}, "reasons": []}\`.
 
 A refused heartbeat gets a 4xx answer, with the reasons in the same shape:
 
@@ -6405,7 +6496,7 @@ async def submit(request):
     async with httpx.AsyncClient(timeout=5.0) as client:
         resp = await client.post(URL + "/heartbeat", json=request.to_dict())
         resp.raise_for_status()
-        return resp.json()           # {"ok": true, "live_pass": {...}, "reasons": []}
+        return resp.json()           # {"ok": true, "livePass": {...}, "reasons": []}
 
 async def main():
     scheduler = HeartbeatScheduler(session=session, interval_seconds=60, submit_callback=submit)
@@ -6508,7 +6599,8 @@ These are the command-line flags:
 | \`--policy <FILE>\` | \`VOUCH_POLICY\`, else \`./vouch-policy.json\` | The policy file. \`vouch policy check\` tells you if it is right |
 | \`--did\` | the only saved identity | Picks the vitals service's own identity from the keystore, as the sidecar does |
 | \`--key <file>\` | the keystore | Uses a key file instead (the one Multikey format, see "Pointing a service at a key" in Managing DIDs and Keys) |
-| \`--create-identity\` | off | Makes a did:key identity, only when the keystore holds no identity file at all. It is saved locked when \`VOUCH_KEY_PASSPHRASE\` is set |
+| \`--create-identity\` | off | Makes a did:key identity, only when the keystore holds no identity file at all. Its lock is kept in the OS vault, or \`VOUCH_KEY_PASSPHRASE\` locks it when that is set |
+| \`--no-passphrase\` | off | With \`--create-identity\`, keeps the new key with no lock at all, for a container with no OS vault. The heartbeat image sets it for you. \`VOUCH_KEY_PASSPHRASE\` still locks it when set |
 | \`--dev\` | off | Uses a throwaway key. Needs \`--did\`, as in \`--dev --did did:web:localhost\` |
 | \`--host\` | 127.0.0.1 | Address to listen on. Also \`VOUCH_VITALS_HOST\`. On this machine only, the vitals service answers requests whose Host names this machine |
 | \`--port\` | 8088 | HTTP listen port. Also \`VOUCH_VITALS_PORT\` |
@@ -6618,6 +6710,8 @@ mkdir -p vitals service && docker run -p 8088:8088 --user "$(id -u):$(id -g)" \\
   ghcr.io/vouch-protocol/heartbeat:latest \\
   --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 \`\`\`
+
+A container has no OS vault, so the image keeps that key with no lock (it passes \`--no-passphrase\` for you), readable only by the user it runs as. Keep \`/data\` on a volume only that user can read. To lock the key, pass a passphrase from your secret store as \`VOUCH_KEY_PASSPHRASE\`, the same one on every start. To bring your own key, mount its file and pass \`--key <file>\` in place of \`--create-identity\`.
 
 \`vouch onboard\` writes a \`vouch-heartbeat.yaml\`. It's a Kubernetes Service and StatefulSet: one vitals service per pod, each with its own key on its own volume and its own address (\`vouch-heartbeat-0.vouch-heartbeat:8088\`, and so on).
 
@@ -6795,7 +6889,7 @@ A vitals service keeps one **chain head** per agent: the session it opened last.
 - A session that names something else, \`"genesis"\` included, is refused (\`predecessor_mismatch\`). The exception is when it carries the earlier openings (\`lineage\`, up to 4) that link the head to it.
 - A session that names nothing is refused in enforce mode (\`lineage_required\`).
 
-Both refusals carry the head (\`lineage_head\`: its session and its signed opening). The scheduler sends the earlier openings along, on every resend too, so a vitals service that missed some sessions catches up.
+Both refusals carry the head (\`lineageHead\`: its session and its signed opening). The scheduler sends the earlier openings along, on every resend too, so a vitals service that missed some sessions catches up.
 
 ### When a key is held twice
 
@@ -6895,7 +6989,7 @@ Each secret is a fresh random value, and the commitment is its hash. A vitals se
 
 ## Going further
 
-- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here run in Python.
+- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here are the Python ones. TypeScript, Go and Rust have their own, under "In TypeScript, Go and Rust" in the Heartbeat quickstart.
 - Sessions are kept in \`MemoryHeartbeatStore\` by default. To keep them elsewhere, write a store on \`HeartbeatStoreInterface\` (\`get\`, \`put\`, \`delete\`, \`known_sessions\`).
 - Behaviour drift is scored with \`mean_drift_scorer\`, \`max_drift_scorer\` or \`ewma_drift_scorer\`. Subclass \`BehavioralCollector\` to add your own.
 - Heartbeats, LivePasses and AuthorityState credentials carry an Ed25519 proof.
@@ -7802,7 +7896,7 @@ This guide helps you prove you kept a promise about how fast you build autonomou
 
 Think of a speed limit with a sealed tachograph in the truck. The inspector doesn't ride along, but the record shows how fast you went.
 
-The Pacing Profile (\`vouch.profiles.pacing\`, Python) is a set of checks for that. Every record is a Vouch Protocol credential with an \`eddsa-jcs-2022\` proof, so it verifies the same way as any other credential.
+The Pacing Profile (\`vouch.profiles.pacing\` in Python, and in every language from the next release) is a set of checks for that. Every record is a Vouch Protocol credential with an \`eddsa-jcs-2022\` proof, so it verifies the same way as any other credential.
 
 ## What each module answers
 
@@ -8098,7 +8192,7 @@ To sign an action, pass \`--json\` with an \`action\`, a \`target\` and a \`reso
 
 - \`<message>\` the message to sign (positional)
 - \`--json\` parse the message as a JSON payload instead of wrapping it as a string
-- \`--key <WHERE>\` where the key is, in the \`VOUCH_KEY\` forms: a key file path, \`keyring:<did>\` or \`ephemeral\`. A key typed on the command line is refused, because it would stay in your shell history; put it in \`VOUCH_KEY\` instead
+- \`--key <WHERE>\` where the key is, in the \`VOUCH_KEY\` forms: a key file path or \`ephemeral\`. A key typed on the command line is refused, because it would stay in your shell history; put it in \`VOUCH_KEY\` instead
 - \`--did <DID>\` agent DID
 - \`--header\` prefix the output with \`Vouch-Credential: \`
 - \`--valid-for <DURATION>\` how long the credential stays valid, such as 30s, 10m or 2h (default 5m)
@@ -8193,18 +8287,18 @@ The policy file, \`vouch-policy.json\`, is the one file that every guard, the MC
 
 ### vouch keys convert
 
-Turn an older key into the current key file format, once. The old key is left where it was, so delete it once the new file works.
+Turn an older key into the current key file format, once. The old key is left where it was, so delete it once the new file works. It is also how you back up an identity whose lock is in the OS vault: the key file opens anywhere.
 
 \`\`\`bash
 vouch keys convert old-key.jwk --did did:web:agent.example.com --out agent-key.json
-vouch keys convert --from-keystore did:web:agent.example.com --to-keyring
+vouch keys convert --from-keystore did:web:agent.example.com --out agent-key.json
 \`\`\`
 
 - \`FILE\` an older key file: a private Ed25519 JWK or an identity file
 - \`--from-keystore <DID>\` the identity \`vouch init\` saved for this DID
 - \`--from-keyring <DID>\` an identity an older release kept in the operating system's keyring
 - \`--did <DID>\` the DID the key belongs to (needed for a bare JWK)
-- \`--out <PATH>\` write the key file here (never overwrites), or \`--to-keyring\` to save it in the operating system's keyring under its DID
+- \`--out <PATH>\` write the key file here (never overwrites). It holds the key with no lock, so keep it somewhere safe
 
 ### vouch sidecar
 
@@ -8216,7 +8310,7 @@ It needs a policy file. With no flags, it signs as the identity \`vouch init\` s
 
 - \`--policy <FILE>\` the policy file (or \`VOUCH_POLICY\`, or \`./vouch-policy.json\` in the folder it starts in; it never reads \`~/.vouch/policy.json\` unless named). At start it logs which file it read and how it found it. Its \`rules\` say what the sidecar signs, and its \`signing\` section sets the validity window (\`defaultValidity\`, \`maxValidity\`), the post-quantum proof set (\`hybrid\`) and consent (\`consent\`)
 - \`--did <DID>\` which identity to sign as, when the keystore holds more than one
-- \`--key <FILE>\` where the key is, in place of the keystore: a key file, \`keyring:<did>\`, \`kms:aws:<key>\`, \`kms:gcp:<key version>\` (an Ed25519 key in AWS KMS or Google Cloud KMS, which cannot be combined with \`signing.hybrid\`), or \`ephemeral\` for a throwaway key for local testing (the same forms as \`VOUCH_KEY\`)
+- \`--key <FILE>\` where the key is, in place of the keystore: a key file, \`kms:aws:<key>\`, \`kms:gcp:<key version>\` (an Ed25519 key in AWS KMS or Google Cloud KMS, which cannot be combined with \`signing.hybrid\`), or \`ephemeral\` for a throwaway key for local testing (the same forms as \`VOUCH_KEY\`)
 - \`--host <ADDRESS>\` and \`--port <PORT>\` where to listen (default 127.0.0.1:8877). Listening beyond this machine needs \`VOUCH_SIDECAR_TOKEN\`
 - \`--otel-endpoint <URL>\` send traces to an OpenTelemetry collector
 - \`-s\` or \`--sensitive\` stops the start in this release
@@ -8230,7 +8324,8 @@ The policy file's \`heartbeat.vitalsService\` section sets which agents it accep
 
 - \`--policy <FILE>\` the policy file (or \`VOUCH_POLICY\`, or \`./vouch-policy.json\`)
 - \`--did <DID>\` picks the vitals service's own identity from the keystore, and \`--key <FILE>\` uses a key file instead. A locked identity opens only with \`VOUCH_KEY_PASSPHRASE\`, because the vitals service never prompts
-- \`--create-identity\` make and keep a did:key identity, only when the keystore holds no identity file at all (saved locked when \`VOUCH_KEY_PASSPHRASE\` is set)
+- \`--create-identity\` make and keep a did:key identity, only when the keystore holds no identity file at all (its lock is kept in the OS vault, or \`VOUCH_KEY_PASSPHRASE\` locks it when set)
+- \`--no-passphrase\` with \`--create-identity\`, keep the new key with no lock, for a container with no OS vault (the heartbeat image sets it). \`VOUCH_KEY_PASSPHRASE\` still locks it when set
 - \`--dev\` use a throwaway key. Needs \`--did\`, as in \`--dev --did <DID>\`
 - \`--host <ADDRESS>\` (default 127.0.0.1, also \`VOUCH_VITALS_HOST\`) and \`--port <PORT>\` (default 8088, also \`VOUCH_VITALS_PORT\`). The vitals service speaks plain HTTP, so put a TLS proxy in front of it for network use
 - \`--data-dir <DIR>\` where revocations made with \`POST /revoke\` are saved (default \`~/.vouch/vitals\`, or set \`VOUCH_VITALS_DATA_DIR\`). A restart keeps them, and replicas don't share them. Each vitals service needs its own folder. At start it refuses a folder another running vitals service holds, one other users can change, or one it can't write to. Keep it on a local disk, since the folder lock doesn't hold on a network share. The owner and permission checks run on POSIX systems (Linux, macOS) only
@@ -9492,6 +9587,121 @@ ok, problem, entries, head = verify_blackbox_file("/var/log/robot/blackbox.jsonl
 \`\`\`
 
 Nothing in \`vouch_ros2.core\` needs ROS. So the same gate can sit in front of any control system (\`core_from_params\`, then \`gate.evaluate(request_json)\`). Every parameter is in the package's README and \`config/gate_params.yaml\`.
+`,
+      },
+      {
+        id: 'robotics-gemini',
+        title: 'Gemini Robotics-ER 2',
+        summary:
+          'Check every tool call from Gemini Robotics-ER 2 before the robot moves, and keep a record of each decision.',
+        body: `
+This guide helps you put a permission check between Gemini Robotics-ER 2 and your robot. Use it when the model asks for your robot's tools and you want each call checked before anything moves.
+
+Think of a work permit. The operator writes down which jobs the robot may do, where, and how hard. A guard reads the permit before every move.
+
+Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python and TypeScript, new in the next release.
+
+## Install {#robotics-gemini-install}
+
+\`\`\`bash
+pip install "vouch-protocol[gemini-robotics]"
+# TypeScript
+npm install @vouch-protocol-official/sdk @google/genai
+\`\`\`
+
+## Issue a grant and wrap your tools {#robotics-gemini-wrap}
+
+This runs on your laptop with no robot and no Gemini key:
+
+\`\`\`python
+from vouch import AgentIdentity
+from vouch.integrations.gemini_robotics import guard_robot_tools, issue_robot_grant, robot_tool
+
+operator = AgentIdentity(persist=False)  # kept in memory, for trying it out
+robot = AgentIdentity(persist=False)
+
+# The operator signs what this robot may do, once.
+grant = issue_robot_grant(
+    operator,
+    robot=robot.did,
+    tools=["move_arm"],
+    area={"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 0.6]},
+    limits={"maxForceN": 20, "maxSpeedMps": 0.5},
+    rate={"limit": 30, "window": "PT1M"},  # at most 30 calls a minute
+    valid_seconds=8 * 3600,
+)
+
+@robot_tool(force=0)  # a move pushes on nothing
+def move_arm(x: float, y: float, z: float, speed_mps: float) -> str:
+    """Move the gripper to (x, y, z) in meters."""
+    return "moved"
+
+robot_tools = guard_robot_tools(
+    [move_arm],
+    robot=robot,
+    grant=grant,
+    trust={operator.did: operator.signer.get_public_key_jwk()},
+    trail="robot-audit.jsonl",
+)
+
+print(robot_tools.call("move_arm", {"x": 0.4, "y": 0.4, "z": 0.3, "speed_mps": 0.3}))
+# {'output': 'moved'}
+print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0.3}))
+# {'error': "Vouch Protocol refused move_arm: the point is outside the robot's allowed
+#            work area. The robot did not move, so plan another step."}
+\`\`\`
+
+Your tool names, arguments and docstrings stay the same. The guard reads the point from \`x\`, \`y\`, \`z\`, and the force, speed and zone from \`force_n\`, \`speed_mps\` and \`zone\`. Use \`@robot_tool(...)\` to name others or give a fixed value.
+
+For a risky tool, add \`@robot_tool(needs_approval=True)\`, and give the guard \`approve=\` (asks a person) and \`approvers=\` (who may say yes). The approval holds for that one call.
+
+## Give the tools to the model {#robotics-gemini-calls}
+
+For plain calls, pass the wrapped tools as usual:
+
+\`\`\`python
+config = types.GenerateContentConfig(tools=robot_tools.tools)
+client.models.generate_content(model="gemini-robotics-er-2-preview", contents=task, config=config)
+\`\`\`
+
+For the Live API (model \`gemini-robotics-er-2-streaming-preview\`), answer each tool call:
+
+\`\`\`python
+async for message in session.receive():
+    if message.tool_call:
+        responses = await robot_tools.respond_async(message.tool_call)
+        await session.send_tool_response(function_responses=responses)
+\`\`\`
+
+## New speech and reconnects {#robotics-gemini-supersede}
+
+When a person says something new, a call still waiting is out of date. So tell the guard:
+
+\`\`\`python
+robot_tools.supersede()  # whenever you send new text or speech, and after a reconnect
+await session.send_realtime_input(text=what_the_person_said)
+\`\`\`
+
+The waiting call is refused, and an approval that arrives later does not move the robot. Camera frames alone do not need this. A call already running on the hardware keeps running, so use the robot's own stop for that.
+
+## Stops, image points and hand-offs {#robotics-gemini-more}
+
+- **Stops and revocation.** Give \`stops=\` with \`stop_authorities=\`, and \`status_lists=\` for grants you may revoke.
+- **Image points.** For a tool marked \`image_points=True\`, give a \`resolve=\` function that turns the points into meters. Only its answer is checked.
+- **Robot's own controller.** A tool marked \`instruction=\` gets a signed order. The controller checks each motor command with \`check_motor_command\`. For a robot with a did:web identity, give it the robot's public key from the controller's own settings with \`robot_key=\`.
+
+## Send the record to BigQuery {#robotics-gemini-bigquery}
+
+Every decision is already in \`robot-audit.jsonl\`. Turn it into a BigQuery table with two commands:
+
+\`\`\`bash
+vouch audit export robot-audit.jsonl --format bigquery --out robot-actions
+bq load --source_format=NEWLINE_DELIMITED_JSON mydataset.robot_actions robot-actions.ndjson robot-actions.schema.json
+\`\`\`
+
+The export checks the record's hash chain first, and refuses a broken one. \`robot_tools.signed_record()\` gives the same record signed by the robot.
+
+The full guide is in \`docs/integrations/gemini-robotics.md\`. A simulated arm you can run is in \`examples/robotics/gemini_er2_mujoco/\`.
 `,
       },
       {

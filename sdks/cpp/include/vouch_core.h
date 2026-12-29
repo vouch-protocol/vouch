@@ -2264,8 +2264,8 @@ char *vouch_status_list_rules(const char *request_json, char **err_out);
  * "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
  * "documentPublishes", ...} to that rule's JSON answer (bytes in standard
  * base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
- * or signature the strict Ed25519 rules refuse, "json error: ..." otherwise,
- * each with the reference's text. A request may carry an ML-DSA-44 secret
+ * or signature the strict Ed25519 rules refuse, and the words alone
+ * otherwise, each with the reference's text. A request may carry an ML-DSA-44 secret
  * key: the core wipes its copy.
  */
 char *vouch_proof_rules(const char *request_json, char **err_out);
@@ -2418,9 +2418,15 @@ char *vouch_identity_rules(const char *request_json, char **err_out);
 /**
  * The saved identity on this machine (vouch_core::identity_store), one JSON
  * request with the rule's name in "fn": "load" ({"did"?}), "save" ({"keys",
- * "passphrase"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
+ * "passphrase"?, "plain"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
  * of the variables it reads (VOUCH_KEY, VOUCH_DID, VOUCH_DIR,
- * VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, HOME), or reads this process's.
+ * VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, VOUCH_VAULT, PATH, HOME), or reads this process's.
+ *
+ * A save with no passphrase (and no "plain": true) makes a random lock and
+ * keeps it in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds or
+ * the Secret Service), else locks it with VOUCH_KEY_PASSPHRASE, else refuses.
+ * "vaultPut" ({"did"}), "vaultGet" ({"did", "params"}) and "vaultForget"
+ * ({"params"}) reach that vault for a host that seals the file itself.
  *
  * This one reads and writes files. It answers {"keys": K}, {"location":
  * text}, {"parentCredential": x} or {"refusal": text}. The request and the
@@ -2436,6 +2442,7 @@ char *vouch_identity_store(const char *request_json, char **err_out);
  * - "limits.reasons": every fixed reason, asked for when an object is made;
  * - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
  * "budget.spend", "budget.check", "budget.record", "budget.reset";
+ * - the call rate of a grant: "rate.take";
  * - the file store of the limits: "limits.fileRead", "limits.fileSwap";
  * - the governor of a task: "governor.request", "governor.levels",
  * "governor.compile", "governor.prepareCall", "governor.task",

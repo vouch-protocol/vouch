@@ -84,16 +84,23 @@ def _live_pass_from(result: Any) -> Tuple[bool, Optional[Dict[str, Any]], List[s
     """Read a submit callback's return value: (accepted, live_pass, reasons).
 
     The callback may return the vitals service's answer body
-    ({"ok": ..., "live_pass": ..., "reasons": [...]}), the live pass
-    itself, or None. A body with ok false is a refusal.
+    ({"ok": ..., "livePass": ..., "reasons": [...]}), the live pass
+    itself, or None. A body with ok false is a refusal. A body is accepted
+    only with "ok": true and a live pass; any other body raises
+    HeartbeatError, and the next beat sends the same heartbeat again.
     """
     if not isinstance(result, dict):
         return True, None, []
-    if "ok" in result or "live_pass" in result:
+    if "ok" in result or "livePass" in result:
         if result.get("ok") is False:
             return False, None, _refusal_reasons(result)
-        live_pass = result.get("live_pass")
-        return True, live_pass if isinstance(live_pass, dict) else None, []
+        live_pass = result.get("livePass")
+        if result.get("ok") is True and isinstance(live_pass, dict):
+            return True, live_pass, []
+        raise HeartbeatError(
+            'the answer is not a vitals service\'s answer: it carries no "ok": true with a '
+            "live pass. The next beat sends the same heartbeat again."
+        )
     types = result.get("type")
     if isinstance(types, list) and "LivePass" in types:
         return True, result, []
@@ -281,12 +288,12 @@ def _answer_from(result: Any) -> _Answer:
             refused=True,
             evidence=_evidence_of(body),
             equivocation=body.get("equivocation"),
-            lineage_head=body.get("lineage_head"),
+            lineage_head=body.get("lineageHead"),
         )
     if isinstance(result, dict):
         if "ok" not in result and _is_live_pass(result):
             return _Answer(True, result, [])
-        live_pass = result.get("live_pass")
+        live_pass = result.get("livePass")
         if result.get("ok") is True and isinstance(live_pass, dict):
             return _Answer(True, live_pass, [])
         if result.get("ok") is False:
@@ -297,7 +304,7 @@ def _answer_from(result: Any) -> _Answer:
                 refused=True,
                 evidence=_evidence_of(result),
                 equivocation=result.get("equivocation"),
-                lineage_head=result.get("lineage_head"),
+                lineage_head=result.get("lineageHead"),
             )
     return _Answer(
         False,
@@ -316,7 +323,7 @@ class HeartbeatScheduler:
     The scheduler does NOT itself transport the request; it invokes the
     callback so the caller can perform the HTTP submission. The callback
     returns the vitals service's answer: the response body
-    ({"ok": true, "live_pass": {...}, "reasons": []}) or the live pass.
+    ({"ok": true, "livePass": {...}, "reasons": []}) or the live pass.
     The scheduler keeps the latest live pass in `latest_live_pass`.
 
     A send counts as failed when the callback raises (for example
@@ -334,7 +341,7 @@ class HeartbeatScheduler:
     (httpx.HTTPStatusError and requests.HTTPError keep the response) is read
     as that vitals service's answer, so its refusal reasons count. In a list, an
     answer counts as accepted only when it is a LivePass or a body with
-    "ok": true and a "live_pass"; a body with "ok": false is a refusal,
+    "ok": true and a "livePass"; a body with "ok": false is a refusal,
     and anything else (None, an error page's JSON) is no answer from that
     vitals service. The scheduler moves on to a new heartbeat when at least one
     vitals service accepted, and resends only when none did. When fewer than
@@ -382,7 +389,7 @@ class HeartbeatScheduler:
       async def submit(req):
         resp = await http.post(vitals_url, json=req.to_dict())
         resp.raise_for_status()
-        return resp.json()  # {"ok": true, "live_pass": {...}, ...}
+        return resp.json()  # {"ok": true, "livePass": {...}, ...}
 
       scheduler = HeartbeatScheduler(
         session=session,
@@ -558,7 +565,7 @@ class HeartbeatScheduler:
                 reasons = _refusal_reasons(body)
                 self._after_refusal(reasons)
                 lineage_error = self._lineage_error(
-                    req, reasons, body.get("equivocation"), [], body.get("lineage_head")
+                    req, reasons, body.get("equivocation"), [], body.get("lineageHead")
                 )
                 if lineage_error is not None:
                     raise lineage_error from exc
@@ -581,7 +588,7 @@ class HeartbeatScheduler:
         if not accepted:
             self._after_refusal(reasons)
             equivocation = result.get("equivocation") if isinstance(result, dict) else None
-            head = result.get("lineage_head") if isinstance(result, dict) else None
+            head = result.get("lineageHead") if isinstance(result, dict) else None
             lineage_error = self._lineage_error(req, reasons, equivocation, [], head)
             if lineage_error is not None:
                 raise lineage_error
@@ -639,7 +646,7 @@ class HeartbeatScheduler:
         """The error for a session-lineage answer, or None. A superseded
         session is reported and followed by a new session that names it.
 
-        With a chain head shown (`lineage_head`, on predecessor_mismatch or
+        With a chain head shown (`lineageHead`, on predecessor_mismatch or
         lineage_required): a head opening signed with this agent's key that
         it never signed raises HeartbeatKeyCopySuspected; when this session
         named no predecessor (the agent does not know its history), the next

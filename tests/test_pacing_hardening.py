@@ -1516,3 +1516,15 @@ class TestDissentRelease:
                 release_conditions=[dissent_mod.RELEASE_CORROBORATION],
                 corroboration_threshold=1,
             )
+
+
+@pytest.mark.parametrize("text", ["uAQ==", "uAQ=", "uAAE", "uAAA", "uAR", "u", "AQ"])
+def test_a_sealed_number_reads_only_in_its_shortest_form(text):
+    """One number has one text, as in the Rust core, so Python and the core agree."""
+    from vouch.profiles.pacing import _pedersen
+    from vouch.profiles.pacing._common import PacingError
+
+    with pytest.raises(PacingError):
+        _pedersen.decode(text)
+    assert _pedersen.decode("uAQ") == 1
+    assert _pedersen.decode("uAA") == 0
