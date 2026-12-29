@@ -32,6 +32,7 @@ internal static class GuardNative
     [DllImport(Lib)] private static extern IntPtr vouch_guard_rules(byte[] requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_revoked_list_file(byte[] requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_guard_audit(byte[] requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robot_tools_rules(byte[] requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
 
     internal static string PolicyRules(byte[] request)
@@ -65,6 +66,13 @@ internal static class GuardNative
             throw new VouchException("the native library is older than this package and cannot record decisions: use the one that comes with the package");
         }
     }
+
+    /// <summary>
+    /// The robot tools rules on a request that holds a seed: UTF-8 JSON with
+    /// one zero byte, at its end (VouchRules.RobotToolRulesSigned writes it
+    /// and wipes it after the call).
+    /// </summary>
+    internal static string RobotToolRules(byte[] request) => Take(vouch_robot_tools_rules(request, out IntPtr err), err);
 
     private static VouchException TooOld()
         => new("the native library is older than this package and has no guard: use the one that comes with the package");
