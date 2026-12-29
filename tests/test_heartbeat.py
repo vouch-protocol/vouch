@@ -4,6 +4,7 @@ Unit tests for Heartbeat Protocol orchestration (Specification §11).
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List
 
 import pytest
 
@@ -266,30 +267,53 @@ class TestHeartbeatScheduler:
 
     @pytest.mark.asyncio
     async def test_a_paused_agent_beats_again_within_seconds(self):
-        """While the vitals service answers job_paused, the next heartbeat
-        comes in 5 seconds, so the owner's resume takes effect soon; once a
-        heartbeat is taken, the interval is back."""
-        from vouch.heartbeat.scheduler import PAUSED_RETRY_SECONDS
+        """While the vitals service answers job_paused with its signed note,
+        the next heartbeats come after 5, 10 and 20 seconds, then at the
+        interval, so the owner's resume takes effect soon; once a heartbeat
+        is taken, the interval is back. An answer without the note, or with
+        one another key signed, is a plain refusal."""
+        from vouch import AgentIdentity
+        from vouch.heartbeat._paused_note import sign_paused_note
+        from vouch.heartbeat.scheduler import RETRY_SECONDS
 
+        signer = AgentIdentity(persist=False)._signer
         session = signed_session(AGENT_DID)
-        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
-        paused = [True]
+        session.audience = signer.did
+        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=signer.did)
+        answers: List[str] = []
 
         async def submit(req):
-            if paused.pop() if paused else False:
-                return {"ok": False, "reasons": ["job_paused"]}
-            return {"ok": True, "livePass": vitals.validate(req.to_dict()).live_pass}
+            said = answers.pop(0) if answers else "ok"
+            if said == "ok":
+                return {"ok": True, "livePass": vitals.validate(req.to_dict()).live_pass}
+            body: Dict[str, Any] = {"ok": False, "reasons": ["job_paused"]}
+            if said in ("signed", "forged"):
+                by = signer if said == "signed" else AgentIdentity(persist=False)._signer
+                note = sign_paused_note(by, req.subject_did, req.session_id)
+                body["paused"] = dict(note, issuer=signer.did)
+            return body
 
         scheduler = HeartbeatScheduler(session=session, interval_seconds=60, submit_callback=submit)
         assert scheduler._next_wait() == 60
-        with pytest.raises(HeartbeatError, match="job_paused"):
-            await scheduler.beat_once()
-        assert scheduler._next_wait() == PAUSED_RETRY_SECONDS == 5
+        waits = []
+        answers.extend(["signed"] * 4)
+        for _ in range(4):
+            with pytest.raises(HeartbeatError, match="job_paused"):
+                await scheduler.beat_once()
+            waits.append(scheduler._next_wait())
+        assert RETRY_SECONDS == (5.0, 10.0, 20.0)
+        assert waits == [5, 10, 20, 60]
         await scheduler.beat_once()
         assert scheduler._next_wait() == 60
+        # Without the vitals service's signed word, the agent keeps its pace.
+        for said in ("plain", "forged"):
+            answers.append(said)
+            with pytest.raises(HeartbeatError, match="job_paused"):
+                await scheduler.beat_once()
+            assert scheduler._next_wait() == 60
         # Never later than the interval itself.
         short = HeartbeatScheduler(session=session, interval_seconds=2, submit_callback=submit)
-        short._paused = True
+        short._paused = 1
         assert short._next_wait() == 2
 
     @pytest.mark.asyncio

@@ -257,7 +257,14 @@ pub const REACHES: &[&str] = &["below", "self", "family"];
 /// `family` pause is named first, then the pause highest in the chain. None
 /// when no pause covers the call: siblings and agents above a paused one are
 /// never covered by a `below` or `self` pause.
-pub fn covering<'a>(pauses: &'a [Value], check: &Value) -> Option<&'a Value> {
+///
+/// A `self` pause with `since` (when it was made, by the vitals service's
+/// clock) also covers a caller below the paused agent that the vitals
+/// service first saw at or after `since` (`seen`, DID to the time the
+/// vitals service first noted it). A caller `seen` does not name counts as
+/// new. So a paused agent cannot go on through a helper it makes after the
+/// pause, while the helpers it made before keep working.
+pub fn covering<'a>(pauses: &'a [Value], check: &Value, seen: &Value) -> Option<&'a Value> {
     let digest = check.get("cardDigest").and_then(Value::as_str)?;
     let under: Vec<&'a Value> = pauses
         .iter()
@@ -279,11 +286,27 @@ pub fn covering<'a>(pauses: &'a [Value], check: &Value) -> Option<&'a Value> {
             chain.push(caller);
         }
     }
+    // When the vitals service first saw the caller: None for one it never
+    // noted, which is as new as can be.
+    let caller_seen = caller
+        .and_then(|c| seen.get(c))
+        .and_then(Value::as_str)
+        .and_then(|t| crate::time::parse_protocol_time_ns(t).ok());
+    let new_since = |p: &Value| -> bool {
+        let Some(since) = p
+            .get("since")
+            .and_then(Value::as_str)
+            .and_then(|t| crate::time::parse_protocol_time_ns(t).ok())
+        else {
+            return false;
+        };
+        caller_seen.is_none_or(|at| at >= since)
+    };
     chain.iter().find_map(|did| {
         under.iter().copied().find(|p| {
             p.get("did").and_then(Value::as_str) == Some(*did)
                 && match reach(p) {
-                    "self" => Some(*did) == caller,
+                    "self" => Some(*did) == caller || new_since(p),
                     _ => true,
                 }
         })
@@ -411,7 +434,7 @@ fn verify_json(request: &Value) -> Result<Value> {
 /// that covers the call `check` is about (what `job.check` said), or
 /// `{pause: null}`.
 fn covers_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "pauses", "check"])?;
+    let m = object(request, &["fn", "pauses", "check", "seen"])?;
     let pauses = m
         .get("pauses")
         .and_then(Value::as_array)
@@ -425,22 +448,31 @@ fn covers_json(request: &Value) -> Result<Value> {
             && p.get("card").and_then(Value::as_str).is_some()
             && p.get("reach")
                 .map_or(true, |r| r.as_str().is_some_and(|r| REACHES.contains(&r)))
+            && p.get("since").map_or(true, |t| {
+                t.as_str()
+                    .is_some_and(|t| crate::time::parse_protocol_time_ns(t).is_ok())
+            })
             && p.as_object().is_some_and(|o| {
                 o.keys()
-                    .all(|k| ["pause", "did", "card", "reach"].contains(&k.as_str()))
+                    .all(|k| ["pause", "did", "card", "reach", "since"].contains(&k.as_str()))
             });
         if !ok {
             return Err(bad(
-                "each pause is {pause, did, card, reach?}, reach one of below, self, family",
+                "each pause is {pause, did, card, reach?, since?}, reach one of below, self, family",
             ));
         }
     }
+    let seen = match m.get("seen") {
+        None | Some(Value::Null) => Value::Object(Map::new()),
+        Some(v @ Value::Object(o)) if o.values().all(Value::is_string) => v.clone(),
+        Some(_) => return Err(bad("\"seen\" maps each DID to when it was first seen")),
+    };
     let check = m
         .get("check")
         .filter(|c| c.is_object())
         .ok_or_else(|| bad("\"check\" must be what job.check said"))?;
-    Ok(match covering(pauses, check) {
-        Some(p) => json!({"pause": p["pause"], "did": p["did"]}),
+    Ok(match covering(pauses, check, &seen) {
+        Some(p) => json!({"pause": p["pause"], "did": p["did"], "reach": reach(p)}),
         None => json!({ "pause": null }),
     })
 }

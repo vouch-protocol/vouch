@@ -506,8 +506,11 @@ class VitalsJobStore(JobStore):
         Raises:
           ValueError: the vitals service could not be reached or did not say.
         """
+        headers = {"Authorization": f"Bearer {self._token}"} if self._token is not None else {}
         request = urllib.request.Request(
-            self.url + "/job-freezes/" + urllib.parse.quote(did, safe=":"), method="GET"
+            self.url + "/job-freezes/" + urllib.parse.quote(did, safe=":"),
+            headers=headers,
+            method="GET",
         )
         try:
             said = self._send(request)

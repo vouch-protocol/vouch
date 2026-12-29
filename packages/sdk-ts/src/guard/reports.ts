@@ -13,11 +13,9 @@
  */
 
 import type { Agent } from '../agent';
-import { canonicalize } from '../jcs';
 import { attachSignature, prepareProof } from '../data-integrity';
 import { jobRule, jobTime } from '../job';
 import type { Signer } from '../signer';
-import { createHash } from 'node:crypto';
 
 /** The most tries one report carries (the core's limit). */
 export const MAX_REPORT_TRIES = 8;
@@ -36,8 +34,13 @@ interface Attempt {
   sessionProof?: Record<string, unknown>;
 }
 
-function digestOf(value: unknown): string {
-  return 'sha256:' + createHash('sha256').update(canonicalize(value)).digest('hex');
+/** What the core's `job.reportNote` says of a try to report. */
+interface NotedTry {
+  card: Record<string, unknown>;
+  job: string;
+  member: string;
+  mark: string;
+  attempt: Attempt;
 }
 
 function plainObject(value: unknown): Record<string, unknown> | undefined {
@@ -73,24 +76,20 @@ export class TryReporter {
   /** Note one refused call; report it when it is a try under a card that names this guard. Never throws. */
   note(credential: Record<string, unknown>, call: { arguments?: unknown; livePass?: unknown; sessionProof?: unknown }, code: string | undefined): void {
     try {
-      if (!jobRule<{ try: boolean }>('job.isTry', { code: code ?? '' }).try) return;
-      const subject = plainObject(credential.credentialSubject);
-      const links = subject?.delegationChain;
-      const card = Array.isArray(links) ? plainObject(plainObject(links[0])?.parentCredential) : undefined;
-      if (card === undefined) return;
-      const job = plainObject(plainObject(plainObject(plainObject(card.credentialSubject)?.intent)?.policy)?.job);
-      const watched = job?.watchedBy;
-      if (!Array.isArray(watched) || !watched.includes(this.did)) return;
-      const issuer = credential.issuer;
-      const member = typeof issuer === 'string' ? issuer : plainObject(issuer)?.id;
-      if (typeof member !== 'string') return;
-      const { cardDigest } = jobRule<{ cardDigest: string }>('job.lines', { card });
-      const attempt: Attempt = { credential, arguments: { ...(plainObject(call.arguments) ?? {}) } };
+      // The core decides what goes in a report, as at every guard.
+      const asked: Record<string, unknown> = {
+        guard: this.did,
+        code: code ?? '',
+        credential,
+        arguments: { ...(plainObject(call.arguments) ?? {}) },
+      };
       const livePass = plainObject(call.livePass);
       const sessionProof = plainObject(call.sessionProof);
-      if (livePass !== undefined) attempt.livePass = livePass;
-      if (sessionProof !== undefined) attempt.sessionProof = sessionProof;
-      const mark = digestOf(credential);
+      if (livePass !== undefined) asked.livePass = livePass;
+      if (sessionProof !== undefined) asked.sessionProof = sessionProof;
+      const said = jobRule<{ try: NotedTry | null }>('job.reportNote', asked).try;
+      if (said === null) return;
+      const { card, job: cardDigest, member, mark, attempt } = said;
       if (this.sent.has(mark)) return;
       const key = JSON.stringify([cardDigest, member]);
       let tries = this.unsent.get(key);

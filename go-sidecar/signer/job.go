@@ -51,6 +51,26 @@ func jobRule(fn string, request map[string]any) (map[string]any, error) {
 	return answer, nil
 }
 
+// jobRuleWithSeed runs one job rule whose request also carries seed (JSON
+// text, from ownerSeed). The seed never passes through the JSON encoder, and
+// the request text is wiped after the call.
+func jobRuleWithSeed(fn string, request map[string]any, seed []byte) (map[string]any, error) {
+	whole := make(map[string]any, len(request)+1)
+	for name, value := range request {
+		whole[name] = value
+	}
+	whole["fn"] = fn
+	out, err := core.JobRulesWithSecret(whole, "seed", seed)
+	if err != nil {
+		return nil, coreError(err)
+	}
+	var answer map[string]any
+	if err := core.IntoNumbers(out, &answer); err != nil {
+		return nil, err
+	}
+	return answer, nil
+}
+
 // jobTime is a protocol time (YYYY-MM-DDTHH:MM:SSZ).
 func jobTime(t time.Time) string {
 	return t.UTC().Format("2006-01-02T15:04:05Z")

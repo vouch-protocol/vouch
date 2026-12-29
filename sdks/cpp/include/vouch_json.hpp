@@ -150,6 +150,13 @@ class Json {
     return out;
   }
 
+  // Overwrites every text this value holds with zero bytes: for a request
+  // that carried a secret, once it was sent.
+  void wipe() {
+    std::fill(text_.begin(), text_.end(), '\0');
+    for (Json& item : items_) item.wipe();
+  }
+
  private:
   enum class Kind { kNull, kBoolean, kNumber, kString, kArray, kObject };
 

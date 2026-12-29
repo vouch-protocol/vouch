@@ -2621,7 +2621,7 @@
     },
     {
       "code": "job_paused",
-      "meaning": "The owner paused this agent and any helper it made, or a rule paused this one agent, or the whole job after a second agent kept trying. The rest of the job keeps working.",
+      "meaning": "The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working.",
       "newIn": "4.5.0"
     },
     {

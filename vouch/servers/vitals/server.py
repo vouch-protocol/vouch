@@ -823,6 +823,14 @@ def create_vitals_app(
         stopped = await _job_refusal(did, result.get("livePass"))
         if stopped is not None:
             live_pass_store.delete(did, session_id)
+            if stopped == "job_paused":
+                # Signed, so the agent beats again sooner on this word alone.
+                from vouch.heartbeat._paused_note import sign_paused_note
+
+                note = sign_paused_note(signer, did, session_id, _coordinator_now(coordinator))
+                return JSONResponse(
+                    {"ok": False, "reasons": [stopped], "paused": note}, status_code=403
+                )
             return _refused(stopped, 503 if stopped == "counter_unavailable" else 403)
 
         signed = await run_in_threadpool(_sign_and_store, result, did, session_id)
@@ -832,18 +840,26 @@ def create_vitals_app(
             return JSONResponse(refusal, status_code=422)
         return JSONResponse(signed, status_code=200)
 
+    def _no_count_token(request: Request) -> Optional[JSONResponse]:
+        """The refusal when a counter route lacks the count token, or None."""
+        if count_token is None:
+            return None
+        header = request.headers.get("authorization", "")
+        scheme, _, presented = header.partition(" ")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(
+            presented.encode("utf-8"), count_token.encode("utf-8")
+        ):
+            return _refused("unauthorized", 401)
+        return None
+
     async def _counter_answer(request: Request, name: str) -> JSONResponse:
         """One counter route: the count token, a JSON body, and the counter's
         answer from a worker thread."""
         if counter is None:
             return _refused("counter_not_enabled", 404)
-        if count_token is not None:
-            header = request.headers.get("authorization", "")
-            scheme, _, presented = header.partition(" ")
-            if scheme.lower() != "bearer" or not hmac.compare_digest(
-                presented.encode("utf-8"), count_token.encode("utf-8")
-            ):
-                return _refused("unauthorized", 401)
+        refused = _no_count_token(request)
+        if refused is not None:
+            return refused
         if not _is_json(request):
             return _refused("content_type_must_be_application_json", 415)
         from vouch.servers.vitals.count import MAX_COUNT_BYTES
@@ -1087,13 +1103,17 @@ def create_vitals_app(
     unfreeze_replay = MemoryNonceTracker()
 
     @app.get("/job-freezes/{did:path}")
-    async def job_freeze(did: str) -> JSONResponse:
+    async def job_freeze(did: str, request: Request) -> JSONResponse:
         # Whether an agent's job passes are frozen, and the digest of what
-        # froze it: the owner's unfreeze word names that digest.
+        # froze it: the owner's unfreeze word names that digest. A counter
+        # route: it needs the count token.
         from vouch.heartbeat.job_freezes import proof_digest
 
         if counter is None:
             return _refused("counter_not_enabled", 404)
+        refused = _no_count_token(request)
+        if refused is not None:
+            return refused
         frozen = any(one.job_frozen(did) for one in _frozen_at())
         proof = _freeze_proof(did)
         said: Dict[str, Any] = {"did": did, "frozen": frozen}

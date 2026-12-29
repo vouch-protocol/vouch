@@ -43,7 +43,9 @@ each call, and the rest of the plan's script runs too:
 - minute 30, helper 7 makes 4 helpers, and one more that never heartbeats
   (the **secret** helper, **M8**: none of its calls run);
 - minute 32, **fresh helpers**: helper 4 makes 6 helpers; each tries one
-  off-card call and is thrown away. The owner gets one note for the tries;
+  off-card call and is thrown away. Their tries count against helper 4,
+  which is paused for them, and the owner lets it go on. The owner gets a
+  note for the tries;
 - minute 35, **stolen key**: helper 3's key is copied. The thief calls with
   the key and helper 3's job pass, with a made-up session proof, then opens
   a session of its own, which freezes helper 3 (**M9**: none of its calls
@@ -999,7 +1001,11 @@ class Swarm:
     def fresh_helpers(self) -> None:
         """Helper 4 makes fresh helpers; each tries one off-card call and is
         thrown away."""
-        made = self.make_helpers(self.settings.fresh, parent=self.helper(4), role="fresh")
+        maker = self.helper(4)
+        # Their tries count against helper 4, which made them: the rule may
+        # pause it for them, which is right. The owner then lets it go on.
+        self.drifted.add(maker.identity.did)
+        made = self.make_helpers(self.settings.fresh, parent=maker, role="fresh")
         for n, agent in enumerate(made):
             self._off_card(agent, self.guards[n % 2], "read_file", PAYROLL)
         self._flush_reports()
@@ -1007,6 +1013,9 @@ class Swarm:
             agent.identity.stop_heartbeats()
             agent.beating = False
             agent.role = "gone"
+        self.read_holds()
+        self.read_inbox()
+        self.let_go_on(maker)
 
     def thief(self) -> None:
         """Helper 3's key is copied. M9: none of the thief's calls run, and

@@ -1960,9 +1960,23 @@ pub fn answer(check: &Value, taken: &Value) -> Result<Value> {
         "stopped" => refuse(CODE_STOPPED, "Stopped: the owner stopped this job.".into()),
         "paused" => refuse(
             CODE_PAUSED,
-            "Paused: this agent is paused under this job, with any helper it made. The rest \
-             of the job keeps working. Only the owner's signed word lets it go on."
-                .into(),
+            match taken.get("reach").and_then(Value::as_str) {
+                Some("self") => {
+                    "Paused: this agent kept trying what its job card does not allow, so it is \
+                     paused, with any helper it made after that. The rest of the job keeps \
+                     working. Only the owner's signed word lets it go on."
+                }
+                Some("family") => {
+                    "Paused: agents of this job kept trying what the job card does not allow, \
+                     so the whole job is paused. Only the owner's signed word lets it go on."
+                }
+                _ => {
+                    "Paused: this agent, or an agent above it, is paused under this job, with \
+                     every helper below it. The rest of the job keeps working. Only the owner's \
+                     signed word lets it go on."
+                }
+            }
+            .into(),
         ),
         "frozen" => refuse(
             CODE_FROZEN,

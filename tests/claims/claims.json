@@ -8380,6 +8380,18 @@
       ]
     },
     {
+      "id": "cl-job-report-7",
+      "source": "CHANGELOG.md",
+      "text": "Tries an agent reports about itself never pause the rest of the job.",
+      "tests": [
+        "tests/test_job_pause_reach.py::test_an_agent_and_its_own_helper_cannot_pause_the_whole_job",
+        "tests/test_job_pause_reach.py::test_two_agents_in_different_branches_reporting_themselves_do_not_pause_the_job"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-35-typescript-and-go-the-composite-post-quantum-pro",
       "source": "CHANGELOG.md",
       "text": "TypeScript and Go: the composite post-quantum proof is refused everywhere, matching the 4.0 rule.",
@@ -10019,7 +10031,7 @@
     {
       "id": "spec-job-pass-6",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A guard MUST refuse the call when the pass is missing or names another card or no session key (`job_pass_missing`), is not signed by the card's vitals service alone (`job_pass_wrong_vitals`), lasts more than 30 seconds, ends after the card, starts more than 5 seconds after the guard's clock or more than 30 seconds before it (`job_pass_stale`), when the session proof is missing (`job_session_proof_missing`), or when it does not verify under the pass's `sessionKey` over this call, or was made more than 35 seconds before or 5 seconds after the guard's clock (`job_session_proof_invalid`).",
+      "text": "A guard MUST refuse the call when the pass is missing or names another card or no session key (`job_pass_missing`), is not signed by the card's vitals service alone (`job_pass_wrong_vitals`), lasts more than 30 seconds, ends after the card, starts more than 5 seconds after the guard's clock or more than 30 seconds before it (`job_pass_stale`), when the session proof is missing (`job_session_proof_missing`), or when it does not verify under the pass's `sessionKey` over this call, or was made more than 35 seconds before or 5 seconds after the guard's clock, or its `created` falls outside the job pass's `validFrom` minus 5 seconds to `validUntil` plus 5 seconds (`job_session_proof_invalid`).",
       "tests": [
         "core/vouch-core/src/job_pass_tests.rs::an_old_or_early_pass_is_refused_whatever_the_guards_clock_skew",
         "core/vouch-core/src/job_pass_tests.rs::a_pass_that_widens_its_card_is_refused",
@@ -10027,7 +10039,8 @@
         "core/vouch-core/src/job_pass_tests.rs::a_pass_for_another_card_is_refused",
         "core/vouch-core/src/job_pass_tests.rs::a_copied_did_key_with_the_agents_pass_but_no_session_key_is_refused",
         "core/vouch-core/src/job_pass_tests.rs::a_session_proof_replayed_on_another_call_is_refused",
-        "core/vouch-core/src/job_pass_tests.rs::the_job_pass_vectors_give_the_same_answers"
+        "core/vouch-core/src/job_pass_tests.rs::the_job_pass_vectors_give_the_same_answers",
+        "tests/test_job_pause_reach.py::test_a_session_proof_dated_before_its_job_pass_is_refused"
       ],
       "languages": [
         "rust",
