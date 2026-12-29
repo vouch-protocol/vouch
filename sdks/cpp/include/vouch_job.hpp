@@ -34,6 +34,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -110,17 +111,6 @@ inline Json unavailable(const std::string& why) {
   return out;
 }
 
-// A copy of an object without some of its members.
-inline Json without(const Json& value, std::initializer_list<const char*> names) {
-  Json out = Json::object();
-  for (const std::string& name : value.names()) {
-    if (std::find_if(names.begin(), names.end(), [&](const char* n) { return name == n; }) == names.end()) {
-      out.set(name, value.at(name));
-    }
-  }
-  return out;
-}
-
 // 32 seed bytes, as standard base64, as the 64 hex digits the core signs with.
 inline std::string seed_hex(const std::string& b64) {
   static const std::string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -176,8 +166,15 @@ inline std::string jobs_folder() {
   const size_t start = base.find_first_not_of(" \t\r\n");
   base = start == std::string::npos ? std::string() : base.substr(start, base.find_last_not_of(" \t\r\n") - start + 1);
   const char* home = std::getenv("HOME");
-  if (base.empty()) base = std::string(home != nullptr ? home : "") + "/.vouch";
-  if (base[0] == '~') base = std::string(home != nullptr ? home : "") + base.substr(1);
+#ifdef _WIN32
+  if (home == nullptr || *home == '\0') home = std::getenv("USERPROFILE");
+#endif
+  if (home == nullptr || *home == '\0') {
+    throw VouchError("there is no home folder to keep job counters in. Set VOUCH_DIR to a folder");
+  }
+  if (base.empty()) base = std::string(home) + "/.vouch";
+  // Only "~" and "~/..." mean the home folder; "~bob" is a name like any other.
+  if (base == "~" || base.rfind("~/", 0) == 0 || base.rfind("~\\", 0) == 0) base = std::string(home) + base.substr(1);
   return (std::filesystem::path(base) / "jobs").string();
 }
 
@@ -217,8 +214,18 @@ class JobStore {
 class MemoryJobStore : public JobStore {
  public:
   // The counter of store `store_id`, or of a new store when it is empty.
-  explicit MemoryJobStore(std::string store_id = std::string()) : store_id_(std::move(store_id)) {
+  //
+  // A store in memory forgets everything when the process ends (its counts,
+  // its stops and the yeses it used), so each start gets its own boot text,
+  // and it goes into the id of every request filed at a device on its own: a
+  // yes signed before a restart names an id that no longer exists, and is no
+  // yes. Give `boot` only when what the store holds is kept across restarts
+  // some other way ("" is no boot text). Apply the owner's stop files again
+  // when the process starts.
+  explicit MemoryJobStore(std::string store_id = std::string(), std::optional<std::string> boot = std::nullopt)
+      : store_id_(std::move(store_id)) {
     if (store_id_.empty()) store_id_ = detail::ask("job.newIds", Json::object()).at("storeId").as_text();
+    boot_ = boot.has_value() ? *boot : detail::ask("job.newIds", Json::object()).at("cardId").as_text();
   }
 
   const std::string& store_id() const override { return store_id_; }
@@ -264,7 +271,7 @@ class MemoryJobStore : public JobStore {
       }
       request.set("request", open);
       request.set("approval", approval);
-      request.set("stopped", Json::boolean(stopped_));
+      request.set("stopped", Json::boolean(stopped_for(check)));
       request.set("now", Json::text(detail::now_or(now)));
       const Json step = detail::ask("job.takeStep", std::move(request));
       Json out = Json::object();
@@ -297,6 +304,7 @@ class MemoryJobStore : public JobStore {
           named.set("store", Json::text(store));
           named.set("requestKey", check.at("requestKey"));
           named.set("n", Json::integer(n));
+          named.set("boot", Json::text(boot_));
           request_id = detail::ask("job.requestId", std::move(named)).at("requestId").as_text();
         } else {
           request_id = detail::ask("job.newIds", Json::object()).at("cardId").as_text();
@@ -321,7 +329,7 @@ class MemoryJobStore : public JobStore {
     const Json check = detail::parsed(check_json, "the check");
     if (detail::counting_store(check) != store_id_) return detail::answer_only("wrong_store").dump();
     std::lock_guard<std::mutex> lock(mutex_);
-    if (stopped_) return detail::answer_only("stopped").dump();
+    if (stopped_for(check)) return detail::answer_only("stopped").dump();
     record_members(check);
     return detail::answer_only("allowed").dump();
   }
@@ -334,7 +342,12 @@ class MemoryJobStore : public JobStore {
       request.set("card", card_json.empty() ? Json::object() : detail::parsed(card_json, "the card"));
       request.set("storeId", Json::text(store_id_));
       request.set("now", Json::text(detail::now_or(now)));
-      detail::ask("job.stopVerify", std::move(request));
+      // A signed stop ends the card it was signed for, and no other.
+      const std::string digest = detail::text_member(detail::ask("job.stopVerify", std::move(request)), "cardDigest");
+      if (digest.empty()) throw VouchError("the core named no card for this stop");
+      std::lock_guard<std::mutex> lock(mutex_);
+      stopped_cards_.insert(digest);
+      return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
     stopped_ = true;
@@ -367,6 +380,11 @@ class MemoryJobStore : public JobStore {
     out.set("lines", std::move(lines));
     out.set("requests", std::move(requests));
     out.set("members", std::move(members));
+    if (!stopped_cards_.empty()) {
+      Json cards = Json::array();
+      for (const std::string& digest : stopped_cards_) cards.push(Json::text(digest));  // a std::set: sorted
+      out.set("stoppedCards", std::move(cards));
+    }
     return out.dump();
   }
 
@@ -379,8 +397,8 @@ class MemoryJobStore : public JobStore {
     if (n < 1 || n > static_cast<int64_t>(requests_.size())) {
       throw VouchError("there is no request " + std::to_string(n));
     }
-    if (stopped_) throw VouchError("this job was stopped, so nothing can be approved");
     const Json& request = requests_[n - 1];
+    if (stopped_for(request)) throw VouchError("this job was stopped, so nothing can be approved");
     const auto verify = [&](const Json& yes) {
       Json ask = Json::object();
       ask.set("approval", yes);
@@ -413,6 +431,12 @@ class MemoryJobStore : public JobStore {
     std::set<std::string> values;
   };
 
+  // Whether calls under the card of `check` (or a request) may not run here.
+  bool stopped_for(const Json& check) const {
+    const std::string digest = detail::text_member(check, "cardDigest");
+    return stopped_ || (!digest.empty() && stopped_cards_.count(digest) > 0);
+  }
+
   void record_members(const Json& check) {
     const Json* family = check.find("family");
     if (family == nullptr || family->is_null()) return;
@@ -432,6 +456,8 @@ class MemoryJobStore : public JobStore {
   std::set<std::string> used_;
   std::map<std::string, Json> members_;
   bool stopped_ = false;
+  std::set<std::string> stopped_cards_;
+  std::string boot_;
 };
 
 // The job counter in one folder on this computer, by default
@@ -544,6 +570,8 @@ struct JobCardOptions {
   std::string tools_json;  // the agent's tools, as a JSON list: [{"name", "label"?, "group"?, "arguments"?, "hints"?}]
   std::string target;      // the guard's target
   // The counter. Give the guard the same one (GuardOptions::job_store).
+  // Empty: a new folder under job::jobs_folder(), where `vouch job` finds it,
+  // with the card kept beside its counts.
   std::shared_ptr<job::JobStore> store;
   // Gets the card's screen and its body (JSON), and returns true on yes. Only
   // a yes signs.
@@ -560,12 +588,21 @@ struct JobCardOptions {
 
 inline std::string Agent::job_card(const std::string& prompt, const JobCardOptions& options) const {
   using job::detail::Json;
+  // The card is signed first, then a folder store keeps it beside its counts.
+  std::shared_ptr<job::JobStore> store = options.store;
+  const std::string card = sign_job_card(prompt, options, store);
+  if (const auto* files = dynamic_cast<const job::FileJobStore*>(store.get())) files->keep_card(card);
+  return card;
+}
+
+inline std::string Agent::sign_job_card(const std::string& prompt, const JobCardOptions& options,
+                                        std::shared_ptr<job::JobStore>& store) const {
+  using job::detail::Json;
   if (!options.approve) {
     throw VouchError(
         "nobody can say yes to this job card here. Set approve (a function that shows the card and returns "
         "true on yes), or run: vouch job");
   }
-  if (!options.store) throw VouchError("a job card needs store, the counter its guard counts in");
   const Json tools = options.tools_json.empty() ? Json::array() : job::detail::parsed(options.tools_json, "tools_json");
   Json request = Json::object();
   request.set("prompt", Json::text(prompt));
@@ -594,11 +631,15 @@ inline std::string Agent::job_card(const std::string& prompt, const JobCardOptio
   show.set("keyLocked", Json::boolean(options.key_locked));
   const std::string screen = job::detail::ask("job.show", std::move(show)).at("text").as_text();
   if (!options.approve(screen, body.dump())) throw VouchError("the owner said no, so no job card was signed");
+  if (!store) {
+    store = std::make_shared<job::FileJobStore>(job::detail::ask("job.newIds", Json::object()).at("storeId").as_text(),
+                                                std::string(), true);
+  }
 
   Json issue = Json::object();
   issue.set("body", body);
   issue.set("cardId", job::detail::ask("job.newIds", Json::object()).at("cardId"));
-  issue.set("storeId", Json::text(options.store->store_id()));
+  issue.set("storeId", Json::text(store->store_id()));
   issue.set("nowIso", Json::text(detail::iso_now()));
   issue.set("ownerDid", Json::text(did_));
   issue.set("agentDid", Json::text(options.to));
@@ -642,7 +683,7 @@ inline std::string Agent::sign_job_approval(const std::string& card_json, const 
   }
   Json request = Json::object();
   request.set("card", job::detail::parsed(card_json, "the card"));
-  request.set("request", job::detail::without(job::detail::parsed(request_json, "the request"), {"approved", "used"}));
+  request.set("request", job::detail::parsed(request_json, "the request"));
   request.set("now", Json::text(detail::iso_now()));
   if (seconds != 0) request.set("seconds", Json::integer(seconds));
   std::string seed = job::detail::seed_hex(seed_b64_);

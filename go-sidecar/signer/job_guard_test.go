@@ -8,6 +8,8 @@ package signer_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -264,6 +266,8 @@ func TestJobGuardRefusesATamperedCard(t *testing.T) {
 }
 
 func TestJobGuardWithoutAStoreRefusesEveryCallUnderACard(t *testing.T) {
+	// No store, and no folder store for the card's store id on this computer.
+	t.Setenv("VOUCH_DIR", t.TempDir())
 	f := newJobFamily(t, jobPrompt, false)
 	if got := f.run(t, "crm_lookup", map[string]any{"customer_id": "C1"}); got != "job_store_unavailable" {
 		t.Fatalf("a counted call: %s", got)
@@ -384,5 +388,129 @@ func TestJobGuardLastCheckRefusalUsesNoSlotAndNoRequest(t *testing.T) {
 	}
 	if asked != 2 {
 		t.Fatalf("the last check ran %d times", asked)
+	}
+}
+
+func TestJobCardWithoutAStoreCountsInAFolderTheGuardFindsByItself(t *testing.T) {
+	t.Setenv("VOUCH_DIR", t.TempDir())
+	owner, _ := signer.NewAgentIdentity("")
+	agent, _ := signer.NewAgentIdentity("")
+	card, err := owner.JobCard(jobPrompt, signer.JobCardOptions{
+		To: agent.DID(), Tools: jobTools, Target: guardTarget,
+		Approve: func(string, map[string]any) bool { return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := card["credentialSubject"].(map[string]any)["intent"].(map[string]any)["policy"].(map[string]any)["job"].(map[string]any)
+	storeID := job["countedAt"].(map[string]any)["store"].(string)
+	jobs, _ := signer.JobsFolder()
+	if _, err := os.Stat(filepath.Join(jobs, storeID, "card.json")); err != nil {
+		t.Fatalf("the card is not kept beside its counts: %v", err)
+	}
+	doc := map[string]any{
+		"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
+		"trust": map[string]any{"roots": []any{owner.DID()}},
+	}
+	guard, err := loadPolicy(t, doc).Guard(signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardLog(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := card["credentialSubject"].(map[string]any)["intent"].(map[string]any)["resource"].(string)
+	f := jobFamily{owner: owner, agent: agent, card: card, cardID: strings.TrimPrefix(resource, "job:"), guard: guard}
+	if got := f.run(t, "crm_lookup", map[string]any{"customer_id": "C1"}); got != "allowed" {
+		t.Fatalf("a counted call: %s", got)
+	}
+	counter, _ := signer.OpenFileJobStore(storeID, "", false)
+	held, err := counter.Read()
+	if err != nil || len(held["lines"].([]any)) != 1 {
+		t.Fatalf("not counted in the folder: %v %v", held, err)
+	}
+}
+
+func TestJobGuardTakesNoSlotWhenTheRequiredAuditEntryCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	folder := t.TempDir()
+	trail := filepath.Join(folder, "audit.jsonl")
+	f := newJobFamily(t, jobPrompt, true)
+	doc := map[string]any{
+		"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false},
+		"audit": map[string]any{"file": trail, "required": true},
+		"trust": map[string]any{"roots": []any{f.owner.DID()}},
+	}
+	guard, err := loadPolicy(t, doc).Guard(signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+		signer.WithGuardLog(nil), signer.WithGuardJobStore(f.store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.guard = guard
+	args := map[string]any{"to": "asha@acme.com"}
+	_ = os.Remove(trail)
+	if err := os.Chmod(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	credential := f.signCall(t, "send_email", args)
+	got := f.check(credential, "send_email", args)
+	_ = os.Chmod(folder, 0o700)
+	if got != "audit_not_written" && got != signer.GuardReasonAuditNotWritten {
+		t.Fatalf("with no trail: %s", got)
+	}
+	if lines := f.lines(t); len(lines) != 0 {
+		t.Fatalf("a slot was taken: %v", lines)
+	}
+	// The same credential goes through once the trail can be written.
+	if got := f.check(credential, "send_email", args); got != "allowed" {
+		t.Fatalf("once the trail can be written: %s", got)
+	}
+}
+
+func TestJobGuardTakesAToolCallSignedOnTheArgumentsAsSent(t *testing.T) {
+	f := newJobFamily(t, jobPrompt, true)
+	// The server lists a default for body; the agent signs only what it sends.
+	schema := map[string]any{"type": "object", "properties": map[string]any{
+		"to": map[string]any{"type": "string"}, "body": map[string]any{"type": "string", "default": "hi"},
+	}}
+	sent := map[string]any{"to": "asha@acme.com"}
+	credential := f.signCall(t, "send_email", sent)
+	params := map[string]any{"name": "send_email", "arguments": map[string]any{"to": "asha@acme.com", "credential": credential}}
+	if d := f.guard.CheckToolCall(params, signer.ToolCallOptions{InputSchema: schema}); !d.Allowed {
+		t.Fatalf("signed as sent: %+v", d)
+	}
+}
+
+func TestJobOwnerSignsAYesAndAStop(t *testing.T) {
+	f := newJobFamily(t, jobPrompt, true)
+	if got := f.run(t, "deploy", map[string]any{"env": "prod"}); got != "job_ask" {
+		t.Fatalf("deploy: %s", got)
+	}
+	held, _ := f.store.Read()
+	request := held["requests"].([]any)[0].(map[string]any)
+	if _, err := f.agent.SignJobApproval(f.card, request, 0); err == nil {
+		t.Fatal("the agent signed the owner's yes")
+	}
+	yes, err := f.owner.SignJobApproval(f.card, request, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Approve(1, yes, f.card, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.run(t, "deploy", map[string]any{"env": "prod"}); got != "allowed" {
+		t.Fatalf("after the yes: %s", got)
+	}
+	if _, err := f.agent.SignJobStop(f.card); err == nil {
+		t.Fatal("the agent signed the owner's stop")
+	}
+	stop, err := f.owner.SignJobStop(f.card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Stop(stop, f.card, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.run(t, "run_tests", map[string]any{}); got != "job_stopped" {
+		t.Fatalf("after the stop: %s", got)
 	}
 }

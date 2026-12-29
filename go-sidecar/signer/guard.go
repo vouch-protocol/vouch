@@ -972,6 +972,11 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 				}
 				return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
 			case "mark":
+				// A call the trail cannot record is refused before its
+				// credential is used up, so it can be sent again.
+				if !g.auditReady() {
+					return g.auditNotReady(shown)
+				}
 				if d, refused := g.markUsed(passport, ended, shown); refused {
 					return d
 				}
@@ -982,6 +987,12 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 				}
 				jobDone["late"] = true
 			case "take":
+				// An entry the policy requires must be writable before a slot
+				// or a yes is taken: a call refused for want of one takes
+				// nothing.
+				if !g.auditReady() {
+					return g.auditNotReady(shown)
+				}
 				jobDone["taken"] = g.jobTake(job, call)
 			default:
 				break steps

@@ -226,10 +226,13 @@ func (g *Guard) checkArguments(credential any, call GuardCall, args callArgument
 	})
 }
 
-// withJobResource gives the call its arguments as the tool gets them (the
-// tool's defaults filled in), and the credential's claimed resource when it is
-// the job call resource of exactly those arguments. The card's lines are
-// checked on what the tool runs with, never on less.
+// withJobResource gives the call the arguments its credential signed, and the
+// credential's claimed resource when it is the job call resource of exactly
+// those arguments. A signer may sign the arguments as the tool gets them (the
+// tool's defaults filled in) or as they were sent, as every SDK's guard
+// accepts. The card's lines are checked on the arguments signed: one the call
+// leaves out that a line rules on is refused by the core, so a tool's own
+// default never slips past a line.
 func (g *Guard) withJobResource(credential any, call GuardCall, args callArguments) GuardCall {
 	if args.problem != nil {
 		return call
@@ -241,6 +244,8 @@ func (g *Guard) withJobResource(credential any, call GuardCall, args callArgumen
 	claimed, _ := intent["resource"].(string)
 	if jobResourceFor(claimed, call.Arguments) != "" {
 		call.jobResource = claimed
+	} else if args.sent != nil && jobResourceFor(claimed, args.sent) != "" {
+		call.Arguments, call.jobResource = args.sent, claimed
 	}
 	return call
 }

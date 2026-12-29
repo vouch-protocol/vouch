@@ -752,6 +752,9 @@ struct McpSession;
 struct CallOptions;
 // Defined in vouch_job.hpp: one owner-signed job card for a whole job.
 struct JobCardOptions;
+namespace job {
+class JobStore;
+}  // namespace job
 namespace detail {
 struct CallAccess;
 }  // namespace detail
@@ -862,7 +865,10 @@ class Agent {
   // under, with one set of limits counted in options.store. The prompt and the
   // tools become the card with no model; options.approve sees its screen, and
   // only true signs. The card is signed by this identity alone, never under
-  // VOUCH_GRANT. Returns the card's JSON. Include vouch_job.hpp to use it.
+  // VOUCH_GRANT. Returns the card's JSON. Without options.store, the card is
+  // counted in a new folder store under job::jobs_folder(), where `vouch job`
+  // finds it; a folder store keeps the card beside its counts. Include
+  // vouch_job.hpp to use it.
   std::string job_card(const std::string& prompt, const JobCardOptions& options) const;
 
   // The owner's yes to one request a job counter filed (one of read()'s
@@ -1030,6 +1036,9 @@ class Agent {
   }
 
  private:
+  // Signs the card; makes the folder store into `store` when it is empty.
+  std::string sign_job_card(const std::string& prompt, const JobCardOptions& options,
+                            std::shared_ptr<job::JobStore>& store) const;
   // Signs with no grant: also how load checks that the keys belong together.
   std::string sign_plain(const std::string& action, const std::string& target,
                          const std::string& resource, int64_t valid_seconds) const {

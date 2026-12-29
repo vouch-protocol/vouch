@@ -1509,8 +1509,9 @@ class Guard {
       const std::string tool = call.at("action").as_text();
       seen = tool_seen(call);
       const Json sent = Json::text_or_null(credential);
-      Decision out = ask(input_of(sent, job_call(sent, call, read.at("arguments"))), consumes(call), nullptr, nullptr,
-                         read.at("arguments"));
+      Json job_arguments = read.at("arguments");
+      const Json asked = job_call(sent, call, {read.at("arguments")}, &job_arguments);
+      Decision out = ask(input_of(sent, asked), consumes(call), nullptr, nullptr, job_arguments);
       if (out.allowed()) {
         out.tool_ = tool;
         out.arguments_ = read.at("arguments").dump();
@@ -1558,8 +1559,12 @@ class Guard {
       const std::string tool = read.at("call").at("action").as_text();
       const std::string arguments = read.at("arguments").dump();
       seen = tool_seen(read.at("call"));
-      Decision out = ask(input_of(credential, job_call(credential, read.at("call"), read.at("arguments"))), true,
-                         nullptr, nullptr, read.at("arguments"));
+      // A job call may sign the arguments as the tool gets them, or as they
+      // were sent: the job step reads the ones it signed.
+      Json job_arguments = read.at("arguments");
+      const Json asked = job_call(credential, read.at("call"), {read.at("arguments"), as_sent(params_json)},
+                                  &job_arguments);
+      Decision out = ask(input_of(credential, asked), true, nullptr, nullptr, job_arguments);
       if (out.allowed()) {
         out.tool_ = tool;
         out.arguments_ = arguments;
@@ -1863,6 +1868,27 @@ class Guard {
     return refused;
   }
 
+  // Whether the entry the policy requires could be written to the trail now
+  // (the core's "ready"). A trail that is off or not required is ready.
+  bool audit_ready() const {
+    if (!recording_ || !recording_->required) return true;
+    try {
+      Json request = Json::object();
+      request.set("path", Json::text(recording_->path));
+      return ask_audit("ready", std::move(request)).at("ready").as_boolean();
+    } catch (...) {
+      return false;
+    }
+  }
+
+  // The refusal of a call whose required entry cannot be written now.
+  static Decision audit_not_ready() {
+    Decision refused;
+    refused.reason_ = REASON_AUDIT_NOT_WRITTEN;
+    refused.note_ = "audit_not_written";
+    return refused;
+  }
+
   static Json json_of(const Call& call) {
     Json out = Json::object();
     out.set("action", Json::text(call.action));
@@ -1917,17 +1943,19 @@ class Guard {
     if (!options_.escrow_key.empty()) request.set("escrowKey", Json::text(options_.escrow_key));
     Json answers = Json::object();
     // What the guard did so far for a call under a job card. Without a job
-    // store the core refuses every such call, with nothing counted.
-    Json job;
-    if (options_.job_store) {
-      job = Json::object();
-      job.set("storeId", Json::text(options_.job_store->store_id()));
-      job.set("arguments", arguments.is_null() ? Json::object() : arguments);
-      request.set("job", job);
-    }
+    // store of its own the guard counts in the folder store the card names,
+    // under job::jobs_folder(), as every SDK's guard does.
+    Json job = Json::object();
+    job.set("storeId", options_.job_store ? Json::text(options_.job_store->store_id()) : Json());
+    job.set("arguments", arguments.is_null() ? Json::object() : arguments);
+    request.set("job", job);
     bool judged = false;  // the last check ran already
+    bool taken = false;   // the job store took the call's slot
     for (int round = 1; round <= kMaxRounds; round++) {
-      moment = std::max(moment, now());  // a fetch takes time, and time only goes on
+      // A fetch takes time, and time only goes on. After the take the answer
+      // is given on the take's moment: a credential that ends in between has
+      // its slot taken already, so it is not refused for that.
+      if (!taken) moment = std::max(moment, now());
       request.set("now", Json::text(guard_detail::protocol_time(moment)));
       request.set("answers", answers);
       const Json step = guard_detail::ask_core(vouch_guard_rules, "step", request);
@@ -1946,9 +1974,11 @@ class Guard {
         }
       }
       if (next == "take") {
-        // A call under a job card, marked and checked again: count it.
-        if (job.is_null()) throw VouchError("the core asked for a job store the guard does not have");
+        // A call under a job card, marked and checked again: count it, once
+        // the trail can take the entry the policy requires.
+        if (!audit_ready()) return audit_not_ready();
         job.set("taken", job_take(step.at("take"), arguments, moment));
+        taken = true;
         request.set("job", job);
         continue;
       }
@@ -1974,7 +2004,9 @@ class Guard {
         }
       }
       if (job_mark) {
-        if (job.is_null()) throw VouchError("the core asked for a job store the guard does not have");
+        // A call the trail cannot record is refused before its credential is
+        // used up, so it can be sent again.
+        if (!audit_ready()) return audit_not_ready();
         const char* answer = marked(step, moment);
         if (std::string(answer) != "ifFirst") return Decision(step.at(answer), false);
         job.set("marked", Json::boolean(true));
@@ -1982,7 +2014,7 @@ class Guard {
         continue;
       }
       // A job call is allowed at "done", once it was marked and counted.
-      const bool counted = !job.is_null() && job.find("taken") != nullptr && job.find("marked") != nullptr;
+      const bool counted = job.find("taken") != nullptr && job.find("marked") != nullptr;
       return next == "mark" ? mark(step, moment) : Decision(step.at("decision"), !consume || counted);
     }
     throw VouchError("the decision took too many rounds");
@@ -1997,14 +2029,17 @@ class Guard {
 
   // Ask the job store what the core said to ask ({store, storeId, check}).
   // A store that throws, or answers no JSON, is a store that cannot answer.
+  // Without a store of its own, the folder store the card names; a folder
+  // that is not there cannot answer.
   Json job_take(const Json& take, const Json& arguments, std::chrono::system_clock::time_point moment) const {
     try {
+      std::shared_ptr<job::JobStore> store = options_.job_store;
+      if (!store) store = std::make_shared<job::FileJobStore>(take.at("storeId").as_text());
       const std::string check = take.at("check").dump();
       const std::string said =
           take.at("store").as_text() == "free"
-              ? options_.job_store->free(check)
-              : options_.job_store->take(check, arguments.is_null() ? "{}" : arguments.dump(),
-                                         job::detail::protocol_time(moment));
+              ? store->free(check)
+              : store->take(check, arguments.is_null() ? "{}" : arguments.dump(), job::detail::protocol_time(moment));
       return Json::parse(said);
     } catch (...) {
       Json out = Json::object();
@@ -2014,22 +2049,52 @@ class Guard {
   }
 
   // The call, with the credential's claimed resource when it is the job call
-  // resource of exactly these arguments. The job step checks the card id
-  // against the card.
-  static Json job_call(const Json& credential, const Json& call, const Json& arguments) {
+  // resource of exactly one of `candidates` (the arguments as the tool gets
+  // them, then as they were sent), and in `chosen` the arguments it signed,
+  // which the job step reads. The job step checks the card id against the
+  // card.
+  static Json job_call(const Json& credential, const Json& call, std::initializer_list<Json> candidates,
+                       Json* chosen = nullptr) {
     try {
-      if (!credential.is_text() || arguments.is_null()) return call;
+      if (!credential.is_text()) return call;
       const Json read = Json::parse(credential.as_text());
       const std::string claimed = read.at("credentialSubject").at("intent").at("resource").as_text();
       const std::string prefix = "job:";
       if (claimed.rfind(prefix, 0) != 0) return call;
       const std::string card_id = claimed.substr(prefix.size(), claimed.find('/') - prefix.size());
-      if (card_id.empty() || job::call_resource(card_id, arguments.dump()) != claimed) return call;
-      Json out = call;
-      out.set("resource", Json::text(claimed));
-      return out;
+      if (card_id.empty()) return call;
+      for (const Json& arguments : candidates) {
+        if (arguments.is_null()) continue;
+        try {
+          if (job::call_resource(card_id, arguments.dump()) != claimed) continue;
+        } catch (...) {
+          continue;
+        }
+        Json out = call;
+        out.set("resource", Json::text(claimed));
+        if (chosen != nullptr) *chosen = arguments;
+        return out;
+      }
+      return call;
     } catch (...) {
       return call;
+    }
+  }
+
+  // The arguments of an MCP tools/call as they were sent, without the
+  // credential, or null when they cannot be read.
+  static Json as_sent(const std::string& params_json) {
+    try {
+      const Json params = Json::parse(params_json);
+      const Json* given = params.find("arguments");
+      if (given == nullptr) return Json();
+      Json out = Json::object();
+      for (const std::string& name : given->names()) {  // throws for one that is not an object
+        if (name != "credential") out.set(name, given->at(name));
+      }
+      return out;
+    } catch (...) {
+      return Json();
     }
   }
 

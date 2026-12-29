@@ -100,6 +100,8 @@ type JobCardOptions struct {
 	// Target is the guard's target.
 	Target string
 	// Store is the counter. Give the guard the same one (WithGuardJobStore).
+	// Nil: a new folder under JobsFolder(), where vouch job finds it, with the
+	// card kept beside its counts.
 	Store JobStore
 	// Approve gets the card's screen and its body, and returns true on yes.
 	// Only a yes signs.
@@ -138,9 +140,6 @@ func (a *AgentIdentity) JobCard(prompt string, opts JobCardOptions) (map[string]
 	if opts.Approve == nil {
 		return nil, errors.New("nobody can say yes to this job card here. Set Approve (a function that shows the " +
 			"card and returns true on yes), or run: vouch job")
-	}
-	if opts.Store == nil {
-		return nil, errors.New("a job card needs Store, the counter its guard counts in")
 	}
 	tools := opts.Tools
 	if tools == nil {
@@ -194,7 +193,28 @@ func (a *AgentIdentity) JobCard(prompt string, opts JobCardOptions) (map[string]
 	if !opts.Approve(screen, body) {
 		return nil, errors.New("the owner said no, so no job card was signed")
 	}
-	return a.issueJobCard(opts.To, body, opts.Store.StoreID(), opts.Target)
+	// No store: a new folder under JobsFolder(), where vouch job finds it.
+	counter := opts.Store
+	if counter == nil {
+		_, storeID, err := newJobIDs()
+		if err != nil {
+			return nil, err
+		}
+		if counter, err = OpenFileJobStore(storeID, "", true); err != nil {
+			return nil, err
+		}
+	}
+	card, err := a.issueJobCard(opts.To, body, counter.StoreID(), opts.Target)
+	if err != nil {
+		return nil, err
+	}
+	// A folder store keeps its card beside its counts, for vouch job.
+	if files, ok := counter.(*FileJobStore); ok {
+		if _, err := files.KeepCard(card); err != nil {
+			return nil, err
+		}
+	}
+	return card, nil
 }
 
 // issueJobCard signs the card the core makes of body, as a root grant.
@@ -250,13 +270,7 @@ func (a *AgentIdentity) SignJobApproval(card, request map[string]any, seconds in
 		return nil, err
 	}
 	defer clear(seed)
-	asked := map[string]any{}
-	for name, value := range request {
-		if name != "approved" && name != "used" {
-			asked[name] = value
-		}
-	}
-	ask := map[string]any{"card": card, "request": asked, "now": jobTime(timeNow()), "seed": seed}
+	ask := map[string]any{"card": card, "request": request, "now": jobTime(timeNow()), "seed": seed}
 	if seconds != 0 {
 		ask["seconds"] = seconds
 	}
@@ -346,21 +360,53 @@ type MemoryJobStore struct {
 	used      map[string]bool
 	members   map[string]map[string]any
 	stopped   bool
+	// stoppedCards are the cards a signed stop ended here, by card digest.
+	stoppedCards map[string]bool
+	boot         string
+}
+
+// MemoryJobStoreOption sets up a MemoryJobStore.
+type MemoryJobStoreOption func(*MemoryJobStore)
+
+// WithJobBoot gives the store this start's own text, in place of a new random
+// one. A store in memory forgets everything when the process ends (its
+// counts, its stops and the yeses it used), so the boot text goes into the id
+// of every request filed at a device on its own: a yes signed before a
+// restart names an id that no longer exists, and is no yes. Give "" only when
+// what the store holds is kept across restarts some other way.
+func WithJobBoot(boot string) MemoryJobStoreOption {
+	return func(s *MemoryJobStore) { s.boot = boot }
 }
 
 // NewMemoryJobStore makes a counter in memory for the store storeID, or for a
-// new store when storeID is "".
-func NewMemoryJobStore(storeID string) (*MemoryJobStore, error) {
+// new store when storeID is "". Apply the owner's stop files again when the
+// process starts.
+func NewMemoryJobStore(storeID string, opts ...MemoryJobStoreOption) (*MemoryJobStore, error) {
 	if storeID == "" {
 		var err error
 		if _, storeID, err = newJobIDs(); err != nil {
 			return nil, err
 		}
 	}
-	return &MemoryJobStore{
+	boot, _, err := newJobIDs()
+	if err != nil {
+		return nil, err
+	}
+	s := &MemoryJobStore{
 		storeID: storeID, lines: map[string]*jobLine{}, creds: map[string]bool{}, calls: map[string]int{},
 		approvals: map[string]map[string]any{}, used: map[string]bool{}, members: map[string]map[string]any{},
-	}, nil
+		stoppedCards: map[string]bool{}, boot: boot,
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s, nil
+}
+
+// stoppedFor says whether calls under the card of check may not run here.
+func (s *MemoryJobStore) stoppedFor(check map[string]any) bool {
+	digest, _ := check["cardDigest"].(string)
+	return s.stopped || (digest != "" && s.stoppedCards[digest])
 }
 
 // StoreID is the store this counter counts.
@@ -424,7 +470,7 @@ func (s *MemoryJobStore) Take(check, arguments map[string]any, now string) map[s
 	credentialKey := fmt.Sprint(check["credentialKey"])
 	step, err := jobRule("job.takeStep", map[string]any{
 		"check": check, "arguments": arguments, "stored": stored, "credentialSeen": s.creds[credentialKey],
-		"request": request, "approval": approval, "stopped": s.stopped, "now": jobNowOr(now),
+		"request": request, "approval": approval, "stopped": s.stoppedFor(check), "now": jobNowOr(now),
 	})
 	if err != nil {
 		return map[string]any{"answer": "unavailable", "why": err.Error()}
@@ -463,7 +509,7 @@ func (s *MemoryJobStore) Take(check, arguments map[string]any, now string) map[s
 		if store, ok := made["store"].(string); ok {
 			// At a device on its own the id comes from the request itself.
 			named, err := jobRule("job.requestId", map[string]any{
-				"cardDigest": made["cardDigest"], "store": store, "requestKey": key, "n": n,
+				"cardDigest": made["cardDigest"], "store": store, "requestKey": key, "n": n, "boot": s.boot,
 			})
 			if err != nil {
 				return map[string]any{"answer": "unavailable", "why": err.Error()}
@@ -497,24 +543,34 @@ func (s *MemoryJobStore) Free(check map[string]any) map[string]any {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped {
+	if s.stoppedFor(check) {
 		return map[string]any{"answer": "stopped"}
 	}
 	s.recordMembers(check)
 	return map[string]any{"answer": "allowed"}
 }
 
-// Stop stops every card counted here, as JobStore says.
+// Stop stops every card counted here, as JobStore says. A signed stop ends
+// the card it was signed for, and no other.
 func (s *MemoryJobStore) Stop(stop, card map[string]any, now string) error {
 	if stop != nil {
 		if card == nil {
 			card = map[string]any{}
 		}
-		if _, err := jobRule("job.stopVerify", map[string]any{
+		checked, err := jobRule("job.stopVerify", map[string]any{
 			"stop": stop, "card": card, "storeId": s.storeID, "now": jobNowOr(now),
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
+		digest, _ := checked["cardDigest"].(string)
+		if digest == "" {
+			return errors.New("the core named no card for this stop")
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.stoppedCards[digest] = true
+		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -556,9 +612,22 @@ func (s *MemoryJobStore) Read() (map[string]any, error) {
 	for _, did := range dids {
 		members = append(members, s.members[did])
 	}
-	return map[string]any{
+	out := map[string]any{
 		"storeId": s.storeID, "stopped": s.stopped, "lines": lines, "requests": requests, "members": members,
-	}, nil
+	}
+	if len(s.stoppedCards) > 0 {
+		digests := make([]string, 0, len(s.stoppedCards))
+		for digest := range s.stoppedCards {
+			digests = append(digests, digest)
+		}
+		sort.Strings(digests)
+		stopped := make([]any, len(digests))
+		for i, digest := range digests {
+			stopped[i] = digest
+		}
+		out["stoppedCards"] = stopped
+	}
+	return out, nil
 }
 
 // Approve keeps the owner's yes to request n, as JobStore says.
@@ -569,10 +638,10 @@ func (s *MemoryJobStore) Approve(n int, approval, card map[string]any, now strin
 	if n < 1 || n > len(s.requests) {
 		return fmt.Errorf("there is no request %d", n)
 	}
-	if s.stopped {
+	request := s.requests[n-1]
+	if s.stoppedFor(request) {
 		return errors.New("this job was stopped, so nothing can be approved")
 	}
-	request := s.requests[n-1]
 	if _, err := jobRule("approval.verify", map[string]any{
 		"approval": approval, "card": card, "request": request, "now": when,
 	}); err != nil {
@@ -605,7 +674,8 @@ func JobsFolder() (string, error) {
 			return "", err
 		}
 		base = filepath.Join(home, ".vouch")
-	} else if strings.HasPrefix(base, "~") {
+	} else if base == "~" || strings.HasPrefix(base, "~/") || strings.HasPrefix(base, "~"+string(filepath.Separator)) {
+		// Only "~" and "~/..." mean the home folder; "~bob" is a name like any other.
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err

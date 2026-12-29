@@ -8,7 +8,9 @@ import (
 // WithGuardJobStore sets the counter the guard counts calls under a job card
 // in: a MemoryJobStore, or a FileJobStore that every guard on the computer
 // shares. Give it the store the card was signed for (JobCardOptions.Store).
-// Without one, every call under a job card is refused, with nothing counted.
+// Without one, the guard counts in the folder store the card names, under
+// JobsFolder(); a call whose store is not there is refused, with nothing
+// counted.
 func WithGuardJobStore(store JobStore) GuardOption {
 	return func(g *Guard) { g.jobs = store }
 }
@@ -76,21 +78,29 @@ func (g *Guard) jobStep(text []byte, call GuardCall, target string, spend bool, 
 	return step
 }
 
-// jobTake asks the job store what the core said to ask. Without a store the
-// store cannot be reached, and the call is refused with nothing counted.
+// jobTake asks the job store what the core said to ask. Without a store of
+// its own the guard counts in the folder store the card names, under
+// JobsFolder(), as every SDK's guard does; a folder that is not there refuses
+// the call with nothing counted.
 func (g *Guard) jobTake(step map[string]any, call GuardCall) map[string]any {
-	if g.jobs == nil {
-		return map[string]any{"answer": "unavailable"}
+	jobs := g.jobs
+	if jobs == nil {
+		storeID, _ := step["storeId"].(string)
+		opened, err := OpenFileJobStore(storeID, "", false)
+		if err != nil {
+			return map[string]any{"answer": "unavailable", "why": err.Error()}
+		}
+		jobs = opened
 	}
 	check, _ := step["check"].(map[string]any)
 	if step["store"] == "free" {
-		return g.jobs.Free(check)
+		return jobs.Free(check)
 	}
 	arguments := call.Arguments
 	if arguments == nil {
 		arguments = map[string]any{}
 	}
-	return g.jobs.Take(check, arguments, jobTime(g.now()))
+	return jobs.Take(check, arguments, jobTime(g.now()))
 }
 
 // jobAllows is true when the core's job decision allows the call.

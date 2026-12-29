@@ -276,8 +276,15 @@ func playEdge(t *testing.T, open func(id string) JobStore) {
 				if err := store.Approve(int(n), jobObj(event["approval"]), card, fmt.Sprint(event["now"])); err != nil {
 					t.Fatalf("step %d: approve: %v", i, err)
 				}
-			} else if err := store.Stop(jobObj(event["stop"]), card, fmt.Sprint(event["now"])); err != nil {
-				t.Fatalf("step %d: stop: %v", i, err)
+			} else {
+				// A stop is checked against the event's own card, when it has one.
+				forCard := card
+				if event["card"] != nil {
+					forCard = jobObj(event["card"])
+				}
+				if err := store.Stop(jobObj(event["stop"]), forCard, fmt.Sprint(event["now"])); err != nil {
+					t.Fatalf("step %d: stop: %v", i, err)
+				}
 			}
 		}
 		call := jobObj(step["call"])
@@ -313,7 +320,8 @@ func playEdge(t *testing.T, open func(id string) JobStore) {
 
 func TestJobEdgeVectorOnMemoryCounters(t *testing.T) {
 	playEdge(t, func(id string) JobStore {
-		store, err := NewMemoryJobStore(id)
+		// Boot text "": the vector's request ids are the ones with no boot text.
+		store, err := NewMemoryJobStore(id, WithJobBoot(""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -365,5 +373,84 @@ func TestJobStoreRefusesACallCountedElsewhere(t *testing.T) {
 	answer := jobMust(t, "job.answer", map[string]any{"check": step["check"], "taken": map[string]any{"answer": "wrong_store"}})
 	if answer["code"] != "job_wrong_store" {
 		t.Fatalf("answer: %v", answer)
+	}
+}
+
+func TestJobAStrangersStopForTheirOwnCardStopsOnlyThatCard(t *testing.T) {
+	vector := jobVector(t, "edge.json")
+	var event map[string]any
+	for _, e := range jobList(vector["events"]) {
+		if jobObj(e)["kind"] == "stop" && jobObj(e)["card"] != nil {
+			event = jobObj(e)
+		}
+	}
+	deviceID := fmt.Sprint(jobList(vector["alone"])[0])
+	stores := map[string]JobStore{}
+	stores["memory"], _ = NewMemoryJobStore(deviceID, WithJobBoot(""))
+	folder, err := OpenFileJobStore(deviceID, filepath.Join(t.TempDir(), "device"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stores["folder"] = folder
+	for kind, device := range stores {
+		if err := device.Stop(jobObj(event["stop"]), jobObj(event["card"]), fmt.Sprint(event["now"])); err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		held, _ := device.Read()
+		if held["stopped"] != false || len(jobList(held["stoppedCards"])) != 1 {
+			t.Fatalf("%s: %v", kind, held)
+		}
+		for _, each := range jobList(vector["steps"]) {
+			step := jobObj(each)
+			if step["what"] != "device B, a free line" {
+				continue
+			}
+			checked := jobMust(t, "job.check", map[string]any{"credential": step["credential"], "call": step["call"], "storeId": deviceID})
+			jobSame(t, kind+": the owner's card goes on", device.Free(checked), map[string]any{"answer": "allowed"})
+		}
+		if err := device.Stop(jobObj(event["stop"]), jobObj(vector["card"]), fmt.Sprint(event["now"])); err == nil {
+			t.Fatalf("%s: the stranger's stop checked out against the owner's card", kind)
+		}
+	}
+}
+
+func TestJobAMemoryStoreGivesEachStartItsOwnRequestIDs(t *testing.T) {
+	vector := jobVector(t, "edge.json")
+	var asked map[string]any
+	for _, each := range jobList(vector["steps"]) {
+		if jobObj(each)["what"] == "device A asks the owner" {
+			asked = jobObj(each)
+		}
+	}
+	ids := []any{}
+	for i := 0; i < 2; i++ {
+		device, _ := NewMemoryJobStore(fmt.Sprint(jobList(vector["alone"])[0]))
+		taken := device.Take(jobObj(asked["check"]), jobObj(jobObj(asked["call"])["arguments"]), fmt.Sprint(asked["now"]))
+		if taken["answer"] != "need_approval" {
+			t.Fatalf("taken: %v", taken)
+		}
+		held, _ := device.Read()
+		ids = append(ids, jobObj(jobList(held["requests"])[0])["requestId"])
+	}
+	if ids[0] == ids[1] {
+		t.Fatalf("the same request id after a restart: %v", ids)
+	}
+}
+
+func TestJobsFolderExpandsOnlyTheHomeFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for given, want := range map[string]string{
+		"~":       filepath.Join(home, "jobs"),
+		"~/x":     filepath.Join(home, "x", "jobs"),
+		"~bob/x":  filepath.Join("~bob", "x", "jobs"),
+		"/srv/vd": filepath.Join("/srv/vd", "jobs"),
+	} {
+		t.Setenv("VOUCH_DIR", given)
+		got, err := JobsFolder()
+		if err != nil || got != want {
+			t.Fatalf("%s: %q, %v; want %q", given, got, err, want)
+		}
 	}
 }

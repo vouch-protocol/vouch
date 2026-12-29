@@ -9,6 +9,7 @@
 //
 //   make test_job && LD_LIBRARY_PATH=../lib ./test_job [the test-vectors folder]
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -61,7 +62,13 @@ static Json rule(const char* fn, const Json& request) {
 }
 
 static Json without(const Json& value, std::initializer_list<const char*> names) {
-  return vouch::job::detail::without(value, names);
+  Json out = Json::object();
+  for (const std::string& name : value.names()) {
+    if (std::find_if(names.begin(), names.end(), [&](const char* n) { return name == n; }) == names.end()) {
+      out.set(name, value.at(name));
+    }
+  }
+  return out;
 }
 
 static std::string what(const Json& step, size_t i) {
@@ -227,7 +234,11 @@ static void play_edge(Open&& open, const std::string& kind) {
                                       store.approve(static_cast<int64_t>(event.at("n").as_number()),
                                                     event.at("approval").dump(), card, now);
                                     })
-                                  : thrown([&] { store.stop(event.at("stop").dump(), card, now); });
+                                  : thrown([&] {
+                                      // A stop is checked against the event's own card, when it has one.
+                                      const Json* own = event.find("card");
+                                      store.stop(event.at("stop").dump(), own != nullptr ? own->dump() : card, now);
+                                    });
       check(why.empty(), kind + " " + what(step, i) + ": " + event.at("kind").as_text() + " " + why);
     }
     Json ask = Json::object();
@@ -263,7 +274,8 @@ static void play_edge(Open&& open, const std::string& kind) {
 }
 
 static void edge(const fs::path& folder) {
-  play_edge([](const std::string& id) { return std::make_unique<vouch::job::MemoryJobStore>(id); }, "memory");
+  // Boot text "": the vector's request ids are the ones with no boot text.
+  play_edge([](const std::string& id) { return std::make_unique<vouch::job::MemoryJobStore>(id, ""); }, "memory");
   play_edge(
       [&](const std::string& id) {
         return std::make_unique<vouch::job::FileJobStore>(id, (folder / "edge" / id).string(), true);
@@ -273,8 +285,14 @@ static void edge(const fs::path& folder) {
   // A stop file that is not the owner's, or is for a card not counted here.
   const Json vector = load("edge.json");
   Json stop;
+  Json stranger;  // a stop a stranger signed for a card of their own
   for (const Json& e : vector.at("events").as_list()) {
-    if (e.at("kind").as_text() == "stop") stop = e.at("stop");
+    if (e.at("kind").as_text() != "stop") continue;
+    if (e.find("card") == nullptr) {
+      stop = e.at("stop");
+    } else {
+      stranger = e;
+    }
   }
   Json forged = stop;
   Json subject = forged.at("credentialSubject");
@@ -287,6 +305,44 @@ static void edge(const fs::path& folder) {
   check(!thrown([&] { other.stop(stop.dump(), card, "2026-12-28T10:30:00Z"); }).empty(),
         "a stop for a card not counted here is refused");
   check(!Json::parse(device.read()).at("stopped").as_boolean(), "the device did not stop");
+
+  // The stranger's stop ends only the stranger's card, at a memory store and
+  // at a folder store.
+  const std::string device_id = vector.at("alone").as_list().at(0).as_text();
+  std::vector<std::unique_ptr<vouch::job::JobStore>> devices;
+  devices.push_back(std::make_unique<vouch::job::MemoryJobStore>(device_id, ""));
+  devices.push_back(std::make_unique<vouch::job::FileJobStore>(device_id, (folder / "stranger").string(), true));
+  for (auto& at : devices) {
+    check(thrown([&] { at->stop(stranger.at("stop").dump(), stranger.at("card").dump(), stranger.at("now").as_text()); })
+              .empty(),
+          "a stranger's stop for their own card checks out");
+    const Json held = Json::parse(at->read());
+    check(!held.at("stopped").as_boolean() && held.at("stoppedCards").as_list().size() == 1,
+          "it stops that one card, and the store goes on");
+    for (const Json& each : vector.at("steps").as_list()) {
+      if (each.at("what").as_text() != "device B, a free line") continue;
+      Json ask = Json::object();
+      ask.set("credential", each.at("credential"));
+      ask.set("call", each.at("call"));
+      ask.set("storeId", Json::text(device_id));
+      check(same(at->free(rule("job.check", ask).dump()), Json::parse(R"({"answer": "allowed"})")),
+            "the owner's card goes on after a stranger's stop");
+    }
+    check(!thrown([&] { at->stop(stranger.at("stop").dump(), card, stranger.at("now").as_text()); }).empty(),
+          "a stranger's stop does not check out against the owner's card");
+  }
+
+  // Each start of a memory store gives its own request ids.
+  std::vector<std::string> ids;
+  for (int i = 0; i < 2; i++) {
+    for (const Json& each : vector.at("steps").as_list()) {
+      if (each.at("what").as_text() != "device A asks the owner") continue;
+      vouch::job::MemoryJobStore fresh(device_id);
+      fresh.take(each.at("check").dump(), each.at("call").at("arguments").dump(), each.at("now").as_text());
+      ids.push_back(Json::parse(fresh.read()).at("requests").as_list().at(0).at("requestId").as_text());
+    }
+  }
+  check(ids.size() == 2 && ids[0] != ids[1], "a restart gives new request ids");
 
   // A call counted at another store.
   const Json step = load("counter.json").at("steps").as_list().at(0);
@@ -319,7 +375,7 @@ struct Family {
   std::string card, card_id;
   std::unique_ptr<vouch::Guard> guard;
 
-  explicit Family(bool with_store = true) {
+  explicit Family(bool with_store = true, const Json& audit = Json::boolean(false)) {
     vouch::JobCardOptions options;
     options.to = agent.did();
     options.tools_json = kTools;
@@ -335,6 +391,7 @@ struct Family {
     roots.push(Json::text(owner.did()));
     trust.set("roots", roots);
     policy.set("trust", trust);
+    policy.set("audit", audit);
     vouch::GuardOptions guard_options;
     guard_options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
     if (with_store) guard_options.job_store = store;
@@ -452,6 +509,7 @@ static void guard_refuses_a_tampered_card() {
 }
 
 static void guard_without_a_store_and_after_a_stop() {
+  // No store, and no folder store for the card's store id on this computer.
   Family none(false);
   check(none.run("crm_lookup", R"({"customer_id": "C1"})") == "job_store_unavailable",
         "a counted call with no job store is refused");
@@ -542,10 +600,104 @@ static void job_card_signs_only_on_a_yes() {
   check(Json::parse(stop).at("credentialSubject").find("job") != nullptr, "the owner signs a stop of the card");
 }
 
+// With no store, a card is counted in a new folder store, kept beside its
+// counts, and a guard with no store of its own finds it there.
+static void job_card_without_a_store_uses_the_folder() {
+  vouch::Agent owner = new_agent();
+  vouch::Agent agent = new_agent();
+  vouch::JobCardOptions options;
+  options.to = agent.did();
+  options.tools_json = kTools;
+  options.target = "files";
+  options.approve = [](const std::string&, const std::string&) { return true; };
+  const std::string card = owner.job_card(kPrompt, options);
+  const Json intent = Json::parse(card).at("credentialSubject").at("intent");
+  const std::string store_id = intent.at("policy").at("job").at("countedAt").at("store").as_text();
+  check(fs::exists(fs::path(vouch::job::jobs_folder()) / store_id / "card.json"), "the card is kept beside its counts");
+  Json policy = Json::parse(R"({"version": 1, "target": "files", "audit": false, "checks": {"revocation": false},
+    "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
+  Json trust = Json::object();
+  Json roots = Json::array();
+  roots.push(Json::text(owner.did()));
+  trust.set("roots", roots);
+  policy.set("trust", trust);
+  vouch::GuardOptions guard_options;
+  guard_options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  vouch::Guard guard(vouch::Policy::from_json(policy.dump()), guard_options);
+  const std::string card_id = intent.at("resource").as_text().substr(4);
+  const std::string arguments = R"({"customer_id": "C1"})";
+  vouch::SignOptions sign;
+  sign.parent_credential = card;
+  const std::string credential = agent.sign("crm_lookup", "files", vouch::job::call_resource(card_id, arguments), sign);
+  vouch::Call call("crm_lookup", vouch::job::call_resource(card_id, arguments));
+  call.arguments = arguments;
+  const vouch::Decision d = guard.check(credential, call);
+  check(d.allowed(), "a guard with no store counts in the card's folder store: " + d.reason() + " " + d.detail());
+  vouch::job::FileJobStore counted(store_id);
+  check(Json::parse(counted.read()).at("lines").as_list().size() == 1, "the call is counted in the folder");
+}
+
+// A call whose required audit entry cannot be written takes no slot, and the
+// same credential goes through once the trail can be written.
+static void guard_takes_no_slot_without_the_audit_entry(const fs::path& folder) {
+  if (::geteuid() == 0) return;  // root writes anywhere
+  const fs::path trail_folder = folder / "audit";
+  fs::create_directories(trail_folder);
+  Json audit = Json::object();
+  audit.set("file", Json::text((trail_folder / "audit.jsonl").string()));
+  audit.set("required", Json::boolean(true));
+  Family f(true, audit);
+  const std::string args = R"({"to": "asha@acme.com"})";
+  const std::string credential = f.sign("send_email", args);
+  fs::remove(trail_folder / "audit.jsonl");
+  fs::permissions(trail_folder, fs::perms::owner_read | fs::perms::owner_exec);
+  const std::string first = f.check_call(credential, "send_email", args);
+  fs::permissions(trail_folder, fs::perms::owner_all);
+  check(first == vouch::REASON_AUDIT_NOT_WRITTEN, "with no trail the call is refused: " + first);
+  check(f.lines().as_list().empty(), "and takes no slot");
+  check(f.check_call(credential, "send_email", args) == "allowed", "the same credential goes through later");
+  check(f.lines().as_list().size() == 1, "and is counted once");
+}
+
+// A tool call signed on the arguments as sent, with a default the server
+// lists left out, is counted on the arguments it signed.
+static void guard_takes_a_tool_call_signed_as_sent() {
+  Family f;
+  const std::string sent = R"({"to": "asha@acme.com"})";
+  const std::string credential = f.sign("send_email", sent);
+  Json arguments = Json::parse(sent);
+  arguments.set("credential", Json::text(credential));
+  Json params = Json::object();
+  params.set("name", Json::text("send_email"));
+  params.set("arguments", arguments);
+  const std::string schema =
+      R"({"type": "object", "properties": {"to": {"type": "string"}, "body": {"type": "string", "default": "hi"}}})";
+  const vouch::Decision d = f.guard->check_tool_call(params.dump(), std::string(), std::string(), schema);
+  check(d.allowed(), "a tool call signed as sent runs: " + d.reason() + " " + d.detail());
+}
+
+// Only "~" and "~/..." in VOUCH_DIR mean the home folder.
+static void jobs_folder_expands_only_the_home_folder(const fs::path& folder) {
+  const char* was = std::getenv("VOUCH_DIR");
+  const std::string kept = was != nullptr ? was : "";
+  const std::string home = std::getenv("HOME");
+  ::setenv("VOUCH_DIR", "~/x", 1);
+  check(vouch::job::jobs_folder() == (fs::path(home + "/x") / "jobs").string(), "~/x is in the home folder");
+  ::setenv("VOUCH_DIR", "~bob/x", 1);
+  check(vouch::job::jobs_folder() == (fs::path("~bob/x") / "jobs").string(), "~bob/x is a name like any other");
+  if (was != nullptr) {
+    ::setenv("VOUCH_DIR", kept.c_str(), 1);
+  } else {
+    ::setenv("VOUCH_DIR", (folder / "vouch").string().c_str(), 1);
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc > 1) vectors = std::string(argv[1]) + "/job";
   const fs::path folder = fs::temp_directory_path() / ("vouch-job-test-" + std::to_string(::getpid()));
   fs::create_directories(folder);
+  // Job counters of this run stay in this run's folder.
+  ::setenv("VOUCH_DIR", (folder / "vouch").string().c_str(), 1);
   suggester();
   card_text();
   wire();
@@ -559,6 +711,10 @@ int main(int argc, char** argv) {
   guard_counts_a_tool_call();
   guard_last_check_refusal_uses_no_slot();
   job_card_signs_only_on_a_yes();
+  job_card_without_a_store_uses_the_folder();
+  guard_takes_no_slot_without_the_audit_entry(folder);
+  guard_takes_a_tool_call_signed_as_sent();
+  jobs_folder_expands_only_the_home_folder(folder);
   fs::remove_all(folder);
   std::printf("job cards: %d passed, %d failed\n", passed, failures);
   return failures == 0 ? 0 : 1;
