@@ -57,6 +57,25 @@ applies).
 
 `RevocationRegistry` (feature `sdk`) keeps the DIDs you revoke in memory, so they are gone after a restart. There is no Redis store built in. To keep them in Redis or a database, implement `RevocationStore` and pass it to `RevocationRegistry::with_store`. `sdk::telemetry::enable` gives your tracer one span for each sign, delegate and verify.
 
+## Heartbeats in the Rust SDK
+
+With the `sdk` feature, an agent sends heartbeats and a program runs the vitals service that checks them, the same way as in Python, TypeScript and Go:
+
+```rust
+use std::{sync::Arc, time::Duration};
+use vouch_core::sdk::{AgentIdentity, Vitals};
+
+let vitals = Arc::new(Vitals::new(AgentIdentity::create()?)?);
+let agent = AgentIdentity::create()?;
+let live_pass = vitals.check(&agent.heartbeat(vitals.did())?)?;
+
+agent.start_heartbeats(&vitals, Duration::from_secs(60))?;
+let latest = agent.live_pass();
+agent.stop_heartbeats();
+```
+
+`sdk::HeartbeatSession` is the step-by-step form, and `canary::CanaryChain` holds the chain of secrets that links one heartbeat to the next. The timer sends a refused heartbeat again and starts a new session after a lapse. A broken canary chain is reported instead, because it means a second copy of the key is running.
+
 ## Who calls it
 
 - The Python SDK (`vouch-protocol`) runs these rules through `core/python`, a
