@@ -20,13 +20,17 @@ Vouch Protocol replaces "bot-prod did it" with something you can check:
 
 "did:web:claims-agent issued a signed credential at 14:02:18 UTC, authorizing action=submit_claim, target=HC-001, with an Ed25519 proof and an ML-DSA-44 proof, verifiable against the agent's published DID Document, with the issuer's DID present in the registry of trusted principals and not revoked."
 
+## Can Vouch Protocol tell if my agent is still doing what I meant?
+
+No. It checks each guarded action against the limits you set, and it records signed actions.
+
 ## Layers
 
 1. **Credential layer**: Verifiable Credentials 2.0, with intent fields (what the agent wants to do) specific to the protocol. Signed with Ed25519 by default. A post-quantum profile is available for deployments that want to plan ahead.
 2. **State Verifiability layer**: LivePass credentials that carry a trust score that decays over time.
    - Agents renew them with the Heartbeat Protocol. It includes behavioral attestation and a canary commitment chain, which catches an agent that has silently failed.
    - Authority Freshness adds the authority's own state to the same decision. An authority publishes a signed `AuthorityState` with a counter that only goes up.
-   - For a high-consequence action, a verifier refuses a live pass minted under an older counter, even when its time-decay trust still passes.
+   - For a high-consequence action, a verifier refuses a live pass minted under an older counter, even when its time-decay trust still passes. This applies to sensitive and critical actions, where the guard requires a live pass and has the new counter from the authority.
 3. **Delegation layer**: chains of credentials that prove an action was authorized down a line of principals (the people or agents handing on authority).
    - Each link carries the signed grant it came from.
    - No link may be broader than the one before it on action, target, resource, time, rate, or policy.
@@ -132,7 +136,7 @@ https://github.com/vouch-protocol/vouch
 
 ## Accountable-autonomy runtime
 
-These five modules record and limit what an agent does after it's already authorized. They make harm hard to hide, even if the agent itself is misaligned (working against its owner's goals):
+These five modules record and limit what an agent does after it's already authorized. They make what an agent did hard to hide, even if the agent itself is misaligned (working against its owner's goals):
 
 - Reasoned Action Proofs (`vouch.profiles.reasoning`): the agent states why it acted, and can't fabricate or rewrite that reason.
 - Proof of Deliberation (`vouch.profiles.reasoning.deliberation`): irreversible actions wait out a challenge window, and a human can veto them.

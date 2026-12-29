@@ -900,7 +900,7 @@ So an attacker who blocks the network gets a refusal, never a pass.
 
 A server keeps a fetched list for up to 5 minutes. So a cancel shows up within about 5 minutes.
 
-For an agent that must stop this second, use heartbeats. The authority behind the agent moves its status on, and guards refuse it at once on sensitive and critical actions. This applies where the guard requires a live pass. For a critical action, the guard can also ask the authority to co-sign its status live, at that moment. See [Heartbeats and live trust](/concepts/heartbeats/).
+For an agent that must stop this second, use heartbeats. The authority behind the agent moves its status on and bumps its counter. For sensitive and critical actions, a guard that requires a live pass and has the new counter refuses the agent at once. For a critical action, the guard can also ask the authority to co-sign its status live, at that moment. See [Heartbeats and live trust](/concepts/heartbeats/).
 
 To stop one copy of an agent and keep the others running, give each copy its own identity. See [Copies of an agent](/concepts/replicas/).
 
@@ -922,7 +922,7 @@ One thing to get right: the list gives each credential a slot. Save its counter 
 
 ## It is not instant everywhere
 
-Revoking does not stop a credential everywhere in the same second. Servers see it the next time they fetch the list, within about 5 minutes. For an instant stop, use heartbeats. This applies where the guard requires a live pass.
+Revoking does not stop a credential everywhere in the same second. Servers see it the next time they fetch the list, within about 5 minutes. For an instant stop, use heartbeats: on sensitive and critical actions, a guard that requires a live pass and has the new counter from the authority refuses the agent at once.
 
 ## Stop an agent from your own code
 
@@ -1190,7 +1190,7 @@ So if you run copies of an agent on purpose, give each copy its own identity. Th
 
 The authority behind an agent publishes a signed status, with a counter that only goes up. Suspend the agent, and the counter moves.
 
-Guards compare the counter and refuse old live passes at once. This applies where the guard requires a live pass. You choose how strict to be, for each kind of action:
+For sensitive and critical actions, a guard that requires a live pass and has the new counter refuses old live passes at once. You choose how strict to be, for each kind of action:
 
 - **Routine** (the default): time alone.
 - **Sensitive:** also checks the counter.

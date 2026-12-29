@@ -3488,7 +3488,7 @@ The [transparency log demo](/demos/transparency-log/) shows this step by step in
 
 ## How they compose
 
-None of these can read an agent's mind. Together, they make harm hard to hide, even for an agent that's gone wrong. It must:
+None of these can read an agent's mind. Together, they make what an agent did hard to hide, even for an agent that's gone wrong. It must:
 
 1. put its reason on the record
 2. wait out a window a person can veto
@@ -7004,7 +7004,7 @@ For the full design, see [PAD-016](https://github.com/vouch-protocol/vouch/blob/
         summary:
           'Refuse an action the moment the authority behind an agent changes its mind, even if the live pass is still fresh.',
         body: `
-This guide helps you stop an agent the instant whoever stands behind it suspends it. Use it for actions where a few seconds of delay could cost real money or cause real harm. This applies where the guard requires a live pass.
+This guide helps you stop an agent the instant whoever stands behind it suspends it. Use it for actions where a few seconds of delay could cost real money or cause real harm. This applies to sensitive and critical actions, where the guard requires a live pass and has the new counter from the authority.
 
 Fading trust answers one question: how long ago was this live pass issued? Authority Freshness adds two more:
 
@@ -8931,7 +8931,7 @@ The robotics profile answers each of those with a signed credential. A credentia
 The guides in this part group the capabilities by the job they do:
 
 - **Identity, bodies and ownership**: tie a robot to its hardware, record which software it runs, and follow it from one owner to the next.
-- **Limits, stops and live trust**: physical limits checked before every move, an emergency stop you can verify, and trust that fades when a robot goes quiet.
+- **Limits, stops and live trust**: physical limits checked before every move, an emergency stop you can verify, and trust that fades when a robot goes quiet, where the verifier asks for a heartbeat.
 - **Evidence, logs and regulations**: a tamper-evident black box, signed sensor frames, and evidence mapped to safety regulations.
 - **Fleets, partners and buildings**: robots from different companies working together, door and elevator access, and handoffs between people and robots.
 - **Working without a connection**: authority a robot can check with no network at all, in a mine, at sea or in orbit.
@@ -9429,7 +9429,7 @@ New in the next release: the \`scopeChecked\` rule, the grace of 2 and the Rust 
         id: 'robotics-ros2',
         title: 'The ROS 2 action gate',
         summary:
-          'A ROS 2 node that lets only signed, safe actions reach the motors, and records every decision.',
+          'A ROS 2 node that lets only signed actions inside the robot\'s limits reach the motors, and records every decision.',
         body: `
 This guide helps you put a checkpoint between your robot's planner and its motors on ROS 2. Use it when you want every move signed, inside the robot's limits, and on record.
 

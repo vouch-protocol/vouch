@@ -63,7 +63,7 @@ Think of it as a tamper-proof receipt for every move an agent makes. The receipt
 
 Agents now do real work: they submit claims, place trades and read patient records. When something goes wrong, you need to know which agent did it, who allowed it, and whether it was allowed at all.
 
-The tools we have were built for people. An API key or a login proves someone has access. It doesn't say what exactly the agent asked to do on this call, who passed the permission down to it, or whether it's still allowed to.
+The tools we have were built for people. An API key or a login proves someone has access. It doesn't say which action the agent is asking for right now, who passed the permission down to it, or whether that permission still stands.
 
 Vouch Protocol turns each action into a signed record that answers those questions. If your CFO asks "did our agent really send that payment?", you can show the proof in seconds.`,
       },
@@ -780,7 +780,7 @@ Pick the mode with \`--session-lineage\`:
 
 The authority behind an agent publishes a signed \`AuthorityState\`. It holds a status, such as \`active\`, \`suspended\` or \`revoked\`, and a counter that only goes up. Any change bumps the counter.
 
-Each live pass records the counter it was issued under. A guard compares the two. If the authority has moved on, the live pass is refused at once, however much time it has left, with a reason such as \`authority_epoch_stale:seen=7,live_pass=5\`. This applies where the guard requires a live pass.
+Each live pass records the counter it was issued under. A guard compares the two. For sensitive and critical actions, a guard that requires a live pass and has the new counter from the authority refuses the old live pass, however much time it has left, with a reason such as \`authority_epoch_stale:seen=7,live_pass=5\`.
 
 You choose how strict to be for each action, in the \`freshness\` part of the policy file:
 
@@ -1054,7 +1054,7 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
       },
       {
         q: 'Identity proves who acted. What stops an authorized agent from doing harm?',
-        a: `Vouch Protocol puts the agent on the record, the way institutions do with people they trust.
+        a: `Vouch Protocol puts each action that goes through a guard on the record, the way institutions do with people they trust.
 
 An agent can do something it's allowed to do and still cause damage. Vouch Protocol can't read its mind. What it can do is make the agent explain itself, wait, and leave a trail:
 
@@ -1067,6 +1067,7 @@ An agent can do something it's allowed to do and still cause damage. Vouch Proto
 Each one is an ordinary signed credential.`,
         helpLinks: [
           { label: 'Accountable autonomy', href: '/help/#accountable-autonomy-overview' },
+          { label: 'Guards and policy rules', href: '/help/#guard-engine' },
           { label: 'See them in the browser', href: '/demos/' },
         ],
       },
@@ -1278,7 +1279,7 @@ Start with the [autonomous vehicles guide](https://github.com/vouch-protocol/vou
         a: `The capabilities fall into five groups:
 
 - **Identity, bodies and ownership**: an identity tied to the robot's hardware, a record of which model and settings it ran, a passport anyone can scan, and a signed history of owners and keys.
-- **Limits and stops**: force, speed and zone limits checked before every move, a verifiable emergency stop, a two-person rule, and trust that fades when the robot goes quiet.
+- **Limits and stops**: force, speed and zone limits checked before every move, a verifiable emergency stop, a two-person rule, and trust that fades when the robot goes quiet, where the verifier asks for a heartbeat.
 - **Evidence and logs**: an encrypted black box anyone can audit, signed sensor frames, a safety record, and evidence mapped to safety regulations.
 - **Fleets and buildings**: a handshake between robots from different companies, door and elevator access, and handoffs between people and robots.
 - **No connection**: authority the robot can check with no network, from a warehouse aisle to orbit.`,

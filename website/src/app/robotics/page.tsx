@@ -47,7 +47,7 @@ const BENEFITS: Benefit[] = [
     {
         problem: 'It was fine at the factory. Is it still fine today?',
         title: "A robot stays trusted only while it proves it's staying in bounds.",
-        body: 'It keeps sending a short signed report of how fast it moved, how fast near people, and where it went. Each report says whether its moves were checked against its limits, and only a checked report keeps it trusted. If the reports stop, or show it out of bounds, its trust runs out.',
+        body: 'It keeps sending a short signed report of how fast it moved, how fast near people, and where it went. Each report says whether its moves were checked against its limits, and only a checked report keeps it trusted. If the reports stop, or show it out of bounds, its trust runs out. This applies where the verifier asks for that heartbeat.',
         seeHow: '/help/#robotics-liveness',
         tryIt: '/demos/robotics/#odd',
     },

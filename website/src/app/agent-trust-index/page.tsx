@@ -9,7 +9,7 @@ import ShareButtons from '@/components/ShareButtons';
 const ACCOUNTABILITY = [
     { h: 'Who authorized it', p: 'A delegation chain shows who gave the agent its authority, on whose behalf, and within what limits, all verifiable.' },
     { h: 'Is it still trustworthy', p: 'Continuous trust means an agent has to keep proving itself, not get trusted once and forever.' },
-    { h: 'Can it be stopped', p: 'Revocation lets you pull an agent\'s authority the moment it goes wrong, and anyone can check the status.' },
+    { h: 'Can it be stopped', p: 'Revocation lets you pull an agent\'s authority when it goes wrong, and anyone can check the status.' },
 ];
 
 const TOTAL = ATI_SUMMARY.total.toLocaleString('en-US');
