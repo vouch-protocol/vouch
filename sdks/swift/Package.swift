@@ -61,8 +61,9 @@ let package = Package(
             // guard-audit.json links test-vectors/guard-audit/vector.json,
             // budget.json links test-vectors/limits/budget.json,
             // reputation.json links test-vectors/reputation/vector.json,
-            // governor.json links test-vectors/governor/vector.json and
-            // pacing.json links test-vectors/pacing/vector.json.
+            // governor.json links test-vectors/governor/vector.json,
+            // pacing.json links test-vectors/pacing/vector.json and each
+            // pacing-<part>.json links test-vectors/pacing/<part>.json.
             resources: [
                 .process("Resources/vector.json"),
                 .process("Resources/flat.json"),
@@ -89,6 +90,16 @@ let package = Package(
                 .process("Resources/reputation.json"),
                 .process("Resources/governor.json"),
                 .process("Resources/pacing.json"),
+                .process("Resources/pacing-ordering.json"),
+                .process("Resources/pacing-recursion.json"),
+                .process("Resources/pacing-fuse.json"),
+                .process("Resources/pacing-dissent.json"),
+                .process("Resources/pacing-prereg.json"),
+                .process("Resources/pacing-redline.json"),
+                .process("Resources/pacing-disclosure.json"),
+                .process("Resources/pacing-oversight.json"),
+                .process("Resources/pacing-custody.json"),
+                .process("Resources/pacing-restraint.json"),
             ]
         ),
     ]

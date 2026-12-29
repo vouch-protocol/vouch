@@ -1,0 +1,3831 @@
+{
+  "cases": [
+    {
+      "answer": {
+        "key": "did:web:lab.example\u0000n-1"
+      },
+      "name": "the key of a receipt",
+      "request": {
+        "fn": "pacing.oversight.receiptKey",
+        "nonce": "n-1",
+        "performer": "did:web:lab.example"
+      }
+    },
+    {
+      "answer": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "artifacts": [
+              "uA",
+              "uB"
+            ],
+            "id": "n-1",
+            "independence": "internal",
+            "measure": 4.0,
+            "performedBy": "did:web:lab.example",
+            "period": "2026-02",
+            "unit": "reviewer-hours",
+            "workClass": "coverage-evaluation"
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+          "issuer": "did:web:lab.example",
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightReceipt"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        }
+      },
+      "name": "a receipt with the defaults",
+      "request": {
+        "artifactDigests": [
+          "uB",
+          "uA"
+        ],
+        "fn": "pacing.oversight.oversightReceipt",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "measure": 4,
+        "nonce": "n-1",
+        "performer": "did:web:lab.example",
+        "period": "2026-02",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "workClass": "coverage-evaluation"
+      }
+    },
+    {
+      "answer": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "artifacts": [
+              "uA",
+              "uB"
+            ],
+            "id": "n-1",
+            "independence": "external",
+            "measure": 3.0,
+            "performedBy": "did:web:lab.example",
+            "period": "2026-02",
+            "unit": "cases",
+            "workClass": "coverage-evaluation"
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+          "issuer": "did:web:lab.example",
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightReceipt"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        }
+      },
+      "name": "an external receipt in another unit",
+      "request": {
+        "artifactDigests": [
+          "uB",
+          "uA"
+        ],
+        "fn": "pacing.oversight.oversightReceipt",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "independence": "external",
+        "measure": 3,
+        "nonce": "n-1",
+        "performer": "did:web:lab.example",
+        "period": "2026-02",
+        "unit": "cases",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "workClass": "coverage-evaluation"
+      }
+    },
+    {
+      "error": "measure must be non-negative",
+      "name": "a negative measure",
+      "request": {
+        "artifactDigests": [
+          "uB",
+          "uA"
+        ],
+        "fn": "pacing.oversight.oversightReceipt",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "measure": -1,
+        "nonce": "n-1",
+        "performer": "did:web:lab.example",
+        "period": "2026-02",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "workClass": "coverage-evaluation"
+      }
+    },
+    {
+      "error": "a receipt must name the artifacts it examined",
+      "name": "no artifacts",
+      "request": {
+        "artifactDigests": [],
+        "fn": "pacing.oversight.oversightReceipt",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "measure": 4,
+        "nonce": "n-1",
+        "performer": "did:web:lab.example",
+        "period": "2026-02",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "workClass": "coverage-evaluation"
+      }
+    },
+    {
+      "error": "nonce is required",
+      "name": "an empty nonce",
+      "request": {
+        "artifactDigests": [
+          "uB",
+          "uA"
+        ],
+        "fn": "pacing.oversight.oversightReceipt",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "measure": 4,
+        "nonce": "",
+        "performer": "did:web:lab.example",
+        "period": "2026-02",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "workClass": "coverage-evaluation"
+      }
+    },
+    {
+      "answer": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "artifacts": [
+              "1.5",
+              "2",
+              "None",
+              "True",
+              "z"
+            ],
+            "id": "n-1",
+            "independence": "internal",
+            "measure": 4.0,
+            "performedBy": "did:web:lab.example",
+            "period": "2026-02",
+            "unit": "reviewer-hours",
+            "workClass": "coverage-evaluation"
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+          "issuer": "did:web:lab.example",
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightReceipt"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        }
+      },
+      "name": "artifacts that are not text",
+      "request": {
+        "artifactDigests": [
+          2,
+          1.5,
+          true,
+          null,
+          "z"
+        ],
+        "fn": "pacing.oversight.oversightReceipt",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "measure": 4,
+        "nonce": "n-1",
+        "performer": "did:web:lab.example",
+        "period": "2026-02",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "workClass": "coverage-evaluation"
+      }
+    },
+    {
+      "answer": {
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "a": 8.0
+          }
+        }
+      },
+      "name": "register: a new receipt",
+      "request": {
+        "fn": "pacing.oversight.register",
+        "key": "a",
+        "ledger": null,
+        "measure": 8
+      }
+    },
+    {
+      "answer": {
+        "available": 8.0
+      },
+      "name": "available: a new receipt",
+      "request": {
+        "fn": "pacing.oversight.available",
+        "key": "a",
+        "ledger": null,
+        "measure": 8
+      }
+    },
+    {
+      "answer": {
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5.0,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      },
+      "name": "register: part spent already",
+      "request": {
+        "fn": "pacing.oversight.register",
+        "key": "a",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        },
+        "measure": 8
+      }
+    },
+    {
+      "answer": {
+        "available": 5.0
+      },
+      "name": "available: part spent already",
+      "request": {
+        "fn": "pacing.oversight.available",
+        "key": "a",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        },
+        "measure": 8
+      }
+    },
+    {
+      "answer": {
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 8.0
+          }
+        }
+      },
+      "name": "register: a saved amount above the measure",
+      "request": {
+        "fn": "pacing.oversight.register",
+        "key": "c",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        },
+        "measure": 8
+      }
+    },
+    {
+      "answer": {
+        "available": 8.0
+      },
+      "name": "available: a saved amount above the measure",
+      "request": {
+        "fn": "pacing.oversight.available",
+        "key": "c",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        },
+        "measure": 8
+      }
+    },
+    {
+      "answer": {
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      },
+      "name": "register: a spent receipt",
+      "request": {
+        "fn": "pacing.oversight.register",
+        "key": "b",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        },
+        "measure": 8
+      }
+    },
+    {
+      "answer": {
+        "available": 0.0
+      },
+      "name": "available: a spent receipt",
+      "request": {
+        "fn": "pacing.oversight.available",
+        "key": "b",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        },
+        "measure": 8
+      }
+    },
+    {
+      "error": "a saved amount must be a finite number, zero or more",
+      "name": "register: a negative saved amount",
+      "request": {
+        "fn": "pacing.oversight.register",
+        "key": "a",
+        "ledger": {
+          "remaining": {
+            "a": -1
+          }
+        },
+        "measure": 8
+      }
+    },
+    {
+      "error": "a saved amount must be a finite number, zero or more",
+      "name": "available: a negative saved amount",
+      "request": {
+        "fn": "pacing.oversight.available",
+        "key": "a",
+        "ledger": {
+          "remaining": {
+            "a": -1
+          }
+        },
+        "measure": 8
+      }
+    },
+    {
+      "error": "a saved amount must be a finite number, zero or more",
+      "name": "register: a saved amount that is a bool",
+      "request": {
+        "fn": "pacing.oversight.register",
+        "key": "a",
+        "ledger": {
+          "remaining": {
+            "a": true
+          }
+        },
+        "measure": 8
+      }
+    },
+    {
+      "error": "a saved amount must be a finite number, zero or more",
+      "name": "available: a saved amount that is a bool",
+      "request": {
+        "fn": "pacing.oversight.available",
+        "key": "a",
+        "ledger": {
+          "remaining": {
+            "a": true
+          }
+        },
+        "measure": 8
+      }
+    },
+    {
+      "error": "the spent receipts must be a list or a set of keys",
+      "name": "register: spent receipts as one text",
+      "request": {
+        "fn": "pacing.oversight.register",
+        "key": "a",
+        "ledger": {
+          "consumed": "a"
+        },
+        "measure": 8
+      }
+    },
+    {
+      "error": "the spent receipts must be a list or a set of keys",
+      "name": "available: spent receipts as one text",
+      "request": {
+        "fn": "pacing.oversight.available",
+        "key": "a",
+        "ledger": {
+          "consumed": "a"
+        },
+        "measure": 8
+      }
+    },
+    {
+      "error": "the spent receipts must be a list or a set of keys",
+      "name": "register: a spent receipt that is not text",
+      "request": {
+        "fn": "pacing.oversight.register",
+        "key": "a",
+        "ledger": {
+          "consumed": [
+            1
+          ]
+        },
+        "measure": 8
+      }
+    },
+    {
+      "error": "the spent receipts must be a list or a set of keys",
+      "name": "available: a spent receipt that is not text",
+      "request": {
+        "fn": "pacing.oversight.available",
+        "key": "a",
+        "ledger": {
+          "consumed": [
+            1
+          ]
+        },
+        "measure": 8
+      }
+    },
+    {
+      "error": "the saved amounts must be a mapping from key to amount",
+      "name": "register: saved amounts as a list",
+      "request": {
+        "fn": "pacing.oversight.register",
+        "key": "a",
+        "ledger": {
+          "remaining": []
+        },
+        "measure": 8
+      }
+    },
+    {
+      "error": "the saved amounts must be a mapping from key to amount",
+      "name": "available: saved amounts as a list",
+      "request": {
+        "fn": "pacing.oversight.available",
+        "key": "a",
+        "ledger": {
+          "remaining": []
+        },
+        "measure": 8
+      }
+    },
+    {
+      "answer": {
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 3.0,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      },
+      "name": "spend: part of a receipt",
+      "request": {
+        "amount": 2,
+        "fn": "pacing.oversight.spend",
+        "key": "a",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      }
+    },
+    {
+      "answer": {
+        "ledger": {
+          "consumed": [
+            "a",
+            "b"
+          ],
+          "remaining": {
+            "a": 0.0,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      },
+      "name": "spend: all of a receipt",
+      "request": {
+        "amount": 5,
+        "fn": "pacing.oversight.spend",
+        "key": "a",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      }
+    },
+    {
+      "answer": {
+        "ledger": {
+          "consumed": [
+            "a",
+            "b"
+          ],
+          "remaining": {
+            "a": 0.0,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      },
+      "name": "spend: within the rounding room",
+      "request": {
+        "amount": 4.9999999999,
+        "fn": "pacing.oversight.spend",
+        "key": "a",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      }
+    },
+    {
+      "answer": {
+        "ledger": {
+          "consumed": [
+            "a"
+          ],
+          "remaining": {
+            "a": 0.0
+          }
+        }
+      },
+      "name": "spend: a receipt never registered",
+      "request": {
+        "amount": 1,
+        "fn": "pacing.oversight.spend",
+        "key": "a",
+        "ledger": null
+      }
+    },
+    {
+      "error": "a spent amount must be a finite number, zero or more",
+      "name": "spend: a negative amount",
+      "request": {
+        "amount": -1,
+        "fn": "pacing.oversight.spend",
+        "key": "a",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      }
+    },
+    {
+      "error": "a spent amount must be a finite number, zero or more",
+      "name": "spend: an amount that is a bool",
+      "request": {
+        "amount": true,
+        "fn": "pacing.oversight.spend",
+        "key": "a",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      }
+    },
+    {
+      "error": "a spent amount must be a finite number, zero or more",
+      "name": "spend: an amount as text",
+      "request": {
+        "amount": "1",
+        "fn": "pacing.oversight.spend",
+        "key": "a",
+        "ledger": {
+          "consumed": [
+            "b"
+          ],
+          "remaining": {
+            "a": 5,
+            "b": 0.0,
+            "c": 20.0
+          }
+        }
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        }
+      },
+      "name": "accumulate: two performers, one nonce",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3gGKeuwkatfEmVFRoxbCaFhSEtPPisAmqmjHUR7qDVoDriy5DZfBroJGjLpveHzAR4mHfnBEuQRTD2mLE1UkjWV3",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "external",
+              "measure": 8.0,
+              "performedBy": "did:web:auditor.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "interpretability"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+            "issuer": "did:web:auditor.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zT4dcqVjPg151JMbSxW2Y3noAFvxYyvKJ6aT6BrZHcESykDb1nu9opVWVQTC5rPZy56GmHZ8woW7hkrYkX5DUTJF",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:auditor.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-2",
+              "independence": "internal",
+              "measure": 4,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "coverage-evaluation"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000003",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2JWeYFiyY6x7rV7MimeiPLykSzoGc382FkjqJEGPVPpwQ1JkWQBzSLcvCxVNWAvRTC3j34LKzn3CzimrspaNj7qF",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {},
+          "classes": {},
+          "reasons": [],
+          "receiptKeys": [],
+          "receiptsUsed": [],
+          "skipped": [],
+          "total": 0.0,
+          "weights": {}
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {}
+        }
+      },
+      "name": "accumulate: no receipts",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {
+            "human-review": 8.0
+          },
+          "classes": {
+            "did:web:lab.example\u0000n-1": "human-review"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1"
+          ],
+          "receiptsUsed": [
+            "n-1"
+          ],
+          "skipped": [
+            "duplicate_receipt"
+          ],
+          "total": 8.0,
+          "weights": {
+            "did:web:lab.example\u0000n-1": 1.0
+          }
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:lab.example\u0000n-1": 8.0
+          }
+        }
+      },
+      "name": "accumulate: a receipt presented twice",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3gGKeuwkatfEmVFRoxbCaFhSEtPPisAmqmjHUR7qDVoDriy5DZfBroJGjLpveHzAR4mHfnBEuQRTD2mLE1UkjWV3",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3gGKeuwkatfEmVFRoxbCaFhSEtPPisAmqmjHUR7qDVoDriy5DZfBroJGjLpveHzAR4mHfnBEuQRTD2mLE1UkjWV3",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {},
+          "classes": {},
+          "reasons": [],
+          "receiptKeys": [],
+          "receiptsUsed": [],
+          "skipped": [
+            "wrong_period",
+            "no_artifact_overlap",
+            "unknown_work_class",
+            "unknown_independence_label",
+            "no_artifact_overlap",
+            "no_artifact_overlap",
+            "unknown_work_class"
+          ],
+          "total": 0.0,
+          "weights": {}
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {}
+        }
+      },
+      "name": "accumulate: every way a receipt does not apply",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "p",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-01",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000004",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z46H4CDKi2BusQ2BcDK5VA5TkC7eeppDumzebj7vaK61Soy1kkz6ra7UPp4HDcsVg5L63L46XSmsFEoe4D4X7ZT7V",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uZ"
+              ],
+              "id": "a",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000005",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4FBeKkJkiiy83D2jgGtMn7oDsa793bfrnRz4XxtSjj6pLFNTUbjDbViMNZdaPFesfCshV7AiZEU7oCuiDfofskM9",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "c",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "guesswork"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000006",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4kmLSQBLJrzMCuuEXF3XaybF7Zrn4onbpza1kS1jUnYRPcnFpmBrSjJT7Msx2L9sBtka5RiwCRHN5qHnJknm7i6C",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "i",
+              "independence": "friend",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000007",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4gUPuk4h454JA7wH5K54V1jicAtPEAgyoUi63sCbxMQmKsVkGsG1TXjK5ZYZHDeJpvNdLjZHSHW5RESzeLJE6kVf",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "id": "no-artifacts",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000008",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z45okEaVsfqynrPK33Xh5m9kqQ1aDKX17CtV4Fjrx8gc4fZnj9a8xwhuKZdCNXYsAEGAJqcDD64GU9H17m4ByQRVx",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [],
+              "id": "empty",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000009",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zEV8S5CBqhvd3aSShRehuuysBi1zJT7AKT2XZ9oNejcWLfpmaK7XZhfvRxxM2uv3bsTNFt7myfFMKrcyyNk5ym8e",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "no-class",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-00000000000a",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4P3Sgt3zVh8PyHPdN8B4FPoYE9ZfUwv9GnkwGraCCNETrG7SWcLaUSfKL4xXJoPhqYxBff2Kcu5efZrBrv7CKNcb",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {},
+          "classes": {},
+          "reasons": [
+            "invalid_proof",
+            "invalid_proof",
+            "invalid_proof",
+            "invalid_proof",
+            "invalid_proof",
+            "invalid_proof",
+            "invalid_proof",
+            "invalid_proof"
+          ],
+          "receiptKeys": [],
+          "receiptsUsed": [],
+          "skipped": [],
+          "total": 0.0,
+          "weights": {}
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {}
+        }
+      },
+      "name": "accumulate: forged and unreadable receipts",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "internal",
+              "measure": 80.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3gGKeuwkatfEmVFRoxbCaFhSEtPPisAmqmjHUR7qDVoDriy5DZfBroJGjLpveHzAR4mHfnBEuQRTD2mLE1UkjWV3",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          "not a receipt",
+          null,
+          {},
+          {
+            "credentialSubject": {
+              "performedBy": 5
+            }
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "stranger",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:operator.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-00000000000b",
+            "issuer": "did:web:operator.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zaExovdEvkfUpChbeyiJWrKRT5Hfb4W98D8Z4pxBzCVkTVTkHUdLm9QjozJhfHK8WaocSjXGbkApeA4o2PebWYq7",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:operator.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "other-issuer",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:auditor.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-00000000000c",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4Tmh3r7NjTp2F4WpSHpYwcdDWXqvEJWPQqrum5rBgKNZdz5f7NY1pcZdNzZZ5ZUQkYJiHtVfWXn8VNagE67SvyyZ",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3gGKeuwkatfEmVFRoxbCaFhSEtPPisAmqmjHUR7qDVoDriy5DZfBroJGjLpveHzAR4mHfnBEuQRTD2mLE1UkjWV3",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {},
+          "classes": {},
+          "reasons": [
+            "malformed_receipt",
+            "malformed_receipt",
+            "malformed_receipt",
+            "malformed_receipt",
+            "malformed_receipt",
+            "malformed_receipt"
+          ],
+          "receiptKeys": [],
+          "receiptsUsed": [],
+          "skipped": [],
+          "total": 0.0,
+          "weights": {}
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {}
+        }
+      },
+      "name": "accumulate: malformed receipts",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-00000000000d",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zPVn31fHe83FzsDw5HLkr5rd84RcRycxk8hPCJZFUHYrVyjBPyMLm31YyYAUfnHa5RoU1AFGQ9sMZMZprw1iDJ6B",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": 5,
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-00000000000e",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5NBw3kttJ8L7ThrfEx4Q738cWWqpxMMxnpKgsxyqQfNXTwrAun1e2toJQgRXW9aysYJ5VG1wD4UeiRVxtfVa9aRi",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "neg",
+              "independence": "internal",
+              "measure": -1,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-00000000000f",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3ADB8i19qqEENxJiMEF4RtP54CHtC6Y7uK6QXv4JU5ZW1MQBd3iaG81nyzAyurybg6wkqXqh2f78ePLqnnqQMxTL",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "text",
+              "independence": "internal",
+              "measure": "8",
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000010",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3GjLU4qLzyn1x7z4ijeXCGoVgVDk836tYPdkrHp8xsEvcyMcmvApyYpAdbTZT6QrEJ1Hm4C3aP6DtNj4Q9unfRDu",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "bool",
+              "independence": "internal",
+              "measure": true,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000011",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zMmJ7MbDsBHCPUcMQRK373WnUrLK8EXLzV5AJspNjH2iWZeF4QnqcKxHM7LwuaaMYVhK9fXS3Eiv69WJW9Cp6tts",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "none",
+              "independence": "internal",
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000012",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4b2VGtLFxBcuk8HG4QkAGYHNLJrwsdQ71xiwPomJuBJTEWDL9DkXTSmRYjtVaQrzYyinZh2pX7WFwGBbQ6APw9b8",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {
+            "human-review": 8.0
+          },
+          "classes": {
+            "did:web:lab.example\u0000s": "human-review"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000s"
+          ],
+          "receiptsUsed": [
+            "s"
+          ],
+          "skipped": [],
+          "total": 8.0,
+          "weights": {
+            "did:web:lab.example\u0000s": 1.0
+          }
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:lab.example\u0000s": 8.0
+          }
+        }
+      },
+      "name": "accumulate: artifacts as text",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": "xAy",
+              "id": "s",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000013",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3FHUxwYxA9Bn2WcWHm7eMf4xGnVoHvD7vjjiZSV6ntbrTLSuDnfmU37MoqqFQyFXZVCqCpR6wRLoRR28ZHBgBPHA",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          "A"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {
+            "human-review": 8.0
+          },
+          "classes": {
+            "did:web:lab.example\u0000o": "human-review"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000o"
+          ],
+          "receiptsUsed": [
+            "o"
+          ],
+          "skipped": [],
+          "total": 8.0,
+          "weights": {
+            "did:web:lab.example\u0000o": 1.0
+          }
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:lab.example\u0000o": 8.0
+          }
+        }
+      },
+      "name": "accumulate: artifacts as an object",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": {
+                "uA": 1
+              },
+              "id": "o",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000014",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zM9HyYBCeeUVAJXs9W3Awxnb8gFpYWoNeJJYnLA325zzqUcUn3yBuyguxjM8Tg3LK9EsWMeRA1XwVFn6XaNhmFB8",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "error": "",
+      "name": "accumulate: artifacts as a number",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": 7,
+              "id": "x",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000015",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2iWibiccP5Kcngo1nGCmCC3iaX93rdQKNKUWcuWe3o9ywvxSesPMuv4CfLvoDvcWW5TW96y6242dmEMoquPfsAbX",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {
+            "human-review": 8.0
+          },
+          "classes": {
+            "did:web:lab.example\u0000d": "human-review"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000d"
+          ],
+          "receiptsUsed": [
+            "d"
+          ],
+          "skipped": [],
+          "total": 8.0,
+          "weights": {
+            "did:web:lab.example\u0000d": 1.0
+          }
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:lab.example\u0000d": 8.0
+          }
+        }
+      },
+      "name": "accumulate: artifacts that are numbers",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                7
+              ],
+              "id": "d",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000016",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zy35kC8wKiztB8yQfQtsdm2QMkd6zP9haHYnBPB6Gyy8GAtLxGkutx6N7MAzvFhKzSoxor8pty6KPLgXKXba7fbu",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          7
+        ]
+      }
+    },
+    {
+      "error": "",
+      "name": "accumulate: a subject that is a list",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "credentialSubject": [
+              1
+            ]
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {},
+          "classes": {},
+          "reasons": [
+            "invalid_proof"
+          ],
+          "receiptKeys": [],
+          "receiptsUsed": [],
+          "skipped": [],
+          "total": 0.0,
+          "weights": {}
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {}
+        }
+      },
+      "name": "accumulate: a subject that is empty",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "credentialSubject": []
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {
+            "human-review": 8.0,
+            "interpretability": 24.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1"
+          ],
+          "skipped": [
+            "unknown_work_class"
+          ],
+          "total": 32.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 3.0,
+            "did:web:lab.example\u0000n-1": 1.0
+          }
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        }
+      },
+      "name": "accumulate: the caller's own weights",
+      "request": {
+        "classWeights": {
+          "coverage-evaluation": 0,
+          "new-class": 2.0
+        },
+        "fn": "pacing.oversight.accumulate",
+        "independenceWeights": {
+          "external": 3
+        },
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3gGKeuwkatfEmVFRoxbCaFhSEtPPisAmqmjHUR7qDVoDriy5DZfBroJGjLpveHzAR4mHfnBEuQRTD2mLE1UkjWV3",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "external",
+              "measure": 8.0,
+              "performedBy": "did:web:auditor.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "interpretability"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+            "issuer": "did:web:auditor.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zT4dcqVjPg151JMbSxW2Y3noAFvxYyvKJ6aT6BrZHcESykDb1nu9opVWVQTC5rPZy56GmHZ8woW7hkrYkX5DUTJF",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:auditor.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-2",
+              "independence": "internal",
+              "measure": 4,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "coverage-evaluation"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000003",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2JWeYFiyY6x7rV7MimeiPLykSzoGc382FkjqJEGPVPpwQ1JkWQBzSLcvCxVNWAvRTC3j34LKzn3CzimrspaNj7qF",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "accumulation": {
+          "byClass": {
+            "human-review": 2.5
+          },
+          "classes": {
+            "did:web:lab.example\u0000n-1": "human-review"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1"
+          ],
+          "receiptsUsed": [
+            "n-1"
+          ],
+          "skipped": [
+            "receipt_already_consumed"
+          ],
+          "total": 2.5,
+          "weights": {
+            "did:web:lab.example\u0000n-1": 1.0
+          }
+        },
+        "ledger": {
+          "consumed": [
+            "did:web:auditor.example\u0000n-1"
+          ],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 2.5
+          }
+        }
+      },
+      "name": "accumulate: partly spent",
+      "request": {
+        "fn": "pacing.oversight.accumulate",
+        "ledger": {
+          "consumed": [
+            "did:web:auditor.example\u0000n-1"
+          ],
+          "remaining": {
+            "did:web:lab.example\u0000n-1": 2.5
+          }
+        },
+        "period": "2026-02",
+        "publicKeys": {
+          "did:web:auditor.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"6yzxO_euOl9hQWih-wknLTl3HsS4UjcngV5GbK-O4WM\"}",
+          "did:web:lab.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4\"}"
+        },
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3gGKeuwkatfEmVFRoxbCaFhSEtPPisAmqmjHUR7qDVoDriy5DZfBroJGjLpveHzAR4mHfnBEuQRTD2mLE1UkjWV3",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "external",
+              "measure": 8.0,
+              "performedBy": "did:web:auditor.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "interpretability"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+            "issuer": "did:web:auditor.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zT4dcqVjPg151JMbSxW2Y3noAFvxYyvKJ6aT6BrZHcESykDb1nu9opVWVQTC5rPZy56GmHZ8woW7hkrYkX5DUTJF",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:auditor.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "stepArtifacts": [
+          "uA"
+        ]
+      }
+    },
+    {
+      "answer": {
+        "reasons": []
+      },
+      "name": "checkRatio: met",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": null,
+        "computeMeasure": 100,
+        "fn": "pacing.oversight.checkRatio",
+        "ratio": 0.2
+      }
+    },
+    {
+      "answer": {
+        "reasons": []
+      },
+      "name": "checkRatio: exactly met",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": null,
+        "computeMeasure": 23,
+        "fn": "pacing.oversight.checkRatio",
+        "ratio": 1
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "oversight_ratio_not_met"
+        ]
+      },
+      "name": "checkRatio: ratio not met",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": null,
+        "computeMeasure": 100,
+        "fn": "pacing.oversight.checkRatio",
+        "ratio": 1
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "class_floor_not_met"
+        ]
+      },
+      "name": "checkRatio: floors not met",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": {
+          "adversarial-evaluation": 1,
+          "human-review": 4
+        },
+        "computeMeasure": 1,
+        "fn": "pacing.oversight.checkRatio",
+        "ratio": 1
+      }
+    },
+    {
+      "answer": {
+        "reasons": []
+      },
+      "name": "checkRatio: an empty floor table",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": {},
+        "computeMeasure": 1,
+        "fn": "pacing.oversight.checkRatio",
+        "ratio": 1
+      }
+    },
+    {
+      "error": "compute_measure and ratio must be finite and non-negative",
+      "name": "checkRatio: a negative measure",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": null,
+        "computeMeasure": -1,
+        "fn": "pacing.oversight.checkRatio",
+        "ratio": 1
+      }
+    },
+    {
+      "error": "compute_measure and ratio must be finite and non-negative",
+      "name": "checkRatio: a ratio that is a bool",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": null,
+        "computeMeasure": 1,
+        "fn": "pacing.oversight.checkRatio",
+        "ratio": true
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "invalid_proof"
+        ]
+      },
+      "name": "checkRatio: carried reasons",
+      "request": {
+        "accumulation": {
+          "byClass": {},
+          "classes": {},
+          "reasons": [
+            "invalid_proof"
+          ],
+          "receiptKeys": [],
+          "receiptsUsed": [],
+          "skipped": [],
+          "total": 9.0,
+          "weights": {}
+        },
+        "classFloors": null,
+        "computeMeasure": 1,
+        "fn": "pacing.oversight.checkRatio",
+        "ratio": 1
+      }
+    },
+    {
+      "answer": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "operator": "did:web:operator.example",
+            "oversightByClass": {
+              "coverage-evaluation": 3.0,
+              "human-review": 8.0,
+              "interpretability": 12.0
+            },
+            "oversightMeasure": 23.0,
+            "receipts": [
+              "n-1",
+              "n-1",
+              "n-2"
+            ],
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+          "issuer": "did:web:operator.example",
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 3.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        }
+      },
+      "name": "authorizeStep: the first receipt covers it",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "computeMeasure": 10,
+        "fn": "pacing.oversight.authorizeStep",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        },
+        "operator": "did:web:operator.example",
+        "ratio": 0.5,
+        "stepId": "step-1",
+        "validFrom": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "answer": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {
+              "human-review": 1.0
+            },
+            "computeMeasure": 100.0,
+            "id": "step-1",
+            "operator": "did:web:operator.example",
+            "oversightByClass": {
+              "coverage-evaluation": 3.0,
+              "human-review": 8.0,
+              "interpretability": 12.0
+            },
+            "oversightMeasure": 23.0,
+            "policyReference": "policy-7",
+            "receipts": [
+              "n-1",
+              "n-1",
+              "n-2"
+            ],
+            "requiredRatio": 0.2
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+          "issuer": "did:web:operator.example",
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "ledger": {
+          "consumed": [
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-1"
+          ],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 0.0,
+            "did:web:lab.example\u0000n-1": 0.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        }
+      },
+      "name": "authorizeStep: several receipts, with floors and a policy",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": {
+          "human-review": 1
+        },
+        "computeMeasure": 100,
+        "fn": "pacing.oversight.authorizeStep",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        },
+        "operator": "did:web:operator.example",
+        "policyReference": "policy-7",
+        "ratio": 0.2,
+        "stepId": "step-1",
+        "validFrom": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "answer": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 1.0,
+            "id": "step-1",
+            "operator": "did:web:operator.example",
+            "oversightByClass": {
+              "coverage-evaluation": 3.0,
+              "human-review": 8.0,
+              "interpretability": 12.0
+            },
+            "oversightMeasure": 23.0,
+            "receipts": [
+              "n-1",
+              "n-1",
+              "n-2"
+            ],
+            "requiredRatio": 1.0
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+          "issuer": "did:web:operator.example",
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 7.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        }
+      },
+      "name": "authorizeStep: an empty policy and no floors",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": {},
+        "computeMeasure": 1,
+        "fn": "pacing.oversight.authorizeStep",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        },
+        "operator": "did:web:operator.example",
+        "policyReference": "",
+        "ratio": 1,
+        "stepId": "step-1",
+        "validFrom": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "answer": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 0.0,
+            "id": "step-1",
+            "operator": "did:web:operator.example",
+            "oversightByClass": {
+              "coverage-evaluation": 3.0,
+              "human-review": 8.0,
+              "interpretability": 12.0
+            },
+            "oversightMeasure": 23.0,
+            "receipts": [
+              "n-1",
+              "n-1",
+              "n-2"
+            ],
+            "requiredRatio": 1.0
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+          "issuer": "did:web:operator.example",
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        }
+      },
+      "name": "authorizeStep: nothing to spend",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "computeMeasure": 0,
+        "fn": "pacing.oversight.authorizeStep",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        },
+        "operator": "did:web:operator.example",
+        "ratio": 1,
+        "stepId": "step-1",
+        "validFrom": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "error": "oversight predicate not satisfied: ['class_floor_not_met', 'oversight_ratio_not_met']",
+      "name": "authorizeStep: ratio not met",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": {
+          "adversarial-evaluation": 1
+        },
+        "computeMeasure": 1000,
+        "fn": "pacing.oversight.authorizeStep",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "ledger": {
+          "consumed": [],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        },
+        "operator": "did:web:operator.example",
+        "ratio": 1,
+        "stepId": "step-1",
+        "validFrom": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "error": "the ledger no longer holds enough unspent oversight for this step: ['oversight_ratio_not_met']",
+      "name": "authorizeStep: spent since it was added up",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "computeMeasure": 20,
+        "fn": "pacing.oversight.authorizeStep",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "ledger": {
+          "consumed": [
+            "did:web:lab.example\u0000n-1"
+          ],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 0.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        },
+        "operator": "did:web:operator.example",
+        "ratio": 1,
+        "stepId": "step-1",
+        "validFrom": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "error": "the ledger no longer holds enough unspent oversight for this step: ['class_floor_not_met']",
+      "name": "authorizeStep: a class floor spent since",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "classFloors": {
+          "human-review": 1
+        },
+        "computeMeasure": 1,
+        "fn": "pacing.oversight.authorizeStep",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "ledger": {
+          "consumed": [
+            "did:web:lab.example\u0000n-1"
+          ],
+          "remaining": {
+            "did:web:auditor.example\u0000n-1": 8.0,
+            "did:web:lab.example\u0000n-1": 0.0,
+            "did:web:lab.example\u0000n-2": 4.0
+          }
+        },
+        "operator": "did:web:operator.example",
+        "ratio": 1,
+        "stepId": "step-1",
+        "validFrom": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "error": "authorize_step needs the ledger the receipts were accumulated against",
+      "name": "authorizeStep: no ledger",
+      "request": {
+        "accumulation": {
+          "byClass": {
+            "coverage-evaluation": 3.0,
+            "human-review": 8.0,
+            "interpretability": 12.0
+          },
+          "classes": {
+            "did:web:auditor.example\u0000n-1": "interpretability",
+            "did:web:lab.example\u0000n-1": "human-review",
+            "did:web:lab.example\u0000n-2": "coverage-evaluation"
+          },
+          "reasons": [],
+          "receiptKeys": [
+            "did:web:lab.example\u0000n-1",
+            "did:web:auditor.example\u0000n-1",
+            "did:web:lab.example\u0000n-2"
+          ],
+          "receiptsUsed": [
+            "n-1",
+            "n-1",
+            "n-2"
+          ],
+          "skipped": [],
+          "total": 23.0,
+          "weights": {
+            "did:web:auditor.example\u0000n-1": 1.5,
+            "did:web:lab.example\u0000n-1": 1.0,
+            "did:web:lab.example\u0000n-2": 0.75
+          }
+        },
+        "computeMeasure": 1,
+        "fn": "pacing.oversight.authorizeStep",
+        "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+        "operator": "did:web:operator.example",
+        "ratio": 1,
+        "stepId": "step-1",
+        "validFrom": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "answer": {
+        "reasons": []
+      },
+      "name": "verifyAuthorization: holds",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000001e",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zaKvk1QVKYJftbBm4vS2ukYZ6eiXr3J1Yfh5vHsymSTxabdnBLS8cz3xXnLrUqFAgYQMxauAyw5EQTui9YLUpUW3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": []
+      },
+      "name": "verifyAuthorization: holds at the expected ratio",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000001e",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zaKvk1QVKYJftbBm4vS2ukYZ6eiXr3J1Yfh5vHsymSTxabdnBLS8cz3xXnLrUqFAgYQMxauAyw5EQTui9YLUpUW3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedRatio": 0.5,
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "oversight_ratio_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: another ratio is in force",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000001e",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zaKvk1QVKYJftbBm4vS2ukYZ6eiXr3J1Yfh5vHsymSTxabdnBLS8cz3xXnLrUqFAgYQMxauAyw5EQTui9YLUpUW3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedRatio": 0.6,
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "oversight_ratio_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: below its own ratio",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 4.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000001f",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ahYqAacVuFXcisiFhhtzEwSF3ukiK7wCUScuw9WZLCkE9SXHQqG8BrojVXbnzziDtjekMGeYp4omeamuEeEqcQx",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": []
+      },
+      "name": "verifyAuthorization: no figures",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "id": "step-1",
+            "oversightMeasure": 5.0
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000020",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z41SsSUtBKok7SoajvrhYgqVKhv4YVtDj9KKsd5QmUSVgaZCYBhXe3D3DNz4NsoaaDWEUyKeUp7PefLVsPTZwaPq5",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "error": "",
+      "name": "verifyAuthorization: a figure that is null",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": null
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000021",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zRQr8Ye1fMtgZLda4Wp8FX75nRbFpSUFit66ozuSyUUKke2vi2EJYi1c9cKUf1UxZYVVL29ja49vRkHJryJ6UFiQ",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "invalid_proof"
+        ]
+      },
+      "name": "verifyAuthorization: changed after signing",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:other",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zaKvk1QVKYJftbBm4vS2ukYZ6eiXr3J1Yfh5vHsymSTxabdnBLS8cz3xXnLrUqFAgYQMxauAyw5EQTui9YLUpUW3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "invalid_proof"
+        ]
+      },
+      "name": "verifyAuthorization: not a credential",
+      "request": {
+        "authorization": "text",
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "nonces": [
+          "n-1",
+          "7",
+          "None"
+        ]
+      },
+      "name": "receiptNonces: in order",
+      "request": {
+        "fn": "pacing.oversight.receiptNonces",
+        "receipts": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": "n-1",
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000028",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5RpLjv5MfsiC57Q9i4YxMFVVULbwLYMDetFD2NLi9rH4mEHr6qGHnTi7CmVfER18pZdJaTCtKXJDyHK9NbEEs2r7",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "credentialSubject": {
+              "artifacts": [
+                "uA",
+                "uB"
+              ],
+              "id": 7,
+              "independence": "internal",
+              "measure": 8.0,
+              "performedBy": "did:web:lab.example",
+              "period": "2026-02",
+              "unit": "reviewer-hours",
+              "workClass": "human-review"
+            },
+            "id": "urn:uuid:00000000-0000-0000-0000-000000000029",
+            "issuer": "did:web:lab.example",
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://vouch-protocol.com/pacing/v1"
+              ],
+              "created": "2026-01-01T00:00:00Z",
+              "cryptosuite": "eddsa-jcs-2022",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2C6fbLxnXGokL4UfFkU5iQXW8EbgtJxsbzNmYyApvES3VNonvEs9eua7CY8diLXjtp1H1m6iJWkFpy4Gk73wrdfE",
+              "type": "DataIntegrityProof",
+              "verificationMethod": "did:web:lab.example#key-1"
+            },
+            "type": [
+              "VerifiableCredential",
+              "VouchOversightReceipt"
+            ],
+            "validFrom": "2026-01-01T00:00:00Z"
+          },
+          {}
+        ]
+      }
+    },
+    {
+      "error": "",
+      "name": "receiptNonces: not a receipt",
+      "request": {
+        "fn": "pacing.oversight.receiptNonces",
+        "receipts": [
+          "text"
+        ]
+      }
+    }
+  ]
+}
