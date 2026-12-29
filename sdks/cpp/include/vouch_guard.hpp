@@ -116,6 +116,36 @@ inline constexpr const char* REASONS[] = {
     REASON_MALFORMED_RULES,
 };
 
+// The same words as names: vouch::GuardReason::Mismatch.
+struct GuardReason {
+  static constexpr const char* NoCredential = REASON_NO_CREDENTIAL;
+  static constexpr const char* NotReadable = REASON_NOT_READABLE;
+  static constexpr const char* BodyTooLarge = REASON_BODY_TOO_LARGE;
+  static constexpr const char* UntrustedIssuer = REASON_UNTRUSTED_ISSUER;
+  static constexpr const char* DidNotVerify = REASON_DID_NOT_VERIFY;
+  static constexpr const char* Mismatch = REASON_MISMATCH;
+  static constexpr const char* AlreadyUsed = REASON_ALREADY_USED;
+  static constexpr const char* Revoked = REASON_REVOKED;
+  static constexpr const char* Suspended = REASON_SUSPENDED;
+  static constexpr const char* StatusUnavailable = REASON_STATUS_UNAVAILABLE;
+  static constexpr const char* GrantRevoked = REASON_GRANT_REVOKED;
+  static constexpr const char* GrantSuspended = REASON_GRANT_SUSPENDED;
+  static constexpr const char* GrantStatusUnavailable = REASON_GRANT_STATUS_UNAVAILABLE;
+  static constexpr const char* NotProtected = REASON_NOT_PROTECTED;
+  static constexpr const char* Busy = REASON_BUSY;
+  static constexpr const char* BusyIssuer = REASON_BUSY_ISSUER;
+  static constexpr const char* NoSession = REASON_NO_SESSION;
+  static constexpr const char* LowTrust = REASON_LOW_TRUST;
+  static constexpr const char* AuthorityNotFresh = REASON_AUTHORITY;
+  static constexpr const char* IntentNotFresh = REASON_INTENT;
+  static constexpr const char* AuditNotWritten = REASON_AUDIT_NOT_WRITTEN;
+  static constexpr const char* UnknownDid = REASON_UNKNOWN_DID;
+  static constexpr const char* NoMatchingRule = REASON_NO_MATCHING_RULE;
+  static constexpr const char* ResourceOutsideScope = REASON_RESOURCE_OUTSIDE_SCOPE;
+  static constexpr const char* InvalidResource = REASON_INVALID_RESOURCE;
+  static constexpr const char* MalformedRules = REASON_MALFORMED_RULES;
+};
+
 // The details this header gives by itself. All others come from the core.
 inline constexpr const char* DETAIL_FAILED =
     "signature, issuer binding, or validity window failed";
@@ -767,6 +797,10 @@ struct Call {
   std::optional<std::string> spiffe_binding;    // a VouchSpiffeBinding that came with the call, as JSON
   bool peer_read = false;                       // your server looked which workload calls, whatever it found
   std::optional<std::string> log_resource;      // what the log line shows in place of the resource
+  // The client certificate the caller's TLS connection showed, leaf first,
+  // each DER bytes or PEM. When it is set, or the guard reads certificates,
+  // the workload comes from it alone and peer_spiffe_id is ignored.
+  std::optional<std::vector<std::string>> peer_certificate;
 };
 
 namespace guard_detail {
@@ -1193,6 +1227,210 @@ class Audit {
 
 // Everything here is optional. The guard calls these functions from every
 // thread that asks it something. One that throws counts as no answer.
+// What a call with these arguments must name as its resource, so the sending
+// side signs the same text a guard checks. `arguments_json` is the call's
+// arguments as a JSON object; an argument named "credential" is left out.
+// Without `resource_template` it is the canonical text of all of them; with
+// one, such as "reports/{path}", the template filled from them. Throws
+// VouchError, saying why, when they cannot make one.
+inline std::string call_resource(const std::string& arguments_json,
+                                 const std::string& resource_template = std::string()) {
+  using guard_detail::Json;
+  Json request = Json::object();
+  request.set("arguments", Json::text(arguments_json));
+  request.set("resource", Json::text_or_null(resource_template));
+  const Json answer = guard_detail::ask_core(vouch_guard_rules, "callResource", std::move(request));
+  if (const Json* problem = answer.find("problem")) throw VouchError(problem->as_text());
+  return answer.at("resource").as_text();
+}
+
+// One question the certificate check asks: did this key sign these bytes?
+struct SignatureCheck {
+  std::string algorithm;   // "ecdsa-sha256", "ecdsa-sha384", "ecdsa-sha512", "rsa-sha256",
+                           // "rsa-sha384", "rsa-sha512", "rsa-pss-sha256", "rsa-pss-sha384"
+                           // or "rsa-pss-sha512". Ed25519 is checked in the core.
+  std::string public_key;  // the signer's key, a DER SubjectPublicKeyInfo
+  std::string message;     // what was signed
+  std::string signature;   // as the certificate holds it (ECDSA in DER)
+};
+
+// Why a certificate names no workload. reason() is a fixed code, the same in
+// every SDK: "svid_unavailable", "svid_malformed", "svid_expired",
+// "svid_not_yet_valid", "svid_untrusted" or "trust_domain_not_accepted".
+class PeerCertificateError : public VouchError {
+ public:
+  explicit PeerCertificateError(const std::string& reason) : VouchError(reason), reason_(reason) {}
+  const std::string& reason() const noexcept { return reason_; }
+
+ private:
+  std::string reason_;
+};
+
+namespace guard_detail {
+
+inline std::string base64_bytes(const std::string& text) {
+  return ::vouch::detail::base64_encode(std::vector<uint8_t>(text.begin(), text.end()));
+}
+
+// The bytes of standard base64, as the core writes it.
+inline std::string from_base64(const std::string& text) {
+  std::string out;
+  unsigned value = 0;
+  int bits = 0;
+  for (const char c : text) {
+    int six = -1;
+    if (c >= 'A' && c <= 'Z') six = c - 'A';
+    if (c >= 'a' && c <= 'z') six = c - 'a' + 26;
+    if (c >= '0' && c <= '9') six = c - '0' + 52;
+    if (c == '+') six = 62;
+    if (c == '/') six = 63;
+    if (six < 0) continue;
+    value = (value << 6) | static_cast<unsigned>(six);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push_back(static_cast<char>((value >> bits) & 0xff));
+    }
+  }
+  return out;
+}
+
+}  // namespace guard_detail
+
+// Reads the caller's SPIFFE ID from the client certificate of its TLS
+// connection, with the same rules as the Python SDK: exactly one URI subject
+// alternative name, a SPIFFE ID with a path; no CA; inside its validity
+// window; and a chain to an authority of the trust domain its own ID names.
+//
+// The certificate comes from your TLS layer, which checked that the client
+// holds its key, never from a header. Ed25519 signatures are checked here. For
+// ECDSA and RSA (what SPIRE uses) give verify, a function that asks your TLS
+// library; without it such a certificate is refused. Give the reader to a
+// guard as GuardOptions::peer_certificate, and set Call::peer_certificate.
+class PeerCertificate {
+ public:
+  using Verify = std::function<bool(const SignatureCheck&)>;
+
+  // `bundles` holds, for each trust domain you accept, the PEM text of its
+  // certificate authorities. Throws VouchError on one that cannot be used.
+  explicit PeerCertificate(const std::map<std::string, std::string>& bundles, Verify verify = nullptr)
+      : verify_(std::move(verify)) {
+    using guard_detail::Json;
+    for (const auto& [domain, pem] : bundles) bundles_.set(domain, Json::text(pem));
+    Json request = Json::object();
+    request.set("bundles", bundles_);
+    guard_detail::ask_core(vouch_guard_rules, "peerId", std::move(request));
+  }
+
+  // The SPIFFE ID. `chain` is what the client showed, leaf first, each one DER
+  // bytes (or PEM text). Throws PeerCertificateError.
+  std::string read(const std::vector<std::string>& chain,
+                   std::chrono::system_clock::time_point at = std::chrono::system_clock::now()) const {
+    using guard_detail::Json;
+    const auto now_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(at.time_since_epoch()).count();
+    Json certificates = Json::array();
+    for (const std::string& one : chain) {
+      if (one.rfind("-----BEGIN", 0) == 0) {
+        certificates.push(Json::text(one));
+      } else {
+        certificates.push(Json::text(guard_detail::base64_bytes(one)));
+      }
+    }
+    // One look at what was kept, for the whole read: every round asks the
+    // same questions in the same order.
+    Json kept = Json::array();
+    {
+      std::lock_guard<std::mutex> hold(lock_);
+      for (const auto& [domain, list] : kept_) {
+        for (const std::string& one : list) kept.push(Json::text(one));
+      }
+    }
+    Json answers = Json::array();
+    // The search asks at most 64 signatures, twice over.
+    for (int round = 0; round <= 128; ++round) {
+      Json request = Json::object();
+      request.set("bundles", bundles_);
+      request.set("chain", certificates);
+      request.set("nowMs", Json::integer(static_cast<int64_t>(now_ms)));
+      request.set("kept", kept);
+      request.set("answers", answers);
+      const Json answer = guard_detail::ask_core(vouch_guard_rules, "peerId", std::move(request));
+      if (answer.at("next").as_text_or_empty() == "verify") {
+        // Each answer names the question it answers.
+        Json one = Json::object();
+        one.set("question", answer.at("question"));
+        one.set("yes", Json::boolean(check(answer)));
+        answers.push(std::move(one));
+        continue;
+      }
+      if (answer.at("spiffeId").is_null()) {
+        throw PeerCertificateError(answer.at("reason").as_text());
+      }
+      const std::string id = answer.at("spiffeId").as_text();
+      keep(id, answer.at("kept"));
+      return id;
+    }
+    throw PeerCertificateError("svid_untrusted");
+  }
+
+  // read, but empty on any refusal, said once on std::clog.
+  std::optional<std::string> read_or_none(
+      const std::vector<std::string>& chain,
+      std::chrono::system_clock::time_point at = std::chrono::system_clock::now()) const {
+    std::string why;
+    try {
+      return read(chain, at);
+    } catch (const PeerCertificateError& e) {
+      why = e.reason();
+    } catch (const std::exception&) {
+      why = "svid_malformed";
+    }
+    std::lock_guard<std::mutex> hold(lock_);
+    if (told_.insert(why).second) {
+      std::clog << "Vouch Protocol: a call's client certificate names no workload this server "
+                   "accepts ("
+                << why << ")" << std::endl;
+    }
+    return std::nullopt;
+  }
+
+ private:
+  bool check(const guard_detail::Json& question) const {
+    if (!verify_) return false;
+    try {
+      SignatureCheck asked;
+      asked.algorithm = question.at("algorithm").as_text();
+      asked.public_key = guard_detail::from_base64(question.at("publicKey").as_text());
+      asked.message = guard_detail::from_base64(question.at("message").as_text());
+      asked.signature = guard_detail::from_base64(question.at("signature").as_text());
+      return verify_(asked);
+    } catch (...) {
+      return false;
+    }
+  }
+
+  // Remember the certificates that signed a leaf: a resumed TLS session shows
+  // the leaf alone. Each is checked again whenever it is used.
+  void keep(const std::string& id, const guard_detail::Json& between) const {
+    const size_t from = id.find("//") + 2;
+    const std::string domain = id.substr(from, id.find('/', from) - from);
+    std::lock_guard<std::mutex> hold(lock_);
+    std::vector<std::string>& list = kept_[domain];
+    for (const guard_detail::Json& one : between.as_list()) {
+      const std::string cert = one.as_text();
+      if (std::find(list.begin(), list.end(), cert) == list.end()) list.push_back(cert);
+    }
+    if (list.size() > 32) list.erase(list.begin(), list.end() - 32);
+  }
+
+  guard_detail::Json bundles_ = guard_detail::Json::object();
+  Verify verify_;
+  mutable std::mutex lock_;
+  mutable std::map<std::string, std::vector<std::string>> kept_;
+  mutable std::set<std::string> told_;
+};
+
 struct GuardOptions {
   // Where used credentials are remembered. Default: this program's memory.
   std::shared_ptr<ReplayStore> replay_store;
@@ -1222,6 +1460,10 @@ struct GuardOptions {
   std::shared_ptr<const AuthorityEpochs> authority_epochs;
   // Check which workload calls, against these bindings.
   std::optional<SpiffeBindings> spiffe;
+  // Read each caller's workload from its client certificate
+  // (Call::peer_certificate). Then an ID your code passes in never counts.
+  // It needs spiffe.
+  std::shared_ptr<const PeerCertificate> peer_certificate;
   // Gets one span for each decision, to put on your tracer, as JSON:
   // {"name", "attributes", "events"}. A span never changes a decision.
   std::function<void(const std::string& span_json)> on_span;
@@ -1352,6 +1594,13 @@ class Guard {
   explicit Guard(Policy policy, GuardOptions options = GuardOptions()) try
       : policy_(std::move(policy)), options_(std::move(options)) {
     using guard_detail::Json;
+    // What is read would be of no use, and a call would run whatever
+    // workspace it came from.
+    if (options_.peer_certificate && !options_.spiffe) {
+      throw PolicyError(
+          "peer_certificate says which workspace a call comes from, and the guard does not check it. Say which "
+          "workspace each agent may call from: options.spiffe = SpiffeBindings::from_file(\"bindings.json\")");
+    }
     if (!options_.replay_store) {
       // The address is not shown: it can hold a password.
       if (policy_.effective_.at("network").at("replayStore").as_text() != "memory") {
@@ -1525,7 +1774,9 @@ class Guard {
   // arguments it reads count.
   Decision check_tool_call(const std::string& params_json, const std::string& resource = std::string(),
                            const std::string& amount = std::string(),
-                           const std::string& input_schema = std::string()) const {
+                           const std::string& input_schema = std::string(),
+                           const std::optional<std::vector<std::string>>& peer_certificate =
+                               std::nullopt) const {
     using guard_detail::Json;
     // The call as the trail shows it: never its arguments.
     return decided("mcp", Json::object(), tool_seen(Json()), [&](Json& seen) -> Decision {
@@ -1544,8 +1795,10 @@ class Guard {
       if (!credential.is_null() && !credential.is_text()) throw JsonError("the credential is not text");
       const std::string tool = read.at("call").at("action").as_text();
       const std::string arguments = read.at("arguments").dump();
-      seen = tool_seen(read.at("call"));
-      Decision out = ask(input_of(credential, read.at("call")), true);
+      Json call = read.at("call");
+      read_peer(call, peer_certificate);
+      seen = tool_seen(call);
+      Decision out = ask(input_of(credential, call), true);
       if (out.allowed()) {
         out.tool_ = tool;
         out.arguments_ = arguments;
@@ -1582,12 +1835,32 @@ class Guard {
       }
       Json asked;
       try {
-        asked = json_of(call);
+        asked = json_of(without_passed_peer(call));
+        read_peer(asked, call.peer_certificate);
       } catch (const JsonError&) {
         return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the call is not UTF-8");
       }
       return ask(input_of(Json::text_or_null(credential), asked), call.consume, amount, last);
     });
+  }
+
+  // Whether the workload comes from a certificate, so that an ID your code
+  // passed in does not count.
+  bool certificate_decides(const std::optional<std::vector<std::string>>& chain) const {
+    return options_.peer_certificate != nullptr || chain.has_value();
+  }
+
+  Call without_passed_peer(const Call& call) const {
+    Call out = call;
+    if (certificate_decides(call.peer_certificate)) out.peer_spiffe_id.reset();
+    return out;
+  }
+
+  void read_peer(Json& call, const std::optional<std::vector<std::string>>& chain) const {
+    if (!options_.peer_certificate || !chain) return;
+    if (const auto id = options_.peer_certificate->read_or_none(*chain, now())) {
+      call.set("peerSpiffeId", Json::text(*id));
+    }
   }
 
   // Record and log a call that was refused before it could be checked.

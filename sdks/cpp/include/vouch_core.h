@@ -2263,9 +2263,9 @@ char *vouch_status_list_rules(const char *request_json, char **err_out);
  * "ed25519SignatureProblem" | "ed25519Verify" | "mldsa44KeysMatch" |
  * "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
  * "documentPublishes", ...} to that rule's JSON answer (bytes in standard
- * base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
- * or signature the strict Ed25519 rules refuse, and the words alone
- * otherwise, each with the reference's text. A request may carry an ML-DSA-44 secret
+ * base64). A refusal is NULL with *err_out set to the reference's words; a key
+ * or signature the strict Ed25519 rules refuse starts "Ed25519 public key "
+ * or "Ed25519 signature ". A request may carry an ML-DSA-44 secret
  * key: the core wipes its copy.
  */
 char *vouch_proof_rules(const char *request_json, char **err_out);

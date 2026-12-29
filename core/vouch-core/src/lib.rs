@@ -217,6 +217,8 @@ pub mod payee;
 #[cfg(feature = "std")]
 mod payee_letters;
 #[cfg(feature = "std")]
+mod peer_cert;
+#[cfg(feature = "std")]
 pub mod policy;
 #[cfg(feature = "std")]
 mod policy_text;

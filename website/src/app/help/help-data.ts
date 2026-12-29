@@ -5359,6 +5359,20 @@ const guard = new Guard(policy, { spiffe: bindings });
 
 Pass the peer with each call as \`peerSpiffeId\`, or let \`checkRequest\` read it from the socket. A binding made in TypeScript is byte for byte the one Python and Go make from the same inputs. The repository has a runnable example, \`packages/sdk-ts/examples/spiffe-peer-guard.ts\`.
 
+## Rust, C++, .NET, Java and Swift
+
+New in the next release, these guards read the caller's SPIFFE ID from its certificate too. You give the guard the authorities of each trust domain you accept, and give each call the certificate chain your TLS layer checked (DER, leaf first). An ID your code passes in then does not count.
+
+\`\`\`csharp
+var guard = new Guard(policy, new GuardOptions {
+    Spiffe = new SpiffeBindings(binding),
+    PeerCertificate = new PeerCertificate(new Dictionary<string, string> { ["example.org"] = caPem }),
+});
+var decision = guard.Check(credential, new Call("read", resource) { PeerCertificate = chain });
+\`\`\`
+
+Ed25519 certificates work everywhere. ECDSA and RSA certificates, SPIRE's default among them, work as they are in .NET, Java and Swift on Apple platforms. In Rust, C++ and Swift on Linux, give \`PeerCertificate\` a function that checks those signatures; without one, they are refused.
+
 The bridge relies on SPIFFE to hand each workload's SVID only to that workload. Mutual TLS relies on the same thing.
 `,
       },

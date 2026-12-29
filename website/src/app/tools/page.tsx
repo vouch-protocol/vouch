@@ -147,7 +147,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'SPIFFE bridge',
-                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. In all eight SDKs. Given the trust bundle of each trust domain you accept, the Python, TypeScript and Go guards read the caller’s SPIFFE ID from its TLS certificate themselves. The others check the ID you hand them.',
+                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. In all eight SDKs. Given the trust bundle of each trust domain you accept, the guard reads the caller’s SPIFFE ID from its TLS certificate itself (new in the next release for Rust, C++, .NET, Java and Swift).',
                 start: 'pip install "vouch-protocol[spiffe]"',
             },
             {
