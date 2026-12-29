@@ -108,11 +108,23 @@ fn card_until(card: &Value) -> Result<i64> {
 }
 
 /// The store a request was filed at, when it was filed at a device that
-/// counts on its own.
-fn request_store(request: &Value) -> Result<Option<&str>> {
+/// counts on its own. It must be one the card lists as counting on its own
+/// (`countedAt.alone`): a yes for any other store could never be spent.
+fn request_store<'a>(request: &'a Value, card: &Value) -> Result<Option<&'a str>> {
     match request.get("store") {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) if crate::job::store_id_ok(s) => Ok(Some(s)),
+        Some(Value::String(s)) if crate::job::store_id_ok(s) => {
+            let listed = crate::job::job_of(card)
+                .map(crate::job::Card::read)
+                .transpose()?
+                .is_some_and(|c| c.alone.iter().any(|a| a == s));
+            if !listed {
+                return Err(bad(
+                    "this request names a store the job card does not list as counting on its own",
+                ));
+            }
+            Ok(Some(s))
+        }
         Some(_) => Err(bad("the request's \"store\" is not a store id")),
     }
 }
@@ -124,7 +136,7 @@ fn request_store(request: &Value) -> Result<Option<&str>> {
 /// can travel to the device as a file. Any other yes lasts at most 15 minutes.
 pub fn unsigned(card: &Value, request: &Value, now_iso: &str, seconds: i64) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); card, request);
-    let store = request_store(request)?;
+    let store = request_store(request, card)?;
     let from = iso_to_epoch_seconds(now_iso)?;
     let longest = match store {
         Some(_) => card_until(card)? - from,
@@ -187,7 +199,7 @@ pub fn verify(approval: &Value, card: &Value, request: &Value, now_iso: &str) ->
             request_id: text(request, "requestId")?,
             call_digest: &call,
             caller: text(request, "caller")?,
-            store: request_store(request)?,
+            store: request_store(request, card)?,
             card_until: Some(until),
         },
         now_iso,
@@ -286,7 +298,7 @@ pub(crate) fn build_json(request: &Value) -> Result<Value> {
     let filed = m.get("request").unwrap_or(&Value::Null);
     let seconds = match m.get("seconds") {
         // A yes that travels to a device on its own lasts until the card ends.
-        None | Some(Value::Null) if request_store(filed)?.is_some() => {
+        None | Some(Value::Null) if request_store(filed, card)?.is_some() => {
             card_until(card)? - iso_to_epoch_seconds(now)?
         }
         None | Some(Value::Null) => crate::robotics::DEFAULT_APPROVAL_SECONDS,
@@ -426,6 +438,10 @@ pub(crate) fn stop_build_json(request: &Value) -> Result<Value> {
 
 /// Check a stop at the store `store_id`: [`verify_stop`], and the card is one
 /// counted there (its hub, or a device that counts on its own).
+///
+/// A stop that checks out ends that one card at the store, never the whole
+/// store: anyone may sign a card that names a store and then a stop for it,
+/// and such a stop must end nothing but their own card.
 pub fn verify_stop_at(stop: &Value, card: &Value, store_id: &str, now_iso: &str) -> Result<()> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); stop, card);
     verify_stop(stop, card, now_iso)?;
@@ -439,8 +455,9 @@ pub fn verify_stop_at(stop: &Value, card: &Value, store_id: &str, now_iso: &str)
     Ok(())
 }
 
-/// `{stop, card, now, storeId?}` to `{ok: true}`, or an error that says what
-/// is wrong. With `storeId`, the card must also be counted at that store.
+/// `{stop, card, now, storeId?}` to `{ok: true, cardDigest}`, or an error
+/// that says what is wrong. With `storeId`, the card must also be counted at
+/// that store. A store stops the card of `cardDigest`, and no other.
 pub(crate) fn stop_verify_json(request: &Value) -> Result<Value> {
     let m = object(request, &["fn", "stop", "card", "now", "storeId"])?;
     let now = m
@@ -454,7 +471,7 @@ pub(crate) fn stop_verify_json(request: &Value) -> Result<Value> {
         Some(Value::String(store)) => verify_stop_at(stop, card, store, now)?,
         Some(_) => return Err(bad("\"storeId\" must be text")),
     }
-    Ok(json!({"ok": true}))
+    Ok(json!({"ok": true, "cardDigest": crate::job::card_digest(card)?}))
 }
 
 /// `{approval, card, request, now}` to `{ok: true}`, or an error that says

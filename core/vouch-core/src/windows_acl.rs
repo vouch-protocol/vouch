@@ -192,7 +192,9 @@ pub(crate) fn allowed(list: &[u8]) -> Vec<String> {
 }
 
 #[cfg(windows)]
-pub(crate) use calls::{create_owner_only, current_user, owner_and_list, replace};
+pub(crate) use calls::{
+    create_folder_owner_only, create_owner_only, current_user, owner_and_list, replace,
+};
 
 /// The calls into Windows itself.
 #[cfg(windows)]
@@ -217,8 +219,8 @@ mod calls {
         OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, MoveFileExW, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        CreateDirectoryW, CreateFileW, MoveFileExW, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -360,6 +362,46 @@ mod calls {
         }
         // SAFETY: a new handle that nothing else owns or closes.
         Ok(unsafe { File::from_raw_handle(handle) })
+    }
+
+    /// Make a folder whose access list names the current user alone, takes
+    /// nothing from the folder above, and is passed on to everything made
+    /// inside it. Set as the folder is made, so nobody else can get in first.
+    pub(crate) fn create_folder_owner_only(path: &Path) -> Result<()> {
+        let name = wide(path)?;
+        // P: take no entries from above. OICI: files and folders made inside
+        // take this entry on. FA: all access.
+        let rule: Vec<u16> = format!("D:P(A;OICI;FA;;;{})\0", current_user()?)
+            .encode_utf16()
+            .collect();
+        let mut descriptor: *mut c_void = null_mut();
+        // SAFETY: the text ends in a zero; the descriptor is freed below.
+        let converted = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                rule.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                null_mut(),
+            )
+        };
+        if converted == 0 {
+            return Err(Error::last_os_error());
+        }
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        // SAFETY: the name ends in a zero, and the attributes and their
+        // descriptor live for the call.
+        let made = unsafe { CreateDirectoryW(name.as_ptr(), &attributes) };
+        let failed = Error::last_os_error();
+        // SAFETY: allocated by the conversion above and not used again.
+        unsafe { LocalFree(descriptor) };
+        match made {
+            0 => Err(failed),
+            _ => Ok(()),
+        }
     }
 
     /// Put `from` in place of `to`, on the disk before this returns.

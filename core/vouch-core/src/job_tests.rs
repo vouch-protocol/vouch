@@ -1001,3 +1001,164 @@ fn a_chain_handed_to_a_replica_may_end_with_its_replica_grant() {
     .unwrap_err();
     assert!(err.0.contains("replica_chain_too_long"), "{}", err.0);
 }
+
+// --- An argument left out, and names alike but for case -------------------
+
+/// A card with `body`'s lines, for `agent`.
+fn card_of(owner: &Who, agent: &Who, lines: Value) -> Value {
+    let issued = issue(
+        &json!({"title": "t", "endsIn": 3600, "lines": lines}),
+        CARD_ID,
+        STORE_ID,
+        NOW,
+        &owner.did,
+        &agent.did,
+        "acme-dev",
+    )
+    .unwrap();
+    sign(owner, issued["intent"].clone(), None, 3600)
+}
+
+fn checked(card: &Value, by: &Who, action: &str, args: &Value) -> Value {
+    let cred = call_cred(by, core::slice::from_ref(card), action, args);
+    check(&cred, None, &call_of(action, args), Some(STORE_ID)).unwrap()
+}
+
+#[test]
+fn an_argument_left_out_never_drops_a_call_to_a_looser_line() {
+    let (owner, agent) = (who(1), who(2));
+    // Free, plus ask first when env is prod. The tool's own default may be
+    // prod, so a call that leaves env out is refused, never free.
+    let card = card_of(
+        &owner,
+        &agent,
+        json!([{"action": "deploy"},
+               {"action": "deploy", "ask": true, "where": {"env": {"value": "prod"}}}]),
+    );
+    assert_eq!(
+        checked(&card, &agent, "deploy", &json!({"env": "prod"}))["kind"],
+        "ask"
+    );
+    assert_eq!(
+        checked(&card, &agent, "deploy", &json!({"env": "dev"}))["kind"],
+        "free"
+    );
+    let left_out = checked(&card, &agent, "deploy", &json!({}));
+    assert_eq!(code(&left_out), CODE_OUTSIDE, "{left_out}");
+    assert_eq!(
+        detail(&left_out),
+        "the call has no 'env', which the job card rules on"
+    );
+    // The same for a line that counts different values or adds up a total.
+    for limited in [
+        json!({"action": "crm", "different": "customerId", "max": 1}),
+        json!({"action": "crm", "total": {"argument": "customerId", "max": 5}}),
+    ] {
+        let card = card_of(&owner, &agent, json!([{"action": "crm"}, limited]));
+        let out = checked(&card, &agent, "crm", &json!({"other": 1}));
+        assert_eq!(code(&out), CODE_OUTSIDE, "{out}");
+    }
+    // A line that fails on a value the call does give is no reason to refuse:
+    // the free line still takes it.
+    let card = card_of(
+        &owner,
+        &agent,
+        json!([{"action": "deploy"},
+               {"action": "deploy", "ask": true,
+                "where": {"env": {"value": "prod"}, "region": {"value": "eu"}}}]),
+    );
+    assert_eq!(
+        checked(&card, &agent, "deploy", &json!({"env": "dev"}))["kind"],
+        "free"
+    );
+}
+
+#[test]
+fn argument_names_alike_but_for_letter_case_are_refused() {
+    let (owner, agent) = (who(1), who(2));
+    let card = card_of(
+        &owner,
+        &agent,
+        json!([{"action": "crm", "different": "customerId", "max": 1}]),
+    );
+    let args = json!({"customerId": "C1", "customerid": "C9"});
+    // The signer's side refuses to make such a resource at all.
+    assert!(call_resource(CARD_ID, &args).is_err());
+    // A credential that signs it anyway (its resource made by hand) is refused.
+    let resource = format!(
+        "job:{CARD_ID}/sha256:{}",
+        sha256_hex(&jcs::canonicalize(&args))
+    );
+    let cred = sign(
+        &agent,
+        json!({"action": "crm", "target": "acme-dev", "resource": resource}),
+        Some(Value::Array(vec![card])),
+        300,
+    );
+    let call = json!({"action": "crm", "target": "acme-dev", "resource": resource,
+                      "arguments": args});
+    let out = check(&cred, None, &call, Some(STORE_ID)).unwrap();
+    assert_eq!(code(&out), CODE_ARGUMENTS, "{out}");
+    assert!(detail(&out).contains("letter case"), "{out}");
+    // Other spellings Unicode folds alike: the long s and the Kelvin sign.
+    assert!(call_resource(CARD_ID, &json!({"s": 1, "\u{17f}": 2})).is_err());
+    assert!(call_resource(CARD_ID, &json!({"k": 1, "\u{212a}": 2})).is_err());
+    assert!(call_resource(CARD_ID, &json!({"a": 1, "b": 2})).is_ok());
+}
+
+/// Add the cases for an argument left out and for names alike but for case
+/// to test-vectors/job/wire.json (each once, by its `what`):
+/// `cargo test --lib write_the_wire_left_out_cases -- --ignored`.
+#[test]
+#[ignore]
+fn write_the_wire_left_out_cases() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/job/wire.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let (owner, agent) = (who(4), who(5));
+    let card = card_of(
+        &owner,
+        &agent,
+        json!([{"action": "deploy"},
+               {"action": "deploy", "ask": true, "where": {"env": {"value": "prod"}}},
+               {"action": "crm", "different": "customerId", "max": 1}]),
+    );
+    let mut cases = Vec::new();
+    let args = json!({});
+    let cred = call_cred(&agent, core::slice::from_ref(&card), "deploy", &args);
+    let call = call_of("deploy", &args);
+    cases.push(json!({
+        "what": "a call that leaves out an argument an ask line rules on is refused, never taken by the free line for the same action",
+        "credential": cred, "call": call, "storeId": STORE_ID,
+        "check": check(&cred, None, &call, Some(STORE_ID)).unwrap(),
+    }));
+    let args = json!({"customerId": "C1", "customerid": "C9"});
+    let resource = format!(
+        "job:{CARD_ID}/sha256:{}",
+        sha256_hex(&jcs::canonicalize(&args))
+    );
+    let cred = sign(
+        &agent,
+        json!({"action": "crm", "target": "acme-dev", "resource": resource}),
+        Some(Value::Array(vec![card.clone()])),
+        300,
+    );
+    let call = json!({"action": "crm", "target": "acme-dev", "resource": resource,
+                      "arguments": args});
+    cases.push(json!({
+        "what": "two arguments whose names differ only in letter case are refused",
+        "credential": cred, "call": call, "storeId": STORE_ID,
+        "check": check(&cred, None, &call, Some(STORE_ID)).unwrap(),
+    }));
+    let list = v["check"].as_array_mut().unwrap();
+    for case in cases {
+        list.retain(|c| c["what"] != case["what"]);
+        list.push(case);
+    }
+    let about = v["about"].as_array_mut().unwrap();
+    let note = json!("A call that leaves out an argument a line for its action rules on (a where, different or total argument) is refused: the tool could still run with its own value for it, so a looser line never takes over. Two arguments whose names are the same but for letter case are refused, since some languages read either one into the same field.");
+    if !about.contains(&note) {
+        about.push(note);
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
+}

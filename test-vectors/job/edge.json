@@ -2,7 +2,8 @@
   "about": [
     "Devices that count on their own, played step by step. One card: crm_lookup may reach 20 different customers, with 7 given to device A and 7 to device B, so the hub counts the 6 left; deploy asks the owner first; run_tests is free.",
     "Each step: the store the guard counts at, the signed call, the core's job.check of it with that storeId, what a memory counter for that store answers (taken), and job.answer.",
-    "A request filed at a device on its own has the id job.requestId gives, and names the store. events: after that many steps, 'approve' keeps the owner's yes (a file, valid until the card ends, for that store only) at that store; 'stop' checks the owner's signed stop file there and stops the store.",
+    "A request filed at a device on its own has the id job.requestId gives (with no boot text), and names the store. events: after that many steps, 'approve' keeps the owner's yes (a file, valid until the card ends, for that store only) at that store; 'stop' checks a signed stop file there, against the event's own 'card' when it has one, else the card, and stops that one card at the store.",
+    "The first stop is a stranger's: they signed a card of their own that names device A, and a stop for it. It checks out, and stops only the stranger's card, so device A goes on: its next ask files a request and the owner's yes lets it go.",
     "end: what each counter holds at the end.",
     "Made by the Rust core: cargo test --lib write_the_edge_vector -- --ignored."
   ],
@@ -17,7 +18,7 @@
       "https://www.w3.org/ns/credentials/v2",
       "https://vouch-protocol.com/contexts/v1"
     ],
-    "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+    "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
     "type": [
       "VerifiableCredential",
       "VouchCredential"
@@ -83,7 +84,7 @@
       "created": "2026-12-28T10:00:00Z",
       "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
       "proofPurpose": "assertionMethod",
-      "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+      "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
     }
   },
   "steps": [
@@ -96,7 +97,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:bb850cfb-c606-431b-ab69-f6de40b564b4",
+        "id": "urn:uuid:04473000-df5f-458a-85fc-cdbe170b4f3d",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -123,13 +124,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -195,7 +196,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -211,7 +212,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z2Vjvkk3jQafzheHMnPHyNrhtjPi7i4Lk8ktrn9D2uceWuCZX29AYMtpYV89R9a7XR1HKoc5gvVjB4kuYpTYL11R8"
+          "proofValue": "z5EJeCWxmhK9t3nCu8tUeHuixJWC6ZnJMqv77kAyLrzN35ZhAs3JPKukiVHjhb4FB3rrVNot83wdtEvHXDjoUb28N"
         }
       },
       "call": {
@@ -224,13 +225,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "f0461e9cd423d31577168d184f1a390db2fce2e9c3b4a981a57c5360bd7ce663",
         "requestKey": "3339d1310e077241eb7ebb14152f8ad1cc64fb6a81e25a8745ad9bdaa928886a",
-        "credentialKey": "00c80bce3bdd56fb250f2847b19cbe378c6f0b37ab076e3be5cf3a860666f85b",
+        "credentialKey": "dd256be5fad0a2f1dad3e0f78a69e3b00d46686b072a11c12983e39ffe3fbc37",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -245,13 +246,13 @@
         "cardUntil": "2026-12-28T11:00:00Z",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 7,
-            "valueDigest": "2d3714aa6c00b82ff566417eaeb802fe3899ca235af12fcc7765e7fbeb043ba2"
+            "valueDigest": "b3135a464023a86ec37c4f148b01b79f413b28625fe33740809918617fc151ab"
           }
         ]
       },
@@ -271,7 +272,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:78c487d7-c8c1-4a0d-ab96-da8234759e42",
+        "id": "urn:uuid:7564a390-09b3-428b-8eed-9773e2b58127",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -298,13 +299,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -370,7 +371,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -386,7 +387,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z3Rxcauem9qvV2QVKK44ZpqdjgwbexRvETtJo8iY4Csox5x1ewHbwVREUvVdzCJzKB7RPwQYft3v772sHj9MRokDG"
+          "proofValue": "zXmsjr6geh6bAC3ebbJ4ad6RnGEmUUJ2koR2VxC2XweZREsSuS9MxYSE7c5WEhvC1aJkfYgY4beqsirKc6XmwY9j"
         }
       },
       "call": {
@@ -399,13 +400,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "2460fc072b5dc2f7e15953945756f34403f1540e15c178c3f63d67cd71f2ef13",
         "requestKey": "03d6d887668f24b0a15c93ca2195d5701caaff09f94c6e83461baec145fd6d91",
-        "credentialKey": "41afcda6d12b9c9c452b8760337d88514793ca51fbcf2db4dd9a39e0c4c51ce8",
+        "credentialKey": "bffe3ff9ffdf46e546038a7f3319b2faa8ca07309f22080f3393a9b736d8fdf5",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -420,13 +421,13 @@
         "cardUntil": "2026-12-28T11:00:00Z",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 7,
-            "valueDigest": "5de6fa938c2cc10fc09620e86261395453522bd173ab8d2d2e1c325b8d5e51f8"
+            "valueDigest": "c640f6a21c4817ca5e9c5fa30639c5ff86693e3914347558174c5849e2cb8f1f"
           }
         ]
       },
@@ -446,7 +447,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:db25531c-ea89-471d-bc4c-1fe267a0ac91",
+        "id": "urn:uuid:5ebd7b14-1e5a-4807-ac3c-befc3976e23f",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -473,13 +474,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -545,7 +546,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -561,7 +562,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zz2YCCxpns9x74nHmR1hniD3BaDPGjghnNxUPZnDHfCCC1Red2N8kGRmdhEHeYdoPTDiqJRN1jZ4CjaxhoHva7Kh"
+          "proofValue": "zGrNUZHU7jiWeu2QS2MnwEKPfy56rf2WFqkNKDhFS1DRACCro1gmtEqjvUDG9gLYF3X196MiC9AnNZRdFJeUrU7a"
         }
       },
       "call": {
@@ -574,13 +575,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "bae4339cf55311289266ec736ec0581fe595e0648eefc1f9d619ffa1d652b55e",
         "requestKey": "9606862f31cf7e3bc1f877c730ef7fcbf1877ee9347f32837d12e5c4711795be",
-        "credentialKey": "efb884bdc2ef34639bb1ffdbe1df6b8d4efc8baccf551f9f131bd7155a471a25",
+        "credentialKey": "04eea0582964c77b12791fb0d816be0b5a68424f1908b213106177c715d5e710",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -595,13 +596,13 @@
         "cardUntil": "2026-12-28T11:00:00Z",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 7,
-            "valueDigest": "e8a9aac13dcd2b13b789f329b11b22cc9f3a2e0f396468d02ef71fb61fa81d8b"
+            "valueDigest": "294a015a93ed0d6d7b134866e8a0a6d0a6fa6cae2266dea563a70930afe509c5"
           }
         ]
       },
@@ -621,7 +622,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:52b3eddc-d438-497e-bd6f-7f7492b9991f",
+        "id": "urn:uuid:12d051ce-125b-4c6b-a070-75c05546c474",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -648,13 +649,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -720,7 +721,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -736,7 +737,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zoHW7uhcphpPyvq5d6t5GBNkdMoz9Q3f7GDNyvNk5JTuwm7hbtFUKzennSoKTsRiNhqtnpXbu3dExkWBtbCoM3J8"
+          "proofValue": "z2uJSTbAoEavbYcAf3GjYdJiac7uc6F5J6oNHmBoVhnb4L5k9dXPUiNwb4vyBZA9qo5FAeH3iGPCnNcmoximedqvL"
         }
       },
       "call": {
@@ -749,13 +750,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "b67ce9c205479771cd3697175724cdab19dd9486e3d9434be9b9d513f0c87a6f",
         "requestKey": "1057ed5759b3fb3b790683cbf46d1303225a83488da4acac1ea4dededa1ead67",
-        "credentialKey": "447f36f3c56e3c90247f1ba8068981df4cbf4dde2b81b08df25a1d403817b205",
+        "credentialKey": "e713a3c4d01794bd823957c58ebfa8bbd387ef32d21b652e772e6827b559ea32",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -770,13 +771,13 @@
         "cardUntil": "2026-12-28T11:00:00Z",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 7,
-            "valueDigest": "6e59569423a069367887a1c6f68c11cb6b45f1e65ae662303737f820ffaf4ec4"
+            "valueDigest": "cc5f4310dde01c07550058384723ebfbdecba5dd2e9ff81b7ab001e73c8d47c3"
           }
         ]
       },
@@ -796,7 +797,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:f3d9984e-47e3-4129-bb84-a402f2b24706",
+        "id": "urn:uuid:dde9f442-166e-4f9e-a2d6-48781be6ff21",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -823,13 +824,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -895,7 +896,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -911,7 +912,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zpTHdpea2U6478Y5rvfFicaMgG4q2i5ex8xE6TH42hUcJj5rkzex9R3h1WeWBuuo4dNpApV6mmQrPCTQDLcnsQVy"
+          "proofValue": "z2eiasttAyHfneSadBhCSawbTyZsUp9pC1oQPXw88h6xrPLoK26RBxp4PJDie6J2xCNWiMcUW6fDmPGhXaRDF8YHG"
         }
       },
       "call": {
@@ -924,13 +925,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "3cd500138c6e3f24b7023c7fe01cdbcac66e9cbbf7a0cf56a73f585b773dfbce",
         "requestKey": "e857466ba31733a8399b80b002d9cf31ce0a65b4c20d362ffa55c70dcec5986f",
-        "credentialKey": "6440849e70eb84e472af792703349d64f04a49681ceb3314c7a409e81fad7eae",
+        "credentialKey": "72a81502046b2ec92ae2edcedbbcac259c97527ce57758a1d8648d6a358dd82a",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -945,13 +946,13 @@
         "cardUntil": "2026-12-28T11:00:00Z",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 7,
-            "valueDigest": "b8b87cd81daa4a2b68114998285427d17c90226e72556f515097c1a8496725ca"
+            "valueDigest": "d0f0c98dbef2918d843318012374b0674b7233cdc923e85288f22176da039f89"
           }
         ]
       },
@@ -971,7 +972,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:5616a39d-0016-44aa-b6d9-ae062b9541d1",
+        "id": "urn:uuid:278406fe-c985-4327-b065-79f36c30d787",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -998,13 +999,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -1070,7 +1071,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -1086,7 +1087,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z4qr42u2d4KzzakLm5PdDYtKRbbhbbKk4oWw8vtgVqYhPrxu8izSUpQgM2eCen7wyavkePzpBHvA1u1fSUf28gY3A"
+          "proofValue": "z3XNmiSuhmeCae4rhTHdeBGAhCg8Tm4Ns7pZgqU1JfrjstiYJpCKGGGWZ7sph6hNHGWMGngFBkzywAQSybPzj6Mxx"
         }
       },
       "call": {
@@ -1099,13 +1100,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "d43cccf95c218d6660b274792a329580a72590468aab626676fe3a6b4e36ec4e",
         "requestKey": "f0f82a98fdf9f8c2b5371a15966d8995255542638f3e8580e73d0b75dd083d00",
-        "credentialKey": "63b296adcdb056d7626ac0455aa8fab2f318d65003b3da5fa131192e73c24010",
+        "credentialKey": "650e68be019294b228b78c3fe303fcbe540d93823e59751eb282ba1adb405f8e",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -1120,13 +1121,13 @@
         "cardUntil": "2026-12-28T11:00:00Z",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 7,
-            "valueDigest": "3df4f21bc3e2d184e209f88cb2c5b039a27cd201ce4ea78142fc5f2f4f748bd0"
+            "valueDigest": "c7ac0c082014c7f71c727f4cbbafad82e1b102c922041d16da83aecbc1f454a1"
           }
         ]
       },
@@ -1146,7 +1147,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:42d690e8-2d4c-4bff-a38f-ad3298c237d7",
+        "id": "urn:uuid:cbe95936-9015-4b38-b61a-97d5713ac575",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -1173,13 +1174,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -1245,7 +1246,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -1261,7 +1262,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zCGjG2eMc85B4xJJ8A93ahaz3fWrnSNQZWptZTW1RC3N5qQKLgt9n1ezSu4Wa3oCwybFxUY3B1gFyYiRZSCYNTgw"
+          "proofValue": "z2atTzQRDXzLuqrnBgrLMZv45FJc5P79uh6BnppTzteVELNabYhupCSSNSx7A8WGiFCQdTaEjCLNFnvxRLb54ZQK1"
         }
       },
       "call": {
@@ -1274,13 +1275,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "dec39194bb0bcab06994c6546cb4a2572a017a2025aa103824ae66c728cefb23",
         "requestKey": "533ed240118878e69d6f4708139cb54602b189e19b8bb99a81afcbe29db3e506",
-        "credentialKey": "d9edc99973380823135b271aece5434bb9f57c533a2991f7d21375010ed0a478",
+        "credentialKey": "d888447d510c4b4b89d74ed72389d17e8bf006f61f0aa57dffed9033d014ae3c",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -1295,13 +1296,13 @@
         "cardUntil": "2026-12-28T11:00:00Z",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 7,
-            "valueDigest": "df839f27539db042c863a8d03f0134ddc8e9fb3efd74b960b3f6f1d3ce503159"
+            "valueDigest": "0073600b50095c016518f2f66ebc9e0a64ac47107b411c70042cce67254b6ff6"
           }
         ]
       },
@@ -1321,7 +1322,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:6e5d892e-a5fa-40c7-ba68-ef29dc98f491",
+        "id": "urn:uuid:c3fc64d5-76bf-45d7-85eb-580cf07429b5",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -1348,13 +1349,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -1420,7 +1421,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -1436,7 +1437,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z3dbkpGgp4m4PNDSkhcyVMVfcddKPZz6ocPVfxsWGw7YMT7zQvr87dvVDL7WqFr7DeLWNJ1vrgY4Ap64t1TLLjYaR"
+          "proofValue": "z5pkpFLC36acUCgHQLD3Xx8z3d1ShBU4JUyr4Bk8duewMECJz3kmYuR7AimyhUUBjXsnQuhHP8eHAAPhPCkb78ufX"
         }
       },
       "call": {
@@ -1449,13 +1450,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "917d8ea5b766f07ce2c4c384f89a122615d5808b0195552b5490ba1609344871",
         "requestKey": "656340726960a33fce9de11b4a1ad6121d3597de6f64187ae38e7f5102b30bc1",
-        "credentialKey": "7fa05a7990b10e4e34254860ad7e099d8b7e76285c36d379ec30e10d24a1e8d5",
+        "credentialKey": "fd5a7c33582ed8a03393beba5c782ab757f97e500ba317926cbf9ea0cc169ccd",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -1470,13 +1471,13 @@
         "cardUntil": "2026-12-28T11:00:00Z",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 7,
-            "valueDigest": "35a6acf0f9bfc0824731b24a2f3eefc35bd51550993547705d2b7bc38901794e"
+            "valueDigest": "647371ba6326c6bfac27f7c7fb68ea3e400e8466ff26eaec42ba5e399a01f10b"
           }
         ]
       },
@@ -1507,7 +1508,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:d5c8ae7b-6ea4-4ea0-b759-9f2ea51c0e4b",
+        "id": "urn:uuid:231e59ea-ff28-4b38-862d-694bba249384",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -1534,13 +1535,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -1606,7 +1607,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -1622,7 +1623,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z4RYDQxFTbZx1heJMCu9AtLaYXyt823ny6HXFe3TRGn5wbiKp8wDWoz6WhYT3oy1WqFjYv3Ygo6Lf1tVy56Zw5iv2"
+          "proofValue": "z54QzL4g1bsd2H3KQRqoj7qpZDHigq5Fp967sWFFc61bEM2RH7drF6E4iM3n8iZMX3oMuLvQTY9mAzsRUcdsPJL8"
         }
       },
       "call": {
@@ -1635,13 +1636,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "f8d9c8bb66e418b5d43952b8139050f4c8a13e7d37f3e5c8ece0c7b799e9e596",
         "requestKey": "7ed7f4ced4cc7e9ba7005b408ab95237569284e12b61b61d352d5b92a066737a",
-        "credentialKey": "cdedbcdc73b7a61c442070a4e6c599f0c009c5f1e616a045f7fbaf217006b36a",
+        "credentialKey": "65bd1478498346ed982434c6fa6f78d8418733cdabe68eb8581db3d365698565",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -1654,13 +1655,13 @@
         "title": "Look up 20 customers across the fleet",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 6,
-            "valueDigest": "870375c7b8dd1cc0893090f481a74f474473187d2110c74ba8b016c54ea7c269"
+            "valueDigest": "af9a64939bb6f1e7064f09dc019d4e1231b4cb01d6992f0cad88dbc15dc45792"
           }
         ]
       },
@@ -1680,7 +1681,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:14862e41-3c85-4164-9e2f-a95967203a4e",
+        "id": "urn:uuid:2248f6ad-e734-4281-b4df-549ec104fa75",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -1707,13 +1708,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -1779,7 +1780,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -1795,7 +1796,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z3XgxPz2t4hgbUDicGEW3jZUqtr8XPCCHrhRhRwUQtrazxPSzyMp96XQxJoUHXzJ9dky9p29AsuVuLxrS16Xei2AX"
+          "proofValue": "z2GbPM18xnxpekZi3DLX8qFvUvmezHwYgSg1ron7SfoRi79Z4fGS1HaAkBhQLVx1wsuiP6m5NXXspUuZoYm8J2Jep"
         }
       },
       "call": {
@@ -1808,13 +1809,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "a2207c0cf02fda28b158aad32307d0092780b01464816770f8afd9f82ea06b59",
         "requestKey": "42753eda2940fcb55dbd2bf2068f9ac66f4cb4fce1b3c7f8e460e30a6f910f08",
-        "credentialKey": "3055f44ff3ee023cf232fe67c5ad0c1c7dd53974f62634ec842eb1871ec183cc",
+        "credentialKey": "06ab1c42bb6f7a38a3e7924d867206072e98a0e6b0007571a8d7c14b6d40edde",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -1827,13 +1828,13 @@
         "title": "Look up 20 customers across the fleet",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 6,
-            "valueDigest": "867bbd419c606c7216dc06b562e608e38a3239835aa0ff549ce37cc425ba4a43"
+            "valueDigest": "651185fa2d91b606cd5bc11490e3779175b481e40c973cb1b0c6aff98ee6f9ff"
           }
         ]
       },
@@ -1853,7 +1854,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:587ec0b6-c5b0-42d5-923f-94e66095eab6",
+        "id": "urn:uuid:27332a06-eb50-442c-a058-75acdfad5719",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -1880,13 +1881,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -1952,7 +1953,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -1968,7 +1969,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zY7ba5gW9sBKVvpSVEP4Wcf84J9B6fRyfYwa2VeuF8xB25wzwvg23BgNoa43C1sU5P3bnw1yVE97rxc4Ryrny3Rg"
+          "proofValue": "ziwgCSC9gGnX5ffyVkvt45mtKfpwLunAbjhDqFZJZ39LGfSjs8bFqjJ1KGgthHgsASqYEmQAjb7eRbDeG2X13TM2"
         }
       },
       "call": {
@@ -1981,13 +1982,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "32bbd411f70a9ef9981ed0b3b51591480b5b8522d34a00b8642ade097c8c2712",
         "requestKey": "1a2c4db2b6f50fa15729183f2c73cb73962cf08573f8d051cfff014b965fcfc0",
-        "credentialKey": "e0f118d39f5992f73f1e2dafde2a6418b9abdaab6a63df61ad696512451febc0",
+        "credentialKey": "86370f71268ee0f7c0e363c8576fb8867793ceec1a553505f3cfad009aeea610",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -2000,13 +2001,13 @@
         "title": "Look up 20 customers across the fleet",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 6,
-            "valueDigest": "4c161e55da1fa4748173f9dae99bc9d82478af82d53f851c847ab2b3a805b9f0"
+            "valueDigest": "a08b73004fe9ec0e553faf7358b36e805af0980201c442d4e8aa73556f213974"
           }
         ]
       },
@@ -2026,7 +2027,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:5d447f8a-e502-4d3c-ab43-9c6d66466808",
+        "id": "urn:uuid:914efc83-c382-4018-a471-2813aae1c7b7",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -2053,13 +2054,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -2125,7 +2126,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -2141,7 +2142,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zgMdGi9zgG2w31aPseL6L8peP5Te3j4cVfCYgV6jHZL8iHEzKYh3LUcDLBy26TQQuVnenyH258UebiAz2qhdSqCi"
+          "proofValue": "z42WahYBTUawaHHakVjsAqxuDtZiPg8sU7sN9WoBhAWkKmNQa79rD3JYAJkPsFwgm1pJUAae3B4qwA5CModNyZaST"
         }
       },
       "call": {
@@ -2154,13 +2155,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "4a8cb9bfa9211b10dceadcae4cb8d66b49b9544d5b88f083e43c0e64ab0bf86a",
         "requestKey": "2fc328b73ff09c062b39ac469eeb2f03b11f136966da02cd9572b6cbada5ea97",
-        "credentialKey": "2102d30eee718cd674a56f604efaccdbd22af73da9a86924d017cedf689e273d",
+        "credentialKey": "1c83f15fad64d377a8149cb1cb109ac8d70019ef01bdb8212abb8811678aafc8",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -2173,13 +2174,13 @@
         "title": "Look up 20 customers across the fleet",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 6,
-            "valueDigest": "3e751447f050764bb509273fa78a4b55459759ddb3a5812541b8404008317b2b"
+            "valueDigest": "1d9a4fe23f69f10af9216c1398858b432c990e035071e45405baaf1a206210e2"
           }
         ]
       },
@@ -2199,7 +2200,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:554f35de-f1a7-40bc-89d9-27b7cb7b03f3",
+        "id": "urn:uuid:6b96b779-6d85-4599-9f63-7261ab504b88",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -2226,13 +2227,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -2298,7 +2299,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -2314,7 +2315,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z2WjpanLTapnP5CAg24hmPFBdmRNpAP7yRmiSA7YtUP6XtLFAox4oydoznR7QzU2NQc7Ua7Vaghi233iS5UPZzRnE"
+          "proofValue": "z55jcQkpqWexBLa7ZrmuHFg2c25DqcrQNQvhFuuEaaCm5YYJmZL1Gvn3RHZED7TgFZzcbeij5NDwRcaXJvvo8LHq5"
         }
       },
       "call": {
@@ -2327,13 +2328,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "c9d1395392a06f391e9daaa1dfa07d930d4b3ec594550f52c7eb4344ae3e1f18",
         "requestKey": "a36fc828be60b476081f1743c28fef0ec8046f793b7ec2213dc77ed258fb76b0",
-        "credentialKey": "399ec279952d8fa78446d356b561f21e10bab726d8153b292ee73538811b5806",
+        "credentialKey": "d048181ac4968904cbf0f3fd170b2818e030809450f0a8f7b1b97972e926dbbc",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -2346,13 +2347,13 @@
         "title": "Look up 20 customers across the fleet",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 6,
-            "valueDigest": "e78ed2a8bb152975745387146ccdbf93f6ab848fa8d5525947f643c5a1f3b7ac"
+            "valueDigest": "4d098e1e8f7b8b43d4a5e763c73fa0015e988aa61e683ba58be45353b598d1da"
           }
         ]
       },
@@ -2372,7 +2373,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:27560f71-b6bc-4295-8832-5d11207a5746",
+        "id": "urn:uuid:0b9c91ba-1167-4489-9726-af979754cc7b",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -2399,13 +2400,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -2471,7 +2472,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -2487,7 +2488,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zTF3XPqqoMTY1bK2RVdgdFPRusgPgiZAYsGcknNHzgP5vDsdmobZiNrxBUXy1n8FHDQBjL7TCPJ5DiEgTegJSmrj"
+          "proofValue": "z5scpQGXKNLtohnnCEj41LkbC3DhNboGLX7nYqHk3zFMFT5HCwV2uhLT3x2fETpSU6ZEc3ajBLMc9eLCxMEoYME6A"
         }
       },
       "call": {
@@ -2500,13 +2501,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "f40bf71634dea9a2c20724e2e61d225052d2cdba10a1a6931c0592876dc744dc",
         "requestKey": "1461d63cffac7e95a75c8bc9b3f5c9c75c6bfa8f313cf6ccbb1421b4efedfe3e",
-        "credentialKey": "4e113817d1dc220ec059ff11f6080f65289b61d0222ddf2e7a962082127f092d",
+        "credentialKey": "3f2161e885a03b58f019551336be41170b3f3bd9694a0b8cd0f07c3822ce0727",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -2519,13 +2520,13 @@
         "title": "Look up 20 customers across the fleet",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 6,
-            "valueDigest": "2f69851578e5c49e2f22b8756b48ecdd123a841b7cbcb3b396bdfe3b8a53295e"
+            "valueDigest": "bf87281d799f101dd629f31c70504504484bbbe0475cc37422076b71df30796f"
           }
         ]
       },
@@ -2545,7 +2546,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:037719b4-95c5-4ac4-81e5-78ef78a7b480",
+        "id": "urn:uuid:15df51b7-f9f5-4e1c-b332-59d7b9ef40a8",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -2572,13 +2573,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -2644,7 +2645,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -2660,7 +2661,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z2jChDxxKnkNGApN8qRzzDQ74wBbZJJWgna3N3q2Nyahe3LNVRwxFHG2KN4ZzQv6qr36D3DB7NMc716MLVpTMUZYH"
+          "proofValue": "z3Z8KqJV5t8yKerfzjTFsoWo2nAiuAJaXvkTDPXAjqw1c9yYjutTPRCpXgpCiCh8GPar7khrA4mFgpEDNoc72LzGF"
         }
       },
       "call": {
@@ -2673,13 +2674,13 @@
       },
       "check": {
         "kind": "limited",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "06299daca84d3e4c2601970d3a524b8237399812fc5ff593cf3a2e18f1212191",
         "requestKey": "8c93c4b0113305d90acd380af9d4ab441243fd985c5298e2b118b2a56791bd2a",
-        "credentialKey": "1ec15ed9cce85d5e31d2f9d181e35e57d966920920bfce0d33680af6935ac15f",
+        "credentialKey": "6c1371562aff5c394d8f3388d112a212b4988f66c7e9bd13255c942e00169a83",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -2692,13 +2693,13 @@
         "title": "Look up 20 customers across the fleet",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:l1",
-            "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
             "kind": "different",
             "lineId": "l1",
             "noun": "customers",
             "limit": 6,
-            "valueDigest": "5647a3a6b2d0b05353851e2af4382965a12ed7f3923b718303caa7ac5b1c79a4"
+            "valueDigest": "b632bca9ad0de246cc1245809971b4a480b9ad9c7a3b5a1d06cc92a6ad9ffd01"
           }
         ]
       },
@@ -2729,7 +2730,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:f457fab9-488f-4d2c-98d3-50d7104f18ce",
+        "id": "urn:uuid:30775aa4-275f-4442-a454-5aa6fca7c1d2",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -2756,13 +2757,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -2828,7 +2829,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -2844,7 +2845,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z5L8XbpXrD1VBp1WDeW5jrdwC9i62zinTFgAkXZb19F2jdcymiZ4XKZyH95nuBz1Uszyw4iLnKwgHKjUjqpkJbidM"
+          "proofValue": "z2oZiPJrigMQMDx5maTUC8a4ULNe32YvHeYeAixDzMnT8guYHsDrPSW7SvMzU7QsXjQY2pys48ohVc5tUUzUWA8F9"
         }
       },
       "call": {
@@ -2882,7 +2883,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:4e7fba6f-9c87-461c-ab7b-7972fc41a5d6",
+        "id": "urn:uuid:ef18ba69-9717-48f3-badc-4671bff99eb4",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -2909,13 +2910,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -2981,7 +2982,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -2997,7 +2998,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zTd9VTUH8fGXxgpCJmUwtp3E9jaAHo5gQBDwQjaY2EFewMda1WrbEgXDBY8ngoAaDvoCAVg48FgHA8eDymGCVsoa"
+          "proofValue": "z3GmTkXwV2X8ZAck9w6AUX1aZwsimEBwm27u6FLYQXjCksxHeNab7TBbW1th1ebHRomVzrADazs6izcjnU2STYt1A"
         }
       },
       "call": {
@@ -3008,13 +3009,13 @@
       },
       "check": {
         "kind": "free",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "95247c581bdf1b4e92ceaa7971fa6f8224adf89eabaf538156d50499c88009a9",
         "requestKey": "09a01ee549edece6fa288e20b7a66bb195769afc252921dfa62fbe25cc5b156f",
-        "credentialKey": "8c5007766800e519cbb8e2cf4eb612ff6d7e8bea1d166e239b1cf2414c21db62",
+        "credentialKey": "50dc3e4fa6c8473a335c4b15ffbc5cf92242261eb5822bb72f37ba7bb731233b",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -3044,7 +3045,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:b8cf97ef-63d1-4e6e-babd-a2a666c89bac",
+        "id": "urn:uuid:d02de067-e872-495d-a5b3-51da364f7994",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -3071,13 +3072,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -3143,7 +3144,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -3159,7 +3160,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zWtLfmepMbLuBogxCdARod5RGKH4fgeYAVjgqhz71VUfjSgSJwAoY6FqnBF7XLuqxCJ7Ps75PUHF6Euc3SUeZHdt"
+          "proofValue": "z5z6mQNUfLRtwnayiTAgg71HQtRMuswfJARLkDDJChzSypb8xZ1Y8AJoV8P2KqhsxEmzk8QCDsDYbwZqXgyDBHMw"
         }
       },
       "call": {
@@ -3172,13 +3173,13 @@
       },
       "check": {
         "kind": "ask",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "81a790e0da3f222119a47be1a829ef4a1a7e8dd0a74713f680205a75f5e62e5b",
         "requestKey": "223f23e609810e351737a7622c09d77c411f14af8d69867e3c8ce64cd8c4b4a9",
-        "credentialKey": "7200d93945c653ee688aff55d851548a12dd21335276934bc0f748c1b8f35daf",
+        "credentialKey": "b2112a6ec087227e481820fd21af1a3b6d6066f9991fd660178bc635310e03ef",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -3193,8 +3194,8 @@
         "cardUntil": "2026-12-28T11:00:00Z",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:a1",
-            "keyHex": "4576c778af2c0c52f740e5441e931bb6129721926448de1156b48e7c9441cd55",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:a1",
+            "keyHex": "b4684b4a926af6606dd2fecf718fe195fd7e031c796ea713c76ac5c567633bc2",
             "kind": "ask",
             "lineId": "a1",
             "noun": "calls to deploy"
@@ -3221,7 +3222,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:b3d501bf-ad0d-4a35-8eea-7a8b6965f54e",
+        "id": "urn:uuid:6c0c5a98-6dd2-4d9a-bb1e-da210867042f",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -3248,13 +3249,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -3320,7 +3321,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -3336,7 +3337,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z4qtLkjMMDv4eQFxKb989cWEWgvvPAYtiSFP54NX1RqEuwaDoSMCC8G7otpQQNgVJcn4msmJicwwHZWQyPndf6zcs"
+          "proofValue": "z4cgRbuRRMsTJyXUX5uVaghaXoGa5t1ZQiaHWrsNLghw63oVjLgY1ZLAPovD5L5bBCQuSHccmA7ahQGcxgbAupxJy"
         }
       },
       "call": {
@@ -3349,13 +3350,13 @@
       },
       "check": {
         "kind": "ask",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "81a790e0da3f222119a47be1a829ef4a1a7e8dd0a74713f680205a75f5e62e5b",
         "requestKey": "223f23e609810e351737a7622c09d77c411f14af8d69867e3c8ce64cd8c4b4a9",
-        "credentialKey": "a0f99b8587ae524f0a79f8e10e7ea420e5e18fe360d2543cf5d62ce1c6f41783",
+        "credentialKey": "2f739e5a3117d3b9775c479bb8813764eb51411fa012437d2a126ae396374e4e",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -3370,8 +3371,8 @@
         "cardUntil": "2026-12-28T11:00:00Z",
         "takes": [
           {
-            "key": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug:a1",
-            "keyHex": "4576c778af2c0c52f740e5441e931bb6129721926448de1156b48e7c9441cd55",
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:a1",
+            "keyHex": "b4684b4a926af6606dd2fecf718fe195fd7e031c796ea713c76ac5c567633bc2",
             "kind": "ask",
             "lineId": "a1",
             "noun": "calls to deploy"
@@ -3394,7 +3395,7 @@
           "https://www.w3.org/ns/credentials/v2",
           "https://vouch-protocol.com/contexts/v1"
         ],
-        "id": "urn:uuid:ab6a0f93-a7b0-4c20-9560-f152c4190b32",
+        "id": "urn:uuid:59dcd806-a7e0-43c4-98e2-75bd8c5ee281",
         "type": [
           "VerifiableCredential",
           "VouchCredential"
@@ -3421,13 +3422,13 @@
               },
               "validFrom": "2026-12-28T10:00:00Z",
               "validUntil": "2026-12-28T11:00:00Z",
-              "parentProofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHk",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
               "parentCredential": {
                 "@context": [
                   "https://www.w3.org/ns/credentials/v2",
                   "https://vouch-protocol.com/contexts/v1"
                 ],
-                "id": "urn:uuid:9bfb3a22-2300-4ebb-9aa1-3a7038192c79",
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
                 "type": [
                   "VerifiableCredential",
                   "VouchCredential"
@@ -3493,7 +3494,7 @@
                   "created": "2026-12-28T10:00:00Z",
                   "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
                   "proofPurpose": "assertionMethod",
-                  "proofValue": "zv9eMXt6o6VeN9d9tsFgEVp4XvSLvew47Jeo5bgFsN6MUcPMGaDbHCNqkv1gqJHkio2tYwphVoDQoCtn84Zc9Nwo"
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
                 }
               }
             }
@@ -3509,7 +3510,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z4yt9xQaMyCtt6MEU2b4XrXCBCafv8LyCpogm3ZgEHBRc9L6SLEt66KrMym5AkVjgn7nmZufG2EGUWazEHrMAAMoQ"
+          "proofValue": "zzctCGPksxQuRpVsXbFYTCFRsSQdspNjeEdxjigaShK9UeR3F5pdPbnJfC2Hq4YhHVePtKSvcwm1sKBY7fiPRLTr"
         }
       },
       "call": {
@@ -3520,13 +3521,13 @@
       },
       "check": {
         "kind": "free",
-        "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
         "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
         "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
         "callDigest": "95247c581bdf1b4e92ceaa7971fa6f8224adf89eabaf538156d50499c88009a9",
         "requestKey": "09a01ee549edece6fa288e20b7a66bb195769afc252921dfa62fbe25cc5b156f",
-        "credentialKey": "335b7251d84fc147f9741ef084b2691d7ad642ed96a5c791a2eb716ba731baeb",
+        "credentialKey": "2de59c683eb91278cefe0f6d07825d4c63852c8689c9b78b28b1c09a4111fb41",
         "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "family": [
           {
@@ -3553,6 +3554,117 @@
   ],
   "events": [
     {
+      "after": 17,
+      "kind": "stop",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "stop": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchApproval"
+        ],
+        "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T11:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "job": "uEiAbb8gFGllTneCjJcxP80OUCNhYi4dmTXL-xl6JdWcbbQ",
+          "approves": "job:uEiAbb8gFGllTneCjJcxP80OUCNhYi4dmTXL-xl6JdWcbbQ",
+          "decision": "stop"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3YRutkN4czToz7qFNB5AMrxqTWYBeDKSpXj2AwapTCoTGXuZF6fcc44reiTJnd1KWEDJdqhgj45sNDz4YrPxKhfG"
+        }
+      },
+      "card": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:39695855-27fa-4c92-ac0f-bf93bfcc5ad2",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T11:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": [
+              "crm_lookup",
+              "deploy",
+              "run_tests"
+            ],
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+            "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "policy": {
+              "job": {
+                "format": 1,
+                "title": "Look up 20 customers across the fleet",
+                "lines": [
+                  {
+                    "id": "f1",
+                    "action": "run_tests"
+                  },
+                  {
+                    "id": "l1",
+                    "action": "crm_lookup",
+                    "different": "customer_id",
+                    "max": 20,
+                    "shares": {
+                      "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                      "st_XbkhTqDBrouc3zGGbwBn89": 7
+                    }
+                  },
+                  {
+                    "id": "a1",
+                    "action": "deploy",
+                    "ask": true
+                  }
+                ],
+                "countedAt": {
+                  "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                  "alone": [
+                    "st_DAtP5wL2Yia8gyXwPLep9L",
+                    "st_XbkhTqDBrouc3zGGbwBn89"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4cjQKS1UYhRy4X5FdGW67cUFvjmhWZYjswbcFMy7azenSKe9S5QK9GRoUfcogCjRkeq3fwoXsXXyRhmfmt6Qkxhn"
+        }
+      },
+      "now": "2026-12-28T10:30:00Z"
+    },
+    {
       "after": 18,
       "kind": "approve",
       "store": "st_DAtP5wL2Yia8gyXwPLep9L",
@@ -3571,8 +3683,8 @@
         "validUntil": "2026-12-28T11:00:00Z",
         "credentialSubject": {
           "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-          "job": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
-          "request": "L35PaL5V1fgNg3zhaTCbXf",
+          "job": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+          "request": "4SpRFp2wfEoTgxvVxsjM8y",
           "approves": "call:81a790e0da3f222119a47be1a829ef4a1a7e8dd0a74713f680205a75f5e62e5b",
           "decision": "approve",
           "store": "st_DAtP5wL2Yia8gyXwPLep9L"
@@ -3587,7 +3699,7 @@
           "created": "2026-12-28T10:10:00Z",
           "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z2HWigT7pj1yzbNU1Tund9AL9tfPedPKQaEciGRsA54MV8YBe5TdA5QAaaM9KgiXj4nQUD3UZWofKu9Q6c5pmoDLz"
+          "proofValue": "zEmgGyj1ToptmwETqV6UhT2QKZ8E82jXnwURt8qHJdPAVDF4XWYhggcN4bMmCVkd2zXqmfRXyxjQ1RtBzZvmyCiN"
         }
       },
       "now": "2026-12-28T10:30:00Z"
@@ -3610,8 +3722,8 @@
         "validUntil": "2026-12-28T11:00:00Z",
         "credentialSubject": {
           "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-          "job": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
-          "approves": "job:uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+          "job": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+          "approves": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
           "decision": "stop"
         },
         "proof": {
@@ -3624,7 +3736,7 @@
           "created": "2026-12-28T10:00:00Z",
           "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z5j6rW8DZ6DRHkUJH2gworDasZRYZAqvnLHCnmPVocZSD94TUorPANyNMUvUPJDMSaE7aDKQse9Ke13m6gea4VSeo"
+          "proofValue": "z5t3QjUJvkN6JCNhDU3YEos9aNru9jN1ZxuQRnMZmBwg4wRosSJXvZBQ6aph64xXLAbfEHh2euF8VLFrRcV3ucT4u"
         }
       },
       "now": "2026-12-28T10:30:00Z"
@@ -3636,7 +3748,7 @@
       "stopped": false,
       "lines": [
         {
-          "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+          "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
           "n": 6,
           "total": 0,
           "values": 6
@@ -3647,7 +3759,7 @@
           "kind": "full",
           "lineId": "l1",
           "callDigest": "06299daca84d3e4c2601970d3a524b8237399812fc5ff593cf3a2e18f1212191",
-          "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+          "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
           "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
           "action": "crm_lookup",
           "target": "acme-dev",
@@ -3657,7 +3769,7 @@
           "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "title": "Look up 20 customers across the fleet",
           "n": 1,
-          "requestId": "DfA4zuh5fPqEEuNSPLvuVb",
+          "requestId": "YXs6FMwSQ92h3mqTE9wMYB",
           "approved": false,
           "used": false
         }
@@ -3678,19 +3790,19 @@
     },
     "st_DAtP5wL2Yia8gyXwPLep9L": {
       "storeId": "st_DAtP5wL2Yia8gyXwPLep9L",
-      "stopped": true,
+      "stopped": false,
       "lines": [
         {
-          "keyHex": "4576c778af2c0c52f740e5441e931bb6129721926448de1156b48e7c9441cd55",
-          "n": 1,
-          "total": 0,
-          "values": 0
-        },
-        {
-          "keyHex": "a13665282cb5675c673817733a694915049e6f228e24a65fe9ede859f345434c",
+          "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
           "n": 7,
           "total": 0,
           "values": 7
+        },
+        {
+          "keyHex": "b4684b4a926af6606dd2fecf718fe195fd7e031c796ea713c76ac5c567633bc2",
+          "n": 1,
+          "total": 0,
+          "values": 0
         }
       ],
       "requests": [
@@ -3698,7 +3810,7 @@
           "kind": "full",
           "lineId": "l1",
           "callDigest": "917d8ea5b766f07ce2c4c384f89a122615d5808b0195552b5490ba1609344871",
-          "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+          "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
           "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
           "action": "crm_lookup",
           "target": "acme-dev",
@@ -3710,7 +3822,7 @@
           "store": "st_DAtP5wL2Yia8gyXwPLep9L",
           "cardUntil": "2026-12-28T11:00:00Z",
           "n": 1,
-          "requestId": "LDkAhv5TsbpQCZn87ikEwX",
+          "requestId": "MZ2YdMfvhgkKUVaCtR2iL5",
           "approved": false,
           "used": false
         },
@@ -3718,7 +3830,7 @@
           "kind": "ask",
           "lineId": "a1",
           "callDigest": "81a790e0da3f222119a47be1a829ef4a1a7e8dd0a74713f680205a75f5e62e5b",
-          "cardDigest": "uEiD_SHAUo-NVQX8OI6t6cmv9sKcjx7LkqWC9Cw3ymNl_Ug",
+          "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
           "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
           "action": "deploy",
           "target": "acme-dev",
@@ -3730,7 +3842,7 @@
           "store": "st_DAtP5wL2Yia8gyXwPLep9L",
           "cardUntil": "2026-12-28T11:00:00Z",
           "n": 2,
-          "requestId": "L35PaL5V1fgNg3zhaTCbXf",
+          "requestId": "4SpRFp2wfEoTgxvVxsjM8y",
           "approved": true,
           "used": true
         }
@@ -3740,6 +3852,10 @@
           "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
           "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
         }
+      ],
+      "stoppedCards": [
+        "uEiAbb8gFGllTneCjJcxP80OUCNhYi4dmTXL-xl6JdWcbbQ",
+        "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg"
       ]
     },
     "st_XbkhTqDBrouc3zGGbwBn89": {

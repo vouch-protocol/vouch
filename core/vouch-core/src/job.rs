@@ -863,7 +863,26 @@ fn arguments_object(arguments: &Value) -> Result<&Map<String, Value>> {
             "the arguments hold a whole number outside 64 bits. Write such a number as text",
         ));
     }
+    if let Some((a, b)) = alike_names(members) {
+        return Err(bad(format!(
+            "the arguments '{a}' and '{b}' differ only in letter case, and a tool may read either one"
+        )));
+    }
     Ok(members)
+}
+
+/// Two argument names that are the same when letter case is ignored. Some
+/// languages (Go's encoding/json, for one) fill one field from any spelling,
+/// so a tool could run with the one nobody checked.
+fn alike_names(members: &Map<String, Value>) -> Option<(&str, &str)> {
+    let mut seen: crate::collections::HashMap<String, &str> = Default::default();
+    for name in members.keys() {
+        let folded = name.to_uppercase().to_lowercase();
+        if let Some(first) = seen.insert(folded, name.as_str()) {
+            return Some((first, name.as_str()));
+        }
+    }
+    None
 }
 
 /// The hex of SHA-256 over the JCS of a call's arguments.
@@ -985,16 +1004,34 @@ fn issuer_of(credential: &Value) -> Option<String> {
 // The guard's job step
 // ---------------------------------------------------------------------------
 
-/// Why a call does not match one line: the part that failed.
-fn line_miss(line: &Line, action: &str, arguments: &Map<String, Value>) -> Option<String> {
+/// Why a call does not match one line.
+enum Miss {
+    /// The line is for another action.
+    Action,
+    /// The call leaves out an argument the line rules on (a `where`,
+    /// `different` or `total` argument), and nothing else failed. The tool
+    /// may still run with its own value for it, so a looser line for the same
+    /// action must not take over.
+    Missing(String),
+    /// Some other part failed.
+    Other(String),
+}
+
+/// Why a call does not match one line: the part that failed, or None.
+fn line_miss(line: &Line, action: &str, arguments: &Map<String, Value>) -> Option<Miss> {
     if line.action != action {
-        return Some(format!("the action '{action}' is not on the job card"));
+        return Some(Miss::Action);
     }
+    let mut missing: Option<String> = None;
+    let mut note = |name: &str| {
+        missing.get_or_insert_with(|| {
+            format!("the call has no '{name}', which the job card rules on")
+        });
+    };
     for (name, rule) in &line.wheres {
         let Some(value) = arguments.get(name) else {
-            return Some(format!(
-                "the call has no '{name}', which the job card fixes"
-            ));
+            note(name);
+            continue;
         };
         let same = |v: &Value| jcs::canonicalize(v) == jcs::canonicalize(value);
         match rule {
@@ -1003,30 +1040,40 @@ fn line_miss(line: &Line, action: &str, arguments: &Map<String, Value>) -> Optio
                     .as_str()
                     .is_some_and(|v| !path_unsafe(v) && resource_within(v, path));
                 if !inside {
-                    return Some(format!("'{name}' is outside '{path}' on the job card"));
+                    return Some(Miss::Other(format!(
+                        "'{name}' is outside '{path}' on the job card"
+                    )));
                 }
             }
             Rule::Value(v) if !same(v) => {
-                return Some(format!("'{name}' is not the value on the job card"));
+                return Some(Miss::Other(format!(
+                    "'{name}' is not the value on the job card"
+                )));
             }
             Rule::OneOf(values) if !values.iter().any(same) => {
-                return Some(format!("'{name}' is not one of the values on the job card"));
+                return Some(Miss::Other(format!(
+                    "'{name}' is not one of the values on the job card"
+                )));
             }
             _ => {}
         }
     }
     match &line.kind {
-        Kind::Different { argument, .. } if !arguments.contains_key(argument) => Some(format!(
-            "the call has no '{argument}', which the job card counts"
-        )),
-        Kind::Total { argument, .. } => match arguments.get(argument).and_then(Value::as_u64) {
-            Some(n) if n <= crate::attenuation::MAX_SAFE_INTEGER as u64 => None,
-            _ => Some(format!(
-                "'{argument}' must be a whole number from 0 up, because the job card adds it up"
-            )),
+        Kind::Different { argument, .. } if !arguments.contains_key(argument) => note(argument),
+        Kind::Total { argument, .. } => match arguments.get(argument) {
+            None => note(argument),
+            Some(v) => match v.as_u64() {
+                Some(n) if n <= crate::attenuation::MAX_SAFE_INTEGER as u64 => {}
+                _ => {
+                    return Some(Miss::Other(format!(
+                        "'{argument}' must be a whole number from 0 up, because the job card adds it up"
+                    )))
+                }
+            },
         },
-        _ => None,
+        _ => {}
     }
+    missing.map(Miss::Missing)
 }
 
 /// The plural noun for what a line counts: `customer_id` gives "customers".
@@ -1156,6 +1203,7 @@ pub fn check(
     // The call signs its own arguments.
     let members = match arguments_object(arguments) {
         Ok(members) => members,
+        Err(CoreError::Json(why)) => return Ok(refusal(CODE_ARGUMENTS, why)),
         Err(e) => return Ok(refusal(CODE_ARGUMENTS, e.to_string())),
     };
     let expected = call_resource(card_id, arguments)?;
@@ -1170,7 +1218,7 @@ pub fn check(
     let mut asks = Vec::new();
     let mut limited = Vec::new();
     let mut free = false;
-    let mut first_miss: Option<(usize, String)> = None;
+    let mut first_miss: Option<String> = None;
     for line in &card.lines {
         match line_miss(line, action, members) {
             None => match line.kind {
@@ -1178,14 +1226,15 @@ pub fn check(
                 Kind::Ask => asks.push(line),
                 _ => limited.push(line),
             },
-            Some(why) => {
-                // Name the part that failed on the closest line: one for
-                // this action beats a line for another action.
-                let rank = usize::from(line.action != action);
-                if first_miss.as_ref().is_none_or(|(r, _)| rank < *r) {
-                    first_miss = Some((rank, why));
-                }
+            // A line for this action that misses only because the call
+            // leaves out an argument it rules on: the tool would still run,
+            // with a value nobody checked, so no looser line takes over.
+            Some(Miss::Missing(why)) => return Ok(refusal(CODE_OUTSIDE, why)),
+            // Name the part that failed on a line for this action.
+            Some(Miss::Other(why)) => {
+                first_miss.get_or_insert(why);
             }
+            Some(Miss::Action) => {}
         }
     }
     let digest = card_digest(root)?;
@@ -1242,9 +1291,8 @@ pub fn check(
         if free {
             return Ok(base("free"));
         }
-        let why = first_miss
-            .map(|(_, why)| why)
-            .unwrap_or_else(|| format!("the action '{action}' is not on the job card"));
+        let why =
+            first_miss.unwrap_or_else(|| format!("the action '{action}' is not on the job card"));
         return Ok(refusal(CODE_OUTSIDE, why));
     }
     // Counted lines are counted in the one store the card names.
@@ -1522,10 +1570,19 @@ pub fn take_step(request: &Value) -> Result<Value> {
 
 /// The id of request `n` filed at a device that counts on its own: the first
 /// 16 bytes of SHA-256 over the JCS of `[card digest, store id, request key,
-/// n]`, in base58btc. The device and the owner work it out alike with no
-/// random numbers and no network, and a yes to it names this one store.
-pub fn request_id(card_digest: &str, store: &str, request_key: &str, n: u64) -> String {
-    let bytes = jcs::canonicalize_to_string(&json!([card_digest, store, request_key, n]));
+/// n]`, in base58btc, with the counter's `boot` text added at the end when it
+/// is not empty. It needs no random number and no network, and a yes to it
+/// names this one store.
+///
+/// A counter that forgets its state on a restart counts `n` from 1 again, so
+/// each start gives its own `boot`: a yes signed before the restart then
+/// names another request id, and is no yes.
+pub fn request_id(card_digest: &str, store: &str, request_key: &str, n: u64, boot: &str) -> String {
+    let parts = match boot {
+        "" => json!([card_digest, store, request_key, n]),
+        boot => json!([card_digest, store, request_key, n, boot]),
+    };
+    let bytes = jcs::canonicalize_to_string(&parts);
     let digest = Sha256::digest(bytes.as_bytes());
     bs58::encode(&digest[..16]).into_string()
 }
@@ -1720,9 +1777,12 @@ fn new_ids_json(request: &Value) -> Result<Value> {
     ))
 }
 
-/// `{cardDigest, store, requestKey, n}` to `{requestId}`.
+/// `{cardDigest, store, requestKey, n, boot?}` to `{requestId}`.
 fn request_id_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "cardDigest", "store", "requestKey", "n"])?;
+    let m = object(
+        request,
+        &["fn", "cardDigest", "store", "requestKey", "n", "boot"],
+    )?;
     let store = text(m, "store")?;
     if !store_id_ok(store) {
         return Err(bad("\"store\" must be \"st_\" and 16 bytes in base58"));
@@ -1732,7 +1792,14 @@ fn request_id_json(request: &Value) -> Result<Value> {
         .and_then(Value::as_u64)
         .filter(|n| *n >= 1)
         .ok_or_else(|| bad("\"n\" must be a request number, from 1"))?;
-    Ok(json!({"requestId": request_id(text(m, "cardDigest")?, store, text(m, "requestKey")?, n)}))
+    let boot = match m.get("boot") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(b)) => b.as_str(),
+        Some(_) => return Err(bad("\"boot\" must be text")),
+    };
+    Ok(
+        json!({"requestId": request_id(text(m, "cardDigest")?, store, text(m, "requestKey")?, n, boot)}),
+    )
 }
 
 fn call_resource_json(request: &Value) -> Result<Value> {

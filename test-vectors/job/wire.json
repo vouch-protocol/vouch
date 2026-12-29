@@ -3,7 +3,8 @@
     "Job card wire values: the intent an owner signs, the call resource, the call digest, and the guard's job step.",
     "job.issue is pure: the same body, ids, time and DIDs give the same intent and window.",
     "A call under a card signs job:<card id>/sha256:<hex of the JCS of its arguments>.",
-    "job.check on each stored credential and call gives exactly the stored answer: the counter keys, value digests and card digest are the same in every language."
+    "job.check on each stored credential and call gives exactly the stored answer: the counter keys, value digests and card digest are the same in every language.",
+    "A call that leaves out an argument a line for its action rules on (a where, different or total argument) is refused: the tool could still run with its own value for it, so a looser line never takes over. Two arguments whose names are the same but for letter case are refused, since some languages read either one into the same field."
   ],
   "issue": [
     {
@@ -1512,6 +1513,283 @@
           "code": "job_outside",
           "reason": "outside the job card",
           "detail": "'path' is outside 'acme-app/' on the job card"
+        }
+      }
+    },
+    {
+      "what": "a call that leaves out an argument an ask line rules on is refused, never taken by the free line for the same action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:ab49dec0-6185-4231-942d-74e45e731575",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "deploy",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+              "subject": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+              "intent": {
+                "action": "deploy",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4J8NuMqimamUT8CBrmkoCyNyMqJsSTi1ochKD2JKwXJQKceaJpcvKXFYQmAbqEB",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:f7061729-bc17-470f-98f5-84831691454e",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm",
+                      "deploy"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "t",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "deploy"
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "where": {
+                              "env": {
+                                "value": "prod"
+                              }
+                            },
+                            "ask": true
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm",
+                            "different": "customerId",
+                            "max": 1
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4J8NuMqimamUT8CBrmkoCyNyMqJsSTi1ochKD2JKwXJQKceaJpcvKXFYQmAbqEB8oFpssawFVm2iADxsjZA7kVLJ"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2#z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2sv48JXjC3pWsL2BtomMg28UPitgxRSSPvrbGBD24XcHjDnxwifASZAjsgCmS3J9oxukb8vn8Gz1usNqvUTNe8VU"
+        }
+      },
+      "call": {
+        "action": "deploy",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "arguments": {}
+      },
+      "storeId": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "check": {
+        "kind": "refused",
+        "refusal": {
+          "code": "job_outside",
+          "reason": "outside the job card",
+          "detail": "the call has no 'env', which the job card rules on"
+        }
+      }
+    },
+    {
+      "what": "two arguments whose names differ only in letter case are refused",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:f8054597-2feb-4bf0-9756-c2721f68bd90",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:402e88df74ccedf5fb2b3c32b144106e7c42306e72e0d17395b73152205d6b6c"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+              "subject": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+              "intent": {
+                "action": "crm",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:402e88df74ccedf5fb2b3c32b144106e7c42306e72e0d17395b73152205d6b6c"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4J8NuMqimamUT8CBrmkoCyNyMqJsSTi1ochKD2JKwXJQKceaJpcvKXFYQmAbqEB",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:f7061729-bc17-470f-98f5-84831691454e",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm",
+                      "deploy"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "t",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "deploy"
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "where": {
+                              "env": {
+                                "value": "prod"
+                              }
+                            },
+                            "ask": true
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm",
+                            "different": "customerId",
+                            "max": 1
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4J8NuMqimamUT8CBrmkoCyNyMqJsSTi1ochKD2JKwXJQKceaJpcvKXFYQmAbqEB8oFpssawFVm2iADxsjZA7kVLJ"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2#z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2MBGZiiUPh6pCXEEhzKj7FQZ5Xc6wLG1nwML1mRuq5V5EgYGVsMVaKxUEg12n9AvVVnWuKefe5CubpCx5P31N2Sy"
+        }
+      },
+      "call": {
+        "action": "crm",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:402e88df74ccedf5fb2b3c32b144106e7c42306e72e0d17395b73152205d6b6c",
+        "arguments": {
+          "customerId": "C1",
+          "customerid": "C9"
+        }
+      },
+      "storeId": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "check": {
+        "kind": "refused",
+        "refusal": {
+          "code": "job_arguments_mismatch",
+          "reason": "arguments do not match the credential",
+          "detail": "the arguments 'customerId' and 'customerid' differ only in letter case, and a tool may read either one"
         }
       }
     }

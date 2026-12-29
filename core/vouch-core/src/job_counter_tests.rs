@@ -122,7 +122,7 @@ fn twenty_split_seven_seven_six_never_lets_more_than_twenty_through() {
     let card = edge_card(&owner, &agent);
     let devices: Vec<Arc<Mutex<Counter>>> = [HUB, DEV_A, DEV_B]
         .iter()
-        .map(|s| Arc::new(Mutex::new(Counter::new(s).unwrap())))
+        .map(|s| Arc::new(Mutex::new(Counter::new(s, "").unwrap())))
         .collect();
     let card = Arc::new(card);
     let agent = Arc::new(agent);
@@ -159,7 +159,7 @@ fn twenty_split_seven_seven_six_never_lets_more_than_twenty_through() {
 fn a_device_counts_only_its_share_and_a_stranger_counts_nothing() {
     let (owner, agent) = (who(1), who(2));
     let card = edge_card(&owner, &agent);
-    let mut a = Counter::new(DEV_A).unwrap();
+    let mut a = Counter::new(DEV_A, "").unwrap();
     for i in 0..7 {
         let out = run(
             &mut a,
@@ -193,7 +193,7 @@ fn a_device_counts_only_its_share_and_a_stranger_counts_nothing() {
         run(&mut a, &card, &agent, "run_tests", &json!({}))["allowed"],
         true
     );
-    let mut stranger = Counter::new(OTHER).unwrap();
+    let mut stranger = Counter::new(OTHER, "").unwrap();
     let out = run(
         &mut stranger,
         &card,
@@ -206,8 +206,8 @@ fn a_device_counts_only_its_share_and_a_stranger_counts_nothing() {
     // share: the total still stays within the limit.
     let args = json!({"customer_id": "SAME"});
     let cred = call_cred(&agent, core::slice::from_ref(&card), "crm_lookup", &args);
-    let mut b = Counter::new(DEV_B).unwrap();
-    let mut hub = Counter::new(HUB).unwrap();
+    let mut b = Counter::new(DEV_B, "").unwrap();
+    let mut hub = Counter::new(HUB, "").unwrap();
     for counter in [&mut b, &mut hub] {
         let store = counter.store_id().to_string();
         let checked = check(&cred, None, &call_of("crm_lookup", &args), Some(&store)).unwrap();
@@ -225,8 +225,8 @@ fn a_device_counts_only_its_share_and_a_stranger_counts_nothing() {
 fn a_yes_travels_as_a_file_and_only_its_own_device_may_spend_it() {
     let (owner, agent) = (who(1), who(2));
     let card = edge_card(&owner, &agent);
-    let mut a = Counter::new(DEV_A).unwrap();
-    let mut b = Counter::new(DEV_B).unwrap();
+    let mut a = Counter::new(DEV_A, "").unwrap();
+    let mut b = Counter::new(DEV_B, "").unwrap();
     let args = json!({"env": "prod"});
     let asked = run(&mut a, &card, &agent, "deploy", &args);
     assert_eq!(asked["code"], "job_ask");
@@ -236,7 +236,7 @@ fn a_yes_travels_as_a_file_and_only_its_own_device_may_spend_it() {
     let cred = call_cred(&agent, core::slice::from_ref(&card), "deploy", &args);
     let checked = check(&cred, None, &call_of("deploy", &args), Some(DEV_A)).unwrap();
     let key = checked["requestKey"].as_str().unwrap();
-    assert_eq!(request["requestId"], request_id(&digest, DEV_A, key, 1));
+    assert_eq!(request["requestId"], request_id(&digest, DEV_A, key, 1, ""));
     // The owner signs a yes far away; by default it lasts until the card ends.
     let yes = crate::job_approval::build_json(&json!({
         "card": card, "request": request, "now": NOW, "seed": seed_hex(&owner),
@@ -297,7 +297,7 @@ fn the_owners_signed_stop_ends_every_call_on_the_device() {
             .clone();
     assert_eq!(stop["credentialSubject"]["decision"], "stop");
     assert_eq!(stop["validFrom"], card["validFrom"]);
-    let mut a = Counter::new(DEV_A).unwrap();
+    let mut a = Counter::new(DEV_A, "").unwrap();
     assert_eq!(
         run(&mut a, &card, &agent, "run_tests", &json!({}))["allowed"],
         true
@@ -316,7 +316,7 @@ fn the_owners_signed_stop_ends_every_call_on_the_device() {
     tampered["credentialSubject"]["job"] = json!("uEiAnother");
     assert!(a.stop_with(&tampered, &card, NOW).is_err());
     // A store the card does not count at refuses the file.
-    assert!(Counter::new(OTHER)
+    assert!(Counter::new(OTHER, "")
         .unwrap()
         .stop_with(&stop, &card, NOW)
         .is_err());
@@ -358,9 +358,18 @@ fn write_the_edge_vector() {
         crate::job_approval::stop_build_json(&json!({"card": card, "seed": seed_hex(&owner)}))
             .unwrap()["stop"]
             .clone();
+    // A stranger signs a card of their own that names device A, and a stop
+    // for it: it stops only the stranger's card.
+    let stranger = who(3);
+    let stranger_card = edge_card(&stranger, &agent);
+    let stranger_stop = crate::job_approval::stop_build_json(
+        &json!({"card": stranger_card, "seed": seed_hex(&stranger)}),
+    )
+    .unwrap()["stop"]
+        .clone();
     let mut counters: std::collections::BTreeMap<&str, Counter> = [HUB, DEV_A, DEV_B, OTHER]
         .iter()
-        .map(|s| (*s, Counter::new(s).unwrap()))
+        .map(|s| (*s, Counter::new(s, "").unwrap()))
         .collect();
     let mut steps = Vec::new();
     let mut events = Vec::new();
@@ -408,6 +417,15 @@ fn write_the_edge_vector() {
     ));
     let now = "2026-12-28T10:30:00Z";
     for (i, (store, action, args, what)) in plan.into_iter().enumerate() {
+        if i == 17 {
+            counters
+                .get_mut(DEV_A)
+                .unwrap()
+                .stop_with(&stranger_stop, &stranger_card, now)
+                .unwrap();
+            events.push(json!({"after": i, "kind": "stop", "store": DEV_A,
+                               "stop": stranger_stop, "card": stranger_card, "now": now}));
+        }
         if i == 18 {
             let request = counters[DEV_A].read()["requests"]
                 .as_array()
@@ -468,7 +486,8 @@ fn write_the_edge_vector() {
         "about": [
             "Devices that count on their own, played step by step. One card: crm_lookup may reach 20 different customers, with 7 given to device A and 7 to device B, so the hub counts the 6 left; deploy asks the owner first; run_tests is free.",
             "Each step: the store the guard counts at, the signed call, the core's job.check of it with that storeId, what a memory counter for that store answers (taken), and job.answer.",
-            "A request filed at a device on its own has the id job.requestId gives, and names the store. events: after that many steps, 'approve' keeps the owner's yes (a file, valid until the card ends, for that store only) at that store; 'stop' checks the owner's signed stop file there and stops the store.",
+            "A request filed at a device on its own has the id job.requestId gives (with no boot text), and names the store. events: after that many steps, 'approve' keeps the owner's yes (a file, valid until the card ends, for that store only) at that store; 'stop' checks a signed stop file there, against the event's own 'card' when it has one, else the card, and stops that one card at the store.",
+            "The first stop is a stranger's: they signed a card of their own that names device A, and a stop for it. It checks out, and stops only the stranger's card, so device A goes on: its next ask files a request and the owner's yes lets it go.",
             "end: what each counter holds at the end.",
             "Made by the Rust core: cargo test --lib write_the_edge_vector -- --ignored."
         ],
@@ -497,13 +516,16 @@ fn the_edge_vector_plays_on_the_counter() {
             let store = event["store"].as_str().unwrap();
             let counter = counters
                 .entry(store.into())
-                .or_insert_with(|| Counter::new(store).unwrap());
+                .or_insert_with(|| Counter::new(store, "").unwrap());
             let now = event["now"].as_str().unwrap();
             match event["kind"].as_str().unwrap() {
                 "approve" => counter
                     .approve(event["n"].as_u64().unwrap(), &event["approval"], card, now)
                     .unwrap(),
-                "stop" => counter.stop_with(&event["stop"], card, now).unwrap(),
+                "stop" => {
+                    let for_card = event.get("card").unwrap_or(card);
+                    counter.stop_with(&event["stop"], for_card, now).unwrap()
+                }
                 other => panic!("unknown event {other}"),
             }
         }
@@ -512,7 +534,7 @@ fn the_edge_vector_plays_on_the_counter() {
         assert_eq!(checked, step["check"], "step {i}: {}", step["what"]);
         let counter = counters
             .entry(store.into())
-            .or_insert_with(|| Counter::new(store).unwrap());
+            .or_insert_with(|| Counter::new(store, "").unwrap());
         let taken = if checked.get("refusal").is_some() {
             json!({"answer": "unavailable"})
         } else if checked["kind"] == "free" {
@@ -536,4 +558,109 @@ fn the_edge_vector_plays_on_the_counter() {
     for (store, end) in v["end"].as_object().unwrap() {
         assert_eq!(&counters[store].read(), end, "{store}");
     }
+}
+
+#[test]
+fn a_strangers_stop_for_a_card_of_their_own_stops_only_that_card() {
+    let (owner, agent, stranger) = (who(1), who(2), who(3));
+    let card = edge_card(&owner, &agent);
+    // The stranger signs a card that names device A, and a stop for it.
+    let theirs = edge_card(&stranger, &agent);
+    let their_stop =
+        crate::job_approval::stop_build_json(&json!({"card": theirs, "seed": seed_hex(&stranger)}))
+            .unwrap()["stop"]
+            .clone();
+    let mut a = Counter::new(DEV_A, "").unwrap();
+    a.stop_with(&their_stop, &theirs, NOW).unwrap();
+    // The owner's card goes on at device A, free and counted lines alike.
+    assert_eq!(
+        run(&mut a, &card, &agent, "run_tests", &json!({}))["allowed"],
+        true
+    );
+    let out = run(
+        &mut a,
+        &card,
+        &agent,
+        "crm_lookup",
+        &json!({"customer_id": "C1"}),
+    );
+    assert_eq!(out["allowed"], true, "{out}");
+    assert_eq!(a.read()["stopped"], false);
+    // Their own card is stopped there.
+    assert_eq!(
+        run(&mut a, &theirs, &agent, "run_tests", &json!({}))["code"],
+        "job_stopped"
+    );
+    // The stranger's stop shown with the owner's card does not check out.
+    assert!(a.stop_with(&their_stop, &card, NOW).is_err());
+    // The owner's own stop ends the owner's card.
+    let stop =
+        crate::job_approval::stop_build_json(&json!({"card": card, "seed": seed_hex(&owner)}))
+            .unwrap()["stop"]
+            .clone();
+    a.stop_with(&stop, &card, NOW).unwrap();
+    assert_eq!(
+        run(&mut a, &card, &agent, "run_tests", &json!({}))["code"],
+        "job_stopped"
+    );
+    let digests = a.read()["stoppedCards"].clone();
+    assert_eq!(digests.as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_restart_with_a_new_boot_text_makes_an_old_yes_no_yes() {
+    let (owner, agent) = (who(1), who(2));
+    let card = edge_card(&owner, &agent);
+    let args = json!({"env": "prod"});
+    let mut before = Counter::new(DEV_A, "boot-1").unwrap();
+    assert_eq!(
+        run(&mut before, &card, &agent, "deploy", &args)["code"],
+        "job_ask"
+    );
+    let request = before.read()["requests"][0].clone();
+    let yes = crate::job_approval::build_json(&json!({
+        "card": card, "request": request, "now": NOW, "seed": seed_hex(&owner),
+    }))
+    .unwrap()["approval"]
+        .clone();
+    before.approve(1, &yes, &card, NOW).unwrap();
+    assert_eq!(
+        run(&mut before, &card, &agent, "deploy", &args)["allowed"],
+        true
+    );
+    // The device restarts and forgets everything. The same call files request
+    // 1 again, under another id, so the yes it already used is no yes.
+    let mut after = Counter::new(DEV_A, "boot-2").unwrap();
+    assert_eq!(
+        run(&mut after, &card, &agent, "deploy", &args)["code"],
+        "job_ask"
+    );
+    let again = after.read()["requests"][0].clone();
+    assert_ne!(again["requestId"], request["requestId"]);
+    assert!(after.approve(1, &yes, &card, NOW).is_err());
+    // With the same boot text the id would repeat: that is what boot is for.
+    let digest = crate::job::card_digest(&card).unwrap();
+    assert_ne!(
+        request_id(&digest, DEV_A, "k", 1, "boot-1"),
+        request_id(&digest, DEV_A, "k", 1, "boot-2")
+    );
+    assert_ne!(
+        request_id(&digest, DEV_A, "k", 1, ""),
+        request_id(&digest, DEV_A, "k", 1, "boot-1")
+    );
+}
+
+#[test]
+fn a_yes_names_only_a_store_the_card_lists_on_its_own() {
+    let (owner, agent) = (who(1), who(2));
+    let card = edge_card(&owner, &agent);
+    let mut a = Counter::new(DEV_A, "").unwrap();
+    run(&mut a, &card, &agent, "deploy", &json!({"env": "prod"}));
+    let mut request = a.read()["requests"][0].clone();
+    request["store"] = json!(OTHER);
+    let built = crate::job_approval::build_json(&json!({
+        "card": card, "request": request, "now": NOW, "seed": seed_hex(&owner),
+    }));
+    let why = built.unwrap_err().to_string();
+    assert!(why.contains("does not list"), "{why}");
 }

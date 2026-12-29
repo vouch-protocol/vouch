@@ -61,7 +61,9 @@ identity-store = ["std", "dep:windows-sys", "dep:security-framework"]
 trail-file = ["std"]
 # Changing a server's revoked list on disk, as `vouch revoke` does
 # (src/revoked_file.rs). For native builds. The browser build leaves it off.
-revoked-file = ["std", "trail-file"]
+# On Windows it uses the access-list checks the identity store uses, so a job
+# counter folder is this user's alone (src/windows_acl.rs).
+revoked-file = ["std", "trail-file", "dep:windows-sys"]
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }

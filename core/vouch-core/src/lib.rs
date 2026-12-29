@@ -192,8 +192,6 @@ pub mod live_pass;
 mod live_pass_build;
 #[cfg(feature = "std")]
 mod locked_box;
-#[cfg(feature = "identity-store")]
-mod os_vault;
 #[cfg(feature = "std")]
 pub mod log_order;
 #[cfg(feature = "std")]
@@ -213,6 +211,8 @@ pub mod merkle;
 pub mod mldsa_check;
 pub mod multikey;
 pub mod nesting;
+#[cfg(feature = "identity-store")]
+mod os_vault;
 #[cfg(feature = "std")]
 pub mod other_calls;
 #[cfg(feature = "std")]
@@ -351,6 +351,7 @@ struct ReadmeDoctests;
 /// Who may read or change a key file on Windows (the owner-only identity
 /// file). Judging a list is plain reading of its bytes, so it is built and
 /// tested on every system; only Windows calls it.
-#[cfg(feature = "identity-store")]
+#[cfg(any(feature = "identity-store", feature = "revoked-file"))]
 #[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(feature = "identity-store"), allow(dead_code, unused_imports))]
 mod windows_acl;

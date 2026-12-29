@@ -655,3 +655,71 @@ fn the_counter_vector_plays_the_same_on_the_file_store() {
         .collect();
     assert_eq!(Value::Array(requests), v["end"]["requests"]);
 }
+
+fn seed_of(w: &Who) -> String {
+    w.seed.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[test]
+fn a_signed_stop_on_disk_ends_its_own_card_and_no_other() {
+    let root = folder("stop-one");
+    let store = opened(&root);
+    let (owner, lead, card) = lead_family();
+    let stranger = who(9);
+    let theirs = crate::job::tests::card(&stranger, &lead);
+    let stop_of = |by: &Who, card: &Value| {
+        crate::job_approval::stop_build_json(&json!({"card": card, "seed": seed_of(by)})).unwrap()
+            ["stop"]
+            .clone()
+    };
+    let stopped = stop_json(&json!({"fn": "job.storeStop", "folder": root.to_str(),
+        "storeId": STORE_ID, "stop": stop_of(&stranger, &theirs), "card": theirs, "now": NOW}))
+    .unwrap();
+    assert_eq!(
+        stopped["cardDigest"],
+        crate::job::card_digest(&theirs).unwrap()
+    );
+    // The owner's card goes on here.
+    let args = json!({"customer_id": "C1"});
+    let cred = call_cred(&lead, core::slice::from_ref(&card), "crm_lookup", &args);
+    assert_eq!(decide(&store, &cred, "crm_lookup", &args)["allowed"], true);
+    let read = |root: &Path| {
+        read_json(&json!({"fn": "job.storeRead", "folder": root.to_str(), "storeId": STORE_ID}))
+            .unwrap()
+    };
+    assert_eq!(read(&root)["stopped"], false);
+    assert_eq!(read(&root)["stoppedCards"].as_array().unwrap().len(), 1);
+    // The stranger's own card is stopped.
+    let cred = call_cred(&lead, core::slice::from_ref(&theirs), "crm_lookup", &args);
+    assert_eq!(
+        decide(&store, &cred, "crm_lookup", &args)["code"],
+        "job_stopped"
+    );
+    // The owner's signed stop ends the owner's card.
+    stop_json(&json!({"fn": "job.storeStop", "folder": root.to_str(),
+        "storeId": STORE_ID, "stop": stop_of(&owner, &card), "card": card, "now": NOW}))
+    .unwrap();
+    let args = json!({"customer_id": "C2"});
+    let cred = call_cred(&lead, core::slice::from_ref(&card), "crm_lookup", &args);
+    assert_eq!(
+        decide(&store, &cred, "crm_lookup", &args)["code"],
+        "job_stopped"
+    );
+    assert_eq!(read(&root)["stoppedCards"].as_array().unwrap().len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_store_under_a_folder_others_may_write_in_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = folder("parent");
+    let above = root.parent().unwrap().join("open");
+    fs::create_dir(&above).unwrap();
+    fs::set_permissions(&above, fs::Permissions::from_mode(0o777)).unwrap();
+    let inside = above.join("jobs").join("store");
+    let why = Store::open(&inside, STORE_ID, true).err().unwrap();
+    assert!(why.contains("chmod go-w"), "{why}");
+    // With the sticky bit (as /tmp has), nobody may rename what is not theirs.
+    fs::set_permissions(&above, fs::Permissions::from_mode(0o1777)).unwrap();
+    assert!(Store::open(&inside, STORE_ID, true).is_ok());
+}

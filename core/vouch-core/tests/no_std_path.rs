@@ -261,7 +261,7 @@ fn a_device_plays_the_edge_vector_with_no_os() {
         if let Some(i) = counters.iter().position(|c| c.store_id() == store) {
             return &mut counters[i];
         }
-        counters.push(Counter::new(store).unwrap());
+        counters.push(Counter::new(store, "").unwrap());
         counters.last_mut().unwrap()
     }
     for (i, step) in v["steps"].as_array().unwrap().iter().enumerate() {
@@ -275,7 +275,9 @@ fn a_device_plays_the_edge_vector_with_no_os() {
                 "approve" => counter
                     .approve(event["n"].as_u64().unwrap(), &event["approval"], card, now)
                     .unwrap(),
-                _ => counter.stop_with(&event["stop"], card, now).unwrap(),
+                _ => counter
+                    .stop_with(&event["stop"], event.get("card").unwrap_or(card), now)
+                    .unwrap(),
             }
         }
         let store = step["store"].as_str().unwrap();
@@ -314,7 +316,7 @@ fn a_device_plays_the_counter_vector_with_no_os() {
     use vouch_core::job::{answer, rules_json};
     use vouch_core::job_counter::Counter;
     let v = vector("job/counter.json");
-    let mut counter = Counter::new(v["storeId"].as_str().unwrap()).unwrap();
+    let mut counter = Counter::new(v["storeId"].as_str().unwrap(), "").unwrap();
     for (i, step) in v["steps"].as_array().unwrap().iter().enumerate() {
         for event in v["events"].as_array().unwrap() {
             if event["after"] != json!(i) {
