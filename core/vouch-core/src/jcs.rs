@@ -315,7 +315,7 @@ pub(crate) fn secret_value_text(value: &serde_json::Value) -> zeroize::Zeroizing
 /// `value.to_string()`, written in two passes: one to count the bytes, one to
 /// write them into a buffer of that size.
 #[cfg(feature = "std")]
-fn exact_json_text(value: &serde_json::Value) -> String {
+pub(crate) fn exact_json_text(value: &serde_json::Value) -> String {
     struct Count(usize);
     impl std::io::Write for Count {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
