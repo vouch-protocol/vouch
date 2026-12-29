@@ -258,6 +258,155 @@ public final class Guard {
                 () -> shown(sent[0])));
     }
 
+    /**
+     * Decide one call signed with {@link VouchAgent#signCall}: the same
+     * decision as {@link #check}, with the action and the resource read from
+     * the signed call by the core. When it allows the call, run the tool with
+     * exactly the request's {@code arguments}. It never throws because of what
+     * the caller sent.
+     *
+     * @param request the signed call, {@code {"action", "arguments", "credential"}}, as the text received
+     * @return the decision
+     */
+    public Decision checkCall(String request) {
+        return checkCall(request, null);
+    }
+
+    /**
+     * What else came with a call that {@link #checkCall(String, CheckCallOptions)}
+     * decides, such as the agent's live pass. The action, the resource and the
+     * arguments come from the signed call alone, so they are not here.
+     */
+    public static final class CheckCallOptions {
+        private String target;
+        private String tier;
+        private Double amount;
+        private Boolean consume;
+        private String livePass;
+        private String sessionProof;
+        private String peerSpiffeId;
+        private String spiffeBinding;
+
+        /** As {@link Call#target(String)}. */
+        public CheckCallOptions target(String value) {
+            target = value;
+            return this;
+        }
+
+        /** As {@link Call#tier(String)}. */
+        public CheckCallOptions tier(String value) {
+            tier = value;
+            return this;
+        }
+
+        /** As {@link Call#amount(double)}. */
+        public CheckCallOptions amount(double value) {
+            amount = value;
+            return this;
+        }
+
+        /** As {@link Call#consume(boolean)}. */
+        public CheckCallOptions consume(boolean value) {
+            consume = value;
+            return this;
+        }
+
+        /** As {@link Call#livePass(String)}: the live pass that came with the call, as JSON text. */
+        public CheckCallOptions livePass(String livePassJson) {
+            livePass = livePassJson;
+            return this;
+        }
+
+        /**
+         * As {@link Call#sessionProof(String)}: the session proof that came with
+         * a call under a card counted at a vitals service, as JSON text. The
+         * job pass goes in {@link #livePass(String)}.
+         */
+        public CheckCallOptions sessionProof(String sessionProofJson) {
+            sessionProof = sessionProofJson;
+            return this;
+        }
+
+        /** As {@link Call#peerSpiffeId(String)}. */
+        public CheckCallOptions peerSpiffeId(String id) {
+            peerSpiffeId = id;
+            return this;
+        }
+
+        /** As {@link Call#spiffeBinding(String)}. */
+        public CheckCallOptions spiffeBinding(String bindingJson) {
+            spiffeBinding = bindingJson;
+            return this;
+        }
+
+        Call onto(Call call) {
+            if (target != null) call.target(target);
+            if (tier != null) call.tier(tier);
+            if (amount != null) call.amount(amount);
+            if (consume != null) call.consume(consume);
+            if (livePass != null) call.livePass(livePass);
+            if (sessionProof != null) call.sessionProof(sessionProof);
+            if (peerSpiffeId != null) call.peerSpiffeId(peerSpiffeId);
+            if (spiffeBinding != null) call.spiffeBinding(spiffeBinding);
+            return call;
+        }
+    }
+
+    /**
+     * {@link #checkCall(String)}, with what else came with the call, such as
+     * the live pass: {@code guard.checkCall(request, new Guard.CheckCallOptions().livePass(pass))}.
+     *
+     * @param request the signed call, as the text received
+     * @param options what else came with the call, or null for nothing
+     * @return the decision
+     */
+    public Decision checkCall(String request, CheckCallOptions options) {
+        Map<String, Object> read;
+        try {
+            Object signed;
+            try {
+                signed = request == null ? null : JsonReader.parseStrict(request);
+            } catch (RuntimeException e) {
+                signed = null;
+            }
+            Map<String, Object> members = new LinkedHashMap<>();
+            members.put("request", signed);
+            read = Job.ask("job.readCall", members);
+        } catch (Throwable e) {
+            Decision unfinished = Decision.unfinished(nameOf(e), null);
+            return refuseCall(new Call(null, null), unfinished);
+        }
+        Object refusal = read.get("refusal");
+        if (refusal instanceof Map) {
+            Map<?, ?> said = (Map<?, ?>) refusal;
+            Object reason = said.get("reason");
+            Object detail = said.get("detail");
+            Decision denied;
+            try {
+                denied = Decision.refused(String.valueOf(reason), detail instanceof String ? (String) detail : null,
+                        null, null, null);
+            } catch (Throwable e) {
+                denied = Decision.unfinished(nameOf(e), null);
+            }
+            return refuseCall(new Call(null, null), denied);
+        }
+        Map<?, ?> asked = read.get("call") instanceof Map ? (Map<?, ?>) read.get("call") : new LinkedHashMap<>();
+        Object action = asked.get("action");
+        Object resource = asked.get("resource");
+        Call made = new Call(action instanceof String ? (String) action : "",
+                resource instanceof String ? (String) resource : "");
+        Call call = options == null ? made : options.onto(made);
+        Map<String, Object> arguments = asked.get("arguments") instanceof Map
+                ? GuardNative.object(asked.get("arguments")) : null;
+        Object signed = read.get("credential");
+        String credential = signed == null ? null : GuardNative.write(signed);
+        // The arguments go to the job step, and to the tool when it is allowed.
+        Map<String, Object>[] sent = holder();
+        return spanned("function", sent, decided(call::action,
+                () -> decide(credential, sent[0] = call.toJson(), arguments, arguments, null, null),
+                () -> shown(sent[0])));
+    }
+
     /** One more rule, asked when the guard would allow and before the credential is marked used. */
     interface LastCheck {
         /** The refusal, or null to go on. */

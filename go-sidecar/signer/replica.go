@@ -28,13 +28,17 @@ type ReplicaOptions struct {
 // DID. So each copy gets a DID of its own, and this agent signs it a replica
 // grant: a grant that names the copy as its delegatee and carries replicaOf,
 // this agent's DID. The copy may do this action, at this service, on this
-// resource and what is under it, and signs with the grant as its
-// SignOptions.ParentCredential. Every verifier refuses a chain that goes on
-// past a replica grant (replica_chain_too_long), so a copy cannot hand its
-// grant on.
+// resource and what is under it. Without a job card every verifier refuses
+// a chain that goes on past a replica grant (replica_chain_too_long), so a
+// copy cannot hand its grant on.
 //
-// The grant is signed by this identity alone, never under the grant
-// VOUCH_GRANT names.
+// The replica remembers its grant, so it signs with no ParentChain. When
+// this identity holds a chain (it was made by Helper, or is a replica
+// itself), the replica grant is signed under that chain and the replica
+// holds the whole chain, root first: under a job card the replica's calls
+// count against the card's limits, and it may make helpers, never another
+// replica. Otherwise the grant is signed by this identity alone, never under
+// the grant VOUCH_GRANT names.
 func (a *AgentIdentity) IssueReplica(action, target, resource string, opts ReplicaOptions) (*AgentIdentity, map[string]any, error) {
 	replica := opts.Replica
 	if replica == nil {
@@ -51,6 +55,7 @@ func (a *AgentIdentity) IssueReplica(action, target, resource string, opts Repli
 	if valid == 0 {
 		valid = DefaultReplicaSeconds
 	}
+	held := a.heldOwn()
 	grant, err := a.signer.Sign(SignOptions{
 		Intent: map[string]any{
 			"action":    action,
@@ -61,9 +66,17 @@ func (a *AgentIdentity) IssueReplica(action, target, resource string, opts Repli
 		},
 		ValidSeconds:     valid,
 		CredentialStatus: opts.CredentialStatus,
+		ParentChain:      held,
 	})
 	if err != nil {
 		return nil, nil, err
 	}
+	chain := []map[string]any{grant}
+	if held != nil {
+		if chain, err = GrantChain(held, grant); err != nil {
+			return nil, nil, err
+		}
+	}
+	replica.hold(chain)
 	return replica, grant, nil
 }

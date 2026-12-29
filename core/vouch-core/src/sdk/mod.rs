@@ -97,7 +97,7 @@ pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,
     DEFAULT_REPLAY_CAPACITY,
 };
-pub use job::{HelperOptions, SignCallOptions};
+pub use job::{CheckCallOptions, HelperOptions, SignCallOptions};
 pub use replica::ReplicaOptions;
 pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
 pub use robot_tools::{

@@ -583,6 +583,43 @@ public class JobVectorsTests
 
     internal static string Jwk(string publicB64)
         => "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + Convert.ToBase64String(Convert.FromBase64String(publicB64)).TrimEnd('=').Replace('+', '-').Replace('/', '_') + "\"}";
+
+    // -- one call signed under a card, and read at the guard ----------------------
+
+    [Fact]
+    public void SigningAndReadingACallAreAsTheVectorSays()
+    {
+        JsonObject calls = Load("calls.json");
+        int ran = 0;
+        foreach (JsonNode? one in calls["callIntent"]!.AsArray())
+        {
+            var request = (JsonObject)one!["request"]!.DeepClone();
+            request.Remove("fn");
+            if (one["refused"] is JsonValue refused && refused.GetValue<bool>())
+                Assert.Throws<VouchException>(() => Job.Rule("job.callIntent", request.ToJsonString()));
+            else
+                JobTesting.Same(one["answer"], Job.Rule("job.callIntent", request.ToJsonString()), "callIntent");
+            ran++;
+        }
+        foreach (string name in new[] { "readCall", "requests", "lookAlike" })
+        {
+            foreach (JsonNode? one in calls[name]!.AsArray())
+            {
+                var request = (JsonObject)one!["request"]!.DeepClone();
+                string fn = JobTesting.Text(request["fn"]);
+                request.Remove("fn");
+                JobTesting.Same(one["answer"], Job.Rule(fn, request.ToJsonString()), name);
+                ran++;
+            }
+        }
+        foreach (JsonNode? one in calls["replicaRule"]!.AsArray())
+        {
+            JsonObject answer = VouchAgent.GrantRule(new JsonObject { ["fn"] = "replicaRuleBroken", ["intents"] = one!["intents"]!.DeepClone() });
+            JobTesting.Same(one["answer"], answer["ok"], "replicaRule");
+            ran++;
+        }
+        Assert.True(ran >= 26, $"only {ran} cases ran");
+    }
 }
 
 /// <summary>Where a folder store is by default, and a card signed with no store. These set VOUCH_DIR, so nothing else runs beside them.</summary>

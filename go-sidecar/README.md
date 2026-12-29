@@ -1126,6 +1126,16 @@ guard := must(p.Guard(signer.WithGuardJobStore(store))) // p: your loaded policy
 
 The agent signs each call under the card, for the resource `signer.JobCallResource(cardID, arguments)`. `agent.Call` on an MCP session does this for you when you pass the card as the parent grant. A call that needs your yes waits as a request: sign it with `owner.SignJobApproval(card, request, 0)` and hand it to `store.Approve`. `owner.SignJobStop(card)` signs a stop of that card, for `store.Stop`. With no `Store`, `JobCard` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.
 
+Helpers and calls take one line each. A helper is a new identity with a grant for just the tools you name, under the card. It remembers its chain, so its own calls and helpers need no grant passed in:
+
+```go
+helper := must(agent.Helper([]string{"crm_lookup"}, signer.HelperOptions{ParentChain: []map[string]any{card}}))
+request := must(helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"}, signer.SignCallOptions{}))
+decision := guard.CheckCall(request, signer.CheckCallOptions{LivePass: pass}) // at the tool's server; run the tool with request["arguments"]
+```
+
+The lead keeps the card it was given once, so its next `Helper` or `SignCall` needs no `ParentChain`. `CheckCall` works out the resource from the arguments that came, so changed arguments are refused. Pass what else came with the call, such as the live pass, in `CheckCallOptions`. A replica made with `IssueReplica` also remembers its grant. Under a card it may make helpers, never another replica.
+
 ### More examples
 
 [`go-sidecar/examples`](examples) holds runnable programs: credential verification, a robotics evidence pack and a robotics accountability loop.

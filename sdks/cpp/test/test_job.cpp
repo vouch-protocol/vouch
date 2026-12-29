@@ -692,6 +692,172 @@ static void jobs_folder_expands_only_the_home_folder(const fs::path& folder) {
   }
 }
 
+// helper, sign_call and check_call: a lead makes a helper under its card, the
+// helper signs one call, and the guard reads and counts it. Then the
+// adversarial cases: a changed argument, requests that are not signed calls,
+// a helper wider than its grant, an action off the card, and copies.
+static void helper_signs_calls_the_guard_checks() {
+  Family f;
+  vouch::HelperOptions under;
+  under.parent_credential = f.card;
+  const vouch::AgentIdentity helper = f.agent.helper({"crm_lookup"}, under);
+  check(helper.did() != f.agent.did(), "a helper has a DID of its own");
+  const std::string request = helper.sign_call("crm_lookup", R"({"customer_id": "C1"})");
+  const Json read = Json::parse(request);
+  check(read.at("action").as_text() == "crm_lookup" && read.at("arguments").at("customer_id").as_text() == "C1" &&
+            read.at("credential").is_object(),
+        "a signed call is its action, its arguments and its credential");
+  const vouch::Decision first = f.guard->check_call(request);
+  check(first.allowed(), "the helper's call runs: " + first.reason() + " " + first.detail());
+  check(f.lines().as_list().size() == 1, "the helper's call is counted on the card");
+  check(!f.guard->check_call(request).allowed(), "the same signed call again is refused");
+
+  // A helper of the helper needs no parent credential: it remembers its chain.
+  const vouch::AgentIdentity grand = helper.helper({"crm_lookup"});
+  check(f.guard->check_call(grand.sign_call("crm_lookup", R"({"customer_id": "C2"})")).allowed(),
+        "a helper's helper signs a call that runs");
+  check(f.lines().as_list().at(0).at("values").dump() == "2", "the whole family counts on one card");
+  check(f.guard->check_call(grand.sign_call("crm_lookup", R"({"customer_id": "C3"})")).code() == "job_full",
+        "a third customer is over the card's limit for the whole family");
+
+  // Arguments other than the ones signed.
+  const std::string honest = helper.sign_call("crm_lookup", R"({"customer_id": "C1"})");
+  std::string tampered = honest;
+  const size_t at = tampered.find("\"C1\"");
+  check(at != std::string::npos, "the request names the customer");
+  if (at != std::string::npos) tampered.replace(at, 4, "\"C2\"");
+  const vouch::Decision changed = f.guard->check_call(tampered);
+  check(!changed.allowed() && changed.detail() == "intent.resource does not match these arguments",
+        "a changed argument is refused: " + changed.detail());
+  check(f.guard->check_call(honest).allowed(), "the honest call still runs");
+
+  // Requests that are not signed calls: refused, and nothing is thrown.
+  for (const char* garbage : {"not json", "", "[]", "{}", "null", R"({"action": "crm_lookup"})",
+                              R"({"action": "crm_lookup", "arguments": {}, "credential": "text"})",
+                              R"({"action": "crm_lookup", "arguments": {}, "credential": {}, "more": 1})",
+                              R"({"action": "a", "action": "b", "arguments": {}, "credential": {}})"}) {
+    const vouch::Decision d = f.guard->check_call(garbage);
+    check(!d.allowed() && !d.reason().empty(), std::string("a request that is not a signed call is refused: ") + garbage);
+  }
+  const vouch::Decision not_json = f.guard->check_call("not json");
+  check(not_json.reason() == "credential does not match request" &&
+            not_json.detail() == "a signed call holds a tool name, its arguments and a credential, and nothing else" &&
+            !not_json.help().empty(),
+        "text that is not JSON gets the signed call's words and help");
+  Json no_credential = Json::parse(honest);
+  no_credential.set("credential", Json());
+  check(f.guard->check_call(no_credential.dump()).reason() == "no credential", "a request with no credential is refused");
+
+  // Wider than the grant, off the card, another target, no card at all.
+  check(!thrown([&] { helper.helper({"send_email"}); }).empty(), "a helper wider than its own grant is refused");
+  check(thrown([&] { helper.helper({}); }) == "actions must be a list of tool names", "a helper needs actions");
+  check(thrown([&] { helper.sign_call("send_email", R"({"to": "a@b.c", "body": "hi"})"); })
+                .rfind("cannot sign 'send_email': ", 0) == 0,
+        "a call outside the helper's grant is not signed");
+  check(thrown([&] {
+          vouch::SignCallOptions card;
+          card.parent_credential = f.card;
+          f.agent.sign_call("delete_everything", "{}", card);
+        }).find("is not on this job card") != std::string::npos,
+        "a call off the card is not signed, in words that say so");
+  vouch::SignCallOptions prod;
+  prod.target = "prod";
+  check(!thrown([&] { helper.sign_call("crm_lookup", R"({"customer_id": "C1"})", prod); }).empty(),
+        "a call for another target is not signed");
+  check(thrown([&] { f.owner.sign_call("crm_lookup", "{}"); }).find("holds no job card") != std::string::npos,
+        "an identity with no card cannot sign a call");
+  check(!thrown([&] { helper.sign_call("crm_lookup", "not json"); }).empty(), "arguments that are not JSON are refused");
+
+  // A copy of the helper is an identity that signs under the same card, may
+  // make a helper there, and never another copy.
+  const std::string resource = "job:" + f.card_id;
+  std::pair<vouch::AgentIdentity, std::string> made = helper.issue_replica("crm_lookup", "files", resource);
+  const vouch::AgentIdentity& copy = made.first;
+  check(Json::parse(made.second).is_list() && Json::parse(made.second).as_list().size() == 3,
+        "under a card the replica's grant comes back as the whole chain");
+  check(f.guard->check_call(copy.sign_call("crm_lookup", R"({"customer_id": "C2"})")).allowed(),
+        "a copy signs a call with no parent credential, and it runs");
+  check(f.guard->check_call(copy.helper({"crm_lookup"}).sign_call("crm_lookup", R"({"customer_id": "C1"})")).allowed(),
+        "a copy under a card may make a helper");
+  check(!thrown([&] { copy.issue_replica("crm_lookup", "files", resource); }).empty(),
+        "a copy cannot make another copy");
+}
+
+// check_call takes what else came with the call: here the live pass, for a
+// guard whose policy needs a live session.
+static void check_call_takes_the_live_pass() {
+  Family f;
+  const vouch::Agent vitals = new_agent();
+  Json policy = Json::parse(R"({"version": 1, "target": "files", "audit": false, "checks": {"revocation": false},
+    "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}],
+    "freshness": {"tiers": {"routine": {"requireSession": true}}}})");
+  Json trust = Json::object();
+  Json roots = Json::array();
+  roots.push(Json::text(f.owner.did()));
+  trust.set("roots", roots);
+  policy.set("trust", trust);
+  Json heartbeat = Json::object();
+  Json services = Json::array();
+  services.push(Json::text(vitals.did()));
+  heartbeat.set("vitals", services);
+  heartbeat.set("quorum", Json::integer(1));
+  policy.set("heartbeat", heartbeat);
+  vouch::GuardOptions options;
+  options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  options.job_store = f.store;
+  const vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
+  vouch::SignCallOptions card;
+  card.parent_credential = f.card;
+  const vouch::Decision none = guard.check_call(f.agent.sign_call("crm_lookup", R"({"customer_id": "C1"})", card));
+  check(!none.allowed() && none.reason() == "no live session" && none.detail() == "no live pass came with the call" &&
+            !none.help().empty(),
+        "with no live pass the call is refused: " + none.detail());
+  vouch::CheckCallOptions with;
+  with.live_pass = R"({"type": "LivePass"})";
+  const vouch::Decision bad = guard.check_call(f.agent.sign_call("crm_lookup", R"({"customer_id": "C1"})"), with);
+  check(!bad.allowed() && bad.reason() == "no live session" && bad.detail() == "the live pass did not verify",
+        "the live pass given reaches the check: " + bad.detail());
+  check(f.lines().as_list().empty(), "a call with no live session is not counted");
+}
+
+// The lead keeps the card it was given once; it remembers it only after the
+// call worked; and a helper is made only under a job card.
+static void the_lead_keeps_the_card() {
+  Family f;
+  vouch::HelperOptions under;
+  under.parent_credential = f.card;
+  f.agent.helper({"crm_lookup"}, under);
+  const vouch::AgentIdentity second = f.agent.helper({"crm_lookup"});
+  check(f.guard->check_call(second.sign_call("crm_lookup", R"({"customer_id": "C1"})")).allowed(),
+        "a second helper needs no card, and its call runs");
+  check(f.guard->check_call(f.agent.sign_call("run_tests", "{}")).allowed(), "the lead signs its own call with no card");
+
+  Family failed;
+  vouch::SignCallOptions card;
+  card.parent_credential = failed.card;
+  check(!thrown([&] { failed.agent.sign_call("delete_everything", "{}", card); }).empty(), "a call off the card fails");
+  check(thrown([&] { failed.agent.sign_call("run_tests", "{}"); }).find("holds no job card") != std::string::npos,
+        "a card is not remembered from a call that failed");
+  vouch::HelperOptions its_card;
+  its_card.parent_credential = failed.card;
+  check(!thrown([&] { failed.agent.helper({"delete_everything"}, its_card); }).empty(), "a helper off its card fails");
+  check(thrown([&] { failed.agent.helper({"run_tests"}); }).find("holds no job card") != std::string::npos,
+        "a card is not remembered from a helper that failed");
+  check(f.guard->check_call(failed.agent.sign_call("run_tests", "{}", card)).allowed() == false,
+        "another family's card is checked by its own guard only");
+  check(failed.guard->check_call(failed.agent.sign_call("run_tests", "{}")).allowed(),
+        "after a call that worked, the card is remembered");
+
+  // A plain grant is not a job card.
+  const std::string grant = f.owner.delegate(f.agent.did(), "crm_lookup", "files", "customers");
+  vouch::HelperOptions plain;
+  plain.parent_credential = grant;
+  check(thrown([&] { f.agent.helper({"crm_lookup"}, plain); }) ==
+            "this agent holds no job card: the first grant of its chain is not one. A helper is made under a job card "
+            "(vouch job, or owner.job_card(...))",
+        "a helper under a plain grant is refused");
+}
+
 int main(int argc, char** argv) {
   if (argc > 1) vectors = std::string(argv[1]) + "/job";
   const fs::path folder = fs::temp_directory_path() / ("vouch-job-test-" + std::to_string(::getpid()));
@@ -714,6 +880,9 @@ int main(int argc, char** argv) {
   job_card_without_a_store_uses_the_folder();
   guard_takes_no_slot_without_the_audit_entry(folder);
   guard_takes_a_tool_call_signed_as_sent();
+  helper_signs_calls_the_guard_checks();
+  check_call_takes_the_live_pass();
+  the_lead_keeps_the_card();
   jobs_folder_expands_only_the_home_folder(folder);
   fs::remove_all(folder);
   std::printf("job cards: %d passed, %d failed\n", passed, failures);

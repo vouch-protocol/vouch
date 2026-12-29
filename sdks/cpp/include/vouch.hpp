@@ -31,6 +31,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "vouch_core.h"
@@ -745,8 +746,21 @@ struct AgentVerifyOptions {
   std::map<std::string, std::string> status_lists;
 };
 
+// What Agent::helper can also say.
+struct HelperOptions {
+  // The job card (or the chain down to this agent's grant), as JSON, to make
+  // the helper under. Empty: the chain this identity was made with, else the
+  // grant VOUCH_GRANT names.
+  std::string parent_credential;
+};
+
+// What Agent::sign_call can also say.
+struct SignCallOptions {
+  std::string target;             // The guard's target. Empty: the card's.
+  std::string parent_credential;  // As for HelperOptions::parent_credential.
+};
+
 struct ReplicaOptions;
-struct ReplicaIdentity;
 // Defined in vouch_call.hpp: calling tools on a guarded MCP server.
 struct McpSession;
 struct CallOptions;
@@ -851,7 +865,7 @@ class Agent {
                    const SignOptions& options) const {
     Json what = intent(action, target, resource);
     if (options.amount.given) what.set("amount", Json::number(options.amount.value));
-    return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
+    return made(what, options.valid_seconds, options.reputation_score, under(options.parent_credential),
                 options.post_quantum);
   }
 
@@ -915,9 +929,32 @@ class Agent {
     Json what = intent(action, target, resource);
     what.set("delegatee", Json::text(to));
     if (options.max_spend.given) what.set("maxSpend", Json::number(options.max_spend.value));
-    return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
+    return made(what, options.valid_seconds, options.reputation_score, under(options.parent_credential),
                 options.post_quantum);
   }
+
+  // Make a helper: a new identity, kept in memory, with a grant from this
+  // agent for exactly `actions`, under the job card this agent holds. Its
+  // calls count against the card's limits with the whole family's. The
+  // helper remembers its whole chain, so its own sign, sign_call and helper
+  // need no parent credential.
+  //
+  //   vouch::AgentIdentity helper = lead.helper({"crm_lookup"});
+  //   std::string request = helper.sign_call("crm_lookup", R"({"customer_id": "C1"})");
+  //
+  // The card is options.parent_credential, else the chain this identity was
+  // made with, else the grant VOUCH_GRANT names. Throws IdentityError when
+  // this agent holds no card, or the actions are not ones it may hand on.
+  Agent helper(const std::vector<std::string>& actions, const HelperOptions& options = HelperOptions()) const;
+
+  // Sign one tool call under the job card this agent holds. `arguments` is
+  // the tool's arguments, a JSON object. What comes back is the signed call,
+  // {"action", "arguments", "credential"} as JSON text: send it to the tool's
+  // server, which checks it with Guard::check_call and runs the tool with
+  // exactly these arguments. Throws IdentityError when this agent holds no
+  // card, or the action is not on the card or not in this agent's grant.
+  std::string sign_call(const std::string& action, const std::string& arguments = "{}",
+                        const SignCallOptions& options = SignCallOptions()) const;
 
   // Make a replica identity of this agent, and the grant it acts under (the
   // port of Python's vouch.delegation.replica.issue_replica_identity). Two
@@ -926,13 +963,20 @@ class Agent {
   // grant: a grant that names the copy as its delegatee and carries
   // replicaOf, this agent's DID. The copy may do this action, at this
   // service, on this resource and what is under it. It signs with the grant
-  // as its SignOptions::parent_credential, and cannot hand the grant on.
-  // The grant is signed by this identity alone, never under VOUCH_GRANT.
+  // as its parent credential with no need to pass it: the replica
+  // remembers it. Without a job card a copy cannot hand the grant on; under
+  // one it may make helpers, never another copy.
+  //
+  //   auto [copy, grant] = agent.issue_replica("read", "crm", "customers");
+  //
+  // The grant is signed by this identity alone, never under VOUCH_GRANT. An
+  // identity made by helper() signs it under the chain it holds, and then
+  // the grant given back is that whole chain, root first.
   // Throws IdentityError for a replica with this agent's own DID.
-  ReplicaIdentity issue_replica(const std::string& action, const std::string& target,
-                                const std::string& resource, const ReplicaOptions& options) const;
-  ReplicaIdentity issue_replica(const std::string& action, const std::string& target,
-                                const std::string& resource) const;
+  std::pair<Agent, std::string> issue_replica(const std::string& action, const std::string& target,
+                                              const std::string& resource, const ReplicaOptions& options) const;
+  std::pair<Agent, std::string> issue_replica(const std::string& action, const std::string& target,
+                                              const std::string& resource) const;
 
   // Verify with whom you trust named: a chain of grants must start at
   // options.trusted_root. One use, as verify() is.
@@ -1048,8 +1092,9 @@ class Agent {
 
   std::string sign(const std::string& action, const std::string& target,
                    const std::string& resource, int64_t valid_seconds) const {
-    // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
-    if (backend_ || std::getenv("VOUCH_GRANT") != nullptr) {
+    // Under a grant (VOUCH_GRANT or the chain this identity holds), and with
+    // a key held elsewhere, the core signs.
+    if (backend_ || !held().is_null() || std::getenv("VOUCH_GRANT") != nullptr) {
       SignOptions options;
       options.valid_seconds = valid_seconds;
       return sign(action, target, resource, options);
@@ -1341,6 +1386,78 @@ class Agent {
     }
   }
 
+  // The parent credential a signing uses: the one given, else the chain this
+  // identity holds, else empty (then VOUCH_GRANT).
+  std::string under(const std::string& given) const {
+    if (!given.empty()) return given;
+    const Json chain = held();
+    return chain.is_null() ? std::string() : chain.dump();
+  }
+
+  // The whole chain this identity works under, root first: the one given,
+  // the one it was made with, or the one VOUCH_GRANT names.
+  Json held_chain(const std::string& given) const {
+    // The chain this identity was made with, or a card it was given once.
+    Json found = given.empty() ? held() : Json();
+    if (!given.empty()) {
+      try {
+        found = Json::parse(given);
+      } catch (const JsonError&) {
+        throw IdentityError("parent_credential is not valid JSON");
+      }
+    } else if (found.is_null()) {
+      Json request = Json::object();
+      request.set("fn", Json::text("grant"));
+      request.set("did", Json::text(did_));
+      found = store(request).at("parentCredential");
+    }
+    if (found.is_object()) {
+      Json one = Json::array();
+      one.push(found);
+      return one;
+    }
+    if (found.is_list() && !found.as_list().empty()) return found;
+    throw IdentityError(
+        "this agent holds no job card. Give the card the owner signed for it once, as parent_credential, "
+        "or run it under: vouch job");
+  }
+
+  // The chain this identity holds, or null. Copies of this Agent share it.
+  Json held() const {
+    std::lock_guard<std::mutex> lock(*mutex_);
+    return *held_;
+  }
+
+  // Remember the chain a card was given with once (helper, sign_call), so
+  // later calls need no parent credential. A chain already held is kept.
+  void keep(const Json& chain, const std::string& given) const {
+    if (given.empty()) return;
+    std::lock_guard<std::mutex> lock(*mutex_);
+    if (held_->is_null()) *held_ = chain;
+  }
+
+  // Start a new identity's own chain, apart from any Agent it was copied from.
+  void hold(Json chain) { held_ = std::make_shared<Json>(std::move(chain)); }
+
+  // The chain `parent` (a grant or a chain) with `grant` as its last link.
+  static Json chain_with(const Json& parent, const Json& grant) {
+    Json request = Json::object();
+    request.set("fn", Json::text("grantChain"));
+    request.set("parent", parent);
+    request.set("grant", grant);
+    const Json answer = ask_core(vouch_grant_chain_rules, request);
+    if (const Json* error = answer.find("error")) throw IdentityError(error->as_text());
+    return answer.at("ok");
+  }
+
+  // True when a grant carries a job card (its intent's policy has "job").
+  static bool is_job_card(const Json& grant) {
+    const auto member = [](const Json* value, const char* name) -> const Json* {
+      return value != nullptr && value->is_object() ? value->find(name) : nullptr;
+    };
+    return member(member(member(member(&grant, "credentialSubject"), "intent"), "policy"), "job") != nullptr;
+  }
+
   static std::string new_uuid() {
     // A unique-enough credential id; the core does not require RFC 4122.
     char* err = nullptr;
@@ -1361,6 +1478,9 @@ class Agent {
   // The post-quantum keys of a saved identity, and the signer of a key held elsewhere.
   std::shared_ptr<Json> extra_ = std::make_shared<Json>(Json::object());
   SignFunction backend_;
+  // The grant chain this identity works under (root first), when helper()
+  // made it or it is a replica; null otherwise.
+  std::shared_ptr<Json> held_ = std::make_shared<Json>();
 };
 
 // Another name for Agent, and the clearer one: it holds an identity and signs
@@ -1378,19 +1498,14 @@ struct ReplicaOptions {
   std::string credential_status;
 };
 
-// A replica identity and the grant it signs under (JSON).
-struct ReplicaIdentity {
-  Agent replica;
-  std::string grant;
-};
-
-inline ReplicaIdentity Agent::issue_replica(const std::string& action, const std::string& target,
-                                            const std::string& resource) const {
+inline std::pair<Agent, std::string> Agent::issue_replica(const std::string& action, const std::string& target,
+                                                          const std::string& resource) const {
   return issue_replica(action, target, resource, ReplicaOptions());
 }
 
-inline ReplicaIdentity Agent::issue_replica(const std::string& action, const std::string& target,
-                                            const std::string& resource, const ReplicaOptions& options) const {
+inline std::pair<Agent, std::string> Agent::issue_replica(const std::string& action, const std::string& target,
+                                                          const std::string& resource,
+                                                          const ReplicaOptions& options) const {
   Agent replica = options.replica ? *options.replica : Agent::create();
   if (replica.did() == did_) throw IdentityError("a replica needs a DID of its own");
   Json sign = intent(action, target, resource);
@@ -1404,6 +1519,10 @@ inline ReplicaIdentity Agent::issue_replica(const std::string& action, const std
       throw IdentityError("credential_status is not valid JSON");
     }
   }
+  // An identity made by helper() signs the replica grant under the chain it
+  // holds, so the replica works under the same job card.
+  const Json held_chain_now = held();
+  if (!held_chain_now.is_null()) sign.set("parentCredential", held_chain_now);
   Json credential;
   if (backend_) {
     const Json prepared = prepare(sign);
@@ -1422,7 +1541,86 @@ inline ReplicaIdentity Agent::issue_replica(const std::string& action, const std
     request.set("postQuantum", Json::boolean(false));
     credential = rules(request).at("credential");
   }
-  return ReplicaIdentity{std::move(replica), credential.dump()};
+  if (held_chain_now.is_null()) {
+    Json one = Json::array();
+    one.push(credential);
+    replica.hold(std::move(one));
+    return {std::move(replica), credential.dump()};
+  }
+  // Under a chain the core may give the grant alone or the whole chain.
+  const Json grant = credential.is_list() ? credential.as_list().back() : credential;
+  replica.hold(chain_with(held_chain_now, grant));
+  const std::string chain = replica.held().dump();
+  return {std::move(replica), chain};
+}
+
+inline Agent Agent::helper(const std::vector<std::string>& actions, const HelperOptions& options) const {
+  if (actions.empty() || std::any_of(actions.begin(), actions.end(), [](const std::string& a) { return a.empty(); })) {
+    throw IdentityError("actions must be a list of tool names");
+  }
+  const Json chain = held_chain(options.parent_credential);
+  if (!is_job_card(chain.as_list().front())) {
+    throw IdentityError(
+        "this agent holds no job card: the first grant of its chain is not one. A helper is made under a job "
+        "card (vouch job, or owner.job_card(...))");
+  }
+  const Json& last = chain.as_list().back();
+  const Json* subject = last.is_object() ? last.find("credentialSubject") : nullptr;
+  const Json* own = subject != nullptr && subject->is_object() ? subject->find("intent") : nullptr;
+  const auto own_member = [&](const char* name) {
+    const Json* found = own != nullptr && own->is_object() ? own->find(name) : nullptr;
+    return found != nullptr ? *found : Json();
+  };
+  std::vector<std::string> names = actions;
+  std::sort(names.begin(), names.end());
+  names.erase(std::unique(names.begin(), names.end()), names.end());
+  Agent made_helper = Agent::create();
+  Json what = Json::object();
+  what.set("action", list(names));
+  what.set("target", own_member("target"));
+  what.set("resource", own_member("resource"));
+  what.set("delegatee", Json::text(made_helper.did()));
+  const Json grant = Json::parse(made(what, 0, Amount(), chain.dump(), false));
+  made_helper.hold(chain_with(chain, grant.is_list() ? grant.as_list().back() : grant));
+  keep(chain, options.parent_credential);
+  return made_helper;
+}
+
+inline std::string Agent::sign_call(const std::string& action, const std::string& arguments,
+                                    const SignCallOptions& options) const {
+  const Json chain = held_chain(options.parent_credential);
+  Json given;
+  try {
+    given = Json::parse(arguments);
+  } catch (const JsonError&) {
+    throw IdentityError("cannot sign '" + action + "': the arguments are not JSON");
+  }
+  Json made_intent;
+  try {
+    Json request = Json::object();
+    request.set("fn", Json::text("job.callIntent"));
+    request.set("chain", chain);
+    request.set("action", Json::text(action));
+    request.set("arguments", given);
+    if (!options.target.empty()) request.set("target", Json::text(options.target));
+    made_intent = ask_core(vouch_job_rules, request).at("intent");
+  } catch (const VouchError& e) {
+    std::string why = e.what();
+    for (const char* kind : {"json error: ", "invalid did: "}) {
+      if (why.rfind(kind, 0) == 0) why = why.substr(std::strlen(kind));
+    }
+    throw IdentityError("cannot sign '" + action + "': " + why);
+  } catch (const JsonError& e) {
+    throw IdentityError("cannot sign '" + action + "': " + e.what());
+  }
+  const std::string credential = made(made_intent, 0, Amount(), chain.dump(), false);
+  Json out = Json::object();
+  out.set("action", Json::text(action));
+  out.set("arguments", given);
+  out.set("credential", Json::parse(credential));
+  std::string request = out.dump();
+  keep(chain, options.parent_credential);
+  return request;
 }
 
 // The digest of a signed grant (a JSON object, proof included): "u" +

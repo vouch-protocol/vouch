@@ -501,6 +501,68 @@ public sealed class Guard
         }, Plain(call));
 
     /// <summary>
+    /// Decide one call signed with <see cref="VouchAgent.SignCall"/>: <c>{"action", "arguments",
+    /// "credential"}</c> as JSON text. The same decision as <see cref="Check"/>. Run the tool with
+    /// exactly the request's <c>arguments</c>: they are the ones the credential signed (their hash
+    /// is its resource), and the guard checks them against the job card. Never throws.
+    /// </summary>
+    /// <param name="request">The signed call, exactly as it was received.</param>
+    /// <param name="options">What else came with the call, such as the live pass. The action, resource and arguments come only from the request.</param>
+    public Decision CheckCall(string? request, CheckCallOptions? options = null)
+    {
+        JsonObject read;
+        string? action = null;
+        try
+        {
+            JsonNode? signed = TrustNative.Read(request);
+            if (signed is JsonObject asked && asked["action"] is JsonValue named && named.TryGetValue(out string? name)) action = name;
+            read = Job.Ask("job.readCall", ("request", signed as JsonObject));
+        }
+        catch (Exception)
+        {
+            read = new JsonObject { ["refusal"] = new JsonObject { ["reason"] = GuardReason.NotReadable } };
+        }
+        if (read["refusal"] is JsonObject refusal)
+        {
+            string reason = LimitRules.TextIfAny(refusal["reason"]) ?? GuardReason.NotReadable;
+            string? detail = LimitRules.TextIfAny(refusal["detail"]);
+            return Answer("function", action, options?.Tier, () => Decision.Refused(reason, detail, null, action, null),
+                new JsonObject { ["action"] = action, ["resource"] = null });
+        }
+        Call checkedCall;
+        string credential;
+        JsonObject jobArguments;
+        JsonElement arguments;
+        try
+        {
+            JsonObject call = LimitRules.Obj(read["call"]);
+            checkedCall = new Call(LimitRules.Text(call["action"]), LimitRules.Text(call["resource"]))
+            {
+                Target = options?.Target,
+                Tier = options?.Tier,
+                Amount = options?.Amount,
+                LivePass = options?.LivePass,
+                SessionProof = options?.SessionProof,
+                PeerSpiffeId = options?.PeerSpiffeId,
+                SpiffeBinding = options?.SpiffeBinding,
+                PeerRead = options?.PeerRead ?? false,
+            };
+            credential = LimitRules.Obj(read["credential"]).ToJsonString(TrustNative.Writing);
+            jobArguments = LimitRules.Obj(call["arguments"]);
+            using JsonDocument parsed = JsonDocument.Parse(jobArguments.ToJsonString(TrustNative.Writing), new JsonDocumentOptions { MaxDepth = 256 });
+            arguments = parsed.RootElement.Clone();
+        }
+        catch (Exception e)
+        {
+            return Answer("function", action, null, () => Decision.NotFinished(action, e),
+                new JsonObject { ["action"] = action, ["resource"] = null });
+        }
+        // As Check, with the arguments the tool runs with on a yes (Decision.Arguments).
+        return Answer("function", checkedCall.Action, checkedCall.Tier,
+            () => Decide(Input(credential, w => checkedCall.Write(w)), checkedCall.LivePass, true, arguments, job: jobArguments), Plain(checkedCall));
+    }
+
+    /// <summary>
     /// <see cref="Check"/> for a call whose amount only your tool can say. <paramref name="amount"/> is
     /// asked once every other check passed, so a refused call asks for nothing. Null, or a throw,
     /// refuses the call. <see cref="Call.Amount"/> is not used.

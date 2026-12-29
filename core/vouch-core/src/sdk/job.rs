@@ -28,6 +28,25 @@ pub struct SignCallOptions<'a> {
     pub parent_credential: Option<&'a str>,
 }
 
+/// What else came with a call that [`Guard::check_call`] decides, as
+/// [`Call`] has it. The action, the resource and the arguments come from the
+/// signed call alone.
+#[derive(Debug, Clone, Default)]
+pub struct CheckCallOptions {
+    /// The service, when it is not the one the policy names.
+    pub target: Option<String>,
+    /// `"routine"`, `"sensitive"` or `"critical"`, in place of the rule's.
+    pub tier: Option<String>,
+    /// What the call really spends. The credential must state the same.
+    pub amount: Option<f64>,
+    /// The live pass that came with the call, or a list of them.
+    pub live_pass: Option<Value>,
+    /// The caller's workload, as your server read it from its mTLS certificate.
+    pub peer_spiffe_id: Option<String>,
+    /// A `VouchSpiffeBinding` that came with the call.
+    pub spiffe_binding: Option<Value>,
+}
+
 fn refused(message: impl Into<String>) -> CoreError {
     CoreError::Json(message.into())
 }
@@ -116,9 +135,10 @@ impl AgentIdentity {
 
 impl Guard {
     /// Decide one call signed with [`AgentIdentity::sign_call`]: the same
-    /// decision as [`Guard::check`]. Run the tool with exactly the request's
-    /// `arguments`. Never panics.
-    pub fn check_call(&self, request: &str) -> Decision {
+    /// decision as [`Guard::check`]. `with` is what else came with the call,
+    /// such as the live pass; `CheckCallOptions::default()` for nothing. Run
+    /// the tool with exactly the request's `arguments`. Never panics.
+    pub fn check_call(&self, request: &str, with: CheckCallOptions) -> Decision {
         let signed = parse_json_no_duplicates(request).unwrap_or(Value::Null);
         let read = crate::job::read_call(&signed);
         if let Some(refusal) = read.get("refusal") {
@@ -126,10 +146,16 @@ impl Guard {
             return Decision::denied(reason, refusal["detail"].as_str(), None);
         }
         let asked = &read["call"];
-        let call = Call::new(
+        let mut call = Call::new(
             asked["action"].as_str().unwrap_or_default(),
             asked["resource"].as_str().unwrap_or_default(),
         );
+        call.target = with.target;
+        call.tier = with.tier;
+        call.amount = with.amount;
+        call.live_pass = with.live_pass;
+        call.peer_spiffe_id = with.peer_spiffe_id;
+        call.spiffe_binding = with.spiffe_binding;
         self.check(&read["credential"].to_string(), &call)
     }
 }
@@ -207,16 +233,40 @@ mod tests {
         )
         .unwrap();
         let guard = Guard::new(policy).unwrap();
-        let decision = guard.check_call(&request);
+        let decision = guard.check_call(&request, CheckCallOptions::default());
         assert!(!decision.allowed);
         let tampered = request.replace("\"C1\"", "\"C2\"");
         assert_eq!(
-            guard.check_call(&tampered).detail.as_deref(),
+            guard.check_call(&tampered, CheckCallOptions::default()).detail.as_deref(),
             Some("intent.resource does not match these arguments")
         );
         assert_eq!(
-            guard.check_call("not json").reason.as_deref(),
+            guard.check_call("not json", CheckCallOptions::default()).reason.as_deref(),
             Some("credential does not match request")
         );
+        // What came with the call reaches the check: with a tier that needs a
+        // live session, no pass and a pass that is not one are refused apart.
+        let vitals = AgentIdentity::create().unwrap();
+        let session = super::super::Policy::from_json(
+            &json!({
+                "version": 1, "target": "shop", "trust": {"roots": [owner.did()]},
+                "rules": [{"did": "*", "allow": [{"action": "crm_lookup", "resource": "job:*/*"}]}],
+                "freshness": {"defaultTier": "sensitive",
+                              "tiers": {"sensitive": {"requireSession": true}}},
+                "heartbeat": {"vitals": [vitals.did()]},
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let guard = Guard::new(session).unwrap();
+        let bare = guard.check_call(&request, CheckCallOptions::default());
+        assert_eq!(bare.detail.as_deref(), Some("no live pass came with the call"));
+        let with = CheckCallOptions {
+            live_pass: Some(json!({"type": ["VerifiableCredential"]})),
+            ..Default::default()
+        };
+        let passed = guard.check_call(&request, with);
+        assert!(!passed.allowed);
+        assert_ne!(passed.detail.as_deref(), Some("no live pass came with the call"));
     }
 }

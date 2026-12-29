@@ -162,6 +162,22 @@ Guard gate = new Guard(Policy.load(), new Guard.Options().jobStore(store));     
 - A guard with no `jobStore` counts in the folder the card names. Without a store or that folder, every call under a card is refused.
 - Sign your yes to a waiting call with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card, null)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card, null)`.
 
+Helpers and calls take one line each. The agent makes a helper for some of the card's tools, the helper signs a call, and the tool's server checks it:
+
+```java
+AgentIdentity helper = agent.helper(List.of("crm_lookup"),
+        new VouchAgent.HelperOptions().parentCredential(card));      // once; helpers remember their card
+String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}");
+Decision d = gate.checkCall(request);                                  // run the tool with d.arguments()
+```
+
+- A helper may do only what the agent may, and only the tools named. Its calls count against the card's limits with the whole family's. A helper makes helpers of its own the same way, with no card given.
+- The agent keeps the card you gave it once, so its next `helper` and `signCall` need no card.
+- A live pass or anything else that came with the call goes in `gate.checkCall(request, new Guard.CheckCallOptions().livePass(pass))`.
+- Under `vouch job` the agent finds its card by itself (`VOUCH_GRANT`), so `agent.helper(List.of("crm_lookup"))` is enough.
+- `signCall` refuses a tool that is not on the card or not in the helper's grant, before anything is signed. `checkCall` refuses a request whose arguments were changed after signing, and never throws.
+- `issueReplica` gives back the copy as an `AgentIdentity` (the entry's key) with its grant (the value). The copy remembers its grant, so it signs with no parent credential.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.

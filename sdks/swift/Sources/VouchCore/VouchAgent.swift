@@ -32,6 +32,17 @@ public struct VouchAgent {
     // for a key held elsewhere.
     private var extra: [String: Any] = [:]
     private var backend: ((Data) throws -> Data)?
+    // The grant chain this identity works under (JSON text of a list, root
+    // first): the one it was made with by ``helper(_:options:)`` or as a
+    // replica, or the card it was first given. Shared by copies of this value.
+    private let heldChainBox = HeldChain()
+    var held: String? {
+        get { heldChainBox.get() }
+        nonmutating set { heldChainBox.set(newValue) }
+    }
+
+    /// Remember `chain` when this identity holds none yet.
+    func keepChain(_ chain: Json) { heldChainBox.keepFirst(chain.text) }
 
     /// The clock the replay mark reads, for tests in this module.
     var markClock: () -> Double {
@@ -117,7 +128,7 @@ public struct VouchAgent {
         validSeconds: Int64? = nil
     ) throws -> String {
         // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
-        if backend != nil || getenv("VOUCH_GRANT") != nil {
+        if backend != nil || held != nil || getenv("VOUCH_GRANT") != nil {
             return try sign(
                 action: action, target: target, resource: resource,
                 options: SignOptions(validSeconds: validSeconds))
@@ -431,7 +442,8 @@ public struct VouchAgent {
 
     /// Give another agent (`to`, its DID) a permission: this action, at this
     /// service, on this and what is under it. Returns the grant, or under
-    /// VOUCH_GRANT the whole chain, ready to hand on.
+    /// VOUCH_GRANT or the chain this identity was made with the whole chain,
+    /// ready to hand on.
     public func delegate(
         to: String, action: String, target: String, resource: String,
         options: DelegateOptions = DelegateOptions()
@@ -499,6 +511,9 @@ public struct VouchAgent {
                 throw CoreError.Core(message: "parent_credential is not valid JSON")
             }
             parent = read
+        } else if let held = held {
+            // The chain this identity was made with (helper or replica).
+            parent = try JSONSerialization.jsonObject(with: Data(held.utf8))
         } else {
             let found = try VouchAgent.store(["fn": "grant", "did": did])["parentCredential"]
             if let found = found, !(found is NSNull) { parent = found }
@@ -550,6 +565,53 @@ public struct VouchAgent {
             }
         }
         return try VouchAgent.jsonValue(credential)
+    }
+
+    /// The whole chain this identity works under, root first, as a JSON list:
+    /// the one given, else the one it was made with, else the one VOUCH_GRANT
+    /// names. Throws when there is none.
+    func heldChain(_ given: String?) throws -> Json {
+        if let refusal = refusal { throw refusal }
+        var found: Json?
+        if let given = given, !given.isEmpty {
+            guard let read = try? JsonReader.read(given) else {
+                throw CoreError.Core(message: "parent_credential is not valid JSON")
+            }
+            found = read
+        } else if let held = held {
+            found = try JsonReader.read(held)
+        } else {
+            let answer = try JsonReader.read(
+                identityStore(
+                    requestJson: Json.object([Json.Member("fn", .string("grant")), Json.Member("did", .string(did))])
+                        .text))
+            if let refused = answer["refusal"]?.string { throw CoreError.Core(message: refused) }
+            found = answer["parentCredential"]
+        }
+        switch found {
+        case .array(let grants)? where !grants.isEmpty && grants.allSatisfy({ $0.members != nil }):
+            return .array(grants)
+        case let grant? where grant.members != nil:
+            return .array([grant])
+        default:
+            throw CoreError.Core(
+                message: "this agent holds no job card. Give the card the owner signed for it once, as "
+                    + "parentCredential, or run it under: vouch job")
+        }
+    }
+
+    /// `chain` (a JSON list, root first) with `grant` added at its end, as the
+    /// core's grant chain rule makes it: JSON text of the list.
+    static func chained(_ chain: Json, _ grant: String) throws -> String {
+        let answer = try JsonReader.read(
+            grantChainRules(
+                requestJson: Json.object([
+                    Json.Member("fn", .string("grantChain")), Json.Member("parent", chain),
+                    Json.Member("grant", try JsonReader.read(grant)),
+                ]).text))
+        if let error = answer["error"]?.string { throw CoreError.Core(message: error) }
+        guard let whole = answer["ok"], case .array = whole else { throw CoreError.Core(message: "the chain was not made") }
+        return whole.text
     }
 
     // Sign `what` (the core's S) with this identity alone: never under a
@@ -743,8 +805,9 @@ public struct SignOptions {
     public var validSeconds: Int64?
     /// This agent's own score, from 0 to 100.
     public var reputationScore: Int?
-    /// The grant or grant chain you sign under, as JSON. Left out, it is the one
-    /// VOUCH_GRANT names, if any.
+    /// The grant or grant chain you sign under, as JSON. Left out, it is the
+    /// chain this identity was made with (``VouchAgent/helper(_:options:)`` or a
+    /// replica), else the one VOUCH_GRANT names, if any.
     public var parentCredential: String?
     /// A proof for each post-quantum key the identity holds. It never makes one up.
     public var postQuantum: Bool
@@ -767,7 +830,8 @@ public struct DelegateOptions {
     public var maxSpend: Double?
     public var validSeconds: Int64?
     public var reputationScore: Int?
-    /// The grant you hold, to pass on part of it.
+    /// The grant you hold, to pass on part of it. Left out, it is the chain
+    /// this identity was made with, else the one VOUCH_GRANT names, if any.
     public var parentCredential: String?
     public var postQuantum: Bool
 
@@ -941,6 +1005,31 @@ private struct CoreAnswer: Decodable {
 
 /// The verifier state a ``VouchAgent`` keeps: trusted issuers and accepted
 /// credentials (replay key to keep-until, epoch seconds).
+/// The grant chain a ``VouchAgent`` works under, shared by copies of it.
+final class HeldChain {
+    private let lock = NSLock()
+    private var text: String?
+
+    func get() -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return text
+    }
+
+    func set(_ value: String?) {
+        lock.lock()
+        defer { lock.unlock() }
+        text = value
+    }
+
+    /// Keep `value` when nothing is held yet. A chain already held is kept.
+    func keepFirst(_ value: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if text == nil { text = value }
+    }
+}
+
 final class VerifierState {
     let lock = NSLock()
     var trusted: [String: Data] = [:]

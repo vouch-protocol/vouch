@@ -50,8 +50,8 @@ export const DEFAULT_VITALS_TIMEOUT_MS = 2000;
 /** What the last look says about a call's card right now. */
 export type LastLook = 'allowed' | 'stopped' | 'unavailable';
 
-/** The signed call a guard hands a store that counts at a vitals service. */
-export interface SignedCall {
+/** A signed call as a guard hands it to a store that counts at a vitals service, with its pass and proof. */
+export interface CountedCall {
   credential: Record<string, unknown>;
   livePass?: unknown;
   sessionProof?: unknown;
@@ -64,7 +64,7 @@ export interface SignedCall {
  */
 export interface SignedCallCounter {
   readonly countsSignedCalls: true;
-  count(check: JobCheck, args: Record<string, unknown>, now: string, call: SignedCall): Promise<JobTaken>;
+  count(check: JobCheck, args: Record<string, unknown>, now: string, call: CountedCall): Promise<JobTaken>;
   lastLook(credential: Record<string, unknown>, now?: string): Promise<LastLook>;
 }
 
@@ -195,7 +195,7 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
    * store's `take` (or `free`) says it. An answer that cannot be had or does
    * not check out is `unavailable`, free calls too.
    */
-  async count(check: JobCheck, args: Record<string, unknown>, now: string, call: SignedCall): Promise<JobTaken> {
+  async count(check: JobCheck, args: Record<string, unknown>, now: string, call: CountedCall): Promise<JobTaken> {
     void check;
     try {
       let made: { request: Record<string, unknown>; nonce: string };

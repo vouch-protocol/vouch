@@ -26,6 +26,10 @@ import type { VouchCredential } from './vc';
 /** What every job resource starts with. */
 export const JOB_RESOURCE_PREFIX = 'job:';
 
+/** A signed call (`guard.checkCall`) that is not `{action, arguments, credential}` (the core's words). */
+export const DETAIL_SIGNED_CALL =
+  'a signed call holds a tool name, its arguments and a credential, and nothing else';
+
 /** A card body: `{title, endsIn, lines}`, as the suggester gives it and the owner edits it. */
 export interface JobCardBody {
   title: string;

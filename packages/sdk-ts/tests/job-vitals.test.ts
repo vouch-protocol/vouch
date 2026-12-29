@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { Agent, Guard, MemoryReplayStore, VitalsJobStore, policyFromObject, requireGuard } from '../src/index';
 import { issueJobCard, jobCallResource, signJobStop, type JobCheck, type JobTaken } from '../src/job';
-import type { SignedCall } from '../src/job-vitals';
+import type { CountedCall } from '../src/job-vitals';
 import { mustHavePythonVitals, pythonVitalsMissing, skipPythonVitals, startPythonVitals, type PythonVitals } from './helpers/vitals-counter';
 
 const TARGET = 'acme-dev';
@@ -33,7 +33,7 @@ class HeldStore extends VitalsJobStore {
   counted: () => void = () => undefined;
   release: Promise<void> = Promise.resolve();
 
-  override async count(check: JobCheck, args: Obj, now: string, call: SignedCall): Promise<JobTaken> {
+  override async count(check: JobCheck, args: Obj, now: string, call: CountedCall): Promise<JobTaken> {
     const said = await super.count(check, args, now, call);
     if (said.answer === 'allowed') {
       this.counted();

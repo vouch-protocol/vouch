@@ -17,19 +17,15 @@ public sealed class ReplicaOptions
     public string? CredentialStatus { get; init; }
 }
 
-/// <summary>A replica identity and the grant it acts under.</summary>
-/// <param name="Replica">The replica's own identity, with its own DID.</param>
-/// <param name="Grant">The replica grant, as JSON. The replica signs with it as its parent credential.</param>
-public sealed record ReplicaIdentity(AgentIdentity Replica, string Grant);
-
 public partial class VouchAgent
 {
     /// <summary>How long a replica grant lasts when nothing is said: one day.</summary>
     public const int DefaultReplicaSeconds = 86400;
 
-    // A replica grant, signed by this identity alone. It is never signed under
-    // the grant VOUCH_GRANT names: the replica copies this identity, it is not
-    // a step further down a chain.
+    // A replica grant, signed by this identity, under the chain it holds when it
+    // was made by Helper (so the replica works under the same job card), else
+    // alone. It is never signed under the grant VOUCH_GRANT names: the replica
+    // copies this identity, it is not a step further down a chain.
     private string ReplicaGrant(string replicaDid, string action, string target, string resource,
         int validSeconds, string? credentialStatus)
     {
@@ -58,6 +54,7 @@ public partial class VouchAgent
                 throw new VouchException("credentialStatus must be an object, or a list of them");
             sign["credentialStatus"] = status;
         }
+        if (_held is not null) sign["parentCredential"] = _held.DeepClone();
         if (_backend is null)
         {
             return Rules(new JsonObject
@@ -79,31 +76,42 @@ public partial class VouchAgent
         {
             throw new VouchException("the signing backend did not sign");
         }
-        return Rules(new JsonObject
+        JsonNode grant = Rules(new JsonObject
         {
             ["fn"] = "attach",
             ["prepared"] = prepared["prepared"]!.DeepClone(),
             ["publicKey"] = _publicB64,
             ["signature"] = Convert.ToBase64String(signature ?? Array.Empty<byte>()),
-        })["credential"]!.ToJsonString();
+        })["credential"]!;
+        // prepare gives the grant alone; under a held chain it goes on as the chain.
+        return (_held is null ? grant : GrantChain(_held, grant)).ToJsonString();
     }
 
     /// <summary>
     /// Make a replica identity of this agent: a running copy with a DID of its
     /// own, and the grant it acts under. The replica may do this action, at
     /// this service, on this resource and what is under it, and no more. It
-    /// signs with <see cref="ReplicaIdentity.Grant"/> as its parent credential.
-    /// It cannot hand the grant on: every verifier refuses a chain that goes on
-    /// past a replica grant (<c>replica_chain_too_long</c>).
+    /// remembers its grant, so its own <c>Sign</c> and <see cref="SignCall"/>
+    /// need no parent credential. Without a job card it cannot hand the grant
+    /// on: every verifier refuses a chain that goes on past a replica grant
+    /// (<c>replica_chain_too_long</c>). An identity made by <see cref="Helper"/>
+    /// signs the replica grant under the chain it holds, so the replica works
+    /// under the same job card, and may make helpers there, never more copies.
     /// </summary>
+    /// <returns>The replica, and its grant as JSON: under a held chain, the whole chain, root first.</returns>
     /// <exception cref="VouchException">The replica has this identity's own DID, the status entry is not a JSON object or list, or the core refuses to sign.</exception>
-    public ReplicaIdentity IssueReplica(string action, string target, string resource, ReplicaOptions? options = null)
+    public (AgentIdentity Replica, string Grant) IssueReplica(string action, string target, string resource, ReplicaOptions? options = null)
     {
         options ??= new ReplicaOptions();
         AgentIdentity replica = options.Replica ?? AgentIdentity.Create();
         string grant = ReplicaGrant(replica.Did, action, target, resource,
             options.ValidSeconds ?? DefaultReplicaSeconds, options.CredentialStatus);
-        return new ReplicaIdentity(replica, grant);
+        ((VouchAgent)replica)._held = ParseGrant(grant) switch
+        {
+            JsonArray chain => chain,
+            JsonNode one => new JsonArray(one),
+        };
+        return (replica, grant);
     }
 
     // True when the Ed25519 key is held elsewhere, so no seed is here.

@@ -839,8 +839,8 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 
 	// 8. Freshness for the tier: a live pass when the tier needs one
 	// (or one came), and its decayed trust, decided by the core.
-	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
-		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
+	if reason, detail, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
+		return GuardDecision{Reason: reason, Detail: detail, Note: note, Issuer: shown, Passport: passport}
 	}
 	// The last pulse is asked for once: the checks after the look-ups reuse it.
 	pulse := &onePulse{}
@@ -916,8 +916,8 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 			return d, true
 		}
 		if call.LivePass != nil {
-			if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
-				return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}, true
+			if reason, detail, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
+				return GuardDecision{Reason: reason, Detail: detail, Note: note, Issuer: shown, Passport: passport}, true
 			}
 		}
 		if note := g.sealRefusal(tier, credential, passport.Issuer, listed, pulse); note != "" {
@@ -1407,6 +1407,9 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
+		if (reason == ReasonReplicaChainTooLong || outcome.Cause == ReasonReplicaChainTooLong) && d.Reason == GuardReasonDidNotVerify {
+			d.Detail = GuardDetailReplica
+		}
 		// The exact code stays with the decision, for this server and its log.
 		d.Code = outcome.Code
 		// The help says which check failed when the verifier's answer shows it
@@ -1687,15 +1690,33 @@ func guardVerifyRefusal(reason string) GuardDecision {
 	return guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 }
 
+// The details of a "no live session" refusal: fixed words about the live
+// pass the caller sent, never which vitals key was tried (the core decides
+// which one a refusal gets).
+const (
+	GuardDetailPassMissing = "no live pass came with the call"
+	GuardDetailPassExpired = "the live pass has expired"
+	GuardDetailPassNotYet  = "the live pass is not valid yet"
+	GuardDetailPassOther   = "the live pass is not for this identity"
+	GuardDetailPassFailed  = "the live pass did not verify"
+)
+
+// GuardDetailReplica is the detail when a copy of an agent (a replica)
+// handed on what it may not: anything at all without a job card, another
+// replica grant under one.
+const GuardDetailReplica = "a copy of an agent cannot hand this on: ask the agent it was copied from"
+
 // sessionRefusal is step 8's session part, decided by the core
-// (vouch_guard_session_refusal): ("", "") when the call may go on.
-// verifiedKey is the key the credential was checked with.
-func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading, credential map[string]any) (string, string) {
+// (vouch_guard_session_refusal): reason, detail and note, or ("", "", "")
+// when the call may go on. verifiedKey is the key the credential was checked
+// with.
+func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading, credential map[string]any) (string, string, string) {
+	const malformed = "live_pass_malformed:ValueError"
 	// As VerifyLivePass: a live pass read with json.Unmarshal that holds a
 	// whole float outside the 64-bit range has no exact reading, so the
 	// signature would be checked over another number than its text holds.
 	if call.LivePass != nil && core.CheckExactJSON(call.LivePass) != nil {
-		return GuardReasonNoSession, "live_pass_malformed:ValueError"
+		return GuardReasonNoSession, GuardDetailPassFailed, malformed
 	}
 	p := g.policy
 	settings, _ := p.tierSettings(tier)
@@ -1740,21 +1761,22 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verif
 	}
 	answer, err := core.GuardSessionRefusal(request)
 	if err != nil {
-		return GuardReasonNoSession, "live_pass_malformed:ValueError"
+		return GuardReasonNoSession, GuardDetailPassFailed, malformed
 	}
 	var out struct {
 		Refusal *struct {
 			Reason string `json:"reason"`
+			Detail string `json:"detail"`
 			Note   string `json:"note"`
 		} `json:"refusal"`
 	}
 	if err := core.Into(answer, &out); err != nil {
-		return GuardReasonNoSession, "live_pass_malformed:ValueError"
+		return GuardReasonNoSession, GuardDetailPassFailed, malformed
 	}
 	if out.Refusal == nil {
-		return "", ""
+		return "", "", ""
 	}
-	return out.Refusal.Reason, out.Refusal.Note
+	return out.Refusal.Reason, out.Refusal.Detail, out.Refusal.Note
 }
 
 // guardSealTier is the consequence tier number a freshness tier's seal
