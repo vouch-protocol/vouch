@@ -30,12 +30,20 @@ from test_session_key_attacks import (  # noqa: E402
 )
 
 
+def _anchor(path: str) -> str:
+    """The job counter's folder for a freeze log at ``path``: the vitals
+    service keeps a signed copy of the log's head there."""
+    return path + ".counter"
+
+
 def _freeze(w: PassWorld, path: Optional[str] = None) -> None:
     """Two copies follow the lead's live session: job passes freeze."""
     from vouch.heartbeat.job_freezes import JobFreezes
 
     if path is not None and not isinstance(w.coordinator.job_freezes, JobFreezes):
-        w.coordinator.job_freezes = JobFreezes(path, signer=w.vitals._signer)
+        w.coordinator.job_freezes = JobFreezes(
+            path, signer=w.vitals._signer, anchor_folder=_anchor(path)
+        )
     if w.lead not in w.started:
         w.beat(w.lead)
         # The lead works under its card here first: its owner may lift it.
@@ -58,7 +66,7 @@ def _restarted(w: PassWorld, path: str) -> Any:
     return HeartbeatVitals(
         key_resolver=w.coordinator.key_resolver,
         vitals_did=w.vitals.did,
-        job_freezes=JobFreezes(path, signer=w.vitals._signer),
+        job_freezes=JobFreezes(path, signer=w.vitals._signer, anchor_folder=_anchor(path)),
     )
 
 
@@ -128,7 +136,7 @@ def test_a_freeze_file_with_a_line_vitals_did_not_write_stops_the_start(tmp_path
     path.write_text(line + "\n")
     (tmp_path / "freezes.jsonl.head").write_text("{}")
     with pytest.raises(ValueError, match="line 1|head"):
-        JobFreezes(str(path), signer=identity()._signer)
+        JobFreezes(str(path), signer=identity()._signer, anchor_folder=_anchor(str(path)))
 
 
 @pytest.mark.parametrize("how", ["deleted", "emptied", "an unfreeze line added"])
@@ -416,7 +424,9 @@ def test_the_freeze_log_cannot_be_rolled_back(tmp_path: Any, how: str):
 
     path = str(tmp_path / "freezes.jsonl")
     with PassWorld() as w:
-        w.coordinator.job_freezes = JobFreezes(path, signer=w.vitals._signer)
+        w.coordinator.job_freezes = JobFreezes(
+            path, signer=w.vitals._signer, anchor_folder=_anchor(path)
+        )
         w.coordinator.job_freezes.add("did:key:z6MkAnotherAgentFrozenEarlier", {"kind": "test"})
         older = {p: open(p).read() for p in (path, path + ".head")}
         _freeze(w, path)
@@ -426,11 +436,9 @@ def test_the_freeze_log_cannot_be_rolled_back(tmp_path: Any, how: str):
             else:
                 with open(p, "w") as f:
                     f.write(text)
-        try:
-            again = _restarted(w, path)
-        except ValueError:
-            return
-        assert again.job_frozen(w.lead.did)
+        # The counter's folder still holds the newer head: the start stops.
+        with pytest.raises(ValueError, match="put back|no head|gone"):
+            _restarted(w, path)
 
 
 def _card_of(w: PassWorld, owner: Any) -> Dict[str, Any]:
@@ -467,14 +475,18 @@ def test_a_family_line_written_by_hand_does_not_let_another_owner_lift_it(tmp_pa
         digest, _ = VitalsCounter(w.store, signer=w.vitals._signer, owners=owners)._card_here(
             theirs
         )
+        from vouch.job import FileJobStore
+
+        # The counter keeps its counts in a folder, as `vouch vitals --counter`.
+        folder = FileJobStore(w.store.store_id, str(tmp_path / "store"), create=True)
         families = tmp_path / "families.jsonl"
         families.write_text(json.dumps({"card": digest, "did": w.lead.did}) + "\n")
-        try:
-            counter = VitalsCounter(
-                w.store, signer=w.vitals._signer, owners=owners, families_file=str(families)
+        with pytest.raises(ValueError, match="families.jsonl"):
+            VitalsCounter(
+                folder, signer=w.vitals._signer, owners=owners, families_file=str(families)
             )
-        except ValueError:
-            return
+        # A start without it gives the other owner nothing either.
+        counter = VitalsCounter(folder, signer=w.vitals._signer, owners=owners)
         again = Served(
             create_vitals_app(coordinator=w.coordinator, signer=w.vitals._signer, counter=counter)
         ).start()
