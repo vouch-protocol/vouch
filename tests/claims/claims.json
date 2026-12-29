@@ -325,6 +325,19 @@
       ]
     },
     {
+      "id": "cl-50-agent-identity-ed25519-alone-needs-opt-out",
+      "source": "CHANGELOG.md",
+      "text": "**Agent identity credentials are still signed with Ed25519 alone.** A verifier that checks one with the 5.0 defaults refuses it, so pass `require_post_quantum=False` there for now.",
+      "tests": [
+        "tests/test_pq_default.py::test_the_default_verifier_refuses_an_ed25519_only_credential",
+        "tests/test_pq_default.py::test_the_opt_out_accepts_ed25519_only_when_no_ml_dsa_key_is_known",
+        "tests/test_robot_pq.py::TestDualVerify::test_dual_verify_handles_classical"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-robot-10-an-autonomy-schedule-step-holds-only-its",
       "source": "CHANGELOG.md",
       "text": "**An autonomy schedule step holds only its staleness limit and its scope.** A limit placed on the step itself, outside its scope, is refused when you build it.",
@@ -811,7 +824,7 @@
       "source": "CHANGELOG.md",
       "text": "A SPIFFE binding sent with a call does not count for an issuer whose post-quantum key is pinned or under `requirePostQuantum`: only a binding the guard loaded does.",
       "tests": [
-        "tests/test_hardening_r3.py::test_a_presented_binding_does_not_count_for_a_post_quantum_issuer"
+        "tests/test_hardening_r3.py::test_a_binding_of_a_post_quantum_issuer_counts_with_both_proofs_alone"
       ],
       "languages": [
         "python"
@@ -824,7 +837,7 @@
       "tests": [
         "tests/test_hardening_r3.py::test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quantum_suite",
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::a binding that comes with the call does not count when the policy requires a post-quantum suite",
-        "go-sidecar/signer::TestRequiredPostQuantumSuitesDropAPresentedBinding"
+        "go-sidecar/signer::TestRequiredPostQuantumSuitesAskPostQuantumOfTheBinding"
       ],
       "languages": [
         "go",
@@ -1361,6 +1374,17 @@
         "typescript",
         "go",
         "rust"
+      ]
+    },
+    {
+      "id": "cl-50-robot-ed25519-alone-refused-by-default",
+      "source": "CHANGELOG.md",
+      "text": "A credential with the Ed25519 signature alone is refused too, unless you pass `require_post_quantum=False`.",
+      "tests": [
+        "tests/test_robotics_both_proofs.py::test_the_check_refuses_the_ed25519_proof_alone_by_default"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -2582,6 +2606,17 @@
       ]
     },
     {
+      "id": "cl-50-maker-robot-identity-needs-keys-or-opt-out",
+      "source": "CHANGELOG.md",
+      "text": "A request with neither is refused unless it says `\"postQuantum\": false`.",
+      "tests": [
+        "core/vouch-core/src/robotics_json.rs::the_robot_identity_builder_signs_both_proofs_by_default"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-resource-length-cap",
       "source": "CHANGELOG.md",
       "text": "A resource or rule longer than 16384 characters is refused, so a long one can never slow a check down.",
@@ -2840,6 +2875,18 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-50-robot-signer-without-mldsa-key-refused",
+      "source": "CHANGELOG.md",
+      "text": "A signer with no ML-DSA key is refused unless it opts out.",
+      "tests": [
+        "tests/test_robotics_both_proofs.py::test_a_signer_without_an_mldsa_key_is_refused",
+        "tests/test_robotics_both_proofs.py::test_post_quantum_false_signs_the_ed25519_proof_alone"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -3176,17 +3223,6 @@
         "python",
         "rust",
         "typescript"
-      ]
-    },
-    {
-      "id": "cl-ed25519-only-records-refused-by-default",
-      "source": "CHANGELOG.md",
-      "text": "A verifier that checks one of them with the 5.0 defaults refuses it, so pass `require_post_quantum=False` there for now.",
-      "tests": [
-        "tests/test_robot_pq.py::TestDualVerify::test_dual_verify_handles_classical"
-      ],
-      "languages": [
-        "python"
       ]
     },
     {
@@ -3579,6 +3615,18 @@
       "text": "An old trail that holds one still opens, but its signed export is refused.",
       "tests": [
         "tests/test_signed_records.py::test_a_trail_takes_only_what_its_export_can_sign"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-50-gemini-ed25519-only-pin-refused",
+      "source": "CHANGELOG.md",
+      "text": "An operator pinned by the Ed25519 key alone is refused.",
+      "tests": [
+        "tests/test_gemini_robotics_both_proofs.py::test_an_operator_pinned_by_the_ed25519_key_alone_is_refused",
+        "tests/test_gemini_robotics_both_proofs.py::test_a_grant_with_its_mldsa_proof_cut_is_refused"
       ],
       "languages": [
         "python"
@@ -4339,6 +4387,18 @@
       ]
     },
     {
+      "id": "cl-go-peer-keys-carry-the-mldsa-key",
+      "source": "CHANGELOG.md",
+      "text": "Go: `PeerCheck.Refusal` and `Bindings.Refusal`/`RefusalUntil` take a `signer.PeerKeys` (the Ed25519 key, the ML-DSA key and whether post-quantum is asked) in place of the Ed25519 key.",
+      "tests": [
+        "go-sidecar/spiffe::TestAPresentedBindingUnderAPostQuantumRule",
+        "go-sidecar/spiffe::TestAPresentedBindingAndAPostQuantumKeyInTheDocument"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-40-go-signer-guard-signer-newguard-or-policy-policy",
       "source": "CHANGELOG.md",
       "text": "Go: `signer.Guard` (`signer.NewGuard`, or `policy.Policy.Guard()`) decides one call from a policy with the same steps and refusal words as the Python and TypeScript guards, and `signer.VerifySessionVoucher` and `signer.EvaluateTrust` check a SessionVoucher on the Rust core.",
@@ -4977,6 +5037,18 @@
         "dotnet",
         "jvm",
         "swift"
+      ]
+    },
+    {
+      "id": "cl-50-robot-known-mldsa-key-keeps-proof-required",
+      "source": "CHANGELOG.md",
+      "text": "It is refused even then if you named the issuer's ML-DSA key, because a signature was dropped.",
+      "tests": [
+        "tests/test_robotics_both_proofs.py::test_a_known_mldsa_key_refuses_the_ed25519_proof_alone_even_with_the_opt_out",
+        "tests/test_robotics_both_proofs.py::test_a_cut_mldsa_proof_is_refused"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -7918,7 +7990,7 @@
       "tests": [
         "tests/test_hardening_r3.py::test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quantum_suite",
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::a binding that comes with the call does not count when the policy requires a post-quantum suite",
-        "go-sidecar/signer::TestRequiredPostQuantumSuitesDropAPresentedBinding"
+        "go-sidecar/signer::TestRequiredPostQuantumSuitesAskPostQuantumOfTheBinding"
       ],
       "languages": [
         "go",
@@ -8430,6 +8502,17 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "cl-50-robot-two-proofs-without-key-refused",
+      "source": "CHANGELOG.md",
+      "text": "Without it, a robot credential with two signatures is refused.",
+      "tests": [
+        "tests/test_robotics_both_proofs.py::test_the_check_refuses_a_set_without_a_known_mldsa_key"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

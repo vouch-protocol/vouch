@@ -25,6 +25,7 @@ fn bytes(v: &Value) -> Vec<u8> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
 fn signing_takes_only_a_justification_for_the_same_action() {
     let v = vector();
     let (seed, key) = (bytes(&v["seed_b64"]), bytes(&v["public_key_b64"]));

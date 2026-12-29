@@ -34,7 +34,8 @@ emergency stop, speed and force limits and safety controller in place.
                               limits={"maxForceN": 20, "maxSpeedMps": 0.5},
                               valid_seconds=8 * 3600)
     robot_tools = guard_robot_tools([move_arm, grip], robot=robot_signer, grant=grant,
-                                    trust={operator_did: operator_key})
+                                    trust={operator_did: {"ed25519": operator_key,
+                                                          "mldsa": operator_mldsa_key}})
 
     # Plain calls: hand the wrapped functions to google-genai as tools.
     config = types.GenerateContentConfig(tools=robot_tools.tools)
@@ -56,6 +57,7 @@ import functools
 import hashlib
 import inspect
 import json
+import logging
 import math
 import re
 import secrets
@@ -286,6 +288,7 @@ def issue_robot_grant(
     rate: Optional[Dict[str, Any]] = None,
     resource: Optional[str] = None,
     grant_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Issue a robot's grant for Gemini Robotics tools, signed by ``operator``.
 
@@ -303,6 +306,11 @@ def issue_robot_grant(
 
     Both end after ``valid_seconds``. To revoke them early, add a status entry
     to each with ``vouch.profiles.robotics.attach_credential_status``.
+
+    Both carry two signatures, Ed25519 and ML-DSA, so the operator needs an
+    ML-DSA key. ``post_quantum=False`` signs them with the Ed25519 key alone;
+    a robot then accepts them only when its guard runs with
+    ``post_quantum=False`` too.
     """
     from vouch._operator_grant import signer_grant
     from vouch.autosign import resolve_signer
@@ -313,6 +321,8 @@ def issue_robot_grant(
         raise ValueError("tools must name at least one tool")
     if isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0:
         raise ValueError("valid_seconds must be a positive whole number of seconds")
+    if post_quantum is not True and post_quantum is not False:
+        raise ValueError("post_quantum is True or False")
     if rate is not None:
         _take_rate(rate, [], 0)
     signer = resolve_signer(getattr(operator, "signer", operator))
@@ -327,7 +337,11 @@ def issue_robot_grant(
     if rate is not None:
         intent["rate"] = dict(rate)
     tool_grant = signer_grant(signer, None).grant(
-        signer, intent, valid_seconds=valid_seconds, reputation_score=None
+        signer,
+        intent,
+        valid_seconds=valid_seconds,
+        reputation_score=None,
+        post_quantum=post_quantum,
     )
     area_grant = build_geoscoped_grant(
         signer,
@@ -336,6 +350,7 @@ def issue_robot_grant(
         region=area,
         valid_seconds=valid_seconds,
         physical_scope=limits,
+        post_quantum=post_quantum,
     )
     return {"type": ROBOT_GRANT_TYPE, "toolGrant": tool_grant, "areaGrant": area_grant}
 
@@ -603,6 +618,7 @@ def _stop_in_force(
 
     if stops is None:
         return False
+    authorities, _ = _pinned(authorities, "stop_authorities")
     try:
         got = stops()
         if not isinstance(got, (list, tuple)):
@@ -614,8 +630,14 @@ def _stop_in_force(
         if not _readable_stop(credential):
             return True
         try:
+            # A stop fails safe: one signed by a trusted authority's Ed25519
+            # key is honored, with or without its ML-DSA proof.
             ok, subject = verify_killswitch_credential(
-                credential, dict(authorities), trusted_authorities=set(authorities), now=now
+                credential,
+                dict(authorities),
+                trusted_authorities=set(authorities),
+                now=now,
+                require_post_quantum=False,
             )
         except Exception:  # noqa: BLE001 - a stop nobody trusted signed is ignored
             continue
@@ -630,14 +652,76 @@ def _stop_in_force(
     return False
 
 
+def _pinned(keys: Mapping[str, Any], name: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Split ``keys`` (``{did: key}``) into its Ed25519 keys and its ML-DSA keys.
+
+    A key is the DID's Ed25519 public key, or a pin as a policy's
+    ``trust.keys`` has it: ``{"ed25519": key, "mldsa": key}``. Robot
+    credentials carry two proofs, Ed25519 and ML-DSA, and a check needs the
+    signer's ML-DSA key from its pin to accept them.
+
+    Raises:
+        ValueError: a pin names no Ed25519 key, or names a key a robot check
+            does not read.
+    """
+    ed: Dict[str, Any] = {}
+    mldsa: Dict[str, Any] = {}
+    for did, key in keys.items():
+        if hasattr(key, "ed25519") and not isinstance(key, Mapping):  # a policy's pinned key
+            key = {
+                n: getattr(key, n)
+                for n in ("ed25519", "mldsa", "slhdsa128")
+                if getattr(key, n, None) is not None
+            }
+        if isinstance(key, Mapping) and ("ed25519" in key or "mldsa" in key):
+            other = sorted(set(key) - {"ed25519", "mldsa"})
+            if other or key.get("ed25519") is None:
+                raise ValueError(
+                    f'{name}: the pin of {str(did)[:80]} names "ed25519" and "mldsa" '
+                    f"keys only, and always its Ed25519 key"
+                    + (f", not {other[0]!r}" if other else "")
+                )
+            ed[did] = key["ed25519"]
+            if key.get("mldsa") is not None:
+                mldsa[did] = key["mldsa"]
+        else:
+            ed[did] = key
+    return ed, mldsa
+
+
+def _post_quantum_choice(post_quantum: Any, where: str) -> bool:
+    """Check ``post_quantum`` (True by default), and log the opt-out."""
+    if post_quantum is not True and post_quantum is not False:
+        raise ValueError("post_quantum is True or False")
+    if not post_quantum:
+        logging.getLogger(__name__).warning(
+            "%s runs with post_quantum=False: the robot signs with its Ed25519 key alone, and "
+            "a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still "
+            "needs its proof.",
+            where,
+        )
+    return post_quantum
+
+
+def _own_mldsa(signer: Any, did: str) -> Dict[str, Any]:
+    """``{did: ML-DSA public key}`` of a signer that holds one, else empty."""
+    try:
+        return {did: signer.public_key_mldsa()}
+    except (AttributeError, ValueError):  # a signer with no ML-DSA key has none to give
+        return {}
+
+
 def _revocation_code(
     credentials: Sequence[Any],
     trust: Mapping[str, Any],
     status_lists: Optional[Callable[[str], Dict[str, Any]]],
     now: datetime,
+    trust_mldsa: Mapping[str, Any],
 ) -> Optional[str]:
     """None when none of ``credentials`` is revoked; ``revoked``, or
-    ``status_unknown`` when a status cannot be read (fail closed)."""
+    ``status_unknown`` when a status cannot be read (fail closed). A list
+    from a DID with a pinned ML-DSA key in ``trust_mldsa`` is checked with
+    both keys."""
     from vouch.profiles.robotics.revocation import check_robot_credential_status
     from vouch.verifier import _coerce_ed25519_public_key
 
@@ -660,7 +744,11 @@ def _revocation_code(
         for url in sorted(urls):
             try:
                 revoked = check_robot_credential_status(
-                    credential, status_lists(url), key_resolver=key_of, now=now
+                    credential,
+                    status_lists(url),
+                    key_resolver=key_of,
+                    now=now,
+                    mldsa_keys=trust_mldsa,
                 )
             except Exception:  # noqa: BLE001 - a list that cannot be read fails closed
                 return "status_unknown"
@@ -714,6 +802,7 @@ def check_motor_command(
     stop_authorities: Optional[Mapping[str, Any]] = None,
     fleet: Optional[Sequence[str]] = None,
     status_lists: Optional[Callable[[str], Dict[str, Any]]] = None,
+    post_quantum: bool = True,
 ) -> MotorCheck:
     """Check one motor command on the robot's side, against a signed order.
 
@@ -726,13 +815,17 @@ def check_motor_command(
       of an order that was already signed, and stops that cannot be read
       count as a stop;
     - the order is signed by ``robot`` under a tool grant from someone in
-      ``trust``, and still holds at ``now``. A did:key robot carries its key
-      in its DID; for any other robot (did:web, for example) pass its public
-      key as ``robot_key``, or the command is refused with
-      ``robot_key_needed``. Take that key from the controller's own
-      configuration, never from the order or a message: it is what ties the
-      order to the robot. ``robot_key`` only checks the robot's own signature:
-      it never lets the robot start a grant;
+      ``trust``, and still holds at ``now``. The order and the grants carry
+      two signatures, Ed25519 and ML-DSA, and both must hold. So each key in
+      ``trust`` is a pin with both keys, as a policy's ``trust.keys`` has
+      it: ``{"ed25519": key, "mldsa": key}``. ``robot_key`` is the robot's
+      pin. A did:key robot carries its Ed25519 key in its DID, and its pin
+      still names its ML-DSA key. For any other robot (did:web, for example)
+      the command is refused with ``robot_key_needed`` when ``robot_key`` is
+      not given. Take that key from the controller's own configuration,
+      never from the order or a message: it is what ties the order to the
+      robot. ``robot_key`` only checks the robot's own signature: it never
+      lets the robot start a grant;
     - neither the tool grant nor the work area has been revoked. A grant that
       can be revoked needs ``status_lists`` (fetches a signed status list by
       its URL); without it, or when the list cannot be read, the command is
@@ -744,6 +837,10 @@ def check_motor_command(
       physical limits. A value the limits need but the command leaves out is
       refused, and ``near_humans`` left as None counts as a person near.
 
+    ``post_quantum=False`` is the opt-out, for a robot whose guard runs with
+    it: an order or grant signed with the Ed25519 key alone is accepted when
+    its signer's pin names no ML-DSA key. The opt-out is logged.
+
     Returns a :class:`MotorCheck`; send the command only when ``ok`` is True.
     """
     import vouch
@@ -751,6 +848,7 @@ def check_motor_command(
     from vouch.profiles.robotics.geoscope import geoscope_permits, verify_geoscoped_grant
 
     _check_stop_options(stops, stop_authorities, fleet)
+    both = _post_quantum_choice(post_quantum, "check_motor_command")
     moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if _stop_in_force(stops, stop_authorities or {}, {robot} | set(fleet or ()), moment):
         return MotorCheck(False, ["stopped"])
@@ -758,10 +856,18 @@ def check_motor_command(
         return MotorCheck(False, ["order_not_verified"])
     if robot_key is None and not str(robot).startswith("did:key:"):
         return MotorCheck(False, ["robot_key_needed"])
+    trust, trust_mldsa = _pinned(trust, "trust")
+    robot_mldsa: Optional[Any] = None
+    if robot_key is not None:
+        pinned, own = _pinned({robot: robot_key}, "robot_key")
+        robot_key, robot_mldsa = pinned[robot], own.get(robot)
     try:
         outcome = vouch.verify(
             order,
             public_key=robot_key,
+            mldsa_public_key=robot_mldsa,
+            mldsa_key_resolver=trust_mldsa.get,
+            require_post_quantum=both,
             trusted_root=dict(trust),
             allow_did_resolution=False,
             replay_store=False,
@@ -784,10 +890,12 @@ def check_motor_command(
         or not all(isinstance(g, dict) for g in grants)
     ):
         return MotorCheck(False, ["order_not_verified"])
-    code = _revocation_code(grants + [area_grant], trust, status_lists, moment)
+    code = _revocation_code(grants + [area_grant], trust, status_lists, moment, trust_mldsa)
     if code:
         return MotorCheck(False, [code], instruction)
-    ok, subject = verify_geoscoped_grant(area_grant, dict(trust), now=moment)
+    ok, subject = verify_geoscoped_grant(
+        area_grant, dict(trust), now=moment, mldsa_keys=trust_mldsa, require_post_quantum=both
+    )
     if not ok or not isinstance(subject, dict) or subject.get("id") != robot:
         return MotorCheck(False, ["area_not_verified"], instruction)
     try:
@@ -926,6 +1034,7 @@ class RobotTools:
         repeat_window_seconds: float = 0.0,
         trail: Optional[Union[AuditTrail, str]] = None,
         clock: Optional[Callable[[], datetime]] = None,
+        post_quantum: bool = True,
     ) -> None:
         self._signer = getattr(robot, "signer", robot)
         did = self._signer.get_did() if hasattr(self._signer, "get_did") else None
@@ -942,13 +1051,17 @@ class RobotTools:
             raise ValueError("trust must map each DID you trust to issue grants to its key")
         self._grant = grant
         self._grant_digest = _sha256_jcs(grant["toolGrant"])
-        self._trust = dict(trust)
+        self._trust, self._trust_mldsa = _pinned(trust, "trust")
+        self._both = _post_quantum_choice(post_quantum, "guard_robot_tools")
+        # With the opt-out the robot signs with its Ed25519 key alone, so its
+        # own records are checked without its ML-DSA key.
+        self._own_mldsa = _own_mldsa(self._signer, did) if self._both else {}
         self._where = where
         self._near_humans = near_humans
         self._zone = zone
         self._resolve = resolve
         self._approve = approve
-        self._approvers = dict(approvers or {})
+        self._approvers, self._approvers_mldsa = _pinned(approvers or {}, "approvers")
         if isinstance(threshold, bool) or not isinstance(threshold, int) or threshold < 1:
             raise ValueError("threshold must be a whole number of at least 1")
         self._threshold = threshold
@@ -961,7 +1074,7 @@ class RobotTools:
         self._stop_targets = {did} | set(fleet or ())
         self._status_lists = status_lists
         self._heartbeat = heartbeat
-        self._peers = dict(peers or {})
+        self._peers, self._peers_mldsa = _pinned(peers or {}, "peers")
         if peer_replay_store is None:
             from vouch.replay import MemoryReplayStore
 
@@ -1258,6 +1371,8 @@ class RobotTools:
                 {self.robot_did: self._signer.get_public_key_jwk()},
                 now=now,
                 robot_did=self.robot_did,
+                mldsa_keys=self._own_mldsa,
+                require_post_quantum=self._both,
             )
             return bool(ok) and is_live(beat, now=now)
         except Exception:  # noqa: BLE001 - a heartbeat that cannot be read is not fresh
@@ -1270,6 +1385,7 @@ class RobotTools:
             self._trust,
             self._status_lists,
             self._now(),
+            self._trust_mldsa,
         )
 
     # -- the grant, the area, the rate ---------------------------------------
@@ -1300,6 +1416,7 @@ class RobotTools:
                 publish=False,
                 extra=extra,
                 valid_seconds=ORDER_SECONDS,
+                post_quantum=self._both,
             )
         except ValueError as exc:
             text = str(exc)
@@ -1320,6 +1437,9 @@ class RobotTools:
         outcome = vouch.verify(
             credential,
             public_key=self._signer.get_public_key_jwk(),
+            mldsa_public_key=self._own_mldsa.get(self.robot_did),
+            mldsa_key_resolver=self._trust_mldsa.get,
+            require_post_quantum=self._both,
             trusted_root=self._trust,
             allow_did_resolution=False,
             replay_store=False,
@@ -1365,7 +1485,13 @@ class RobotTools:
         from vouch.profiles.robotics.capability import PhysicalAction, check_physical_action
         from vouch.profiles.robotics.geoscope import geoscope_permits, verify_geoscoped_grant
 
-        ok, subject = verify_geoscoped_grant(self._grant["areaGrant"], self._trust, now=self._now())
+        ok, subject = verify_geoscoped_grant(
+            self._grant["areaGrant"],
+            self._trust,
+            now=self._now(),
+            mldsa_keys=self._trust_mldsa,
+            require_post_quantum=self._both,
+        )
         if not ok or not isinstance(subject, dict) or subject.get("id") != self.robot_did:
             raise self._no(tool, cid, "area_not_verified")
         if tool.spec.instruction:
@@ -1584,6 +1710,8 @@ class RobotTools:
                     threshold=self._threshold,
                     approver_set=set(self._approvers),
                     now=self._now(),
+                    mldsa_keys=self._approvers_mldsa,
+                    require_post_quantum=self._both,
                 )
             except Exception:  # noqa: BLE001 - an approval that cannot be read does not count
                 ok, who = False, []
@@ -1641,13 +1769,19 @@ class RobotTools:
                 to_actor=self.robot_did,
                 release=release,
                 valid_seconds=PEER_MESSAGE_SECONDS,
+                post_quantum=self._both,
             )
             ok, _ = verify_handoff(
                 handoff,
                 {self.robot_did: self._signer.get_public_key_jwk()},
                 task_id=task_id,
                 releaser_public_key={sender: self._peers[sender]},
+                mldsa_keys={
+                    **{k: v for k, v in self._peers_mldsa.items() if k == sender},
+                    **self._own_mldsa,
+                },
                 require_release=True,
+                require_post_quantum=self._both,
                 from_actor=sender,
                 to_actor=self.robot_did,
                 now=now,
@@ -1771,7 +1905,12 @@ def guard_robot_tools(
             docstrings are what ER 2 sees, unchanged.
         robot: the robot's Signer (its DID is the grant's holder).
         grant: the robot's grant from :func:`issue_robot_grant`.
-        trust: ``{did: key}`` of the operators whose grants the robot accepts.
+        trust: ``{did: pin}`` of the operators whose grants the robot accepts.
+            Grants carry two signatures, Ed25519 and ML-DSA, and both must
+            hold, so each pin names both keys, as a policy's ``trust.keys``
+            has it: ``{"ed25519": key, "mldsa": key}``. ``approvers`` and
+            ``peers`` take pins the same way. The robot's own ML-DSA key
+            comes from its Signer.
         **options:
 
             - ``where``, ``near_humans``, ``zone``: where the robot is, whether
@@ -1791,7 +1930,11 @@ def guard_robot_tools(
             - ``repeat_window_seconds``: seconds in which the same call, sent again,
               is not run again. The answer says when it was done and for which
               call id, with the first run's result;
-            - ``trail`` (an AuditTrail or a file path) and ``clock``.
+            - ``trail`` (an AuditTrail or a file path) and ``clock``;
+            - ``post_quantum=False``: the opt-out, logged when it is used.
+              The robot signs with its Ed25519 key alone, and a signer
+              pinned by its Ed25519 key alone is accepted. A pin that names
+              an ML-DSA key still needs that proof.
 
     Returns:
         A :class:`RobotTools`: ``.tools`` are the wrapped functions,

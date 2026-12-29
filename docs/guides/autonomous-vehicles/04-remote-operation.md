@@ -46,7 +46,7 @@ def new_signer() -> Signer:
     return Signer.from_keypair(generate_identity())
 ```
 
-**1. Hand control over and back.** Each handoff is signed by the receiver. `verify_control_chain` needs the controller the chain starts from (`origin_controller`), so nobody can start a chain by "taking control from themselves". It checks each signature, each link, the time order, and that each earlier handoff was still valid when the next began.
+**1. Hand control over and back.** Each handoff is signed by the receiver. `verify_control_chain` needs the controller the chain starts from (`origin_controller`), so nobody can start a chain by "taking control from themselves". It checks each signature, each link, the time order, and that each earlier handoff was still valid when the next began. Every signature check in this guide now gets the signers' ML-DSA keys too.
 
 ```python
 car = new_signer()
@@ -54,6 +54,8 @@ autonomy = new_signer()  # the driving software's own identity
 remote_op = new_signer()  # a remote operator at the operations centre
 supervisor = new_signer()  # the shift safety supervisor
 keys = {s.did: s.get_public_key_multikey() for s in (autonomy, remote_op, supervisor)}
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (autonomy, remote_op, supervisor)}
 
 t0 = datetime.now(timezone.utc) - timedelta(minutes=10)
 
@@ -79,11 +81,9 @@ h2 = build_control_handoff(
     prev_handoff_id=h1["id"],
 )
 ok, current = verify_control_chain(
-    [h1, h2], keys, robot_did=car.did, origin_controller=autonomy.did
+    [h1, h2], keys, robot_did=car.did, origin_controller=autonomy.did, mldsa_keys=mldsa_keys
 )
-print(
-    "1. control chain verifies:", ok, "| in control now is autonomy:", current == autonomy.did
-)
+print("1. control chain verifies:", ok, "| in control now is autonomy:", current == autonomy.did)
 ```
 
 **2. Ask who was in control at a moment, and whether the timeline has holes.** `controller_at` returns the controller at a given time. `check_control_continuity` reports any seam where the next handoff does not start from the previous controller: a gap with nobody accountable, or two controllers claiming the same moment.
@@ -91,9 +91,7 @@ print(
 ```python
 at = (t0 + timedelta(minutes=1, seconds=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
 who = controller_at([h1, h2], at)
-print(
-    "2. in control 80 s after the first hand-off was the remote operator:", who == remote_op.did
-)
+print("2. in control 80 s after the first hand-off was the remote operator:", who == remote_op.did)
 print("   timeline continuous:", check_control_continuity([h1, h2]).ok)
 
 # A forged hand-off: the remote operator tries to sign autonomy's "take back"
@@ -109,7 +107,7 @@ forged = build_control_handoff(
     prev_handoff_id=h1["id"],
 )
 ok, _ = verify_control_chain(
-    [h1, forged], keys, robot_did=car.did, origin_controller=autonomy.did
+    [h1, forged], keys, robot_did=car.did, origin_controller=autonomy.did, mldsa_keys=mldsa_keys
 )
 print("   hand-off signed by the wrong party:", ok)
 
@@ -142,7 +140,9 @@ print(
 stop = build_killswitch_credential(
     supervisor, target=car.did, reason="debris reported in lane 2", scope=["drive"]
 )
-ok, sub = verify_killswitch_credential(stop, keys, trusted_authorities={supervisor.did})
+ok, sub = verify_killswitch_credential(
+    stop, keys, trusted_authorities={supervisor.did}, mldsa_keys=mldsa_keys
+)
 print("3. emergency stop from the supervisor:", ok, "| command:", sub["command"])
 prankster = new_signer()
 fake_stop = build_killswitch_credential(prankster, target=car.did, reason="prank")
@@ -150,6 +150,7 @@ ok, _ = verify_killswitch_credential(
     fake_stop,
     {prankster.did: prankster.get_public_key_multikey()},
     trusted_authorities={supervisor.did},
+    mldsa_keys={prankster.did: prankster.public_key_mldsa_multikey()},
 )
 print("   emergency stop from an outsider:", ok)
 ```
@@ -171,6 +172,7 @@ ok, who = verify_action_authorization(
     approver_keys=keys,
     threshold=2,
     approver_set=approver_set,
+    mldsa_keys=mldsa_keys,
 )
 print("4. two approvals for the manoeuvre:", ok, "| approvers counted:", len(who))
 ok, who = verify_action_authorization(
@@ -180,6 +182,7 @@ ok, who = verify_action_authorization(
     approver_keys=keys,
     threshold=2,
     approver_set=approver_set,
+    mldsa_keys=mldsa_keys,
 )
 print("   one approval sent twice:", ok, "| approvers counted:", len(who))
 ```

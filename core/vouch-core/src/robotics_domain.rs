@@ -501,12 +501,8 @@ pub fn build_handover_ack(
     valid_from: &str,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); handover);
-    let r = handover
-        .get("proof")
-        .and_then(|p| p.get("proofValue"))
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty());
-    let r = match r {
+    let r = crate::robotics_verify::proof_reference(handover);
+    let r = match r.as_deref() {
         Some(r) if !recipient_did.is_empty() => r,
         _ => {
             return Err(CoreError::Json(
@@ -563,13 +559,8 @@ pub fn verify_handover_ack(
     if hs.get("recipient").and_then(|x| x.as_str()) != Some(v.issuer.as_str()) {
         return Ok(None);
     }
-    let r = handover
-        .get("proof")
-        .and_then(|p| p.as_object())
-        .and_then(|p| p.get("proofValue"))
-        .and_then(|x| x.as_str())
-        .filter(|s| !s.is_empty());
-    match r {
+    let r = crate::robotics_verify::proof_reference(handover);
+    match r.as_deref() {
         Some(r) if v.subject.get("handoverRef").and_then(|x| x.as_str()) == Some(r) => {
             Ok(Some(v.subject))
         }

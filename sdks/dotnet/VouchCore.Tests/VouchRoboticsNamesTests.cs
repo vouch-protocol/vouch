@@ -73,21 +73,24 @@ public class VouchRoboticsNamesTests
         string mint = "{\"robotDid\":\"" + Did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
             + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
             + "\"attestation\":\"uAAAA\",\"validFrom\":\"" + T0 + "\"}";
-        Assert.True(IsOk(Outcome(() => VouchRobotics.MintRobotIdentity(Seed, mint))));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.MintRobotIdentity(Seed, "{}"))));
+        Assert.True(IsOk(Outcome(() => VouchRobotics.MintRobotIdentity(Seed, Classical.Params(mint)))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.MintRobotIdentity(Seed, Classical.Params("{}")))));
 
         var vector = Load("robotics-vector.json");
         string cred = vector.GetProperty("robot_identity_credential").GetRawText();
         string pub = StdB64(vector.GetProperty("robot_public_key_jwk").GetProperty("x").GetString()!);
-        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyRobotIdentity(cred, pub, Did))));
-        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyRobotIdentity(cred, Pub, Did))));
+        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyRobotIdentity(cred, pub, Did, postQuantumJson: Classical.Rule))));
+        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyRobotIdentity(cred, Pub, Did, postQuantumJson: Classical.Rule))));
         string edited = cred.Replace("\"SN-000123\"", "\"SN-000124\"");
         Assert.NotEqual(cred, edited);
-        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyRobotIdentity(edited, pub, Did))));
+        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyRobotIdentity(edited, pub, Did, postQuantumJson: Classical.Rule))));
 
         string maker = "{\"robotDid\":\"" + Did + "\",\"hardwareKeyMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
             + "\"attributes\":{\"make\":\"Acme\"},\"validSeconds\":3600,\"credentialId\":\"urn:uuid:1\",\"created\":\"" + T0 + "\"}";
-        Assert.True(IsOk(Outcome(() => VouchRobotics.BuildRobotIdentityCredential(Seed2, maker))));
+        // Both proofs by default: with no ML-DSA key pair the request is refused.
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildRobotIdentityCredential(Seed2, maker))));
+        string makerEd = maker.Insert(maker.Length - 1, ",\"postQuantum\":false");
+        Assert.True(IsOk(Outcome(() => VouchRobotics.BuildRobotIdentityCredential(Seed2, makerEd))));
         Assert.False(IsOk(Outcome(() => VouchRobotics.BuildRobotIdentityCredential(Seed2, "[]"))));
     }
 
@@ -97,27 +100,27 @@ public class VouchRoboticsNamesTests
         string hbParams = "{\"robotDid\":\"" + Did + "\",\"sessionId\":\"s1\",\"intervalIndex\":0,\"intervalSeconds\":60,"
             + "\"motionDigest\":{\"samples\":2,\"maxForceN\":20.0,\"maxSpeedMps\":0.4,\"maxSpeedNearHumansMps\":0.2,"
             + "\"zoneBreaches\":0,\"breachCount\":0,\"withinEnvelope\":true},\"validFrom\":\"" + T0 + "\"}";
-        string hb = Outcome(() => VouchRobotics.BuildRobotHeartbeat(Seed, hbParams));
+        string hb = Outcome(() => VouchRobotics.BuildRobotHeartbeat(Seed, Classical.Params(hbParams)));
         Assert.True(IsOk(hb));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildRobotHeartbeat(Seed, "{\"robotDid\":1}"))));
-        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyRobotHeartbeat(Body(hb), Pub, Did, T1))));
-        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyRobotHeartbeat(Body(hb), OtherPub, Did, T1))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildRobotHeartbeat(Seed, Classical.Params("{\"robotDid\":1}")))));
+        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyRobotHeartbeat(Body(hb), Pub, Did, T1, postQuantumJson: Classical.Rule))));
+        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyRobotHeartbeat(Body(hb), OtherPub, Did, T1, postQuantumJson: Classical.Rule))));
 
         string ksParams = "{\"issuerDid\":\"" + Did + "\",\"target\":\"did:web:r2.example.com\",\"reason\":\"test\",\"validFrom\":\"" + T0 + "\"}";
-        string ks = Outcome(() => VouchRobotics.BuildKillswitchCredential(Seed, ksParams));
+        string ks = Outcome(() => VouchRobotics.BuildKillswitchCredential(Seed, Classical.Params(ksParams)));
         Assert.True(IsOk(ks));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildKillswitchCredential(Seed, "not json"))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildKillswitchCredential(Seed, Classical.Params("not json")))));
         string trusted = "[\"" + Did + "\"]", others = "[\"" + Other + "\"]";
-        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyKillswitchCredential(Body(ks), Pub, trusted, Did, T1))));
-        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyKillswitchCredential(Body(ks), Pub, others, Did, T1))));
+        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyKillswitchCredential(Body(ks), Pub, trusted, Did, T1, postQuantumJson: Classical.Rule))));
+        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyKillswitchCredential(Body(ks), Pub, others, Did, T1, postQuantumJson: Classical.Rule))));
 
         string leaseParams = "{\"issuerDid\":\"" + Did + "\",\"robotDid\":\"did:web:r2.example.com\",\"leaseId\":\"l1\","
             + "\"scope\":{\"maxForceN\":10.0},\"validFrom\":\"" + T0 + "\",\"validUntil\":\"2026-01-01T01:00:00Z\"}";
-        string lease = Outcome(() => VouchRobotics.BuildDelegationLease(Seed, leaseParams));
+        string lease = Outcome(() => VouchRobotics.BuildDelegationLease(Seed, Classical.Params(leaseParams)));
         Assert.True(IsOk(lease));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildDelegationLease("not base64!", leaseParams))));
-        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyDelegationLease(Body(lease), Pub, T1, null, Did, "did:web:r2.example.com"))));
-        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyDelegationLease(Body(lease), Pub, T1, null, Did, "did:web:r3.example.com"))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildDelegationLease("not base64!", Classical.Params(leaseParams)))));
+        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyDelegationLease(Body(lease), Pub, T1, null, Did, "did:web:r2.example.com", postQuantumJson: Classical.Rule))));
+        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyDelegationLease(Body(lease), Pub, T1, null, Did, "did:web:r3.example.com", postQuantumJson: Classical.Rule))));
     }
 
     [Fact]
@@ -125,32 +128,32 @@ public class VouchRoboticsNamesTests
     {
         const string frame = "u_eq5rPNxA2K9JljNyaKej5x1f8-YEWA6jER80dkVEQg";
         string pcParams = "{\"robotDid\":\"" + Did + "\",\"sensorId\":\"cam\",\"modality\":\"camera\",\"frameHash\":\"" + frame + "\",\"validFrom\":\"" + T0 + "\"}";
-        string pc = Outcome(() => VouchRobotics.BuildPerceptionAttestation(Seed, pcParams));
+        string pc = Outcome(() => VouchRobotics.BuildPerceptionAttestation(Seed, Classical.Params(pcParams)));
         Assert.True(IsOk(pc));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildPerceptionAttestation(Seed, "{\"robotDid\":[]}"))));
-        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyPerceptionAttestation(Body(pc), Pub, null, Did, T1))));
-        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyPerceptionAttestation(Body(pc), OtherPub, null, Did, T1))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildPerceptionAttestation(Seed, Classical.Params("{\"robotDid\":[]}")))));
+        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyPerceptionAttestation(Body(pc), Pub, null, Did, T1, postQuantumJson: Classical.Rule))));
+        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyPerceptionAttestation(Body(pc), OtherPub, null, Did, T1, postQuantumJson: Classical.Rule))));
 
         string pvParams = "{\"issuerDid\":\"" + Did + "\",\"robotDid\":\"did:web:r2.example.com\",\"modelName\":\"m\","
             + "\"weightsHash\":\"uW\",\"safetyPolicy\":\"uP\",\"validFrom\":\"" + T0 + "\",\"config\":{\"a\":1}}";
-        string pv = Outcome(() => VouchRobotics.BuildProvenanceAttestation(Seed, pvParams));
+        string pv = Outcome(() => VouchRobotics.BuildProvenanceAttestation(Seed, Classical.Params(pvParams)));
         Assert.True(IsOk(pv));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildProvenanceAttestation(Seed, "{\"modelName\":1}"))));
-        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyProvenanceAttestation(Body(pv), Pub, "{\"a\":1}", Did, T1))));
-        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyProvenanceAttestation(Body(pv), Pub, "{\"a\":2}", Did, T1))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildProvenanceAttestation(Seed, Classical.Params("{\"modelName\":1}")))));
+        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyProvenanceAttestation(Body(pv), Pub, "{\"a\":1}", Did, T1, postQuantumJson: Classical.Rule))));
+        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyProvenanceAttestation(Body(pv), Pub, "{\"a\":2}", Did, T1, postQuantumJson: Classical.Rule))));
     }
 
     [Fact]
     public void ScopeCallsAndTheStrictUnsignedCheck()
     {
-        string sc = Outcome(() => VouchRobotics.BuildPhysicalScopeCredential(Seed, ScopeParams));
+        string sc = Outcome(() => VouchRobotics.BuildPhysicalScopeCredential(Seed, Classical.Params(ScopeParams)));
         Assert.True(IsOk(sc));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildPhysicalScopeCredential(Seed, "{\"maxForceN\":\"80\"}"))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildPhysicalScopeCredential(Seed, Classical.Params("{\"maxForceN\":\"80\"}")))));
         string cred = Body(sc);
-        Assert.Contains("\"ok\":true", Outcome(() => VouchRobotics.CheckSignedPhysicalAction(cred, GoodAction, Pub, Did)));
-        string fast = Outcome(() => VouchRobotics.CheckSignedPhysicalAction(cred, FastAction, Pub, Did));
+        Assert.Contains("\"ok\":true", Outcome(() => VouchRobotics.CheckSignedPhysicalAction(cred, GoodAction, Pub, Did, postQuantumJson: Classical.Rule)));
+        string fast = Outcome(() => VouchRobotics.CheckSignedPhysicalAction(cred, FastAction, Pub, Did, postQuantumJson: Classical.Rule));
         Assert.Contains("\"ok\":false", fast);
-        Assert.Contains("\"ok\":false", Outcome(() => VouchRobotics.CheckSignedPhysicalAction(cred, GoodAction, OtherPub, Did)));
+        Assert.Contains("\"ok\":false", Outcome(() => VouchRobotics.CheckSignedPhysicalAction(cred, GoodAction, OtherPub, Did, postQuantumJson: Classical.Rule)));
 
         Assert.Contains("\"ok\":true", VouchRobotics.CheckPhysicalAction(ScopeObject, GoodAction));
         Assert.Equal(Body(fast), VouchRobotics.CheckPhysicalAction(ScopeObject, FastAction));
@@ -177,10 +180,10 @@ public class VouchRoboticsNamesTests
     {
         Assert.True(IsOk(Outcome(() => VouchRobotics.BuildStatusListEntry("https://fleet.example.com/status/1", 42, "revocation", null))));
         Assert.False(IsOk(Outcome(() => VouchRobotics.BuildStatusListEntry("https://fleet.example.com/status/1", -1, "revocation", null))));
-        string scope = VouchRobotics.BuildPhysicalScopeCredential(Seed, ScopeParams);
+        string scope = VouchRobotics.BuildPhysicalScopeCredential(Seed, Classical.Params(ScopeParams));
         string attach = "{\"statusListCredential\":\"https://fleet.example.com/status/1\",\"statusListIndex\":42,\"statusPurpose\":\"revocation\",\"created\":\"" + T0 + "\"}";
-        Assert.True(IsOk(Outcome(() => VouchRobotics.AttachCredentialStatus(scope, Seed, attach))));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.AttachCredentialStatus("[]", Seed, attach))));
+        Assert.True(IsOk(Outcome(() => VouchRobotics.AttachCredentialStatus(scope, Seed, Classical.Params(attach)))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.AttachCredentialStatus("[]", Seed, Classical.Params(attach)))));
 
         var parity = Load("robotics-parity-vector.json");
         var set = Case(parity, "a set bit in a signed list is revoked");
@@ -191,7 +194,7 @@ public class VouchRoboticsNamesTests
         string keys = set.GetProperty("keys").GetRawText();
         const string now = "2026-01-01T00:10:00Z";
         string Check(JsonElement c, string k, string purpose = "revocation") => Outcome(() => VouchRobotics.CheckRobotCredentialStatus(
-            c.GetProperty("credential").GetRawText(), c.GetProperty("statusList").GetRawText(), k, purpose, now));
+            c.GetProperty("credential").GetRawText(), c.GetProperty("statusList").GetRawText(), k, purpose, now, postQuantumJson: Classical.Rule));
 
         Assert.Equal("ok:true", Check(set, keys));
         Assert.Equal("ok:false", Check(clear, keys));
@@ -204,13 +207,13 @@ public class VouchRoboticsNamesTests
         Assert.False(IsOk(Check(clear, "{\"did:web:authority.example.com\":\"" + OtherPubUrl + "\"}")));
         Assert.False(IsOk(Check(clear, "{\"did:web:other.example.com\":\"" + PubUrl + "\"}")));
         Assert.False(IsOk(Check(clear, keys, "")));
-        Assert.ThrowsAny<Exception>(() => VouchRobotics.CheckRobotCredentialStatus(null!, "{}", keys));
+        Assert.ThrowsAny<Exception>(() => VouchRobotics.CheckRobotCredentialStatus(null!, "{}", keys, postQuantumJson: Classical.Rule));
 
         string clearCred = clear.GetProperty("credential").GetRawText();
         string clearList = clear.GetProperty("statusList").GetRawText();
-        Assert.False(IsOk(Outcome(() => VouchRobotics.CheckRobotCredentialStatus(clearCred + ",\"publicKeys\":{},\"statusPurpose\":\"suspension\"", clearList, keys, "revocation", now))));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.CheckRobotCredentialStatus(clearCred, clearList, keys + ",\"now\":\"2020-01-01T00:00:00Z\"", "revocation", now))));
-        string quoted = Outcome(() => VouchRobotics.CheckRobotCredentialStatus(clearCred, clearList, keys, "revocation\",\"publicKeys\":{}", now));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.CheckRobotCredentialStatus(clearCred + ",\"publicKeys\":{},\"statusPurpose\":\"suspension\"", clearList, keys, "revocation", now, postQuantumJson: Classical.Rule))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.CheckRobotCredentialStatus(clearCred, clearList, keys + ",\"now\":\"2020-01-01T00:00:00Z\"", "revocation", now, postQuantumJson: Classical.Rule))));
+        string quoted = Outcome(() => VouchRobotics.CheckRobotCredentialStatus(clearCred, clearList, keys, "revocation\",\"publicKeys\":{}", now, postQuantumJson: Classical.Rule));
         Assert.True(quoted == "ok:false" || !IsOk(quoted));
 
         // The bit-only call.
@@ -256,28 +259,28 @@ public class VouchRoboticsNamesTests
     public void OwnershipCallsAndTheHeadIsTheRobots()
     {
         const string robot = Did, seller = "did:web:owner-a.example.com", buyer = "did:web:owner-b.example.com";
-        string transfer = VouchRobotics.BuildOwnershipTransfer(Seed2, "{\"issuerDid\":\"" + seller + "\",\"robotDid\":\"" + robot
-            + "\",\"toOwner\":\"" + buyer + "\",\"fromOwner\":\"" + seller + "\",\"credentialId\":\"urn:uuid:t1\",\"validFrom\":\"" + T0 + "\"}");
+        string transfer = VouchRobotics.BuildOwnershipTransfer(Seed2, Classical.Params("{\"issuerDid\":\"" + seller + "\",\"robotDid\":\"" + robot
+            + "\",\"toOwner\":\"" + buyer + "\",\"fromOwner\":\"" + seller + "\",\"credentialId\":\"urn:uuid:t1\",\"validFrom\":\"" + T0 + "\"}"));
         string headParams = "{\"robotDid\":\"" + robot + "\",\"owner\":\"" + buyer + "\",\"headTransferId\":\"urn:uuid:t1\",\"attestedAt\":\"" + T0 + "\",\"challenge\":\"c-1\"}";
-        string head = Outcome(() => VouchRobotics.BuildOwnershipHead(Seed, headParams));
+        string head = Outcome(() => VouchRobotics.BuildOwnershipHead(Seed, Classical.Params(headParams)));
         Assert.True(IsOk(head));
-        Assert.Equal(Body(head), VouchRobotics.Call("build_custody_head", "{\"robotSeed\":\"" + Seed + "\",\"params\":" + headParams + "}"));
+        Assert.Equal(Body(head), VouchRobotics.Call("build_custody_head", "{\"robotSeed\":\"" + Seed + "\",\"params\":" + Classical.Params(headParams) + "}"));
 
         string ChainParams(string h) => "{\"transfers\":[" + transfer + "],\"publicKeys\":{\"" + seller + "\":\"" + Pub2Url + "\",\"" + robot + "\":\"" + PubUrl
             + "\"},\"robotDid\":\"" + robot + "\",\"originOwner\":\"" + seller + "\",\"custodyHead\":" + h + ",\"challenge\":\"c-1\",\"now\":\"" + T1 + "\"}";
-        Assert.Contains("\"ok\":true", Outcome(() => VouchRobotics.VerifyOwnershipChain(ChainParams(Body(head)))));
-        string stale = VouchRobotics.BuildOwnershipHead(Seed, headParams.Replace(buyer, seller));
-        Assert.DoesNotContain("\"ok\":true", Outcome(() => VouchRobotics.VerifyOwnershipChain(ChainParams(stale))));
-        string forged = VouchRobotics.BuildOwnershipHead(Seed2, headParams);
-        Assert.DoesNotContain("\"ok\":true", VouchRobotics.VerifyOwnershipChain(ChainParams(forged)));
+        Assert.Contains("\"ok\":true", Outcome(() => VouchRobotics.VerifyOwnershipChain(ChainParams(Body(head)), postQuantumJson: Classical.Rule)));
+        string stale = VouchRobotics.BuildOwnershipHead(Seed, Classical.Params(headParams.Replace(buyer, seller)));
+        Assert.DoesNotContain("\"ok\":true", Outcome(() => VouchRobotics.VerifyOwnershipChain(ChainParams(stale), postQuantumJson: Classical.Rule)));
+        string forged = VouchRobotics.BuildOwnershipHead(Seed2, Classical.Params(headParams));
+        Assert.DoesNotContain("\"ok\":true", VouchRobotics.VerifyOwnershipChain(ChainParams(forged), postQuantumJson: Classical.Rule));
 
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead(Seed + "\",\"x\":\"", headParams))));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead(Seed, "[]"))));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead(Seed, headParams + ",\"robotSeed\":\"x\""))));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead(Seed, "{\"robotDid\":\"" + robot + "\"}"))));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead(Seed, headParams.Replace(T0, "yesterday")))));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead("", headParams))));
-        Assert.ThrowsAny<Exception>(() => VouchRobotics.BuildOwnershipHead(null!, headParams));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead(Seed + "\",\"x\":\"", Classical.Params(headParams)))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead(Seed, Classical.Params("[]")))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead(Seed, Classical.Params(headParams + ",\"robotSeed\":\"x\"")))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead(Seed, Classical.Params("{\"robotDid\":\"" + robot + "\"}")))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead(Seed, Classical.Params(headParams.Replace(T0, "yesterday"))))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildOwnershipHead("", Classical.Params(headParams)))));
+        Assert.ThrowsAny<Exception>(() => VouchRobotics.BuildOwnershipHead(null!, Classical.Params(headParams)));
     }
 
     [Fact]
@@ -285,15 +288,15 @@ public class VouchRoboticsNamesTests
     {
         const string origin = "did:web:edge-origin.example.com";
         string p = "{\"relayDid\":\"" + Did + "\",\"bundleId\":\"bundle-1\",\"previousCustodian\":\"" + origin + "\",\"epoch\":1,\"created\":\"" + T0 + "\"}";
-        string ct = Outcome(() => VouchRobotics.BuildBundleCustodyTransfer(Seed, p));
+        string ct = Outcome(() => VouchRobotics.BuildBundleCustodyTransfer(Seed, Classical.Params(p)));
         Assert.True(IsOk(ct));
-        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildBundleCustodyTransfer(Seed, "{\"relayDid\":\"x\"}"))));
+        Assert.False(IsOk(Outcome(() => VouchRobotics.BuildBundleCustodyTransfer(Seed, Classical.Params("{\"relayDid\":\"x\"}")))));
         string Verify(string key) => "{\"credential\":" + Body(ct) + ",\"publicKeys\":{\"" + Did + "\":\"" + key + "\"},\"now\":\"" + T1 + "\"}";
-        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyBundleCustodyTransfer(Verify(PubUrl)))));
-        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyBundleCustodyTransfer(Verify(OtherPubUrl)))));
+        Assert.False(Refused(Outcome(() => VouchRobotics.VerifyBundleCustodyTransfer(Verify(PubUrl), postQuantumJson: Classical.Rule))));
+        Assert.True(Refused(Outcome(() => VouchRobotics.VerifyBundleCustodyTransfer(Verify(OtherPubUrl), postQuantumJson: Classical.Rule))));
         string Chain(string key) => "{\"transfers\":[" + Body(ct) + "],\"publicKeys\":{\"" + Did + "\":\"" + key + "\"},\"bundleId\":\"bundle-1\",\"originator\":\"" + origin + "\",\"now\":\"" + T1 + "\"}";
-        Assert.Equal("ok:true", Outcome(() => VouchRobotics.BundleCustodyChainOk(Chain(PubUrl))));
-        Assert.NotEqual("ok:true", Outcome(() => VouchRobotics.BundleCustodyChainOk(Chain(OtherPubUrl))));
+        Assert.Equal("ok:true", Outcome(() => VouchRobotics.BundleCustodyChainOk(Chain(PubUrl), postQuantumJson: Classical.Rule)));
+        Assert.NotEqual("ok:true", Outcome(() => VouchRobotics.BundleCustodyChainOk(Chain(OtherPubUrl), postQuantumJson: Classical.Rule)));
     }
 
     [Fact]
@@ -304,7 +307,7 @@ public class VouchRoboticsNamesTests
         string secret = keys.RootElement.GetProperty("secret_b64").GetString()!;
         string pub = keys.RootElement.GetProperty("public_b64").GetString()!;
         string otherPub = otherKeys.RootElement.GetProperty("public_b64").GetString()!;
-        string cred = VouchRobotics.BuildPhysicalScopeCredential(Seed, ScopeParams);
+        string cred = VouchRobotics.BuildPhysicalScopeCredential(Seed, Classical.Params(ScopeParams));
 
         string signedFirst = Outcome(() => VouchRobotics.SignRobotPostQuantum(cred, Seed, secret, pub, T0));
         string signedSecond = Outcome(() => VouchRobotics.SignRobotPostQuantum(cred, Seed, secret, pub, T0));

@@ -69,6 +69,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--valid-for DURATION`: Use it when the default of one day is too short. The most is 30d. Run the command again before it ends: a running server reads the new file by itself.
 - `--key KEY`: Use it when the agent's key is not the saved identity: point at a key file.
 - `--did DID`: Use it when several identities are saved, to say which agent runs in the workspace.
+- `--post-quantum, --no-post-quantum`: Every binding carries both proofs by default. Use --no-post-quantum only when your key has no post-quantum key, and the server that checks it sets requirePostQuantum to false.
 
 ## vouch verify
 

@@ -23,15 +23,24 @@ ALWAYS = ("now",)
 # Facades whose params object arrives under another name; each must call
 # known_params itself (the scan does not list their members).
 NAMED = ("verify_access_grant", "check_conformance")
+# Helpers that take a builder's params but are not facades: signed_both takes
+# the signer members (the ML-DSA key pair, postQuantum) out of the params and
+# hands the rest to the builder's Ed25519 part, `<facade>_ed25519`, which the
+# scan checks under the facade's name.
+HELPERS = ("signed_both",)
+ED25519_PART = "_ed25519"
 # Members a facade reads through a closure the scan does not follow.
 EXTRA = {"verify_validity_witness": {"maxEpochGap", "seenEpoch"}}
 
 #: Members a facade reads through a helper the scan cannot follow, by facade:
 #: the members, and the reads the scan then reports that they account for.
-#: mldsa_pair reads the two ML-DSA key members; root_of_trust::post_quantum_of
-#: reads requirePostQuantum and mldsaKeys.
+#: hybrid::record_signer reads the two ML-DSA key members and postQuantum;
+#: root_of_trust::post_quantum_of reads requirePostQuantum and mldsaKeys.
 FOLLOWED = {
-    "build_robot_identity": ({"mldsaPublicKey", "mldsaSecretKey"}, ("gos key k",)),
+    "build_robot_identity": (
+        {"mldsaPublicKey", "mldsaSecretKey", "postQuantum"},
+        ("crate::hybrid::record_signer(&p, true)",),
+    ),
     "verify_robot_identity_chain": (
         {"mldsaKeys", "requirePostQuantum"},
         ("crate::root_of_trust::post_quantum_of(&p)",),
@@ -315,6 +324,10 @@ def facades(src: str):
     for f in sc.fns:
         if f.qual != f.name or not any(p == "params_json" for p, _ in f.params):
             continue
+        if f.name in HELPERS:
+            continue
+        if f.name.endswith(ED25519_PART):
+            f.name = f.name[: -len(ED25519_PART)]
         m = PARSE.search(f.body)
         if not m:
             continue

@@ -20,7 +20,7 @@ def _pq():
     return k, Signer.from_keypair(k)
 
 
-def test_a_presented_binding_does_not_count_for_a_post_quantum_issuer():
+def test_a_binding_of_a_post_quantum_issuer_counts_with_both_proofs_alone():
     from _guard_kit import TARGET, allow_all, policy
 
     from vouch.identity import spiffe as sp
@@ -33,22 +33,29 @@ def test_a_presented_binding_does_not_count_for_a_post_quantum_issuer():
     g = Guard(
         pol, replay_store=MemoryReplayStore(), spiffe=sp.SpiffeBindings([], accept_presented=True)
     )
-    presented = sp.issue_binding(s, other)
+    # The Ed25519 proof alone does not count, sent with the call or kept.
+    presented = sp.issue_binding(s, other, post_quantum=False)
     d = g.check(
         json.dumps(s.sign_post_quantum(intent)),
         Call("read", "r/1", peer_spiffe_id=other, spiffe_binding=presented),
     )
     assert d.allowed is False
-    # A configured binding still counts.
     mine = "spiffe://example.org/agent/a"
-    g2 = Guard(
-        pol,
-        replay_store=MemoryReplayStore(),
-        spiffe=sp.SpiffeBindings([sp.issue_binding(s, mine)]),
+    for post_quantum, counts in ((False, False), (True, True)):
+        g2 = Guard(
+            pol,
+            replay_store=MemoryReplayStore(),
+            spiffe=sp.SpiffeBindings([sp.issue_binding(s, mine, post_quantum=post_quantum)]),
+        )
+        call = Call("read", "r/1", peer_spiffe_id=mine)
+        assert g2.check(json.dumps(s.sign_post_quantum(intent)), call).allowed is counts
+    # Both proofs, checked with the pinned ML-DSA key, count when sent too.
+    both = sp.issue_binding(s, other, post_quantum=True)
+    d = g.check(
+        json.dumps(s.sign_post_quantum(intent)),
+        Call("read", "r/1", peer_spiffe_id=other, spiffe_binding=both),
     )
-    assert g2.check(
-        json.dumps(s.sign_post_quantum(intent)), Call("read", "r/1", peer_spiffe_id=mine)
-    ).allowed
+    assert d.allowed is True
 
 
 def test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quantum_suite(

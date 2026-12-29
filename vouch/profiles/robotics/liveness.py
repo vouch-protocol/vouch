@@ -38,7 +38,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from threading import Lock
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from vouch.profiles.robotics.capability import finite_number
 from vouch.profiles.robotics.identity import RoboticsError
@@ -250,6 +250,7 @@ def build_robot_heartbeat(
     motion_digest: Dict[str, Any],
     interval_seconds: int,
     issued_at: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed RobotHeartbeatCredential.
@@ -257,7 +258,12 @@ def build_robot_heartbeat(
     The robot self-issues the credential with its own Vouch key. `motion_digest`
     is produced by a MotionCollector over the interval; `interval_seconds` is the
     declared heartbeat cadence, which a verifier uses to judge freshness.
+
+    ``post_quantum`` (True by default) signs the heartbeat with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+    key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     if interval_index < 0:
         raise RoboticsError("interval_index must be non-negative")
     if interval_seconds <= 0:
@@ -273,7 +279,7 @@ def build_robot_heartbeat(
         "validFrom": _iso(issued),
     }
     return _core.call(
-        "build_robot_heartbeat", {"robotSeed": _core.seed_of(signer), "params": params}
+        "build_robot_heartbeat", {"robotSeed": _core.seed_of(signer), "params": {**params, **how}}
     )
 
 
@@ -283,6 +289,8 @@ def verify_robot_heartbeat(
     *,
     now: Optional[datetime] = None,
     robot_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a RobotHeartbeatCredential: the credential proof, bound to the
@@ -294,15 +302,21 @@ def verify_robot_heartbeat(
     Whether the robot is currently trusted is a separate, time-dependent
     question answered by `is_live`.
 
+    The heartbeat must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the robot's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, subject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     key = _core.issuer_key(credential, robot_public_key, issuer_did=robot_did)
     if key is None:
         return False, None
     subject = _core.check(
         "verify_robot_heartbeat",
-        {"credential": credential, "robotPublicKey": key[0], "issuerDid": key[1]},
+        {"credential": credential, "robotPublicKey": key[0], "issuerDid": key[1], **rule},
         now,
     )
     if not isinstance(subject, dict):

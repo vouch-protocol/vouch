@@ -112,6 +112,7 @@ func TestVerifyRobotIdentityRejectsTamperedProofSet(t *testing.T) {
 // Without an ML-DSA-44 key a post-quantum robot credential must be reported
 // invalid, never accepted on the strength of its Ed25519 proof alone.
 func TestVerifyRobotIdentityNeedsMLDSAKeyForProofSet(t *testing.T) {
+	realDefaults(t)
 	cred, _, s := mintedRobotIdentity(t)
 
 	signed, err := SignRobotPostQuantum(cred, s)

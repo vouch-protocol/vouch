@@ -96,7 +96,7 @@ func (e lateEpochs) Epoch(string) (int64, bool, error) { e.lookUp(); return 3, t
 
 type latePeer struct{ *lateClock }
 
-func (p latePeer) Refusal(string, string, any, ed25519.PublicKey, time.Time) string {
+func (p latePeer) Refusal(string, string, any, PeerKeys, time.Time) string {
 	p.lookUp()
 	return ""
 }

@@ -25,7 +25,7 @@ open layer.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.blackbox import _mb64
@@ -70,13 +70,21 @@ def build_consent_token(
     scope: Optional[str] = None,
     granted_at: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed BystanderConsentToken: a bystander grants consent for a specific
     capture (named by `capture_hash`) by a specific robot (`robot_did`), signed by
     the bystander. Binding the token to the capture hash means it cannot be replayed
     to a different recording. `scope` optionally records what the consent covers.
+
+    ``post_quantum`` (True by default) signs the token with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone. Raises ValueError
+    when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
     """
+    how = _core.signing_params(bystander_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not bystander_did or not capture_hash or not robot_did:
         raise RoboticsError("bystander_did, capture_hash, and robot_did are required")
@@ -91,7 +99,8 @@ def build_consent_token(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_consent_token", {"bystanderSeed": _core.seed_of(bystander_signer), "params": params}
+        "build_consent_token",
+        {"bystanderSeed": _core.seed_of(bystander_signer), "params": {**params, **how}},
     )
 
 
@@ -103,6 +112,8 @@ def verify_consent_token(
     robot_did: str,
     now: Optional[datetime] = None,
     bystander_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a BystanderConsentToken.
@@ -116,9 +127,15 @@ def verify_consent_token(
     this capture and this robot, and that it is within its window at `now`
     (strict protocol times; an unparseable time fails).
 
+    The token must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the bystander's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the bystander's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, subject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(capture_hash, str) or not isinstance(robot_did, str):
         return False, None
     key = _core.issuer_key(token, bystander_public_key, issuer_did=bystander_did)
@@ -134,6 +151,7 @@ def verify_consent_token(
                 "robotDid": robot_did,
             },
             "bystanderPublicKey": key[0],
+            **rule,
         },
         now,
     )
@@ -158,6 +176,7 @@ def build_consent_evidence(
     attested_at: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed BystanderConsentEvidence credential: the robot records that a
@@ -166,7 +185,14 @@ def build_consent_evidence(
     bystander tokens that cover it, and the evidence commits to them by their proof
     value (never embedding a bystander's identifying data). `redaction_hash`
     optionally records that a redacted output was produced. Signed by the robot.
+
+    ``post_quantum`` (True by default) signs the evidence with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone. Raises ValueError
+    when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
     """
+    how = _core.signing_params(robot_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not robot_did or not capture_hash:
         raise RoboticsError("robot_did and capture_hash are required")
@@ -189,7 +215,8 @@ def build_consent_evidence(
     if valid_seconds is not None:
         params["validUntil"] = _iso(start + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_consent_evidence", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+        "build_consent_evidence",
+        {"robotSeed": _core.seed_of(robot_signer), "params": {**params, **how}},
     )
 
 
@@ -202,6 +229,8 @@ def verify_consent_evidence(
     bystander_keys: Optional[Dict[str, Any]] = None,
     now: Optional[datetime] = None,
     robot_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a BystanderConsentEvidence credential.
@@ -221,9 +250,15 @@ def verify_consent_evidence(
     window. For other bases, tokens that are supplied are checked the same
     way.
 
+    The evidence and each consent token must carry two proofs, Ed25519 and
+    ML-DSA, by default: ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives
+    each signer's ML-DSA key. ``require_post_quantum=False`` accepts the
+    Ed25519 proof alone, unless each signer's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, subject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if capture is not None and not isinstance(capture, (bytes, bytearray)):
         return False, None
     keys = None
@@ -252,6 +287,7 @@ def verify_consent_evidence(
                 "robotDid": key[1],
             },
             "robotPublicKey": key[0],
+            **rule,
         },
         now,
     )
@@ -267,7 +303,7 @@ def verify_consent_evidence(
 
 def _token_ref(token: Dict[str, Any]) -> str:
     """A privacy-preserving reference to a token: its proof value."""
-    ref = (token.get("proof") or {}).get("proofValue")
+    ref = _core.proof_reference(token)
     if not ref:
         raise RoboticsError("consent token is missing a proof value")
     return ref

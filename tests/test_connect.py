@@ -3826,10 +3826,12 @@ def certified(place):
     where.mkdir()
     site = Site(where)
     site.save("server", site.ca.svid(dns=["localhost"], uris=[], **site.times))
-    # This test's agent works in alice's workspace.
-    site.bindings[0] = issue_binding(place.me.signer, "spiffe://example.org/alice")
+    # This test's agent works in alice's workspace. The agent signs with both
+    # proofs and the server pins its ML-DSA key, so its binding carries both too.
+    site.bindings[0] = issue_binding(
+        place.me.signer, "spiffe://example.org/alice", post_quantum=True
+    )
     site.policy["trust"]["issuers"][0] = place.me.did
-    # The agent signs with both proofs: the server pins its ML-DSA key.
     site.policy["trust"]["keys"] = Place.pins(place.me)
     server = FastMCP(
         "files",

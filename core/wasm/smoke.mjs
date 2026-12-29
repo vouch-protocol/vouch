@@ -486,27 +486,30 @@ ok('statusListRules validate refuses a list without a required suite',
 // `now` is an error, never "skip the window check". Every proof is bound to its
 // issuer: a bare key never vouches for a did:web issuer.
 const robo = rd('../../test-vectors/robotics/vector.json');
+// These vectors are signed with the Ed25519 key alone, so their checks opt
+// out of the post-quantum default. The both-proofs block below runs with it.
+const CLASSIC = JSON.stringify({ requirePostQuantum: false });
 const roboPub = Buffer.from(robo.robot_public_key_jwk.x, 'base64url').toString('base64');
 const roboDid = 'did:web:robot.example.com';
 const expiredLease = JSON.stringify(robo.delegation_lease_expired_credential);
 ok('robotics: expired lease refused with no clock',
-  core.roboticsVerifyLease(expiredLease, roboPub, undefined, undefined, roboDid, roboDid) === 'null');
+  core.roboticsVerifyLease(expiredLease, roboPub, undefined, undefined, roboDid, roboDid, CLASSIC) === 'null');
 ok('robotics: expired lease accepted inside its window',
-  core.roboticsVerifyLease(expiredLease, roboPub, '2026-01-01T00:30:00Z', undefined, roboDid, roboDid) !== 'null');
+  core.roboticsVerifyLease(expiredLease, roboPub, '2026-01-01T00:30:00Z', undefined, roboDid, roboDid, CLASSIC) !== 'null');
 ok('robotics: a bare key does not verify a did:web issuer',
-  core.roboticsVerifyLease(expiredLease, roboPub, '2026-01-01T00:30:00Z', undefined, undefined, roboDid) === 'null');
+  core.roboticsVerifyLease(expiredLease, roboPub, '2026-01-01T00:30:00Z', undefined, undefined, roboDid, CLASSIC) === 'null');
 ok('robotics: an empty clock is an error',
-  refuses(() => core.roboticsVerifyLease(expiredLease, roboPub, '', undefined, roboDid, roboDid)));
+  refuses(() => core.roboticsVerifyLease(expiredLease, roboPub, '', undefined, roboDid, roboDid, CLASSIC)));
 const quorumKeys = Object.fromEntries(Object.entries(robo.quorum_approver_keys).map(([d, j]) => [d, j.x]));
 const quorum = JSON.parse(core.roboticsVerifyActionAuthorization(JSON.stringify({
   approvals: robo.quorum_approvals_with_malformed, actionId: robo.quorum_action_id,
   robotDid: roboDid, approverKeys: quorumKeys, threshold: 2, now: robo.quorum_now,
-})));
+}), CLASSIC));
 ok('robotics: malformed approvals are skipped, the quorum still authorizes',
   quorum.authorized === robo.expected_quorum_with_malformed.authorized
   && JSON.stringify(quorum.approvers) === JSON.stringify(robo.expected_quorum_with_malformed.approvers));
 const scopeCred = core.roboticsBuildScope(Buffer.alloc(32, 8).toString('base64'), JSON.stringify({
-  issuerDid: roboDid, subjectDid: roboDid, maxForceN: 100, validFrom: '2026-01-01T00:00:00Z',
+  issuerDid: roboDid, subjectDid: roboDid, maxForceN: 100, validFrom: '2026-01-01T00:00:00Z', postQuantum: false,
 }));
 const { createPrivateKey, createPublicKey } = await import('node:crypto');
 const pkcs8 = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.alloc(32, 8)]);
@@ -516,18 +519,39 @@ const scopePub = Buffer.from(
 ).toString('base64');
 {
   ok('robotics: a wrong-typed action field is an error',
-    refuses(() => core.roboticsCheckAction(scopeCred, '{"forceN":"5000"}', scopePub, roboDid, roboDid, '2026-01-02T00:00:00Z')));
+    refuses(() => core.roboticsCheckAction(scopeCred, '{"forceN":"5000"}', scopePub, roboDid, roboDid, '2026-01-02T00:00:00Z', CLASSIC)));
   ok('robotics: a signed scope caps force at 100 N',
-    JSON.parse(core.roboticsCheckAction(scopeCred, '{"forceN":5000}', scopePub, roboDid, roboDid, '2026-01-02T00:00:00Z')).ok === false);
+    JSON.parse(core.roboticsCheckAction(scopeCred, '{"forceN":5000}', scopePub, roboDid, roboDid, '2026-01-02T00:00:00Z', CLASSIC)).ok === false);
   ok('robotics: an unsigned scope is never used',
-    JSON.parse(core.roboticsCheckAction('{"maxForceN":10000}', '{"forceN":5000}', scopePub, roboDid, roboDid, '2026-01-02T00:00:00Z')).ok === false);
+    JSON.parse(core.roboticsCheckAction('{"maxForceN":10000}', '{"forceN":5000}', scopePub, roboDid, roboDid, '2026-01-02T00:00:00Z', CLASSIC)).ok === false);
+}
+{
+  // Both proofs, the default: the robot signs with its Ed25519 and ML-DSA keys,
+  // and the check needs the ML-DSA key by the issuer's DID.
+  const pq = JSON.parse(core.generateMldsa());
+  const both = core.roboticsBuildScope(Buffer.alloc(32, 8).toString('base64'), JSON.stringify({
+    issuerDid: roboDid, subjectDid: roboDid, maxForceN: 100, validFrom: '2026-01-01T00:00:00Z',
+    mldsaSecretKey: pq.secret_b64, mldsaPublicKey: pq.public_b64,
+  }));
+  const rule = JSON.stringify({ mldsaKeys: { [roboDid]: core.encodeMldsaMultikey(pq.public_b64) } });
+  const check = (cred, r) => JSON.parse(core.roboticsCheckAction(cred, '{"forceN":50}', scopePub, roboDid, roboDid, '2026-01-02T00:00:00Z', r));
+  const cut = JSON.parse(both);
+  cut.proof = cut.proof.find((p) => p.cryptosuite === 'eddsa-jcs-2022');
+  ok('robotics: a scope signed by default carries both proofs', JSON.parse(both).proof.length === 2);
+  ok('robotics: both proofs hold with the ML-DSA key', check(both, rule).ok === true);
+  ok('robotics: two proofs with no ML-DSA key are refused', check(both, undefined).ok === false);
+  ok('robotics: a cut ML-DSA proof is refused', check(JSON.stringify(cut), rule).ok === false);
+  ok('robotics: the Ed25519 proof alone is refused by default', check(scopeCred, undefined).ok === false);
+  ok('robotics: a builder with no ML-DSA key refuses to sign', refuses(() => core.roboticsBuildScope(
+    Buffer.alloc(32, 8).toString('base64'),
+    JSON.stringify({ issuerDid: roboDid, subjectDid: roboDid, maxForceN: 100, validFrom: '2026-01-01T00:00:00Z' }))));
 }
 const roboBinding = rd('../../test-vectors/robotics/binding_vector.json');
 const qcase = roboBinding.cases.find((c) => c.name === 'two DIDs sharing one key count once');
 const q2 = JSON.parse(core.roboticsVerifyActionAuthorization(JSON.stringify({
   approvals: qcase.approvals, actionId: qcase.actionId, robotDid: qcase.robotDid,
   approverKeys: qcase.keys, threshold: qcase.threshold, now: qcase.now,
-})));
+}), CLASSIC));
 ok('robotics: two approver DIDs sharing one key count once', q2.authorized === qcase.expect.authorized);
 
 // Robotics parity vector: every Python-signed case through the WASM bindings.
@@ -537,27 +561,27 @@ const runParity = (c) => {
   const J = (x) => JSON.stringify(x);
   switch (c.kind) {
     case 'odd_credential':
-      return JSON.parse(core.roboticsVerifyOddCredential(J({ credential: c.credential, publicKeys: c.keys, robotDid: c.robotDid, trustedOperators: c.trustedOperators, now })));
+      return JSON.parse(core.roboticsVerifyOddCredential(J({ credential: c.credential, publicKeys: c.keys, robotDid: c.robotDid, trustedOperators: c.trustedOperators, now }), CLASSIC));
     case 'check_in_domain': {
       const r = JSON.parse(core.roboticsCheckInDomain(J({ domain: c.domain, observed: c.observed })));
       return { ok: r.ok, codes: r.reasons.map((x) => x.split(':')[0]) };
     }
     case 'odd_conformance': {
-      const r = JSON.parse(core.roboticsVerifyOddConformance(J({ credential: c.credential, publicKeys: c.keys, domain: c.domain, now })));
+      const r = JSON.parse(core.roboticsVerifyOddConformance(J({ credential: c.credential, publicKeys: c.keys, domain: c.domain, now }), CLASSIC));
       return { ok: r.ok, inDomain: r.subject ? r.subject.inDomain : null };
     }
     case 'human_handover':
-      return JSON.parse(core.roboticsVerifyHumanHandover(J({ credential: c.credential, publicKeys: c.keys, scope: c.scope, now })));
+      return JSON.parse(core.roboticsVerifyHumanHandover(J({ credential: c.credential, publicKeys: c.keys, scope: c.scope, now }), CLASSIC));
     case 'handover_ack':
-      return JSON.parse(core.roboticsVerifyHandoverAck(J({ credential: c.credential, publicKeys: c.keys, handover: c.handover, now })));
+      return JSON.parse(core.roboticsVerifyHandoverAck(J({ credential: c.credential, publicKeys: c.keys, handover: c.handover, now }), CLASSIC));
     case 'validity_witness':
-      return JSON.parse(core.roboticsVerifyValidityWitness(J({ witness: c.witness, signedRoot: c.signedRoot, publicKeys: c.keys, credentialId: c.credentialId, verifierEpoch: c.verifierEpoch, tier: c.tier, maxEpochGap: c.maxEpochGap, seenEpoch: c.seenEpoch, now: '2026-01-01T00:02:00Z' })));
+      return JSON.parse(core.roboticsVerifyValidityWitness(J({ witness: c.witness, signedRoot: c.signedRoot, publicKeys: c.keys, credentialId: c.credentialId, verifierEpoch: c.verifierEpoch, tier: c.tier, maxEpochGap: c.maxEpochGap, seenEpoch: c.seenEpoch, now: '2026-01-01T00:02:00Z' }), CLASSIC));
     case 'snapshot_freshness':
-      return JSON.parse(core.roboticsEvaluateSnapshotFreshness(J({ tier: c.tier, credentialStatus: c.credentialStatus, snapshot: c.snapshot, credentialIssuer: c.credentialIssuer, publicKeys: c.keys, now })));
+      return JSON.parse(core.roboticsEvaluateSnapshotFreshness(J({ tier: c.tier, credentialStatus: c.credentialStatus, snapshot: c.snapshot, credentialIssuer: c.credentialIssuer, publicKeys: c.keys, now }), CLASSIC));
     case 'status_check': {
       const p = { credential: c.credential, statusList: c.statusList, now };
       if (c.keys) p.publicKeys = c.keys;
-      try { return { result: JSON.parse(core.roboticsCheckCredentialStatusSigned(J(p))).result, error: false }; } catch { return { result: null, error: true }; }
+      try { return { result: JSON.parse(core.roboticsCheckCredentialStatusSigned(J(p), CLASSIC)).result, error: false }; } catch { return { result: null, error: true }; }
     }
     case 'pq_mldsa_map': {
       const [did, x] = Object.entries(c.edKeys)[0];
@@ -565,15 +589,15 @@ const runParity = (c) => {
       return { ok: core.roboticsVerifyRobotCredential(J(c.credential), Buffer.from(x, 'base64url').toString('base64'), Buffer.from(ml).toString('base64'), did, now, true) };
     }
     case 'passport_issuer': {
-      const r = JSON.parse(core.roboticsVerifyPassportSummary(J({ passport: c.credential, publicKeys: c.keys, now })));
+      const r = JSON.parse(core.roboticsVerifyPassportSummary(J({ passport: c.credential, publicKeys: c.keys, now }), CLASSIC));
       return { ok: r.ok, issuer: r.summary ? r.summary.issuer : null };
     }
     case 'swarm_membership':
-      return JSON.parse(core.roboticsVerifySwarmMembership(J({ credential: c.credential, publicKeys: c.keys, swarmId: c.swarmId, coordinatorDid: c.coordinatorDid, now })));
+      return JSON.parse(core.roboticsVerifySwarmMembership(J({ credential: c.credential, publicKeys: c.keys, swarmId: c.swarmId, coordinatorDid: c.coordinatorDid, now }), CLASSIC));
     case 'collective_action':
-      return JSON.parse(core.roboticsVerifyCollectiveAction(J({ credential: c.credential, publicKeys: c.keys, memberships: c.memberships, now })));
+      return JSON.parse(core.roboticsVerifyCollectiveAction(J({ credential: c.credential, publicKeys: c.keys, memberships: c.memberships, now }), CLASSIC));
     case 'control_chain': {
-      const r = JSON.parse(core.roboticsVerifyControlChain(J({ handoffs: c.handoffs, publicKeys: c.keys, robotDid: c.robotDid, originController: c.originController, now })));
+      const r = JSON.parse(core.roboticsVerifyControlChain(J({ handoffs: c.handoffs, publicKeys: c.keys, robotDid: c.robotDid, originController: c.originController, now }), CLASSIC));
       r.controllerAt = JSON.parse(core.roboticsControllerAt(J({ handoffs: c.handoffs, at: '2026-01-01T00:00:10Z' }))).controller;
       r.continuous = JSON.parse(core.roboticsCheckControlContinuity(J({ handoffs: c.handoffs }))).ok;
       return r;
@@ -611,7 +635,7 @@ for (const c of edge.cases) {
     const params = JSON.stringify(c.params.created || c.params.now ? c.params : { ...c.params, now: edge.now });
     got = JSON.parse(c.seed !== undefined
       ? fn(Buffer.alloc(32, c.seed).toString('base64'), params)
-      : fn(params));
+      : fn(params, CLASSIC)); // signed with the Ed25519 key alone: the opt-out
   } catch (e) { got = { threw: String(e) }; }
   const verdictOnly = c.fn === 'validate_safety_summary' || c.fn === 'verify_chain_against_head';
   ok(`edge: ${c.name}`, verdictOnly ? got && got.ok === c.expect.ok : sameJ(got, c.expect, edge.floatTolerance));

@@ -1561,7 +1561,7 @@
         "vouch.profiles.robotics.freshness.replay_fields",
         "vouch.profiles.robotics.handshake.TrustPolicy",
         "vouch.profiles.robotics.handshake.TrustPolicy.is_trusted", "vouch::robotics::*",
-        "vouch_robotics_*", "VouchRobotics*"
+        "vouch_robotics_*", "VouchRobotics*", "Signer.FinishRobotics"
       ]
     },
     {

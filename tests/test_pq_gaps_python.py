@@ -418,7 +418,9 @@ def _robot(post_quantum: bool = True):
         post_quantum=post_quantum,
     )
     hw_root = SoftwareRootOfTrust(seed=bytes([7] * 32), kind="TPM")
-    hardware = mint_robot_identity(robot.signer, hw_root, make="Acme", model="AR-7", serial="1")
+    hardware = mint_robot_identity(
+        robot.signer, hw_root, make="Acme", model="AR-7", serial="1", post_quantum=post_quantum
+    )
     authority = build_robot_identity_credential(
         maker.signer,
         robot_did=robot.did,
@@ -427,7 +429,7 @@ def _robot(post_quantum: bool = True):
         hardware_root_key_multibase=hw_root.public_key_multibase(),
         post_quantum=post_quantum,
     )
-    pins = {who.did: _mldsa(who) for who in (root, maker)}
+    pins = {who.did: _mldsa(who) for who in (root, maker, robot)}
     return root, robot, recognized, hardware, authority, pins
 
 

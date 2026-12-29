@@ -148,6 +148,7 @@ func runParityCase(t *testing.T, c map[string]any) map[string]any {
 }
 
 func TestParityVectorMatchesPython(t *testing.T) {
+	classicalFor(t)
 	data, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "robotics", "parity_vector.json"))
 	if err != nil {
 		t.Fatal(err)

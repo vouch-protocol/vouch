@@ -2225,7 +2225,11 @@ def verify_disconnected_edge(
     if refusal is not None:
         return f"REJECTED: {refusal}"
     keys: Any = {issuer_did: public_key} if issuer_did else public_key
-    res = verify_robotics_credential(signed, keys, edge_type, window=WINDOW_IF_PRESENT)
+    # The post-quantum proof was checked above against the policy and its pins;
+    # what is left to check here is the Ed25519 proof.
+    res = verify_robotics_credential(
+        signed, keys, edge_type, window=WINDOW_IF_PRESENT, require_post_quantum=False
+    )
     if not res.ok:
         return f"REJECTED: {res.reason}"
     stopped = _stopped_here(credential)
@@ -3514,7 +3518,10 @@ def robot_check_action(
     if refusal is not None:
         return f"REJECTED: {refusal}"
     keys: Any = {issuer_did: issuer_public_key} if issuer_did else issuer_public_key
-    ok, scope = verify_physical_scope_credential(signed, keys, subject_did=robot_did)
+    # The post-quantum proof was checked above against the policy and its pins.
+    ok, scope = verify_physical_scope_credential(
+        signed, keys, subject_did=robot_did, require_post_quantum=False
+    )
     if not ok or scope is None:
         text = (
             "REJECTED: the scope credential does not verify (signature, issuer, date, "
@@ -3668,7 +3675,8 @@ def robot_verify_conformance_attestation(
         return f"INVALID: {refusal}."
     keys: Any = {issuer_did: issuer_public_key_jwk} if issuer_did else issuer_public_key_jwk
     try:
-        ok, subject = verify_conformance_attestation(signed, keys)
+        # The post-quantum proof was checked above against the policy and its pins.
+        ok, subject = verify_conformance_attestation(signed, keys, require_post_quantum=False)
     except Exception as e:
         return f"Error verifying attestation: {e}"
     if not ok or subject is None:

@@ -990,9 +990,8 @@ class Guard:
         # 6. Verify, without marking. ``list_ends`` keeps, for each status list
         # used, the last moment it counts, to judge it again below.
         list_ends: Dict[str, int] = {}
-        refusal, passport, verified_key = self._verified(
-            credential, claimed, tier, text, listed, list_ends
-        )
+        refusal, passport, keys = self._verified(credential, claimed, tier, text, listed, list_ends)
+        verified_key, verified_mldsa = keys if keys is not None else (None, None)
         if refusal is not None:
             return _with(refusal, issuer=printable)
         if passport is None:
@@ -1112,6 +1111,7 @@ class Guard:
                 "presented": call.spiffe_binding,
                 "post_quantum": post_quantum,
                 "issuer_key": verified_key,
+                "issuer_mldsa_key": verified_mldsa,
             }
             if callable(getattr(self._spiffe, "_refusal_until", None)):
                 # The end of the binding that counted, to judge it again below.
@@ -1273,9 +1273,9 @@ class Guard:
         listed: Optional[str] = None,
         list_ends: Optional[Dict[str, int]] = None,
     ) -> Tuple[Optional[Decision], Any, Any]:
-        """(None, passport, the key it verified under) when ``credential``
-        verifies and names ``claimed`` as its issuer, else (the refusal, None,
-        None). ``listed`` is this server's revoked list. Nothing is marked
+        """(None, passport, (the Ed25519 key it verified under, and the
+        ML-DSA key too or None)) when ``credential`` verifies and names
+        ``claimed`` as its issuer, else (the refusal, None, None). ``listed`` is this server's revoked list. Nothing is marked
         used. ``list_ends`` is filled with the last moment each status list
         used still counts: its own end, or the tier's ``statusMaxAge``,
         whichever comes first."""
@@ -1388,8 +1388,9 @@ class Guard:
         if list_ends is not None:
             for url, end in [*ends.items(), *aged.items()]:
                 list_ends[url] = min(list_ends.get(url, end), end)
-        # The key the signature was checked with, for equivocation proofs.
-        return None, passport, outcome.issuer_key
+        # The keys the signatures were checked with, for equivocation proofs
+        # and the workspace check.
+        return None, passport, (outcome.issuer_key, getattr(outcome, "_issuer_mldsa_key", None))
 
     def _status_fetcher(
         self, tier: str, unusable: List[str], aged: Optional[Dict[str, int]] = None

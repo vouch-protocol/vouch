@@ -65,6 +65,99 @@ def seed_of(signer: Any) -> str:
     return b64(raw.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()))
 
 
+def signing_params(signer: Any, post_quantum: Any) -> Dict[str, Any]:
+    """The params members that say how a robot builder signs.
+
+    With ``post_quantum=True`` (every builder's default) the credential gets
+    two proofs: the Ed25519 one and an ML-DSA one beside it. These members
+    then carry the signer's ML-DSA key pair (``mldsaSecretKey`` and
+    ``mldsaPublicKey``, standard base64). With ``post_quantum=False`` they
+    say ``postQuantum: false`` and the credential gets the Ed25519 proof
+    alone.
+
+    Raises:
+        ValueError: ``post_quantum`` is not True or False; or it is True and
+            the signer holds no ML-DSA key in this process. The message says
+            to add one or to sign with ``post_quantum=False``.
+    """
+    if post_quantum is not True and post_quantum is not False:
+        raise ValueError("post_quantum is True or False")
+    if not post_quantum:
+        return {"postQuantum": False}
+    ensure = getattr(signer, "_ensure_mldsa_keypair", None)
+    if callable(ensure):
+        ensure()  # no key: says how to add one, or to sign with post_quantum=False
+    secret = getattr(signer, "_mldsa_secret", None)
+    public = getattr(signer, "_mldsa_public", None)
+    if not isinstance(secret, (bytes, bytearray)) or not isinstance(public, (bytes, bytearray)):
+        from vouch.signer import no_post_quantum_key
+
+        did = getattr(signer, "did", None)
+        raise ValueError(no_post_quantum_key(did if isinstance(did, str) else "this signer"))
+    return {"mldsaSecretKey": b64(secret), "mldsaPublicKey": b64(public)}
+
+
+def post_quantum_rule(mldsa_keys: Any, require_post_quantum: Any) -> Dict[str, Any]:
+    """The request members that set a robot check's post-quantum rule.
+
+    ``mldsa_keys`` is ``{DID: ML-DSA public key}`` (raw bytes or a "u"
+    Multikey string): the ML-DSA keys the caller knows. A credential from one
+    of those DIDs must carry a good ML-DSA proof under that key, even with
+    ``require_post_quantum=False``. ``require_post_quantum`` (True by
+    default) refuses a credential with the Ed25519 proof alone. With it
+    False and no ML-DSA key known for the issuer, the Ed25519 proof decides.
+
+    Returns ``{"mldsaKeys": {...}, "requirePostQuantum": bool}`` for the
+    core, with each ML-DSA key as a "u" Multikey string.
+
+    Raises:
+        ValueError: ``require_post_quantum`` is not True or False, or
+            ``mldsa_keys`` is not a map of DIDs to usable ML-DSA public keys.
+    """
+    if require_post_quantum is not True and require_post_quantum is not False:
+        raise ValueError("require_post_quantum is True or False")
+    out: Dict[str, Any] = {"requirePostQuantum": require_post_quantum}
+    if mldsa_keys is None:
+        return out
+    if not isinstance(mldsa_keys, Mapping):
+        raise ValueError("mldsa_keys is a map of DIDs to ML-DSA public keys")
+    from vouch.crypto import multikey
+    from vouch.verifier import _coerce_mldsa_public_key
+
+    known: Dict[str, str] = {}
+    for did, key in mldsa_keys.items():
+        if not isinstance(did, str) or not did.startswith("did:"):
+            raise ValueError("mldsa_keys is a map of DIDs to ML-DSA public keys")
+        raw = _coerce_mldsa_public_key(key)
+        if raw is None:
+            raise ValueError(f"the ML-DSA key given for {did[:80]} is not a usable ML-DSA key")
+        known[did] = multikey.encode_mldsa_public(raw)
+    out["mldsaKeys"] = known
+    return out
+
+
+def proof_reference(record: Any) -> Optional[str]:
+    """The reference a robot record carries to another signed record (a wear
+    attestation's ``prevProof``, consent evidence's token references, a
+    handover acknowledgement's handover).
+
+    A record with one proof gives that proof's ``proofValue``. A record with
+    the Ed25519 and ML-DSA proof set gives "u" plus base64url (no padding) of
+    the SHA-256 of the JCS form of ``{cryptosuite: proofValue}`` for both
+    proofs, so changing or removing either proof changes it. Anything else
+    (no proof, an empty value, any other list) has no reference: None.
+
+    The core computes it, so every Vouch Protocol SDK gives the same answer.
+    """
+    if not isinstance(record, Mapping):
+        return None
+    try:
+        out = _corecall.robotics("proof_reference", {"params": {"record": record}})
+    except (CoreError, TypeError, ValueError, RecursionError):
+        return None
+    return out if isinstance(out, str) and out else None
+
+
 def call(name: str, request: Dict[str, Any], limits: Any = None) -> Any:
     """Run a robotics facade; the core's refusal raises CoreError (a ValueError).
     ``limits`` (a Policy or its ``robotics`` section) sets the input limit of
@@ -219,11 +312,16 @@ def verify_params(
     now: Any = None,
     *,
     issuer_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> Any:
     """Run a params-style verifier (``{publicKey, params: {credential, key
-    fields, ...}}``) with the host's key resolution; None on any refusal."""
+    fields, ...}}``) with the host's key resolution; None on any refusal.
+    ``mldsa_keys`` and ``require_post_quantum`` set the post-quantum rule
+    (see :func:`post_quantum_rule`)."""
     from vouch.profiles.robotics._verify import _key_fields, issuer_id
 
+    rule = post_quantum_rule(mldsa_keys, require_post_quantum)
     issuer = issuer_id(credential.get("issuer")) if isinstance(credential, dict) else None
     source = _key_fields(keys, [issuer] if issuer else [], issuer_did)
     if isinstance(source, str):
@@ -231,7 +329,11 @@ def verify_params(
     public_key, fields = source
     return check(
         name,
-        {"publicKey": public_key, "params": {"credential": credential, **fields, **params}},
+        {
+            "publicKey": public_key,
+            "params": {"credential": credential, **fields, **params},
+            **rule,
+        },
         now,
     )
 
@@ -307,7 +409,10 @@ __all__ = [
     "check",
     "issuer_key",
     "now_field",
+    "post_quantum_rule",
+    "proof_reference",
     "raw_key",
+    "signing_params",
     "seed_of",
     "time_text",
     "trusted_list",

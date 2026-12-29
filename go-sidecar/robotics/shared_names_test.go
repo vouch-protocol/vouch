@@ -283,6 +283,7 @@ type snChain struct {
 
 func snChainScenario(t *testing.T) snChain {
 	t.Helper()
+	realDefaults(t)
 	root := didKeySigner(t, 0x61)
 	maker := newRobot(t, "did:web:maker.example.com")
 	robot := didKeySigner(t, 0x62)
@@ -321,7 +322,7 @@ func snChainScenario(t *testing.T) snChain {
 func (s snChain) verify(pinned map[string]ed25519.PublicKey) RobotIdentityChainResult {
 	return VerifyRobotIdentityChain(s.authority, s.recognized, s.hw, VerifyRobotIdentityChainOptions{
 		TrustedRoot: s.root.DID(), RobotPublicKey: s.robot.PublicKeyEd25519(), PinnedKeys: pinned,
-		MLDSAKeys: mldsaPins(s.root, s.maker),
+		MLDSAKeys: mldsaPins(s.root, s.maker, s.robot),
 	})
 }
 

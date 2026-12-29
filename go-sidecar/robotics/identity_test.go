@@ -14,6 +14,7 @@ import (
 
 func loadVector(t *testing.T) map[string]any {
 	t.Helper()
+	classicalFor(t)
 	data, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "robotics", "vector.json"))
 	if err != nil {
 		t.Fatalf("read vector: %v", err)

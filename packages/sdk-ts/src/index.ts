@@ -1008,6 +1008,11 @@ export type {
   VerifyResult as RoboticsVerifyResult,
   Window as RoboticsWindow,
 } from './robotics/verify';
+// Robot credentials carry two proofs, Ed25519 and ML-DSA, by default: how a
+// builder signs, how a check treats the ML-DSA proof, and how one record
+// refers to another.
+export { proofReference } from './robotics/post-quantum-rule';
+export type { MldsaKeys, PostQuantumCheck, PostQuantumSigning } from './robotics/post-quantum-rule';
 export {
   CAP_KEYS,
   SCOPE_KEYS,

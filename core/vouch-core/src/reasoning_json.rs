@@ -182,6 +182,16 @@ fn created_of(request: &serde_json::Value, host_now: &str) -> Result<String, Str
 /// builder stamps its proof `created` with it unless the request names one.
 pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_json::Value, String> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep().to_string()); request);
+    // The rules below need a large stack frame. Keep it out of this one, so a
+    // too-deep request is refused on a small stack (a microcontroller task).
+    rules_checked(request, host_now)
+}
+
+#[inline(never)]
+fn rules_checked(
+    request: &serde_json::Value,
+    host_now: &str,
+) -> Result<serde_json::Value, String> {
     use crate::reasoning as r;
     use serde_json::json;
     let e = |err: crate::error::CoreError| err.to_string();

@@ -1336,6 +1336,18 @@ interface CoreDecision {
   passport: Obj | null;
   replay: ReplayIdentity | null;
   issuerKey: string | null;
+  issuerMldsaKey?: string | null;
+}
+
+/** The ML-DSA key each answer's proof held under. */
+const MLDSA_KEYS = new WeakMap<VerifyOutcome, string>();
+
+/**
+ * @internal For the guard only: the ML-DSA key (a "u" Multikey) the credential
+ * of `outcome` verified under, when it carried an ML-DSA proof.
+ */
+export function issuerMldsaKeyOf(outcome: VerifyOutcome): string | undefined {
+  return MLDSA_KEYS.get(outcome);
 }
 
 interface CorePlan {
@@ -1614,7 +1626,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     });
     if (refusal !== null) return refuse(refusal);
   }
-  return detectRenamedFields(
+  const outcome = detectRenamedFields(
     {
       valid: true,
       passport: toPassport(decision.passport!, cred),
@@ -1622,6 +1634,8 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     },
     RESULT_RENAMED
   );
+  if (decision.issuerMldsaKey) MLDSA_KEYS.set(outcome, decision.issuerMldsaKey);
+  return outcome;
 }
 
 /** The core's passport, with the SDK's convenience fields. */

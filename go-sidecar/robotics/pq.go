@@ -28,6 +28,8 @@ import (
 	"time"
 
 	"github.com/cloudflare/circl/sign"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -120,7 +122,8 @@ func VerifyRobotPostQuantum(credential map[string]any, ed25519PublicKey ed25519.
 // ExpectedType, when not "", must be listed in type. A zero Now uses the host
 // clock. RequirePostQuantum: nil, the default since 5.0, refuses a classical
 // (Ed25519-only) credential; a fleet still migrating passes signer.Bool(false).
-// A MldsaPublicKey given requires the post-quantum proof either way.
+// A MldsaPublicKey given requires the post-quantum proof either way. The
+// rule is opts.RequirePostQuantum here; edKeys.MLDSAKeys adds known keys.
 type VerifyRobotCredentialOptions struct {
 	MldsaPublicKey     any
 	ExpectedType       string
@@ -154,7 +157,7 @@ func VerifyRobotCredential(credential map[string]any, edKeys Keys, opts VerifyRo
 		}
 		req["mldsaPublic"] = ml
 	}
-	req["requirePostQuantum"] = opts.RequirePostQuantum == nil || *opts.RequirePostQuantum
+	req["requirePostQuantum"] = pqdefault.Resolve(opts.RequirePostQuantum)
 	res, err := rcallBool("verify_robot_credential", with(req, "credential", credential, "now", nowArg(opts.Now)))
 	return err == nil && res
 }

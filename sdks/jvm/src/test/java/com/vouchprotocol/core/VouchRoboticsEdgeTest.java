@@ -69,6 +69,16 @@ class VouchRoboticsEdgeTest {
         return a == null ? b == null : a.equals(b);
     }
 
+    /** Whether {@code fn} reads a signature: it has a form with the post-quantum rule. */
+    private static boolean checksSignatures(String fn) {
+        try {
+            VouchRobotics.class.getMethod(fn, String.class, String.class);
+            return true;
+        } catch (NoSuchMethodException none) {
+            return false;
+        }
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void edgeVectorMatchesPython() throws Exception {
@@ -95,6 +105,10 @@ class VouchRoboticsEdgeTest {
                     Arrays.fill(seed, (byte) ((Double) c.get("seed")).intValue());
                     Method m = VouchRobotics.class.getMethod(fn, String.class, String.class);
                     out = (String) m.invoke(null, Base64.getEncoder().encodeToString(seed), Json.write(params));
+                } else if (checksSignatures(fn)) {
+                    // The vector is signed with the Ed25519 key alone: the opt-out.
+                    Method m = VouchRobotics.class.getMethod(fn, String.class, String.class);
+                    out = (String) m.invoke(null, Json.write(params), Classical.RULE);
                 } else {
                     Method m = VouchRobotics.class.getMethod(fn, String.class);
                     out = (String) m.invoke(null, Json.write(params));

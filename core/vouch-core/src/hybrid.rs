@@ -644,6 +644,7 @@ struct Seen {
 
 fn verify_members(
     credential: &Value,
+    signer: Option<&str>,
     ed25519_public: &[u8],
     mldsa_public: Option<&[u8]>,
     slhdsa_public: Option<&[u8]>,
@@ -662,8 +663,16 @@ fn verify_members(
     if set_members(proofs).is_none() {
         return Ok(None);
     }
-    // Every proof is for "assertionMethod" and names a key of the issuer.
-    if !crate::credentials::proofs_bound_to_issuer(credential, proofs) {
+    // Every proof is for "assertionMethod" and names a key of the signer:
+    // the credential's issuer, or the DID the caller names (a robot
+    // handshake message is signed by the DID in its `from`).
+    let bound = match signer {
+        None => crate::credentials::proofs_bound_to_issuer(credential, proofs),
+        Some(did) => proofs
+            .iter()
+            .all(|p| crate::credentials::proof_bound_to_issuer(p, did)),
+    };
+    if !bound {
         return Ok(None);
     }
     let base = strip_proof(credential)?;
@@ -742,6 +751,7 @@ pub fn verify_set(
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     Ok(verify_members(
         credential,
+        None,
         ed25519_public,
         mldsa_public,
         slhdsa_public,
@@ -764,6 +774,7 @@ pub fn verify_set_known_keys(
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     Ok(verify_members(
         credential,
+        None,
         ed25519_public,
         mldsa_public,
         slhdsa_public,
@@ -781,9 +792,31 @@ pub fn verify_dual(credential: &Value, ed25519_public: &[u8], mldsa_public: &[u8
     // Both members of the set must be present, so a credential cannot drop the
     // post-quantum proof and still be accepted as a proof set.
     Ok(
-        verify_members(credential, ed25519_public, Some(mldsa_public), None, false)?
+        verify_members(credential, None, ed25519_public, Some(mldsa_public), None, false)?
             .is_some_and(|seen| seen.eddsa && seen.mldsa),
     )
+}
+
+/// [`verify_dual`] for a record signed by `signer`, a DID named by the caller
+/// rather than read from the record's `issuer` (a robot HELLO, ACCEPT or
+/// CONFIRM is signed by the DID in its `from`). Both proofs must name a key
+/// of `signer`.
+pub fn verify_dual_signed_by(
+    credential: &Value,
+    signer: &str,
+    ed25519_public: &[u8],
+    mldsa_public: &[u8],
+) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    Ok(verify_members(
+        credential,
+        Some(signer),
+        ed25519_public,
+        Some(mldsa_public),
+        None,
+        false,
+    )?
+    .is_some_and(|seen| seen.eddsa && seen.mldsa))
 }
 
 /// Convenience: derive the Ed25519 public key for a dual self-check.

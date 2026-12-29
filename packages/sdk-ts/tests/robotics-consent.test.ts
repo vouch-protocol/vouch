@@ -65,6 +65,7 @@ describe('bystander consent (cross-language interop)', () => {
     const res = verifyConsentToken(VECTOR.consent_token_credential, kd(VECTOR.consent_token_credential, bystanderKey), {
       captureHash: VECTOR.expected_consent_capture_hash,
       robotDid,
+      requirePostQuantum: false,
     });
     expect(res.ok).toBe(true);
   });
@@ -76,6 +77,7 @@ describe('bystander consent (cross-language interop)', () => {
     const res = verifyConsentEvidence(VECTOR.consent_evidence_credential, kd(VECTOR.consent_evidence_credential, robotKey), {
       consentTokens: [token],
       bystanderKeys: { [token.issuer]: bystanderKey },
+      requirePostQuantum: false,
     });
     expect(res.ok).toBe(true);
     expect(res.subject?.basis).toBe('explicit-consent');

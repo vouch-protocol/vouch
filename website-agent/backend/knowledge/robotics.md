@@ -1877,7 +1877,13 @@ robot_tools = guard_robot_tools(
     [move_arm],
     robot=robot,
     grant=grant,
-    trust={operator.did: operator.signer.get_public_key_jwk()},
+    # Grants carry two signatures, Ed25519 and ML-DSA, so the pin names both keys.
+    trust={
+        operator.did: {
+            "ed25519": operator.signer.get_public_key_multikey(),
+            "mldsa": operator.signer.public_key_mldsa_multikey(),
+        }
+    },
     trail="robot-audit.jsonl",
 )
 
@@ -1902,9 +1908,20 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
   function turns the points into meters first. The pixels are never checked.
 - **Hand-off tools.** A tool that passes a plain instruction to the robot's own
   controller gets a signed order. The controller checks each motor command with
-  `check_motor_command`, so a stop or a revocation halts that order too. For a
-  robot with a did:web identity, give the controller the robot's public key
-  with `robot_key=` (`robotKey` in TypeScript).
+  `check_motor_command`, so a stop or a revocation halts that order too. Give
+  the controller the robot's pin, both public keys, with `robot_key=`
+  (`robotKey` in TypeScript), for did:key and did:web robots alike.
+- **Both signatures.** Grants, approvals and orders carry two signatures,
+  Ed25519 and ML-DSA, and both are checked. Each key in `trust`, `approvers`,
+  `peers` and `stop_authorities` is a pin with both public keys, as a policy's
+  `trust.keys` pins them: `{"ed25519": ..., "mldsa": ...}`. An operator pinned
+  by the Ed25519 key alone is refused. A stop signed by the Ed25519 key still
+  counts.
+- **Ed25519 alone.** `post_quantum=False` on `guard_robot_tools`,
+  `check_motor_command` and `issue_robot_grant` (`postQuantum: false` in
+  TypeScript) runs the robot with Ed25519 alone, and the guard logs a warning.
+  An operator pinned by the Ed25519 key alone is then accepted. A pin that
+  names an ML-DSA key still needs that signature.
 - **Robot to robot.** `robot_peer_message` signs a message, and the receiver
   reads it with `read_peer_message`. An old or repeated message is dropped.
 - **TypeScript.** The same guard is `guardRobotTools` with `issueRobotGrant`, and

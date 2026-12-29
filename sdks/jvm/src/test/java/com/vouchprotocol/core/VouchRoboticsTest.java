@@ -13,21 +13,21 @@ class VouchRoboticsTest {
     private static final String ISSUER_DID = "did:web:assessor.example.com";
     private static final String SCOPE = VouchRobotics.buildPhysicalScopeCredential(
             "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
-            "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:r\","
+            Classical.params("{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:r\","
             + "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
             + "\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"],"
-            + "\"validFrom\":\"2026-01-01T00:00:00Z\"}");
+            + "\"validFrom\":\"2026-01-01T00:00:00Z\"}"));
 
     @Test
     void checkActionAllowsAndDenies() {
         String ok = VouchRobotics.checkSignedPhysicalAction(SCOPE,
                 "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
-                ISSUER_PUB_B64, ISSUER_DID, null);
+                ISSUER_PUB_B64, ISSUER_DID, null, Classical.RULE);
         assertTrue(ok.contains("\"ok\":true"), "compliant action should pass: " + ok);
 
         String bad = VouchRobotics.checkSignedPhysicalAction(SCOPE,
                 "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
-                ISSUER_PUB_B64, ISSUER_DID, null);
+                ISSUER_PUB_B64, ISSUER_DID, null, Classical.RULE);
         assertTrue(bad.contains("\"ok\":false"), "over-speed near humans should fail: " + bad);
     }
 

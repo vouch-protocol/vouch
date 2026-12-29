@@ -381,7 +381,7 @@ Every guard in one program shares one writer for each file. Programs in any lang
 
 ### The SPIFFE bridge
 
-If your workloads already have SPIFFE identities, `SpiffeBindings` ties each agent to the workload it runs as. The agent signs a binding with `issueBinding`, the server gives the guard its bindings (`new Guard(policy, { spiffe })`, as a list or as the name of the file that `vouch bind` writes), and the guard allows a call only when the mTLS peer is the workload the verified issuer is bound to. Add `peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles }) }` to `checkRequest` and the guard reads the peer from the client certificate Node.js verified. It reads it only when `socket.authorized` is true, never from a header, and it needs exactly one `spiffe://` URI SAN on a non-CA certificate that chains to the trust bundle of the domain the ID names. `examples/spiffe-peer-guard.ts` runs the whole flow, and `docs/spiffe-bridge.md` in the repository explains it.
+If your workloads already have SPIFFE identities, `SpiffeBindings` ties each agent to the workload it runs as. The agent signs a binding with `issueBinding`, which carries two proofs, Ed25519 and ML-DSA (give it `mldsaSecretKey`, or `postQuantum: false` for Ed25519 alone). The server gives the guard its bindings (`new Guard(policy, { spiffe })`, as a list or as the name of the file that `vouch bind` writes), and the guard allows a call only when the mTLS peer is the workload the verified issuer is bound to. Add `peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles }) }` to `checkRequest` and the guard reads the peer from the client certificate Node.js verified. It reads it only when `socket.authorized` is true, never from a header, and it needs exactly one `spiffe://` URI SAN on a non-CA certificate that chains to the trust bundle of the domain the ID names. `examples/spiffe-peer-guard.ts` runs the whole flow, and `docs/spiffe-bridge.md` in the repository explains it.
 
 ### More things a guard can check
 
@@ -584,6 +584,28 @@ console.log(verifyDidWebvhLog(did, Buffer.from(log)).document.id === did);
 
 (`signImageNative`, `verifyImageNative`, `buildEnvelope` and `TransportManager` are new in the next release)
 
+Robot credentials carry two proofs by default: an Ed25519 proof (`eddsa-jcs-2022`) and an ML-DSA proof (`mldsa44-jcs-2024`, under the signer's `#key-2`). So every robot builder needs a `Signer` that holds its ML-DSA key, such as `Signer.fromKeypair(await generateIdentity(...))`. A `Signer` with the Ed25519 key alone is refused, with words that say how to add the key. Pass `postQuantum: false` to sign with the Ed25519 key alone.
+
+Every robot check requires the ML-DSA proof by default. Give it the ML-DSA keys you know in `mldsaKeys`, as `{ [did]: key }` (raw bytes or a "u" Multikey), because a DID names only its Ed25519 key. A credential with the Ed25519 proof alone is refused. `requirePostQuantum: false` lets the Ed25519 proof decide, but only for an issuer whose ML-DSA key you did not give: a known key always needs its proof, so a proof set cut down to its Ed25519 proof is still refused.
+
+One record can point at another: a wear attestation's `prevProof`, a consent token in consent evidence, a handover in its acknowledgement. `proofReference(record)` gives that pointer. For one proof it is the proof's value. For the two proofs it is a hash over both, so changing or dropping either one breaks the link.
+
+```typescript
+import { buildRobotHeartbeat, verifyRobotHeartbeat, MotionCollector, Signer, generateIdentity } from '@vouch-protocol-official/sdk';
+
+const robot = Signer.fromKeypair(await generateIdentity('arm-7.example.com'));
+const beat = await buildRobotHeartbeat(robot, {
+  sessionId: 'shift-1',
+  intervalIndex: 0,
+  intervalSeconds: 5,
+  motionDigest: new MotionCollector({ maxSpeedMps: 1 }).digest(),
+});
+const keys = { [robot.getDid()]: await robot.getPublicKeyMultikey() };
+const mldsaKeys = { [robot.getDid()]: robot.publicKeyMLDSA() };
+console.log(verifyRobotHeartbeat(beat, keys, { mldsaKeys }).ok); // true
+console.log(verifyRobotHeartbeat(beat, keys).ok); // false: no ML-DSA key known
+```
+
 ```typescript
 import * as crypto from 'node:crypto';
 import {
@@ -592,11 +614,12 @@ import {
 } from '@vouch-protocol-official/sdk';
 
 const keys = await generateDidKeyIdentity();
-const robot = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+const robot = Signer.fromKeypair(keys); // holds the Ed25519 and the ML-DSA key
 const identity = await mintRobotIdentity(robot, new SoftwareRootOfTrust(), {
   make: 'Acme', model: 'Arm-7', serial: 'SN-1',
 });
 console.log((identity.type as string[]).length > 0); // true
+console.log((identity.proof as unknown[]).length); // 2: Ed25519 and ML-DSA
 
 const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
 const photo = new TextEncoder().encode('pretend these are image bytes');

@@ -129,6 +129,7 @@ func TestVerifyPqWrongKeyRejected(t *testing.T) {
 }
 
 func TestClassicalPassesDualVerify(t *testing.T) {
+	realDefaults(t)
 	s := newRobot(t, "did:web:robot.example.com")
 	cred := map[string]any{
 		"@context":          []any{vcContextV2, vouchContextV1},

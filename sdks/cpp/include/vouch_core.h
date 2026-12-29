@@ -543,6 +543,7 @@ char *vouch_robotics_mint_identity(const char *robot_seed_b64,
 char *vouch_robotics_verify_identity(const char *credential_json,
                                      const char *robot_public_b64,
                                      const char *issuer_did,
+                                     const char *post_quantum_json,
                                      char **err_out);
 
 /**
@@ -568,6 +569,7 @@ char *vouch_robotics_check_action(const char *scope_credential_json,
                                   const char *public_b64,
                                   const char *issuer_did,
                                   const char *robot_did,
+                                  const char *post_quantum_json,
                                   char **err_out);
 
 /**
@@ -579,6 +581,7 @@ char *vouch_robotics_verify_passport(const char *uri,
                                      const char *public_b64,
                                      const char *now_iso,
                                      const char *issuer_did,
+                                     const char *post_quantum_json,
                                      char **err_out);
 
 /**
@@ -605,6 +608,7 @@ char *vouch_robotics_build_conformance_attestation(const char *signer_seed_b64,
 char *vouch_robotics_verify_conformance_attestation(const char *credential_json,
                                                     const char *public_b64,
                                                     const char *issuer_did,
+                                                    const char *post_quantum_json,
                                                     char **err_out);
 
 /**
@@ -644,6 +648,7 @@ char *vouch_robotics_verify_robot_credential(const char *credential_json,
 char *vouch_robotics_authorize_access(const char *params_json,
                                       const char *operator_public_b64,
                                       const char *robot_public_b64,
+                                      const char *post_quantum_json,
                                       char **err_out);
 
 /**
@@ -657,6 +662,7 @@ char *vouch_robotics_verify_fused_attestation(const char *credential_json,
                                               const char *public_b64,
                                               const char *fused_output_mb,
                                               const char *issuer_did,
+                                              const char *post_quantum_json,
                                               char **err_out);
 
 /**
@@ -667,6 +673,7 @@ char *vouch_robotics_verify_fused_attestation(const char *credential_json,
 char *vouch_robotics_verify_wear_attestation(const char *credential_json,
                                              const char *public_b64,
                                              const char *issuer_did,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
@@ -683,6 +690,7 @@ char *vouch_robotics_attenuate_for_wear(const char *params_json, char **err_out)
  */
 char *vouch_robotics_verify_consent_evidence(const char *params_json,
                                              const char *robot_public_b64,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
@@ -691,13 +699,16 @@ char *vouch_robotics_verify_consent_evidence(const char *params_json,
  */
 char *vouch_robotics_verify_continuity_chain(const char *params_json,
                                              const char *agent_public_b64,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
  * Verify a physical custody handoff chain. params_json carries the chain, the
  * actor keys, and options. Returns the result JSON.
  */
-char *vouch_robotics_verify_handoff_chain(const char *params_json, char **err_out);
+char *vouch_robotics_verify_handoff_chain(const char *params_json,
+                                          const char *post_quantum_json,
+                                          char **err_out);
 
 /**
  * Seal a robot's Halos safety-event record into a signed
@@ -719,6 +730,7 @@ char *vouch_robotics_verify_safety_evidence(const char *credential_json,
                                             const char *robot_public_b64,
                                             const char *entries_json,
                                             const char *issuer_did,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
@@ -771,50 +783,65 @@ char *vouch_robotics_build_validity_root(const char *seed_b64,
 /**
  * Verify a lease chain {leases, publicKeys, expectedRobot, rootIssuers, now?} -> {ok, leaf}.
  */
-char *vouch_robotics_verify_lease_chain(const char *params_json, char **err_out);
+char *vouch_robotics_verify_lease_chain(const char *params_json,
+                                        const char *post_quantum_json,
+                                        char **err_out);
 
 /**
  * {credential, publicKeys, robotDid?, trustedOperators?, now?} -> {ok, domain}.
  */
-char *vouch_robotics_verify_odd_credential(const char *params_json, char **err_out);
+char *vouch_robotics_verify_odd_credential(const char *params_json,
+                                           const char *post_quantum_json,
+                                           char **err_out);
 
 /**
  * {credential, publicKeys, domain, now?} -> {ok, subject}.
  */
-char *vouch_robotics_verify_odd_conformance(const char *params_json, char **err_out);
+char *vouch_robotics_verify_odd_conformance(const char *params_json,
+                                            const char *post_quantum_json,
+                                            char **err_out);
 
 /**
  * {credential, publicKeys, scope?, now?} -> {ok, subject}.
  */
-char *vouch_robotics_verify_human_handover(const char *params_json, char **err_out);
+char *vouch_robotics_verify_human_handover(const char *params_json,
+                                           const char *post_quantum_json,
+                                           char **err_out);
 
 /**
  * {credential, publicKeys, handover, now?} -> {ok, subject}.
  */
-char *vouch_robotics_verify_handover_ack(const char *params_json, char **err_out);
+char *vouch_robotics_verify_handover_ack(const char *params_json,
+                                         const char *post_quantum_json,
+                                         char **err_out);
 
 /**
  * {witness, signedRoot, publicKeys, credentialId, verifierEpoch, tier?, maxEpochGap?, seenEpoch?, now?} -> {ok, epoch}.
  */
 char *vouch_robotics_verify_validity_witness(const char *params_json,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
  * {tier, credentialStatus?, snapshot?, credentialIssuer, publicKeys, now?, budgetSeconds?, clockSkewSeconds?} -> verdict.
  */
 char *vouch_robotics_evaluate_snapshot_freshness(const char *params_json,
+                                                 const char *post_quantum_json,
                                                  char **err_out);
 
 /**
  * {credential, statusList, statusPurpose?, publicKeys?, now?} -> {result}; a wrong list, issuer or signature is an error.
  */
 char *vouch_robotics_check_credential_status_signed(const char *params_json,
+                                                    const char *post_quantum_json,
                                                     char **err_out);
 
 /**
  * {passport (object or URI), publicKeys, trustedIssuers?, now?} -> {ok, summary}.
  */
-char *vouch_robotics_verify_passport_summary(const char *params_json, char **err_out);
+char *vouch_robotics_verify_passport_summary(const char *params_json,
+                                             const char *post_quantum_json,
+                                             char **err_out);
 
 /**
  * Verify an AuthorityState (JSON text; a key named twice is refused) under its
@@ -889,6 +916,7 @@ char *vouch_robotics_verify_blackbox_head(const char *params_json,
                                           const char *robot_public_b64,
                                           const char *issuer_did,
                                           const char *now_iso,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -901,6 +929,7 @@ char *vouch_robotics_verify_perception_segment(const char *params_json,
                                                const char *public_b64,
                                                const char *issuer_did,
                                                const char *now_iso,
+                                               const char *post_quantum_json,
                                                char **err_out);
 
 /**
@@ -914,6 +943,7 @@ char *vouch_robotics_build_swarm_membership(const char *seed_b64,
  * Verify a SwarmMembershipCredential. params: {credential, publicKeys, swarmId?, coordinatorDid?, now?}. Returns {ok, subject}.
  */
 char *vouch_robotics_verify_swarm_membership(const char *params_json,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
@@ -927,6 +957,7 @@ char *vouch_robotics_build_collective_action(const char *seed_b64,
  * Verify a CollectiveActionAttestation. params: {credential, publicKeys, memberships?, now?}. Returns {ok, unverified}.
  */
 char *vouch_robotics_verify_collective_action(const char *params_json,
+                                              const char *post_quantum_json,
                                               char **err_out);
 
 /**
@@ -940,12 +971,14 @@ char *vouch_robotics_build_control_handoff(const char *seed_b64,
  * Verify a ControlHandoffCredential. params: {credential, publicKeys, robotDid?, now?}. Returns {ok, subject}.
  */
 char *vouch_robotics_verify_control_handoff(const char *params_json,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
  * Verify a control handoff chain. params: {handoffs, publicKeys, robotDid, originController?, now?}. Returns {ok, currentController}.
  */
 char *vouch_robotics_verify_control_chain(const char *params_json,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -979,6 +1012,7 @@ char *vouch_robotics_verify_provenance(const char *attestation_json,
                                        const char *config_json,
                                        const char *issuer_did,
                                        const char *now_iso,
+                                       const char *post_quantum_json,
                                        char **err_out);
 
 /**
@@ -1003,6 +1037,7 @@ char *vouch_robotics_build_accept(const char *signer_seed_b64,
                                   const char *hello_public_key_b64,
                                   const char *policy_json,
                                   const char *params_json,
+                                  const char *post_quantum_json,
                                   char **err_out);
 
 /**
@@ -1015,6 +1050,7 @@ char *vouch_robotics_verify_accept(const char *accept_json,
                                    const char *policy_json,
                                    const char *responder_did,
                                    const char *now_iso,
+                                   const char *post_quantum_json,
                                    char **err_out);
 
 /**
@@ -1024,6 +1060,7 @@ char *vouch_robotics_build_confirm(const char *signer_seed_b64,
                                    const char *from_did,
                                    const char *session_json,
                                    const char *created,
+                                   const char *params_json,
                                    char **err_out);
 
 /**
@@ -1034,6 +1071,7 @@ char *vouch_robotics_verify_confirm(const char *confirm_json,
                                     const char *accept_json,
                                     const char *initiator_did,
                                     const char *now_iso,
+                                    const char *post_quantum_json,
                                     char **err_out);
 
 /**
@@ -1081,6 +1119,7 @@ char *vouch_robotics_verify_killswitch(const char *credential_json,
                                        const char *trusted_authorities_json,
                                        const char *issuer_did,
                                        const char *now_iso,
+                                       const char *post_quantum_json,
                                        char **err_out);
 
 /**
@@ -1109,6 +1148,7 @@ char *vouch_robotics_verify_passport_uri(const char *uri,
                                          const char *public_key_b64,
                                          const char *now_iso,
                                          const char *issuer_did,
+                                         const char *post_quantum_json,
                                          char **err_out);
 
 /**
@@ -1137,6 +1177,7 @@ char *vouch_robotics_verify_heartbeat(const char *credential_json,
                                       const char *robot_public_key_b64,
                                       const char *issuer_did,
                                       const char *now_iso,
+                                      const char *post_quantum_json,
                                       char **err_out);
 
 /**
@@ -1211,6 +1252,7 @@ char *vouch_robotics_verify_safety_record(const char *credential_json,
                                           const char *entries_json,
                                           const char *issuer_did,
                                           const char *now_iso,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -1247,6 +1289,7 @@ char *vouch_robotics_verify_perception(const char *credential_json,
                                        const char *frame_mb,
                                        const char *issuer_did,
                                        const char *now_iso,
+                                       const char *post_quantum_json,
                                        char **err_out);
 
 /**
@@ -1265,12 +1308,14 @@ char *vouch_robotics_verify_lease(const char *credential_json,
                                   const char *parent_scope_json,
                                   const char *issuer_did,
                                   const char *expected_robot,
+                                  const char *post_quantum_json,
                                   char **err_out);
 
 /**
  * C entry point for `robotics_lease_permits` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
  */
 char *vouch_robotics_lease_permits(const char *params_json,
+                                   const char *post_quantum_json,
                                    char **err_out);
 
 /**
@@ -1284,6 +1329,7 @@ char *vouch_robotics_build_action_approval(const char *approver_seed_b64,
  * C entry point for `robotics_verify_action_authorization` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
  */
 char *vouch_robotics_verify_action_authorization(const char *params_json,
+                                                 const char *post_quantum_json,
                                                  char **err_out);
 
 /**
@@ -1301,12 +1347,14 @@ char *vouch_robotics_verify_ownership_transfer(const char *credential_json,
                                                const char *issuer_did,
                                                const char *robot_did,
                                                const char *now_iso,
+                                               const char *post_quantum_json,
                                                char **err_out);
 
 /**
  * C entry point for `robotics_verify_custody_chain` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
  */
 char *vouch_robotics_verify_custody_chain(const char *params_json,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -1323,12 +1371,14 @@ char *vouch_robotics_verify_key_rotation(const char *credential_json,
                                          const char *old_public_key_b64,
                                          const char *robot_did,
                                          const char *now_iso,
+                                         const char *post_quantum_json,
                                          char **err_out);
 
 /**
  * C entry point for `robotics_verify_key_history` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
  */
 char *vouch_robotics_verify_key_history(const char *params_json,
+                                        const char *post_quantum_json,
                                         char **err_out);
 
 /**
@@ -1346,6 +1396,7 @@ char *vouch_robotics_verify_decommission(const char *credential_json,
                                          const char *trusted_authorities_json,
                                          const char *issuer_did,
                                          const char *now_iso,
+                                         const char *post_quantum_json,
                                          char **err_out);
 
 /**
@@ -1392,6 +1443,7 @@ char *vouch_robotics_verify_embodiment(const char *credential_json,
                                        const char *agent_public_key_b64,
                                        const char *issuer_did,
                                        const char *now_iso,
+                                       const char *post_quantum_json,
                                        char **err_out);
 
 /**
@@ -1414,6 +1466,7 @@ char *vouch_robotics_verify_handoff(const char *credential_json,
                                     const char *receiver_public_key_b64,
                                     const char *issuer_did,
                                     const char *now_iso,
+                                    const char *post_quantum_json,
                                     char **err_out);
 
 /**
@@ -1440,6 +1493,7 @@ char *vouch_robotics_build_access_grant(const char *operator_seed_b64,
  */
 char *vouch_robotics_verify_access_grant(const char *credential_json,
                                          const char *operator_public_key_b64,
+                                         const char *post_quantum_json,
                                          char **err_out);
 
 /**
@@ -1492,6 +1546,7 @@ char *vouch_robotics_build_wear_attestation(const char *robot_seed_b64,
  */
 char *vouch_robotics_verify_wear_chain(const char *params_json,
                                        const char *public_key_b64,
+                                       const char *post_quantum_json,
                                        char **err_out);
 
 /**
@@ -1512,6 +1567,7 @@ char *vouch_robotics_build_consent_token(const char *bystander_seed_b64,
  */
 char *vouch_robotics_verify_consent_token(const char *params_json,
                                           const char *bystander_public_key_b64,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -1530,6 +1586,7 @@ char *vouch_robotics_verify_passport_json(const char *passport_json,
                                           const char *public_key_b64,
                                           const char *now_iso,
                                           const char *issuer_did,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -1701,42 +1758,49 @@ char *vouch_robotics_verify_non_revocation_proof(const char *params_json,
  * C entry point for `robotics_verify_conditional_revocation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_conditional_revocation(const char *params_json,
+                                                   const char *post_quantum_json,
                                                    char **err_out);
 
 /**
  * C entry point for `robotics_conditional_revocation_active` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_conditional_revocation_active(const char *params_json,
+                                                   const char *post_quantum_json,
                                                    char **err_out);
 
 /**
  * C entry point for `robotics_verify_non_revocation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_non_revocation(const char *params_json,
+                                           const char *post_quantum_json,
                                            char **err_out);
 
 /**
  * C entry point for `robotics_verify_bundle_trust` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_bundle_trust(const char *params_json,
+                                         const char *post_quantum_json,
                                          char **err_out);
 
 /**
  * C entry point for `robotics_verify_custody_transfer` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_custody_transfer(const char *params_json,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
  * C entry point for `robotics_custody_chain_ok` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_custody_chain_ok(const char *params_json,
+                                      const char *post_quantum_json,
                                       char **err_out);
 
 /**
  * C entry point for `robotics_verify_time_quality_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_time_quality_attestation(const char *params_json,
+                                                     const char *post_quantum_json,
                                                      char **err_out);
 
 /**
@@ -1755,6 +1819,7 @@ char *vouch_robotics_schedule_problem(const char *params_json,
  * C entry point for `robotics_verify_autonomy_schedule` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_autonomy_schedule(const char *params_json,
+                                              const char *post_quantum_json,
                                               char **err_out);
 
 /**
@@ -1779,12 +1844,14 @@ char *vouch_robotics_integrity_attestation_hash(const char *params_json,
  * C entry point for `robotics_verify_integrity_risk_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_integrity_risk_attestation(const char *params_json,
+                                                       const char *post_quantum_json,
                                                        char **err_out);
 
 /**
  * C entry point for `robotics_verify_integrity_chain` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_integrity_chain(const char *params_json,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
@@ -1797,6 +1864,7 @@ char *vouch_robotics_integrity_authority_level(const char *params_json,
  * C entry point for `robotics_verify_freshness_token` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_freshness_token(const char *params_json,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
@@ -1845,6 +1913,7 @@ char *vouch_robotics_region_attenuates(const char *params_json,
  * C entry point for `robotics_verify_geoscoped_grant` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_geoscoped_grant(const char *params_json,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
@@ -1857,18 +1926,21 @@ char *vouch_robotics_geoscope_permits(const char *params_json,
  * C entry point for `robotics_verify_range_observation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_range_observation(const char *params_json,
+                                              const char *post_quantum_json,
                                               char **err_out);
 
 /**
  * C entry point for `robotics_count_consistent` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_count_consistent(const char *params_json,
+                                      const char *post_quantum_json,
                                       char **err_out);
 
 /**
  * C entry point for `robotics_location_confirmed` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_location_confirmed(const char *params_json,
+                                        const char *post_quantum_json,
                                         char **err_out);
 
 /**
@@ -1887,6 +1959,7 @@ char *vouch_robotics_within_beam(const char *params_json,
  * C entry point for `robotics_verify_beam_presence` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_beam_presence(const char *params_json,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -1905,24 +1978,28 @@ char *vouch_robotics_reachable_two_body(const char *params_json,
  * C entry point for `robotics_verify_perception_claim` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_perception_claim(const char *params_json,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
  * C entry point for `robotics_cross_check_perception` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_cross_check_perception(const char *params_json,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
  * C entry point for `robotics_verify_interaction_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_interaction_attestation(const char *params_json,
+                                                    const char *post_quantum_json,
                                                     char **err_out);
 
 /**
  * C entry point for `robotics_node_standing` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_node_standing(const char *params_json,
+                                   const char *post_quantum_json,
                                    char **err_out);
 
 /**
@@ -1953,6 +2030,7 @@ char *vouch_robotics_check_presence(const char *params_json,
  * C entry point for `robotics_verify_presence_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_presence_attestation(const char *params_json,
+                                                 const char *post_quantum_json,
                                                  char **err_out);
 
 /**
@@ -1965,36 +2043,42 @@ char *vouch_robotics_provenance_attestation_id(const char *params_json,
  * C entry point for `robotics_verify_provenance_chain` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_provenance_chain(const char *params_json,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
  * C entry point for `robotics_verify_distress_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_distress_attestation(const char *params_json,
+                                                 const char *post_quantum_json,
                                                  char **err_out);
 
 /**
  * C entry point for `robotics_is_quarantined` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_is_quarantined(const char *params_json,
+                                    const char *post_quantum_json,
                                     char **err_out);
 
 /**
  * C entry point for `robotics_verify_trust_state_update` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_trust_state_update(const char *params_json,
+                                               const char *post_quantum_json,
                                                char **err_out);
 
 /**
  * C entry point for `robotics_accept_trust_state_update` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_accept_trust_state_update(const char *params_json,
+                                               const char *post_quantum_json,
                                                char **err_out);
 
 /**
  * C entry point for `robotics_verify_key_continuity` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_key_continuity(const char *params_json,
+                                           const char *post_quantum_json,
                                            char **err_out);
 
 /**
@@ -2475,7 +2559,8 @@ char *vouch_identity_rules(const char *request_json, char **err_out);
  * answer may hold keys: the library wipes its copies, and vouch_string_free
  * wipes the answer. NULL (with *err_out set) on a request it cannot read.
  */
-char *vouch_identity_store(const char *request_json, char **err_out);
+char *vouch_identity_store(const char *request_json,
+                           char **err_out);
 
 /**
  * The rules of every limit (vouch_core::limits::rules_json), one JSON

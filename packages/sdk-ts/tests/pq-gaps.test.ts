@@ -250,12 +250,12 @@ describe('identity chains to a Vouch root', () => {
 describe('robot identity chains to a Vouch root', () => {
   const root = signerOf(0x21);
   const maker = signerOf(0x22);
-  // The robot's own hardware credential is signed by its hardware key: Ed25519.
-  const robot = signerOf(0x23, false);
+  // The robot's own hardware credential carries both proofs too.
+  const robot = signerOf(0x23);
 
   async function scenario(postQuantum?: boolean) {
     const hw = new SoftwareRootOfTrust(new Uint8Array(32).fill(0x24), 'TPM');
-    const hardware = await mintRobotIdentity(robot, hw, { make: 'Acme', model: 'AR-7', serial: 'SN-1' });
+    const hardware = await mintRobotIdentity(robot, hw, { make: 'Acme', model: 'AR-7', serial: 'SN-1', postQuantum });
     const recognized = await buildRecognizedIssuer(root, {
       issuerDid: maker.getDid(),
       recognizedActions: [ACTION_ISSUE_ROBOT_IDENTITY],
@@ -280,18 +280,26 @@ describe('robot identity chains to a Vouch root', () => {
   test("the maker's credential carries both proofs, and the chain needs them", async () => {
     const { hardware, recognized, authority } = await scenario();
     expect(suitesOf(authority)).toEqual(DUAL);
+    expect(suitesOf(hardware)).toEqual(DUAL);
     const opts = { trustedRoot: root.getDid(), robotPublicKey: await robotKey() };
-    const ok = await verifyRobotIdentityChain(authority, recognized, hardware, { ...opts, mldsaKeys: pins(root, maker) });
+    const ok = await verifyRobotIdentityChain(authority, recognized, hardware, { ...opts, mldsaKeys: pins(root, maker, robot) });
     expect(ok.ok, ok.reason).toBe(true);
     expect(ok.hardwareRooted).toBe(true);
     const unpinned = await verifyRobotIdentityChain(authority, recognized, hardware, opts);
     expect(unpinned.reason).toMatch(/mldsa_key_missing$/);
     const bare = await verifyRobotIdentityChain(stripped(authority), recognized, hardware, {
       ...opts,
-      mldsaKeys: pins(root, maker),
+      mldsaKeys: pins(root, maker, robot),
       requirePostQuantum: false,
     });
     expect(bare.reason).toBe('identity_post_quantum_required');
+    // The robot's own credential cut down to its Ed25519 proof is refused too.
+    const bareRobot = await verifyRobotIdentityChain(authority, recognized, stripped(hardware), {
+      ...opts,
+      mldsaKeys: pins(root, maker, robot),
+      requirePostQuantum: false,
+    });
+    expect(bareRobot.ok).toBe(false);
   });
 
   test('an Ed25519-only robot chain is refused by default and taken with the opt-out', async () => {

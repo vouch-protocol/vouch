@@ -44,6 +44,10 @@ type BuildEmbodimentOptions struct {
 	FromBody         string
 	EmbodiedAt       time.Time
 	ValidSeconds     int
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildEmbodiment builds a signed embodiment credential: the agent AgentDID
@@ -60,7 +64,7 @@ func BuildEmbodiment(agentSigner *signer.Signer, opts BuildEmbodimentOptions) (m
 	if _, err := windowArgs(p, opts.EmbodiedAt, opts.ValidSeconds, "embodiedAt"); err != nil {
 		return nil, err
 	}
-	return build(agentSigner, "build_embodiment", withParams(p))
+	return build(agentSigner, "build_embodiment", withParams(p), opts.PostQuantum)
 }
 
 // VerifyEmbodimentOptions configures VerifyEmbodiment. A non-nil
@@ -124,9 +128,9 @@ func VerifyContinuityChain(embodiments []map[string]any, agentKeys Keys, opts Ve
 		}
 		params["bodyHardwareRoots"] = roots
 	}
-	res, err := rcallObject("verify_continuity_chain", map[string]any{
+	res, err := rcallObject("verify_continuity_chain", withRule(map[string]any{
 		"params": params, "agentPublicKey": req["agentPublicKey"], "now": nowArg(opts.Now),
-	})
+	}, agentKeys))
 	if err != nil || res["ok"] != true {
 		return false, ""
 	}

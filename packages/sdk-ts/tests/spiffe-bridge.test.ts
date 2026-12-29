@@ -51,6 +51,7 @@ import {
 } from '../src/spiffe';
 import { DETAIL_NO_WORKSPACE_CHECK } from '../src/guard/engine';
 import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
+import { withRealDefaults } from './pq-defaults-helper';
 
 const PEER = 'spiffe://example.org/ns/prod/sa/agent';
 const OTHER = 'spiffe://example.org/ns/prod/sa/intruder';
@@ -198,6 +199,93 @@ describe('the binding', () => {
     expect(() => issueBinding(one.signer, 'spiffe://example.org', { now: NOW })).toThrow(SpiffeError);
     expect(() => issueBinding(one.signer, PEER, { validSeconds: 31 * 24 * 3600 })).toThrow(RangeError);
     expect(() => issueBinding(one.signer, PEER, { validSeconds: 0 })).toThrow(RangeError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Two proofs
+// ---------------------------------------------------------------------------
+
+describe('a binding with two proofs', () => {
+  const did = 'did:web:agent.example';
+  const call = { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER };
+
+  /** An agent that signs its calls with both keys, its DID document and a guard for it. */
+  async function site() {
+    const keys = await generateIdentity('agent.example');
+    const mldsa = generateMLDSAKeyPair();
+    const signer = new Signer({ mldsaKey: mldsa, privateKey: keys.privateKeyJwk, did });
+    const privateKey = crypto.createPrivateKey({ key: JSON.parse(keys.privateKeyJwk), format: 'jwk' });
+    const publicKey = crypto.createPublicKey({ key: JSON.parse(keys.publicKeyJwk), format: 'jwk' });
+    const bindingSigner = { did, verificationMethod: `${did}#key-1`, privateKey, mldsaSecretKey: mldsa.secretKey };
+    const methods = [await signer.getPublicKeyMultikey(), signer.publicKeyMLDSAMultikey()].map((publicKeyMultibase, i) => ({
+      id: `${did}#key-${i + 1}`, type: 'Multikey', controller: did, publicKeyMultibase,
+    }));
+    const document = { id: did, verificationMethod: methods, assertionMethod: methods.map((m) => m.id) };
+    const policy = policyFromObject(
+      {
+        version: 1,
+        target: TARGET,
+        trust: { issuers: [did] },
+        checks: { revocation: false },
+        rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+      },
+      { env: {} },
+    );
+    const ask = async (bindings: unknown[], spiffeBinding?: unknown) =>
+      new Guard(policy, {
+        replayStore: new MemoryReplayStore(),
+        didFetch: async () => JSON.parse(JSON.stringify(document)),
+        spiffe: new SpiffeBindings(bindings, { acceptPresented: true }),
+        log: false,
+      }).check(await signer.signPostQuantum(intent()), { ...call, spiffeBinding });
+    return { bindingSigner, publicKey, mldsa, ask };
+  }
+
+  test('issueBinding signs both by default, and verifyBinding wants both', async () => {
+    const { bindingSigner, publicKey, mldsa } = await site();
+    await withRealDefaults(async () => {
+      const binding = issueBinding(bindingSigner, PEER) as any;
+      expect(binding.proof.map((p: any) => p.cryptosuite)).toEqual(['eddsa-jcs-2022', 'mldsa44-jcs-2024']);
+      expect(binding.proof.map((p: any) => p.verificationMethod)).toEqual([`${did}#key-1`, `${did}#key-2`]);
+      const check = (b: unknown, more = {}) => verifyBinding(b, { publicKey, mldsaPublicKey: mldsa.publicKey, ...more });
+      expect(check(binding)).toMatchObject({ valid: true });
+      const cut = { ...binding, proof: binding.proof[0] };
+      const refused = { valid: false, reason: 'binding_signature_invalid' };
+      expect(check(cut)).toMatchObject(refused);
+      expect(check(binding, { mldsaPublicKey: generateMLDSAKeyPair().publicKey })).toMatchObject(refused);
+      expect(check(binding, { mldsaPublicKey: undefined })).toMatchObject(refused);
+      expect(check(binding, { mldsaPublicKey: undefined, requirePostQuantum: false })).toMatchObject({ valid: true });
+      expect(() => check(binding, { mldsaPublicKey: 'uAAAA' })).toThrow(TypeError);
+      expect(() => issueBinding({ ...bindingSigner, mldsaSecretKey: undefined }, PEER)).toThrow('postQuantum: false');
+      const held = { did, verificationMethod: `${did}#key-1`, sign: () => new Uint8Array(64) };
+      expect(() => issueBinding(held, PEER)).toThrow('postQuantum: false');
+    });
+  });
+
+  test('both proofs count at a guard, loaded or sent with the call; less does not', async () => {
+    const { bindingSigner, ask } = await site();
+    const good = issueBinding(bindingSigner, PEER, { postQuantum: true }) as any;
+    const cut = { ...good, proof: good.proof[0] };
+    const otherKey = issueBinding({ ...bindingSigner, mldsaSecretKey: generateMLDSAKeyPair().secretKey }, PEER, { postQuantum: true });
+    expect(await ask([good])).toMatchObject({ allowed: true });
+    expect(await ask([], good)).toMatchObject({ allowed: true });
+    for (const bad of [cut, otherKey]) {
+      expect(await ask([bad])).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
+      expect(await ask([], bad)).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
+    }
+  });
+
+  test('bindings check the ML-DSA key of each call again', async () => {
+    const { bindingSigner, mldsa } = await site();
+    const held = new SpiffeBindings([issueBinding(bindingSigner, PEER, { postQuantum: true })], {
+      keyResolver: () => crypto.createPublicKey(bindingSigner.privateKey),
+    });
+    const asked = (issuerMldsaKey?: Uint8Array) => held.refusal(did, PEER, { postQuantum: true, issuerMldsaKey });
+    expect(asked(mldsa.publicKey)).toBeUndefined();
+    expect(asked(generateMLDSAKeyPair().publicKey)).toBe(DETAIL_BINDING_INVALID);
+    expect(asked(mldsa.publicKey)).toBeUndefined();
+    expect(asked()).toBe(DETAIL_BINDING_INVALID);
   });
 });
 
@@ -705,7 +793,7 @@ describe('files in place of values', () => {
     }
   });
 
-  test('a binding sent by an agent that signs post-quantum does not count', async () => {
+  test('a binding with the Ed25519 proof alone does not count for an agent that signs post-quantum', async () => {
     // Nothing is pinned and the policy asks for nothing: the key is in the agent's DID document.
     const did = 'did:web:agent.example';
     const keys = await generateIdentity('agent.example');
@@ -735,8 +823,8 @@ describe('files in place of values', () => {
         log: false,
       }).check(await signer.signPostQuantum(intent()), { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER, spiffeBinding });
     expect(await ask([], binding)).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
-    // One the server's owner loaded does.
-    expect(await ask([binding])).toMatchObject({ allowed: true });
+    // Neither does one the server's owner loaded.
+    expect(await ask([binding])).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
   });
 
   test('a changed file asks for no key until the agent calls, and a new key may arrive a little later', () => {

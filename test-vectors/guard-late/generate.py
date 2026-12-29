@@ -8,6 +8,7 @@ which workspace is calling, the agent card, and an amount that is asked for.
 ``steps.json`` cuts some of them into rounds. README.md says what each member is.
 """
 
+import base64
 import copy
 import json
 import sys
@@ -124,6 +125,8 @@ def step(case: Dict[str, Any], answers: Dict[str, Any]) -> Dict[str, Any]:
 COMPANY, AGENT, HELPER = kit.Party(1), kit.Party(2), kit.Party(3)
 WEB = kit.Party(5, "did:web:agent.example")
 PQ = kit.Party(0, "did:web:pq.example", raw=bytes(31) + b"\x01")
+#: An agent that signs its calls and its bindings with Ed25519 and ML-DSA.
+TWO = kit.Party(7)
 HOME, AWAY = "spiffe://example.org/agent", "spiffe://example.org/other"
 PLAIN = {"action": "read", "resource": "reports/q3"}
 FETCHES = ["documents", "logs", "statusLists"]
@@ -132,6 +135,78 @@ ROOTS = kit.policy({"roots": [COMPANY.did]})
 CARD_RULES = [
     {"did": "*", "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}]}
 ]
+
+
+def _stored() -> Dict[str, Any]:
+    path = HERE / "vector.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _two_mldsa() -> Dict[str, str]:
+    """TWO's ML-DSA-44 key pair: the one in vector.json, else a new one. An
+    ML-DSA signature is new each time, so what it signed is kept too
+    (:func:`two_proofs`)."""
+    kept = _stored().get("mldsa")
+    if kept:
+        return kept
+    from vouch.crypto import data_integrity_hybrid, multikey
+
+    public, secret = data_integrity_hybrid.generate_mldsa_keypair(44)
+    return {
+        "publicKey": multikey.encode_mldsa_public(public),
+        "secretKey": base64.b64encode(secret).decode("ascii"),
+    }
+
+
+TWO_MLDSA = _two_mldsa()
+
+
+def _signed_twice() -> Dict[str, Any]:
+    """What vector.json holds signed with both proofs, by its body."""
+    found: Dict[str, Any] = {}
+
+    def walk(value: Any) -> None:
+        if isinstance(value, str) and value.startswith("{"):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return
+        if isinstance(value, dict):
+            proof = value.get("proof")
+            suites = [p.get("cryptosuite") for p in proof] if isinstance(proof, list) else []
+            if suites == ["eddsa-jcs-2022", "mldsa44-jcs-2024"] and value.get("issuer") == TWO.did:
+                body = {k: v for k, v in value.items() if k != "proof"}
+                found[kit.compact(body)] = value
+            for one in value.values():
+                walk(one)
+        elif isinstance(value, list):
+            for one in value:
+                walk(one)
+
+    walk(_stored().get("cases", []))
+    return found
+
+
+SIGNED_TWICE = _signed_twice()
+
+
+def two_proofs(document: Dict[str, Any]) -> Dict[str, Any]:
+    """``document`` signed by TWO with both proofs, Ed25519 and ML-DSA-44: as
+    vector.json holds it, else anew."""
+    from vouch.crypto import data_integrity, data_integrity_hybrid
+
+    body = {key: value for key, value in document.items() if key != "proof"}
+    if kit.compact(body) in SIGNED_TWICE:
+        return SIGNED_TWICE[kit.compact(body)]
+    method = data_integrity.signer_verification_method(TWO.did)
+    return data_integrity_hybrid.sign_proof_set(
+        body,
+        ed25519_private_key=TWO.key,
+        ed25519_verification_method=method,
+        mldsa_secret_key=base64.b64decode(TWO_MLDSA["secretKey"]),
+        mldsa_verification_method=data_integrity_hybrid.hybrid_verification_method_pair(method)[1],
+        created=kit.CLOCK,
+    )
 
 
 class Cases:
@@ -472,7 +547,13 @@ def workspace(out: Cases) -> None:
 
     both = with_two(keys, "Ed25519 and ML-DSA-44")
     own = {**users, "spiffeBinding": binding(PQ)}
-    add("an agent with two proofs, and a kept binding", None, bound(binding(PQ)), users, **both)
+    add(
+        "an agent with two proofs, and a kept binding with the Ed25519 proof alone",
+        "workspace",
+        bound(binding(PQ)),
+        users,
+        **both,
+    )
     add(
         "an agent with two proofs, and a binding that came with the call",
         "workspace",
@@ -482,6 +563,52 @@ def workspace(out: Cases) -> None:
     )
     one = with_two(vectors["publicKey"], "classical")
     add("an agent with one proof, and a binding that came with the call", None, takes, own, **one)
+
+    # -- an agent whose bindings carry two proofs too
+    def own_id(make: Any, *args: Any) -> Any:
+        """What ``make`` signs, with an id of its own, so that the cases after
+        it keep theirs."""
+        made = make(*args, id="urn:uuid:00000000-0000-4000-8000-0000000007e0")
+        kit.COUNT["ids"] -= 1
+        return made
+
+    pin = {"ed25519": TWO.multikey, "mldsa": TWO_MLDSA["publicKey"]}
+    twice = dict(
+        shown=two_proofs(own_id(signed, TWO)),
+        policy=kit.policy({"issuers": [TWO.did], "keys": {TWO.did: pin}}),
+    )
+    kept_two, kept_one = two_proofs(binding(TWO)), binding(TWO)
+    cut = {**kept_two, "proof": [kept_two["proof"][0]]}
+    wrong_key = dict(
+        twice, policy=kit.policy({"issuers": [TWO.did], "keys": {TWO.did: TWO.multikey}})
+    )
+    add("two proofs on the call and on the kept binding", None, bound(kept_two), **twice)
+    add(
+        "two proofs on the call, and the Ed25519 proof alone on the kept binding",
+        "workspace",
+        bound(kept_one),
+        **twice,
+    )
+    add(
+        "two proofs on the call and on the binding that came with it",
+        None,
+        takes,
+        sent(kept_two),
+        **twice,
+    )
+    add(
+        "two proofs on the call, and the ML-DSA proof cut from the binding that came with it",
+        "workspace",
+        takes,
+        sent(cut),
+        **twice,
+    )
+    add(
+        "two proofs on the binding, and no ML-DSA key pinned for the agent",
+        "verify",
+        bound(kept_two),
+        **wrong_key,
+    )
 
     # -- a server that looked, and checks no workspace
     reads_it = [name for name in kit.ALL if name not in ("python", "typescript")]
@@ -767,6 +894,7 @@ def build() -> Dict[str, Dict[str, Any]]:
             "version": "1.0",
             "order": list(ORDER),
             "cases": cases,
+            "mldsa": TWO_MLDSA,
         },
         "steps.json": {
             "description": (

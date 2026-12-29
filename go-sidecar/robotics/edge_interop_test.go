@@ -164,11 +164,14 @@ func (p ep) rawKeys(k string) map[string]ed25519.PublicKey {
 	}
 	return out
 }
+
+// keys is the key source a case gives under k. The vector's credentials
+// carry the Ed25519 proof alone, so its checks run with the opt-out.
 func (p ep) keys(k string) Keys {
 	if p.m[k] == nil {
-		return Keys{}
+		return Keys{RequirePostQuantum: signer.Bool(false)}
 	}
-	return Keys{Map: p.rawKeys(k)}
+	return Keys{Map: p.rawKeys(k), RequirePostQuantum: signer.Bool(false)}
 }
 func (p ep) replay() *Replay {
 	r := &Replay{VerifierEpoch: p.i("verifierEpoch"), Tier: p.s("tier"), MaxEpochGap: p.oi("maxEpochGap"),
@@ -333,7 +336,8 @@ func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 			n, _ := pr[1].(float64)
 			accepted[AcceptedTrustUpdateKey(s, int64(n))] = true
 		}
-		ok, err := AcceptTrustStateUpdate(p.list("updates"), anchors, p.i("currentEpoch"), int(p.i("threshold")), accepted, now)
+		ok, err := AcceptTrustStateUpdate(p.list("updates"), anchors, p.i("currentEpoch"), int(p.i("threshold")), accepted, now,
+			CheckRule{RequirePostQuantum: signer.Bool(false)})
 		return map[string]any{"accepted": ok, "size": len(accepted)}, err
 	case "verify_key_continuity":
 		return VerifyKeyContinuity(KeyContinuityCheck{
@@ -402,13 +406,16 @@ func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 }
 
 func edgeBuild(fn string, s *signer.Signer, p ep) (map[string]any, error) {
+	// A builder case says postQuantum false: the Ed25519 proof alone.
+	pq := p.obool("postQuantum")
+	how := Signing{PostQuantum: pq}
 	switch fn {
 	case "build_freshness_token":
-		return BuildFreshnessToken(s, p.s("subjectDid"), p.i("epoch"), p.s("nonce"))
+		return BuildFreshnessToken(s, p.s("subjectDid"), p.i("epoch"), p.s("nonce"), how)
 	case "build_presence_attestation":
 		return BuildPresenceAttestation(s, BuildPresenceOptions{PeerDID: p.s("peerDid"), Nonce: p.s("nonce"),
 			ClaimedPosition: p.v3("claimedPosition"), MeasuredRangeM: p.f("measuredRangeM"), ToleranceM: p.f("toleranceM"),
-			ClaimedVelocity: p.ov3("claimedVelocity")})
+			ClaimedVelocity: p.ov3("claimedVelocity"), PostQuantum: pq})
 	case "build_geoscoped_grant":
 		var from time.Time
 		if created := p.s("created"); created != "" {
@@ -416,45 +423,45 @@ func edgeBuild(fn string, s *signer.Signer, p ep) (map[string]any, error) {
 		}
 		return BuildGeoscopedGrant(s, BuildGeoscopedGrantOptions{HolderDID: p.s("holderDid"), GrantID: p.s("grantId"),
 			Region: p.obj("region"), ValidSeconds: int(p.i("validSeconds")), ValidFrom: from,
-			PhysicalScope: p.obj("physicalScope"), ParentGrantID: p.s("parentGrantId")})
+			PhysicalScope: p.obj("physicalScope"), ParentGrantID: p.s("parentGrantId"), PostQuantum: pq})
 	case "build_range_observation":
-		return BuildRangeObservation(s, p.s("targetDid"), p.v3("observerPosition"), p.f("measuredRangeM"), p.s("nonce"), p.i("epoch"))
+		return BuildRangeObservation(s, p.s("targetDid"), p.v3("observerPosition"), p.f("measuredRangeM"), p.s("nonce"), p.i("epoch"), how)
 	case "build_proof_of_location":
-		return BuildProofOfLocation(s, p.s("targetDid"), p.v3("position"), p.strs("observerDids"), p.i("epoch"))
+		return BuildProofOfLocation(s, p.s("targetDid"), p.v3("position"), p.strs("observerDids"), p.i("epoch"), how)
 	case "build_beam_presence":
-		return BuildBeamPresence(s, p.s("peerDid"), p.s("nonce"), p.v3("pointing"), p.f("beamwidthRad"))
+		return BuildBeamPresence(s, p.s("peerDid"), p.s("nonce"), p.v3("pointing"), p.f("beamwidthRad"), how)
 	case "build_time_quality_attestation":
-		return BuildTimeQualityAttestation(s, p.s("sourceClass"), p.f("sinceDisciplineS"), p.f("uncertaintyS"), p.i("epoch"), p.s("nonce"))
+		return BuildTimeQualityAttestation(s, p.s("sourceClass"), p.f("sinceDisciplineS"), p.f("uncertaintyS"), p.i("epoch"), p.s("nonce"), how)
 	case "build_autonomy_schedule":
-		return BuildAutonomySchedule(s, p.s("subjectDid"), p.list("steps"))
+		return BuildAutonomySchedule(s, p.s("subjectDid"), p.list("steps"), how)
 	case "build_integrity_risk_attestation":
-		return BuildIntegrityRiskAttestation(s, p.f("cumulativeRisk"), p.i("epoch"), p.s("nonce"), p.obj("metrics"), p.s("prevHash"))
+		return BuildIntegrityRiskAttestation(s, p.f("cumulativeRisk"), p.i("epoch"), p.s("nonce"), p.obj("metrics"), p.s("prevHash"), how)
 	case "build_perception_claim":
-		return BuildPerceptionClaim(s, p.s("sceneNonce"), p.s("feature"), p.m["value"], p.i("epoch"))
+		return BuildPerceptionClaim(s, p.s("sceneNonce"), p.s("feature"), p.m["value"], p.i("epoch"), how)
 	case "build_interaction_attestation":
-		return BuildInteractionAttestation(s, p.s("peerDid"), p.s("outcome"), p.i("epoch"))
+		return BuildInteractionAttestation(s, p.s("peerDid"), p.s("outcome"), p.i("epoch"), how)
 	case "build_distress_attestation":
-		return BuildDistressAttestation(s, p.s("targetDid"), p.s("reason"), p.s("evidenceRef"), p.i("epoch"))
+		return BuildDistressAttestation(s, p.s("targetDid"), p.s("reason"), p.s("evidenceRef"), p.i("epoch"), how)
 	case "build_trust_state_update":
-		return BuildTrustStateUpdate(s, p.s("scope"), p.obj("change"), p.i("epoch"), p.s("failureDomain"))
+		return BuildTrustStateUpdate(s, p.s("scope"), p.obj("change"), p.i("epoch"), p.s("failureDomain"), how)
 	case "build_key_continuity_predelegation":
-		return BuildKeyContinuityPredelegation(s, p.s("missionCredentialId"), p.strs("memberDids"), int(p.i("threshold")), p.pair("epochWindow"))
+		return BuildKeyContinuityPredelegation(s, p.s("missionCredentialId"), p.strs("memberDids"), int(p.i("threshold")), p.pair("epochWindow"), how)
 	case "build_continuity_approval":
-		return BuildContinuityApproval(s, p.s("reissuanceId"), p.s("supersedes"), p.i("epoch"))
+		return BuildContinuityApproval(s, p.s("reissuanceId"), p.s("supersedes"), p.i("epoch"), how)
 	case "bind_credential_to_bundle":
-		return BindCredentialToBundle(s, p.s("bundleId"), p.s("payloadHash"), p.obj("intent"), BundleBindOptions{Epoch: p.i("epoch"), Nonce: p.s("nonce")})
+		return BindCredentialToBundle(s, p.s("bundleId"), p.s("payloadHash"), p.obj("intent"), BundleBindOptions{Epoch: p.i("epoch"), Nonce: p.s("nonce"), PostQuantum: pq})
 	case "build_custody_transfer":
 		var prev *string
 		if v, ok := p.m["previousCustodian"].(string); ok {
 			prev = &v
 		}
-		return BuildBundleCustodyTransfer(s, p.s("bundleId"), prev, p.i("epoch"))
+		return BuildBundleCustodyTransfer(s, p.s("bundleId"), prev, p.i("epoch"), how)
 	case "build_revocation_accumulator_root":
-		return BuildRevocationAccumulatorRoot(s, edgeTree(p.strs("revokedIds")), p.i("epoch"))
+		return BuildRevocationAccumulatorRoot(s, edgeTree(p.strs("revokedIds")), p.i("epoch"), how)
 	case "build_conditional_revocation":
-		return BuildConditionalRevocation(s, p.s("targetCredentialId"), p.s("subjectDid"), p.i("deadlineEpoch"))
+		return BuildConditionalRevocation(s, p.s("targetCredentialId"), p.s("subjectDid"), p.i("deadlineEpoch"), how)
 	case "build_revocation_renewal":
-		return BuildRevocationRenewal(s, p.s("targetCredentialId"), p.s("subjectDid"), p.i("renewalEpoch"))
+		return BuildRevocationRenewal(s, p.s("targetCredentialId"), p.s("subjectDid"), p.i("renewalEpoch"), how)
 	case "build_robot_identity":
 		t, _ := time.Parse(time.RFC3339, p.s("validFrom"))
 		return BuildRobotIdentityCredential(s, BuildRobotIdentityCredentialOptions{RobotDID: p.s("robotDid"), HardwareKeyMultibase: p.s("hardwareKeyMultibase"),

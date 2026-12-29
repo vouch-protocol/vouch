@@ -1165,6 +1165,9 @@ struct Verified {
     passport: Value,
     /// The Ed25519 key it was checked with, as Multikey text.
     issuer_key: Value,
+    /// The ML-DSA key it was checked with too (raw), when it carried that
+    /// proof.
+    issuer_mldsa_key: Option<Vec<u8>>,
     /// `{"key", "expiresAt"}` for the replay store, which keeps the key until
     /// then.
     replay: Value,
@@ -1307,7 +1310,7 @@ impl<'a> Check<'a> {
         self.known.tier = Some(tier.clone());
         self.freshness(&tier, issuer, links, &verified)?;
         self.registry(issuer, links)?;
-        self.workspace_check(text, issuer, &verified.issuer_key)?;
+        self.workspace_check(text, issuer, &verified)?;
         self.card_check(passport)?;
         self.spent_amount(&passport["intent"])?;
         self.host.answers.only_what_was_asked()?;
@@ -1367,7 +1370,7 @@ impl<'a> Check<'a> {
         &mut self,
         text: &str,
         issuer: &str,
-        issuer_key: &Value,
+        verified: &Verified,
     ) -> core::result::Result<(), Refusal> {
         let refuse = |detail: &str| Refusal::new(REASON_UNTRUSTED_ISSUER).detail(detail);
         let Some(workspace) = &self.workspace else {
@@ -1380,8 +1383,9 @@ impl<'a> Check<'a> {
         };
         let p = self.policy;
         let claimed = read_claims(text, p.credential.max_bytes)?;
-        // Any suite other than Ed25519 is a post-quantum one, and a binding
-        // carries an Ed25519 proof alone.
+        // Any suite other than Ed25519 is a post-quantum one. Then a binding
+        // counts with both proofs, the ML-DSA one under the key the call was
+        // checked with.
         let post_quantum = p.credential.require_post_quantum
             || p.credential
                 .require_suites
@@ -1398,7 +1402,8 @@ impl<'a> Check<'a> {
                 self.call.peer_spiffe_id,
                 self.call.spiffe_binding,
                 post_quantum,
-                issuer_key.as_str(),
+                verified.issuer_key.as_str(),
+                verified.issuer_mldsa_key.as_deref(),
                 self.host.now_ns,
             )
             .map_err(refuse)?;
@@ -1724,6 +1729,10 @@ impl<'a> Check<'a> {
         Ok(Verified {
             passport,
             issuer_key: answer["issuerKey"].clone(),
+            issuer_mldsa_key: answer["issuerMldsaKey"]
+                .as_str()
+                .and_then(|k| crate::multikey::decode(k).ok())
+                .map(|k| k.raw_key),
             replay: json!({ "key": replay["key"], "expiresAt": replay["expiresAt"] }),
             credential,
         })

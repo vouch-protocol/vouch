@@ -15,8 +15,12 @@ PYTHONPATH=. python test-vectors/gemini-robotics/generate.py --check  # play it
 Writing signs new grants (they hold for 20 years), so the file changes each
 time it is written. `--check` plays the saved file.
 
-The parties are fixed Ed25519 seeds. Each tool answers `<name> ran` when it
-runs. A step's `approval` says what the approval function returns:
+The parties are fixed Ed25519 seeds, each with an ML-DSA-44 key pair
+(`mldsaPublicKey` and `mldsaSecretKey`, base64) made when the file is
+written. Every grant, approval, stop, heartbeat and status list carries both
+proofs, and a player checks both: it gives the guard the operator and the
+person as pins, `{did: {"ed25519": key, "mldsa": Multikey}}`. Each tool
+answers `<name> ran` when it runs. A step's `approval` says what the approval function returns:
 
 | approval | the approval function returns |
 |---|---|

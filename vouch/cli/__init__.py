@@ -1974,7 +1974,10 @@ def cmd_bind(args: argparse.Namespace) -> int:
     out = os.path.expanduser(args.out)
     try:
         binding = spiffe.issue_binding(
-            Signer(private_key=private_key, did=did), workspace, valid_seconds=seconds
+            _cli_signer(private_key, did),
+            workspace,
+            valid_seconds=seconds,
+            **_post_quantum_choice(args),
         )
         name = binding["credentialSubject"]["spiffeId"]
         # A pipe, or this program's own output, is nobody else's to change.
@@ -7225,6 +7228,7 @@ def _run_command(argv: "list[str] | None") -> int:
     )
     p_bind.add_argument("--key", help=_KEY_OPTION_HELP)
     p_bind.add_argument("--did", help="Your DID")
+    _add_post_quantum_option(p_bind, "binding")
 
     # verify command
     p_verify = subparsers.add_parser("verify", help="Verify a Vouch Protocol credential")

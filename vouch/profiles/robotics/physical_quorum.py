@@ -20,7 +20,7 @@ workflow is out of scope for the open layer.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch.profiles.robotics import _core
@@ -49,12 +49,18 @@ def build_action_approval(
     decision: str = APPROVE,
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed approval (or rejection) by one approver for a specific
     physical action, identified by `action_id`, that `robot_did` would perform.
     The approval is valid for `valid_seconds` (default 300).
+
+    ``post_quantum`` (True by default) signs the approval with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+    key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(approver_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if decision not in (APPROVE, REJECT):
         raise RoboticsError(f"decision must be {APPROVE!r} or {REJECT!r}, got {decision!r}")
@@ -74,7 +80,7 @@ def build_action_approval(
     }
     return _core.call(
         "build_action_approval",
-        {"approverSeed": _core.seed_of(approver_signer), "params": params},
+        {"approverSeed": _core.seed_of(approver_signer), "params": {**params, **how}},
     )
 
 
@@ -88,6 +94,8 @@ def verify_action_authorization(
     approver_set: Optional[Set[str]] = None,
     now: Optional[datetime] = None,
     max_approval_seconds: int = MAX_APPROVAL_SECONDS,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, List[str]]":
     """
     Verify that a high-consequence physical action is authorized by a quorum.
@@ -112,9 +120,15 @@ def verify_action_authorization(
     with DISTINCT signing keys approve: two DIDs mapped to the same key count
     once.
 
+    Each approval must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the approver's
+    ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519 proof
+    alone, unless the approver's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (authorized, sorted list of the distinct approving DIDs).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not is_strict_int(threshold) or threshold < 1:
         raise RoboticsError("threshold must be an integer of at least 1")
     if not isinstance(approvals, list) or not isinstance(approver_keys, dict):
@@ -140,7 +154,8 @@ def verify_action_authorization(
                 "threshold": threshold,
                 "approverSet": None if members is None else sorted(members),
                 "maxApprovalSeconds": max_approval_seconds,
-            }
+            },
+            **rule,
         },
         now,
     )

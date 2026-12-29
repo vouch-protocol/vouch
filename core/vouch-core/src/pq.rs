@@ -301,6 +301,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_raw_signature_never_checks_as_a_proof_signature() {
         // A key that signs bytes for others must never hand out a signature
         // that also checks as a credential proof (empty context), and the

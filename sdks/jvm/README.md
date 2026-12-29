@@ -26,6 +26,7 @@ Two entry points over the same native core:
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`call` / `callLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
   The black-box head, perception segment and robot credential checks take the moment to check at (`nowIso`; leave it out for the host clock), and a robot credential from a did:key issuer needs a key or a trusted set to verify.
+  Robot credentials carry two proofs by default, the Ed25519 proof and an ML-DSA-44 proof beside it. A builder's params give the signer's `mldsaSecretKey` and `mldsaPublicKey`, or `"postQuantum": false` for the Ed25519 proof alone. Each robot check has a form with a last `postQuantumJson` argument, `{"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}`; null, and the form without it, keep the default rule, which asks for both proofs. `proofReference` gives the reference one record makes to another signed record.
 
 ## Install
 
@@ -607,20 +608,26 @@ String listJson = VouchFetch.safeFetchJson("https://vouch-protocol.org/.well-kno
 ```java
 import java.util.*;
 
+// robot credentials carry two proofs: the Ed25519 proof and an ML-DSA-44 proof.
+// Vouch.generateMldsa() gives {secret_b64, public_b64, multikey}; read it with your JSON library.
+String signer = ",\"mldsaSecretKey\":\"" + mldsaSecret + "\",\"mldsaPublicKey\":\"" + mldsaPublic + "\"}";
+
 // a robot's identity. attestation is its secure chip's signature over the robot's key.
 String params = "{\"robotDid\":\"" + did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
     + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
-    + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"}";
+    + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"" + signer;
 String robot = VouchRobotics.mintRobotIdentity(seed, params);
 
-// check an identity a robot shows you; "null" means no
-String subject = VouchRobotics.verifyRobotIdentity(robotCredential, robotKey, "did:web:robot.example.com");
+// check an identity a robot shows you, with its ML-DSA key pinned; "null" means no
+String subject = VouchRobotics.verifyRobotIdentity(robotCredential, robotKey, "did:web:robot.example.com",
+    "{\"mldsaKeys\":{\"did:web:robot.example.com\":\"" + robotMldsaMultikey + "\"}}");
 
 // what the robot may do, and one action checked against it
 String scope = VouchRobotics.buildPhysicalScopeCredential(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
-    + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
+    + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"" + signer);
 String verdict = VouchRobotics.checkSignedPhysicalAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
-    publicB64, did, null);      // {"ok":true,...}
+    publicB64, did, null, "{\"mldsaKeys\":{\"" + did + "\":\"" + mldsaMultikey + "\"}}");      // {"ok":true,...}
+// a credential with the Ed25519 proof alone passes only with "{\"requirePostQuantum\":false}"
 
 // sign a file, then check it
 String record = (String) VouchMedia.signImageNative(file, seedBytes,

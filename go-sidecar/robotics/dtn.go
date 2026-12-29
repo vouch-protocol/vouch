@@ -145,10 +145,10 @@ func DefaultMaxEpochGap(tier string) int64 {
 }
 
 // BuildFreshnessToken issues subjectDID a token proving recent contact at epoch.
-func BuildFreshnessToken(s *signer.Signer, subjectDID string, epoch int64, nonce string) (map[string]any, error) {
+func BuildFreshnessToken(s *signer.Signer, subjectDID string, epoch int64, nonce string, how ...Signing) (map[string]any, error) {
 	return build(s, "build_freshness_token", withParams(map[string]any{
 		"relayDid": s.DID(), "subjectDid": subjectDID, "epoch": epoch, "nonce": nonce,
-	}))
+	}), signing(how))
 }
 
 // Replay is the replay protection a verifier applies to a signed edge
@@ -214,10 +214,10 @@ func (r *Replay) remember(subject map[string]any) {
 	}
 }
 
-// replayed runs a replay-checked verifier facade and remembers the nonce of
-// an accepted artifact.
-func replayed(name string, replay *Replay, now time.Time, params map[string]any) (map[string]any, error) {
-	out, err := rcallObject(name, map[string]any{"now": nowArg(now), "params": replay.params(params)})
+// replayed runs a replay-checked verifier facade under keys' post-quantum
+// rule and remembers the nonce of an accepted artifact.
+func replayed(name string, replay *Replay, now time.Time, params map[string]any, keys Keys) (map[string]any, error) {
+	out, err := rcallObject(name, withRule(map[string]any{"now": nowArg(now), "params": replay.params(params)}, keys))
 	if err != nil {
 		return nil, errors.New("robotics: " + err.Error())
 	}
@@ -287,7 +287,7 @@ func VerifyFreshnessToken(token map[string]any, relayKeys Keys, expectedSubject 
 	}
 	return replayed("verify_freshness_token", replay, now, map[string]any{
 		"credential": jsonOrEmpty(token), "publicKeys": keyMap(relayKeys, token), "expectedSubject": expectedSubject,
-	})
+	}, relayKeys)
 }
 
 // DecayWeight returns a continuously-decaying trust weight in [0,1].
@@ -392,6 +392,10 @@ type BuildPresenceOptions struct {
 	MeasuredRangeM  float64
 	ToleranceM      float64
 	ClaimedVelocity *[3]float64
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildPresenceAttestation builds a signed channel-geometry presence attestation.
@@ -399,7 +403,7 @@ func BuildPresenceAttestation(s *signer.Signer, opts BuildPresenceOptions) (map[
 	return build(s, "build_presence_attestation", withParams(map[string]any{
 		"issuerDid": s.DID(), "peerDid": opts.PeerDID, "nonce": opts.Nonce, "claimedPosition": vec3Slice(opts.ClaimedPosition),
 		"measuredRangeM": opts.MeasuredRangeM, "toleranceM": opts.ToleranceM, "claimedVelocity": optVec(opts.ClaimedVelocity),
-	}))
+	}), opts.PostQuantum)
 }
 
 // VerifyPresenceAttestation verifies a presence attestation: the proof bound
@@ -421,7 +425,7 @@ func VerifyPresenceAttestation(att map[string]any, keys Keys, verifierPosition [
 	if maxToleranceM != 0 {
 		params["maxToleranceM"] = maxToleranceM
 	}
-	return replayed("verify_presence_attestation", replay, now, params)
+	return replayed("verify_presence_attestation", replay, now, params, keys)
 }
 
 // ---- PAD-109: ephemeris-scoped authority ----------------------------------
@@ -462,6 +466,10 @@ type BuildGeoscopedGrantOptions struct {
 	PhysicalScope map[string]any
 	ParentGrantID string
 	ValidFrom     time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildGeoscopedGrant builds a signed EphemerisScopedGrantCredential valid for
@@ -474,7 +482,7 @@ func BuildGeoscopedGrant(s *signer.Signer, opts BuildGeoscopedGrantOptions) (map
 		"issuerDid": s.DID(), "holderDid": opts.HolderDID, "grantId": opts.GrantID, "region": jsonOrEmpty(opts.Region),
 		"physicalScope": jsonOrEmpty(opts.PhysicalScope), "parentGrantId": optStr(opts.ParentGrantID),
 		"validSeconds": opts.ValidSeconds, "created": optTime(opts.ValidFrom),
-	}))
+	}), opts.PostQuantum)
 }
 
 // VerifyGeoscopedGrant verifies the proof, the validity window (a grant with no
@@ -482,9 +490,9 @@ func BuildGeoscopedGrant(s *signer.Signer, opts BuildGeoscopedGrantOptions) (map
 // grantId, region, physicalScope and parentGrantId, and (when parentRegion !=
 // nil) a region inside parentRegion.
 func VerifyGeoscopedGrant(cred map[string]any, keys Keys, parentRegion map[string]any, now time.Time) map[string]any {
-	out, err := rcallObject("verify_geoscoped_grant", map[string]any{"now": nowArg(now), "params": map[string]any{
+	out, err := rcallObject("verify_geoscoped_grant", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "parentRegion": jsonOrEmpty(parentRegion),
-	}})
+	}}, keys))
 	if err != nil || out == nil {
 		return nil
 	}
@@ -519,7 +527,7 @@ func VerifyGeoscopedSubGrant(cred, parent map[string]any, rootKeys, holderKeys K
 	if !NoKeySource(holderKeys) {
 		params["holderKeys"] = keyMap(holderKeys, cred)
 	}
-	out, err := rcallObject("verify_geoscoped_sub_grant", map[string]any{"now": nowArg(now), "params": params})
+	out, err := rcallObject("verify_geoscoped_sub_grant", withRule(map[string]any{"now": nowArg(now), "params": params}, rootKeys, holderKeys))
 	if err != nil || out == nil {
 		return nil
 	}
@@ -666,11 +674,11 @@ func KinematicallyReachable(priorPosition, claimedPosition [3]float64, elapsedSe
 // ---- PAD-113: distributed proof of location -------------------------------
 
 // BuildRangeObservation signs one observer's measured range to a target.
-func BuildRangeObservation(s *signer.Signer, targetDID string, observerPosition [3]float64, measuredRangeM float64, nonce string, epoch int64) (map[string]any, error) {
+func BuildRangeObservation(s *signer.Signer, targetDID string, observerPosition [3]float64, measuredRangeM float64, nonce string, epoch int64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_range_observation", withParams(map[string]any{
 		"observerDid": s.DID(), "targetDid": targetDID, "observerPosition": vec3Slice(observerPosition),
 		"measuredRangeM": measuredRangeM, "nonce": nonce, "epoch": epoch,
-	}))
+	}), signing(how))
 }
 
 // VerifyRangeObservation verifies an observer's signed range observation.
@@ -681,9 +689,9 @@ func VerifyRangeObservation(obs map[string]any, observerKeys Keys, now time.Time
 // dtnSubject runs a DTN verifier facade on cred ({credential, publicKeys})
 // and returns cred's own subject when the core accepts it, else nil.
 func dtnSubject(name string, cred map[string]any, keys Keys, now time.Time) map[string]any {
-	out, err := rcallObject(name, map[string]any{"now": nowArg(now), "params": map[string]any{
+	out, err := rcallObject(name, withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred),
-	}})
+	}}, keys))
 	if err != nil || out == nil {
 		return nil
 	}
@@ -736,7 +744,7 @@ func (e Evidence) request(field string, extra map[string]any) map[string]any {
 	for k, v := range extra {
 		p[k] = v
 	}
-	return map[string]any{"params": p, "now": nowArg(e.Now)}
+	return withRule(map[string]any{"params": p, "now": nowArg(e.Now)}, e.Keys)
 }
 
 // LocationConfirmed reports whether at least threshold distinct observers are
@@ -762,10 +770,10 @@ func LocationConfirmed(observations Evidence, claimedPosition [3]float64, tolera
 }
 
 // BuildProofOfLocation issues a combiner proof-of-location credential.
-func BuildProofOfLocation(s *signer.Signer, targetDID string, position [3]float64, observerDIDs []string, epoch int64) (map[string]any, error) {
+func BuildProofOfLocation(s *signer.Signer, targetDID string, position [3]float64, observerDIDs []string, epoch int64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_proof_of_location", withParams(map[string]any{
 		"combinerDid": s.DID(), "targetDid": targetDID, "position": vec3Slice(position), "observerDids": strsToAny(observerDIDs), "epoch": epoch,
-	}))
+	}), signing(how))
 }
 
 // ---- PAD-121: narrow-beam presence ----------------------------------------
@@ -782,10 +790,10 @@ func WithinBeam(pointing, peerDirection [3]float64, beamwidthRad float64) bool {
 }
 
 // BuildBeamPresence signs a narrow-beam presence attestation.
-func BuildBeamPresence(s *signer.Signer, peerDID, nonce string, pointing [3]float64, beamwidthRad float64) (map[string]any, error) {
+func BuildBeamPresence(s *signer.Signer, peerDID, nonce string, pointing [3]float64, beamwidthRad float64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_beam_presence", withParams(map[string]any{
 		"issuerDid": s.DID(), "peerDid": peerDID, "nonce": nonce, "pointing": vec3Slice(pointing), "beamwidthRad": beamwidthRad,
-	}))
+	}), signing(how))
 }
 
 // VerifyBeamPresence verifies a beam presence attestation: the proof bound to
@@ -804,16 +812,16 @@ func VerifyBeamPresence(att map[string]any, keys Keys, peerDirection [3]float64,
 	if maxBeamwidthRad != 0 {
 		params["maxBeamwidthRad"] = maxBeamwidthRad
 	}
-	return replayed("verify_beam_presence", replay, now, params)
+	return replayed("verify_beam_presence", replay, now, params, keys)
 }
 
 // ---- PAD-112: conditional dead-man revocation -----------------------------
 
 // BuildConditionalRevocation pre-signs a dead-man revocation.
-func BuildConditionalRevocation(s *signer.Signer, targetCredentialID, subjectDID string, deadlineEpoch int64) (map[string]any, error) {
+func BuildConditionalRevocation(s *signer.Signer, targetCredentialID, subjectDID string, deadlineEpoch int64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_conditional_revocation", withParams(map[string]any{
 		"authorityDid": s.DID(), "targetCredentialId": targetCredentialID, "subjectDid": subjectDID, "deadlineEpoch": deadlineEpoch,
-	}))
+	}), signing(how))
 }
 
 // VerifyConditionalRevocation verifies the authority's proof bound to the
@@ -827,10 +835,10 @@ const RevocationRenewalType = "ConditionalRevocationRenewal"
 
 // BuildRevocationRenewal signs a renewal of targetCredentialID at renewalEpoch,
 // cancelling a dead-man revocation whose deadline is at or before it.
-func BuildRevocationRenewal(s *signer.Signer, targetCredentialID, subjectDID string, renewalEpoch int64) (map[string]any, error) {
+func BuildRevocationRenewal(s *signer.Signer, targetCredentialID, subjectDID string, renewalEpoch int64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_revocation_renewal", withParams(map[string]any{
 		"authorityDid": s.DID(), "targetCredentialId": targetCredentialID, "subjectDid": subjectDID, "renewalEpoch": renewalEpoch,
-	}))
+	}), signing(how))
 }
 
 // ConditionalRevocationActive reports whether the dead-man revocation has
@@ -918,10 +926,10 @@ func VerifyNonRevocationProof(credentialID string, proof map[string]any, root [3
 }
 
 // BuildRevocationAccumulatorRoot signs the current accumulator root.
-func BuildRevocationAccumulatorRoot(s *signer.Signer, tree *SparseMerkleTree, epoch int64) (map[string]any, error) {
+func BuildRevocationAccumulatorRoot(s *signer.Signer, tree *SparseMerkleTree, epoch int64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_revocation_accumulator_root", withParams(map[string]any{
 		"authorityDid": s.DID(), "epoch": epoch, "revokedIds": tree.ids(),
-	}))
+	}), signing(how))
 }
 
 // BuildNonRevocationProof builds a carried non-membership proof.
@@ -961,7 +969,7 @@ func VerifyNonRevocation(credentialID string, proof, signedRoot map[string]any, 
 	if opts.SeenEpoch != nil {
 		params["seenEpoch"] = *opts.SeenEpoch
 	}
-	res, err := rcallObject("verify_non_revocation", map[string]any{"now": nowArg(opts.Now), "params": params})
+	res, err := rcallObject("verify_non_revocation", withRule(map[string]any{"now": nowArg(opts.Now), "params": params}, authorityKeys))
 	if err != nil {
 		return false, 0, errors.New("robotics: " + err.Error())
 	}
@@ -975,10 +983,10 @@ func VerifyNonRevocation(credentialID string, proof, signedRoot map[string]any, 
 // ---- PAD-110/111/116: quarantine, quorum, key continuity ------------------
 
 // BuildDistressAttestation signs evidence-bound distress against a target.
-func BuildDistressAttestation(s *signer.Signer, targetDID, reason, evidenceRef string, epoch int64) (map[string]any, error) {
+func BuildDistressAttestation(s *signer.Signer, targetDID, reason, evidenceRef string, epoch int64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_distress_attestation", withParams(map[string]any{
 		"observerDid": s.DID(), "targetDid": targetDID, "reason": reason, "evidenceRef": evidenceRef, "epoch": epoch,
-	}))
+	}), signing(how))
 }
 
 // VerifyDistressAttestation verifies an observer's distress attestation bound
@@ -1005,10 +1013,10 @@ func IsQuarantined(distress Evidence, targetDID string, threshold int, memberDID
 }
 
 // BuildTrustStateUpdate signs an anchor's trust-state change.
-func BuildTrustStateUpdate(s *signer.Signer, scope string, change map[string]any, epoch int64, failureDomain string) (map[string]any, error) {
+func BuildTrustStateUpdate(s *signer.Signer, scope string, change map[string]any, epoch int64, failureDomain string, how ...Signing) (map[string]any, error) {
 	return build(s, "build_trust_state_update", withParams(map[string]any{
 		"anchorDid": s.DID(), "scope": scope, "change": jsonOrEmpty(change), "epoch": epoch, "failureDomain": failureDomain,
-	}))
+	}), signing(how))
 }
 
 // VerifyTrustStateUpdate verifies an anchor's trust-state update bound to the
@@ -1032,8 +1040,10 @@ type TrustAnchor struct {
 // must agree on the same (scope, change, epoch), else nothing is accepted. The
 // epoch must be strictly greater than currentEpoch; a (scope, epoch) already
 // in accepted is refused, and on acceptance it is recorded there (accepted may
-// be nil). At least threshold distinct failure domains must sign.
-func AcceptTrustStateUpdate(updates []map[string]any, anchors []TrustAnchor, currentEpoch int64, threshold int, accepted map[string]bool, now time.Time) (bool, error) {
+// be nil). At least threshold distinct failure domains must sign. rule, when
+// given, is the post-quantum rule of the updates' proofs (by default each
+// needs both proofs, with the anchor's ML-DSA key in rule.MLDSAKeys).
+func AcceptTrustStateUpdate(updates []map[string]any, anchors []TrustAnchor, currentEpoch int64, threshold int, accepted map[string]bool, now time.Time, rule ...CheckRule) (bool, error) {
 	if threshold <= 0 {
 		return false, errors.New("robotics: threshold must be a positive integer")
 	}
@@ -1054,10 +1064,10 @@ func AcceptTrustStateUpdate(updates []map[string]any, anchors []TrustAnchor, cur
 			recorded = append(recorded, []any{scope, n})
 		}
 	}
-	res, err := rcallObject("accept_trust_state_update", map[string]any{"now": nowArg(now), "params": map[string]any{
+	res, err := rcallObject("accept_trust_state_update", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"updates": anyMaps(updates), "anchors": anchorMap, "currentEpoch": currentEpoch,
 		"threshold": threshold, "accepted": recorded,
-	}})
+	}}, ruleKeys(rule)...))
 	if err != nil {
 		return false, errors.New("robotics: " + err.Error())
 	}
@@ -1087,21 +1097,24 @@ func AcceptedTrustUpdateKey(scope string, epoch int64) string {
 
 // BuildKeyContinuityPredelegation pre-delegates a threshold of members to
 // re-issue missionCredentialID inside the inclusive epochWindow.
-func BuildKeyContinuityPredelegation(s *signer.Signer, missionCredentialID string, memberDIDs []string, threshold int, epochWindow [2]int64) (map[string]any, error) {
+func BuildKeyContinuityPredelegation(s *signer.Signer, missionCredentialID string, memberDIDs []string, threshold int, epochWindow [2]int64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_key_continuity_predelegation", withParams(map[string]any{
 		"authorityDid": s.DID(), "missionCredentialId": missionCredentialID, "memberDids": strsToAny(memberDIDs),
 		"threshold": threshold, "epochWindow": []any{epochWindow[0], epochWindow[1]},
-	}))
+	}), signing(how))
 }
 
 // BuildContinuityApproval signs a member's approval of a re-issuance.
-func BuildContinuityApproval(s *signer.Signer, reissuanceID, supersedes string, epoch int64) (map[string]any, error) {
+func BuildContinuityApproval(s *signer.Signer, reissuanceID, supersedes string, epoch int64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_continuity_approval", withParams(map[string]any{
 		"memberDid": s.DID(), "reissuanceId": reissuanceID, "supersedes": supersedes, "epoch": epoch,
-	}))
+	}), signing(how))
 }
 
 // KeyContinuityCheck carries the inputs of VerifyKeyContinuity.
+// AuthorityKeys finds the authority's key; its MLDSAKeys and
+// RequirePostQuantum set the post-quantum rule of the whole check, the
+// members' approvals included, so put the members' ML-DSA keys there too.
 type KeyContinuityCheck struct {
 	Predelegation        map[string]any
 	AuthorityKeys        Keys
@@ -1133,12 +1146,12 @@ func VerifyKeyContinuity(c KeyContinuityCheck) bool {
 	if c.Predelegation == nil || c.SupersededCredential == nil || c.ReissuedCredential == nil {
 		return false
 	}
-	ok, err := rcallBool("verify_key_continuity", map[string]any{"now": nowArg(c.Now), "params": map[string]any{
+	ok, err := rcallBool("verify_key_continuity", withRule(map[string]any{"now": nowArg(c.Now), "params": map[string]any{
 		"predelegation": c.Predelegation, "authorityKeys": keyMap(c.AuthorityKeys, c.Predelegation),
 		"reissuanceId": c.ReissuanceID, "supersedes": c.Supersedes, "approvals": anyMaps(c.Approvals),
 		"memberKeys": pubMap(c.MemberKeys), "supersededCredential": c.SupersededCredential,
 		"reissuedCredential": c.ReissuedCredential,
-	}})
+	}}, c.AuthorityKeys))
 	return err == nil && ok
 }
 
@@ -1177,7 +1190,7 @@ func DefaultTimeUncertaintyBudget(tier string) float64 {
 
 // BuildTimeQualityAttestation signs the node's time-source quality at epoch
 // (a fresh nonce when nonce is "").
-func BuildTimeQualityAttestation(s *signer.Signer, sourceClass string, sinceDisciplineS, uncertaintyS float64, epoch int64, nonce string) (map[string]any, error) {
+func BuildTimeQualityAttestation(s *signer.Signer, sourceClass string, sinceDisciplineS, uncertaintyS float64, epoch int64, nonce string, how ...Signing) (map[string]any, error) {
 	if !finiteNum(sinceDisciplineS) || !finiteNum(uncertaintyS) {
 		return nil, errors.New("robotics: uncertainty_s and since_discipline_s must be finite and non-negative")
 	}
@@ -1191,7 +1204,7 @@ func BuildTimeQualityAttestation(s *signer.Signer, sourceClass string, sinceDisc
 	return build(s, "build_time_quality_attestation", withParams(map[string]any{
 		"signerDid": s.DID(), "sourceClass": sourceClass, "sinceDisciplineS": sinceDisciplineS,
 		"uncertaintyS": uncertaintyS, "epoch": epoch, "nonce": nonce,
-	}))
+	}), signing(how))
 }
 
 // VerifyTimeQualityAttestation verifies a time-quality attestation: bound to
@@ -1203,7 +1216,7 @@ func VerifyTimeQualityAttestation(att map[string]any, keys Keys, replay *Replay,
 	}
 	return replayed("verify_time_quality_attestation", replay, now, map[string]any{
 		"credential": jsonOrEmpty(att), "publicKeys": keyMap(keys, att), "expectedSubject": optStr(expectedSubject),
-	})
+	}, keys)
 }
 
 // TimeQualityPermits admits a time-dependent decision only if uncertainty is
@@ -1240,10 +1253,10 @@ func ScheduleProblem(steps any) string {
 }
 
 // BuildAutonomySchedule signs a decay schedule of attenuating steps.
-func BuildAutonomySchedule(s *signer.Signer, subjectDID string, steps []map[string]any) (map[string]any, error) {
+func BuildAutonomySchedule(s *signer.Signer, subjectDID string, steps []map[string]any, how ...Signing) (map[string]any, error) {
 	return build(s, "build_autonomy_schedule", withParams(map[string]any{
 		"authorityDid": s.DID(), "subjectDid": subjectDID, "steps": anyMaps(steps),
-	}))
+	}), signing(how))
 }
 
 // VerifyAutonomySchedule verifies a decay schedule: the authority's bound
@@ -1253,9 +1266,9 @@ func VerifyAutonomySchedule(schedule map[string]any, authorityKeys Keys, expecte
 	if expectedSubject == "" {
 		return nil, errors.New("robotics: expected_subject is required")
 	}
-	out, err := rcallObject("verify_autonomy_schedule", map[string]any{"now": nowArg(now), "params": map[string]any{
+	out, err := rcallObject("verify_autonomy_schedule", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(schedule), "publicKeys": keyMap(authorityKeys, schedule), "expectedSubject": expectedSubject,
-	}})
+	}}, authorityKeys))
 	if err != nil || out == nil {
 		return nil, nil
 	}
@@ -1302,7 +1315,7 @@ func AutonomyPermits(scheduleSubject map[string]any, stalenessEpochs int64, acti
 
 // BuildIntegrityRiskAttestation signs a node's cumulative key-store integrity
 // risk at epoch with a one-time nonce ("" generates one).
-func BuildIntegrityRiskAttestation(s *signer.Signer, cumulativeRisk float64, epoch int64, nonce string, metrics map[string]any, prevHash string) (map[string]any, error) {
+func BuildIntegrityRiskAttestation(s *signer.Signer, cumulativeRisk float64, epoch int64, nonce string, metrics map[string]any, prevHash string, how ...Signing) (map[string]any, error) {
 	if !finiteNum(cumulativeRisk) {
 		return nil, errors.New("robotics: cumulative_risk must be finite and non-negative")
 	}
@@ -1316,7 +1329,7 @@ func BuildIntegrityRiskAttestation(s *signer.Signer, cumulativeRisk float64, epo
 	return build(s, "build_integrity_risk_attestation", withParams(map[string]any{
 		"signerDid": s.DID(), "cumulativeRisk": cumulativeRisk, "epoch": epoch, "nonce": nonce,
 		"metrics": jsonOrEmpty(metrics), "prevHash": optStr(prevHash),
-	}))
+	}), signing(how))
 }
 
 // IntegrityAttestationHash is the multibase SHA-256 of the JCS form of a
@@ -1339,7 +1352,7 @@ func VerifyIntegrityRiskAttestation(att map[string]any, keys Keys, replay *Repla
 	}
 	return replayed("verify_integrity_risk_attestation", replay, now, map[string]any{
 		"credential": jsonOrEmpty(att), "publicKeys": keyMap(keys, att), "expectedSubject": optStr(expectedSubject),
-	})
+	}, keys)
 }
 
 // VerifyIntegrityChain verifies an ordered history of integrity attestations
@@ -1375,7 +1388,7 @@ func VerifyIntegrityChainSince(atts []map[string]any, keys Keys, verifierEpoch i
 	if seenEpoch != nil {
 		params["seenEpoch"] = *seenEpoch
 	}
-	out, err := rcallObject("verify_integrity_chain", map[string]any{"now": nowArg(now), "params": params})
+	out, err := rcallObject("verify_integrity_chain", withRule(map[string]any{"now": nowArg(now), "params": params}, keys))
 	if err != nil {
 		return nil, errors.New("robotics: " + err.Error())
 	}
@@ -1407,10 +1420,10 @@ func IntegrityAuthorityLevel(cumulativeRisk, narrowThreshold, suspectThreshold f
 // ---- PAD-122/123: perception consensus + mesh -----------------------------
 
 // BuildPerceptionClaim signs a node's perception of a shared feature.
-func BuildPerceptionClaim(s *signer.Signer, sceneNonce, feature string, value any, epoch int64) (map[string]any, error) {
+func BuildPerceptionClaim(s *signer.Signer, sceneNonce, feature string, value any, epoch int64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_perception_claim", withParams(map[string]any{
 		"signerDid": s.DID(), "sceneNonce": sceneNonce, "feature": feature, "value": value, "epoch": epoch,
-	}))
+	}), signing(how))
 }
 
 // VerifyPerceptionClaim verifies a perception claim bound to its issuer (the
@@ -1449,10 +1462,10 @@ func CrossCheckPerception(claims Evidence, tolerance float64, threshold int, sce
 }
 
 // BuildInteractionAttestation signs a pairwise interaction attestation.
-func BuildInteractionAttestation(s *signer.Signer, peerDID, outcome string, epoch int64) (map[string]any, error) {
+func BuildInteractionAttestation(s *signer.Signer, peerDID, outcome string, epoch int64, how ...Signing) (map[string]any, error) {
 	return build(s, "build_interaction_attestation", withParams(map[string]any{
 		"signerDid": s.DID(), "peerDid": peerDID, "outcome": outcome, "epoch": epoch,
-	}))
+	}), signing(how))
 }
 
 // VerifyInteractionAttestation verifies an interaction attestation bound to
@@ -1495,6 +1508,10 @@ type BundleBindOptions struct {
 	Nonce        string
 	ValidSeconds int
 	ValidFrom    time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BindCredentialToBundle binds an originator credential and payload hash to a
@@ -1522,7 +1539,7 @@ func BindCredentialToBundle(s *signer.Signer, bundleID, payloadHash string, inte
 		}
 		p["validWindow"] = []any{iso(from), iso(from.Add(time.Duration(opts.ValidSeconds) * time.Second))}
 	}
-	return build(s, "bind_credential_to_bundle", withParams(p))
+	return build(s, "bind_credential_to_bundle", withParams(p), opts.PostQuantum)
 }
 
 // VerifyBundleTrust verifies a bundle's trust binding on arrival: the
@@ -1536,7 +1553,7 @@ func VerifyBundleTrust(bundleCredential map[string]any, originatorKeys Keys, pay
 	out, err := replayed("verify_bundle_trust", replay, now, map[string]any{
 		"credential": jsonOrEmpty(bundleCredential), "publicKeys": keyMap(originatorKeys, bundleCredential),
 		"payloadHash": payloadHash,
-	})
+	}, originatorKeys)
 	if out == nil {
 		return nil, err
 	}
@@ -1547,12 +1564,12 @@ func VerifyBundleTrust(bundleCredential map[string]any, originatorKeys Keys, pay
 }
 
 // BuildBundleCustodyTransfer signs a relay's acceptance of custody.
-func BuildBundleCustodyTransfer(s *signer.Signer, bundleID string, previousCustodian *string, epoch int64) (map[string]any, error) {
+func BuildBundleCustodyTransfer(s *signer.Signer, bundleID string, previousCustodian *string, epoch int64, how ...Signing) (map[string]any, error) {
 	p := map[string]any{"relayDid": s.DID(), "bundleId": bundleID, "epoch": epoch}
 	if previousCustodian != nil {
 		p["previousCustodian"] = *previousCustodian
 	}
-	return build(s, "build_custody_transfer", withParams(p))
+	return build(s, "build_custody_transfer", withParams(p), signing(how))
 }
 
 // VerifyBundleCustodyTransfer verifies a custody transfer bound to the custodian as

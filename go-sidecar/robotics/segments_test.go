@@ -32,6 +32,7 @@ func jsonValue(t *testing.T, v any) any {
 }
 
 func TestSegmentVector(t *testing.T) {
+	classicalFor(t)
 	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "robotics", "segment_vector.json"))
 	if err != nil {
 		t.Fatal(err)

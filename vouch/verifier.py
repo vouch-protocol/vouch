@@ -254,6 +254,7 @@ class VerifyOutcome(tuple):
         outcome.window_time = window_time
         outcome.revoked_entry = revoked_entry
         outcome.key_not_listed = False
+        outcome._issuer_mldsa_key = None
         return outcome
 
     @property
@@ -2580,12 +2581,16 @@ def _verify_core(
             return _refuse(ended_list)
 
     issuer_key = decision.get("issuerKey")
-    return VerifyOutcome(
+    outcome = VerifyOutcome(
         True,
         passport,
         None,
         _coerce_ed25519_public_key(issuer_key) if isinstance(issuer_key, str) else None,
     )
+    # The ML-DSA key its proof held under, for the guard's workspace check.
+    ml = decision.get("issuerMldsaKey")
+    outcome._issuer_mldsa_key = _coerce_mldsa_public_key(ml) if isinstance(ml, str) else None
+    return outcome
 
 
 def _mark_used(replay_store: Any, replay: Dict[str, Any], moment: datetime) -> Optional[str]:

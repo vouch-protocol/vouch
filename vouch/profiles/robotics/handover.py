@@ -18,7 +18,7 @@ Hardware-sensed grip-release safety confirmation is out of scope for the open la
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
@@ -41,6 +41,7 @@ def build_human_handover(
     scope: Optional[Dict[str, Any]] = None,
     handover_at: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed HumanHandoverCredential: the robot released `object_id` to
@@ -50,7 +51,14 @@ def build_human_handover(
     it is well-formed and sets both a force cap (maxForceN) and a speed cap
     (maxSpeedNearHumansMps or maxSpeedMps): a scope that leaves force or speed
     open never puts a handover inside the envelope. Signed by the robot.
+
+    ``post_quantum`` (True by default) signs the credential with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone. Raises ValueError
+    when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
     """
+    how = _core.signing_params(robot_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not robot_did or not recipient or not object_id:
         raise RoboticsError("robot_did, recipient, and object_id are required")
@@ -67,7 +75,8 @@ def build_human_handover(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_human_handover", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+        "build_human_handover",
+        {"robotSeed": _core.seed_of(robot_signer), "params": {**params, **how}},
     )
 
 
@@ -78,6 +87,8 @@ def verify_human_handover(
     scope: Optional[Dict[str, Any]] = None,
     now: Optional[datetime] = None,
     robot_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a HumanHandoverCredential: the robot's proof, bound to the robot as
@@ -85,11 +96,17 @@ def verify_human_handover(
     key of a did:key robot), the validity window at ``now`` and, when `scope` is given,
     that recomputing the near-human envelope check over the attested force and speed
     reproduces the attested `inEnvelope` verdict. Returns (ok, subject).
+
+    The credential must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless the
+    robot's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     keys = _core.key_map(robot_public_key, _core.issuers_of([credential]), issuer_did=robot_did)
     res = _core.check(
         "verify_human_handover",
-        {"params": {"credential": credential, "publicKeys": keys, "scope": scope}},
+        {"params": {"credential": credential, "publicKeys": keys, "scope": scope}, **rule},
         now,
     )
     if not isinstance(res, dict) or not res.get("ok"):
@@ -103,20 +120,28 @@ def build_handover_ack(
     recipient_did: str,
     handover: Dict[str, Any],
     acknowledged_at: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed HandoverAcknowledgement: the recipient confirms receiving the
     object of a specific handover, bound to that handover by its proof value so the
     acknowledgement cannot be reused for another. Signed by the recipient.
+
+    ``post_quantum`` (True by default) signs the acknowledgement with two
+    proofs, the Ed25519 one and an ML-DSA one, so the signer must hold an
+    ML-DSA key. ``post_quantum=False`` signs with the Ed25519 key alone. Raises
+    ValueError when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
     """
-    ref = (handover.get("proof") or {}).get("proofValue")
+    how = _core.signing_params(recipient_signer, post_quantum)
+    ref = _core.proof_reference(handover)
     if not recipient_did or not ref:
         raise RoboticsError("recipient_did and a signed handover are required")
     issued = (acknowledged_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
     params = {"recipientDid": recipient_did, "handover": handover, "validFrom": _iso(issued)}
     return _core.call(
         "build_handover_ack",
-        {"recipientSeed": _core.seed_of(recipient_signer), "params": params},
+        {"recipientSeed": _core.seed_of(recipient_signer), "params": {**params, **how}},
     )
 
 
@@ -127,19 +152,27 @@ def verify_handover_ack(
     handover: Dict[str, Any],
     now: Optional[datetime] = None,
     recipient_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a HandoverAcknowledgement: the recipient's proof, bound to the issuer,
     that the issuer is the recipient the handover names, the validity window at
     ``now``, and that it is bound to the given handover by its proof value. Returns
     (ok, subject).
+
+    The acknowledgement must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the recipient's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the recipient's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(handover, dict):
         return False, None
     keys = _core.key_map(recipient_public_key, _core.issuers_of([ack]), issuer_did=recipient_did)
     res = _core.check(
         "verify_handover_ack",
-        {"params": {"credential": ack, "publicKeys": keys, "handover": handover}},
+        {"params": {"credential": ack, "publicKeys": keys, "handover": handover}, **rule},
         now,
     )
     if not isinstance(res, dict) or not res.get("ok"):

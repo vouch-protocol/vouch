@@ -197,19 +197,38 @@ def test_an_agent_at_a_domain_can_send_its_binding_with_the_call(tmp_path):
         assert site.call(guard, spiffe_binding=binding).allowed is allowed
 
 
-def test_a_binding_sent_by_an_agent_that_signs_post_quantum_does_not_count(tmp_path):
-    """The binding carries the Ed25519 proof alone. Nothing is pinned here and
-    the policy asks for nothing: the key is in the agent's DID document."""
+def test_a_binding_of_an_agent_that_signs_post_quantum_needs_both_proofs(tmp_path):
+    """Nothing is pinned here and the policy asks for nothing: the ML-DSA key
+    is in the agent's DID document, and its call carries that proof. Then its
+    binding counts with both proofs, sent with the call or kept here."""
     site = _Site(tmp_path)
     site.post_quantum = True
-    binding = spiffe.issue_binding(site.signer, "spiffe://example.org/billing")
+    billing = "spiffe://example.org/billing"
+    alone = spiffe.issue_binding(site.signer, billing, post_quantum=False)
+    both = spiffe.issue_binding(site.signer, billing, post_quantum=True)
+    cut = {**both, "proof": [p for p in both["proof"] if p["cryptosuite"] == "eddsa-jcs-2022"]}
     site.path.write_text("[]")
     guard = site.guard(accept_presented=True)
-    sent = site.call(guard, spiffe_binding=binding)
-    assert (sent.allowed, sent.detail) == (False, spiffe.DETAIL_BINDING_INVALID)
-    # One the server's owner put there does.
-    site.path.write_text(json.dumps([binding]))
+    for binding in (alone, cut):
+        sent = site.call(guard, spiffe_binding=binding)
+        assert (sent.allowed, sent.detail) == (False, spiffe.DETAIL_BINDING_INVALID)
+    assert site.call(guard, spiffe_binding=both).allowed
+    # A set with one proof is no proof set: it is not even kept.
+    for binding, detail in (
+        (alone, spiffe.DETAIL_BINDING_INVALID),
+        (cut, spiffe.DETAIL_NO_BINDING),
+    ):
+        site.path.write_text(json.dumps([binding]))
+        kept = site.call(guard)
+        assert (kept.allowed, kept.detail) == (False, detail)
+    site.path.write_text(json.dumps([both]))
     assert site.call(guard).allowed
+    # An agent that signs its calls with Ed25519 alone, on a guard that opted
+    # out, has either one counted.
+    site.post_quantum = False
+    for binding in (alone, both):
+        site.path.write_text(json.dumps([binding]))
+        assert site.call(guard).allowed
 
 
 def _said(caplog, words):
@@ -684,7 +703,18 @@ def test_vouch_bind_writes_to_a_pipe(at_home):
     _workspace_file(folder)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     done = subprocess.run(
-        [sys.executable, "-m", "vouch.cli", "bind", "workspace.pem", "--out", "/dev/stdout"],
+        # Its own process has the real defaults, and this identity holds an
+        # Ed25519 key alone.
+        [
+            sys.executable,
+            "-m",
+            "vouch.cli",
+            "bind",
+            "workspace.pem",
+            "--out",
+            "/dev/stdout",
+            "--no-post-quantum",
+        ],
         cwd=folder,
         env={**os.environ, "PYTHONPATH": root},
         stdin=subprocess.DEVNULL,
@@ -709,6 +739,9 @@ def test_vouch_bind_adds_to_the_file_its_output_goes_to(at_home):
     with open(out, "w") as handle:
         for name in ("alice", "bob"):
             words = ["bind", f"spiffe://example.org/{name}", "--out", "/dev/stdout"]
+            # Its own process has the real defaults, and this identity holds
+            # an Ed25519 key alone.
+            words.append("--no-post-quantum")
             subprocess.run(
                 [sys.executable, "-m", "vouch.cli", *words],
                 cwd=folder,

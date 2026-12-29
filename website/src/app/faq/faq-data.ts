@@ -1384,6 +1384,23 @@ For plain calls, hand \`robot_tools.tools\` to the model. For the Live API, send
         helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
       },
       {
+        q: 'Why does the Gemini Robotics guard ask for two keys for each operator?',
+        a: `Because every grant, approval and order carries two signatures, Ed25519 and ML-DSA, and the guard checks both.
+
+ML-DSA is a post-quantum signature: it stays hard to forge even for a future quantum computer. A check can only test it with the signer's ML-DSA public key, so you name that key next to the Ed25519 one:
+
+\`\`\`
+trust={operator_did: {"ed25519": operator_key, "mldsa": operator_mldsa_key}}
+\`\`\`
+
+This is the same pin a policy's \`trust.keys\` uses. \`approvers\`, \`peers\` and \`stop_authorities\` take pins the same way, and the controller's \`check_motor_command\` takes the robot's own pin as \`robot_key\`.
+
+A grant from an operator pinned by the Ed25519 key alone is refused, and so is a grant with its ML-DSA signature cut off. An emergency stop is different: one signed by a stop authority's Ed25519 key still stops the robot, so a stop never fails for a missing key.
+
+No ML-DSA keys yet? Pass \`post_quantum=False\` to \`guard_robot_tools\`, \`check_motor_command\` and \`issue_robot_grant\` (\`postQuantum: false\` in TypeScript). The guard logs a warning, and accepts an operator pinned by the Ed25519 key alone. A pin that names an ML-DSA key still needs that signature.`,
+        helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
+      },
+      {
         q: 'What happens on an emergency stop, or when an approval comes late?',
         a: `The robot does not move.
 

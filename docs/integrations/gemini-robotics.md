@@ -72,14 +72,27 @@ robot_tools = guard_robot_tools(
     [move_arm, grip],
     robot=robot_signer,                       # the robot's own identity
     grant=grant,
-    trust={operator_did: operator_key},      # operators whose grants it accepts
+    trust={operator_did: operator_pin},      # operators whose grants it accepts
     where=read_gripper_position,             # for tools that name no point
     near_humans=people_sensor,               # True, False or None
     approve=ask_the_shift_lead,              # returns signed approvals
-    approvers={lead_did: lead_key},
+    approvers={lead_did: lead_pin},
     trail="robot-audit.jsonl",
 )
 ```
+
+Grants, approvals and orders carry two signatures, Ed25519 and ML-DSA, and the guard checks both. So each key in `trust`, `approvers`, `peers` and `stop_authorities` is a pin with both public keys, the same way a policy's `trust.keys` pins them:
+
+```python
+operator_pin = {
+    "ed25519": operator.signer.get_public_key_multikey(),
+    "mldsa": operator.signer.public_key_mldsa_multikey(),
+}
+```
+
+A grant from an operator pinned by the Ed25519 key alone is refused, and so is a grant with its ML-DSA signature cut. The robot's own ML-DSA key comes from its Signer. A new `AgentIdentity()` holds both keys from the start.
+
+To run a robot with Ed25519 alone, pass `post_quantum=False` to `guard_robot_tools`, `check_motor_command` and `issue_robot_grant` (`postQuantum: false` in TypeScript). The guard logs a warning when you do. The robot then signs with its Ed25519 key alone, and an operator pinned by the Ed25519 key alone is accepted. A pin that names an ML-DSA key still needs that signature, so a dropped signature is never missed.
 
 The arguments a tool reads are found by name: `x`, `y`, `z` for the point, `force_n`, `speed_mps` and `zone`. Use `@robot_tool(...)` to name others, or to give a fixed value. A value the limits need and the tool does not give is refused, never treated as "no limit".
 
@@ -171,12 +184,12 @@ def run_instruction(instruction: str) -> str:
     """Hand one plain-language step to the robot's controller."""
     controller.start(instruction, current_robot_order())
 
-# in the controller, for every motor command. robot_key is the robot's public
-# key from the controller's own configuration; a did:key robot can leave it out.
-check = check_motor_command(order, robot=robot_did, robot_key=robot_public_key,
-                            trust={operator_did: operator_key},
+# in the controller, for every motor command. robot_key is the robot's pin
+# (both public keys) from the controller's own configuration.
+check = check_motor_command(order, robot=robot_did, robot_key=robot_pin,
+                            trust={operator_did: operator_pin},
                             point=[x, y, z], force_n=force, speed_mps=speed, near_humans=people_near,
-                            stops=read_stops, stop_authorities={safety_did: safety_key},
+                            stops=read_stops, stop_authorities={safety_did: safety_pin},
                             status_lists=fetch_status_list)
 if check.ok:
     motors.send(command)
@@ -190,7 +203,7 @@ The order holds for five minutes. A changed order, one for another robot, one pa
 robot_tools = guard_robot_tools(
     tools, ...,
     stops=read_stops,                        # returns the emergency stops seen so far
-    stop_authorities={safety_did: safety_key},
+    stop_authorities={safety_did: safety_pin},
     fleet=["fleet:cell-1"],                  # names a stop may use for this robot
     status_lists=fetch_status_list,          # fetch_status_list(url) returns the signed list
     heartbeat=latest_heartbeat,              # the robot's latest signed heartbeat
@@ -211,7 +224,7 @@ from vouch.integrations.gemini_robotics import robot_peer_message
 message = robot_peer_message(sender_robot, to=receiver_did, text="the shelf is clear")
 ```
 
-The receiver reads it with its guard, built with `peers={sender_did: sender_key}`:
+The receiver reads it with its guard, built with `peers={sender_did: sender_pin}`:
 
 ```python
 text = robot_tools.read_peer_message(message)
@@ -275,10 +288,10 @@ const robotTools = guardRobotTools(
   {
     robot: robotSigner,
     grant,
-    trust: { [operatorDid]: operatorKey },
+    trust: { [operatorDid]: { ed25519: operatorKey, mldsa: operatorMldsaKey } },
     where: readGripperPosition,
     approve: askTheShiftLead,
-    approvers: { [leadDid]: leadKey },
+    approvers: { [leadDid]: { ed25519: leadKey, mldsa: leadMldsaKey } },
     trail: 'robot-audit.jsonl',
   },
 );

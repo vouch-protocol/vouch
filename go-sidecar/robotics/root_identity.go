@@ -152,16 +152,16 @@ type VerifyRobotIdentityChainOptions struct {
 	// optional. Use it for an issuer whose DID is not a did:key. Python
 	// (pinned_keys), TypeScript (pinnedKeys) and Go use this name.
 	PinnedKeys map[string]ed25519.PublicKey
-	// MLDSAKeys pins the ML-DSA public keys (of any level) of the root and
-	// the manufacturer, by DID. A did:key names only the Ed25519 key, so each
-	// post-quantum proof is checked with the key pinned here. A pinned key
-	// always requires its proof, even with RequirePostQuantum false.
+	// MLDSAKeys pins the ML-DSA public keys (of any level) of the root, the
+	// manufacturer and the robot, by DID. A did:key names only the Ed25519
+	// key, so each post-quantum proof is checked with the key pinned here. A
+	// pinned key always requires its proof, even with RequirePostQuantum
+	// false.
 	MLDSAKeys map[string]sign.PublicKey
 	// RequirePostQuantum says whether the root's and the manufacturer's
-	// credentials must carry a post-quantum proof too. nil, the default,
-	// means true. Set it to signer.Bool(false) to accept Ed25519-only ones.
-	// The robot's own hardware credential stays Ed25519: its key is the
-	// hardware key.
+	// credentials, and the robot's own hardware credential, must carry a
+	// post-quantum proof too. nil, the default, means true. Set it to
+	// signer.Bool(false) to accept Ed25519-only ones.
 	RequirePostQuantum *bool
 }
 

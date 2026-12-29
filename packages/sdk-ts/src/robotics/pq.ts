@@ -33,6 +33,7 @@ import type { Signer } from '../signer';
 
 import { RoboticsError } from './identity';
 import { b64, keyArgs, nowArg, rbool, rcall } from './core-bridge';
+import { requiresPostQuantum } from '../pq-defaults';
 import { type Keys, issuerId, rawOf } from './verify';
 
 export const CLASSICAL_CRYPTOSUITE = CLASSICAL_CRYPTOSUITE_ID;
@@ -219,7 +220,7 @@ export function verifyRobotCredential(
     mldsaPublic: ml !== undefined ? b64(ml) : undefined,
     issuerDid: k.issuerDid,
     now: nowArg(opts.now),
-    requirePostQuantum: opts.requirePostQuantum !== false,
+    requirePostQuantum: requiresPostQuantum(opts.requirePostQuantum),
   });
 }
 

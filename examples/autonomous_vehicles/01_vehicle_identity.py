@@ -47,7 +47,11 @@ def main() -> None:
     hw_cred = mint_robot_identity(
         car, secure_element, make="Example Motors", model="RT-1", serial="VIN-EXAMPLE-0001"
     )
-    ok, subject = verify_robot_identity(hw_cred, {car.did: car.get_public_key_multikey()})
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    car_mldsa = {car.did: car.public_key_mldsa_multikey()}
+    ok, subject = verify_robot_identity(
+        hw_cred, {car.did: car.get_public_key_multikey()}, mldsa_keys=car_mldsa
+    )
     print(
         "1. key bound to the secure element:", ok, "| root kind:", subject["hardwareRoot"]["kind"]
     )
@@ -60,10 +64,9 @@ def main() -> None:
         attributes={"make": "Example Motors", "model": "RT-1", "serial": "VIN-EXAMPLE-0001"},
         hardware_root_key_multibase=secure_element.public_key_multibase(),
     )
-    # The anchor and the manufacturer sign with two proofs, Ed25519 and post-quantum
-    # ML-DSA. A did:key names the Ed25519 key alone, so the verifier pins each
-    # ML-DSA key, as it pins the anchor.
-    mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (anchor, maker)}
+    # A did:key names the Ed25519 key alone, so the verifier pins each ML-DSA key,
+    # as it pins the anchor.
+    mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (anchor, maker, car)}
     result = verify_robot_identity_chain(
         maker_cred,
         recognized,
@@ -118,12 +121,15 @@ def main() -> None:
     )
     uri = encode_passport(passport)
     fleet_key = {fleet.did: fleet.get_public_key_multikey()}
-    ok, summary = verify_passport(uri, fleet_key, trusted_issuers={fleet.did})
+    fleet_mldsa = {fleet.did: fleet.public_key_mldsa_multikey()}
+    ok, summary = verify_passport(
+        uri, fleet_key, trusted_issuers={fleet.did}, mldsa_keys=fleet_mldsa
+    )
     print("3. passport scan:", ok, "| status:", summary["status"], "| URI prefix:", uri[:15])
 
     forged = copy.deepcopy(passport)
     forged["credentialSubject"]["authorizedActions"].append("emergency-vehicle")
-    ok, _ = verify_passport(forged, fleet_key, trusted_issuers={fleet.did})
+    ok, _ = verify_passport(forged, fleet_key, trusted_issuers={fleet.did}, mldsa_keys=fleet_mldsa)
     print("   passport with an added permission:", ok)
 
     suspended = build_passport(
@@ -136,7 +142,9 @@ def main() -> None:
         status="suspended",
         valid_seconds=3600,
     )
-    ok, summary = verify_passport(suspended, fleet_key, trusted_issuers={fleet.did})
+    ok, summary = verify_passport(
+        suspended, fleet_key, trusted_issuers={fleet.did}, mldsa_keys=fleet_mldsa
+    )
     print("   suspended car scans as:", ok, "| status:", summary["status"])
 
 

@@ -226,6 +226,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--did DID": (
             "Use it when several identities are saved, to say which agent runs in the workspace."
         ),
+        "--post-quantum, --no-post-quantum": (
+            "Every binding carries both proofs by default. Use --no-post-quantum only when your "
+            "key has no post-quantum key, and the server that checks it sets requirePostQuantum "
+            "to false."
+        ),
     },
     "audit export": {
         "--format {bigquery}": (

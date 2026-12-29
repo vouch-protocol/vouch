@@ -64,6 +64,10 @@ type BuildConsentTokenOptions struct {
 	Scope        string
 	GrantedAt    time.Time
 	ValidSeconds int
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildConsentToken builds a signed BystanderConsentToken: a bystander grants
@@ -79,7 +83,7 @@ func BuildConsentToken(bystanderSigner *signer.Signer, opts BuildConsentTokenOpt
 	if _, err := windowArgs(p, opts.GrantedAt, opts.ValidSeconds, "grantedAt"); err != nil {
 		return nil, err
 	}
-	return build(bystanderSigner, "build_consent_token", withParams(p))
+	return build(bystanderSigner, "build_consent_token", withParams(p), opts.PostQuantum)
 }
 
 // VerifyConsentToken verifies a BystanderConsentToken: the proof bound to the
@@ -95,9 +99,9 @@ func VerifyConsentToken(token map[string]any, bystanderKeys Keys, captureHash, r
 	if did, ok := req["issuerDid"]; ok {
 		params["bystanderDid"] = did
 	}
-	return verifiedSubject("verify_consent_token", map[string]any{
+	return verifiedSubject("verify_consent_token", withRule(map[string]any{
 		"params": params, "bystanderPublicKey": req["bystanderPublicKey"], "now": nowArg(now),
-	}, token)
+	}, bystanderKeys), token)
 }
 
 // ---------------------------------------------------------------------------
@@ -116,13 +120,17 @@ type BuildConsentEvidenceOptions struct {
 	AttestedAt    time.Time
 	ValidSeconds  int
 	ValidFrom     time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildConsentEvidence builds a signed BystanderConsentEvidence credential: the
 // robot records that a capture (named by CaptureHash) was permitted on Basis, one
 // of ConsentBases. When the basis is explicit consent, ConsentTokens are the
-// bystander tokens that cover it, and the evidence commits to them by their proof
-// value (never embedding a bystander's identifying data). RedactionHash
+// bystander tokens that cover it, and the evidence commits to them by their
+// ProofReference (never embedding a bystander's identifying data). RedactionHash
 // optionally records that a redacted output was produced. Signed by the robot.
 // The issuer is RobotDID.
 func BuildConsentEvidence(robotSigner *signer.Signer, opts BuildConsentEvidenceOptions) (map[string]any, error) {
@@ -137,14 +145,16 @@ func BuildConsentEvidence(robotSigner *signer.Signer, opts BuildConsentEvidenceO
 	if _, err := windowArgs(p, issued, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(robotSigner, "build_consent_evidence", withParams(p))
+	return build(robotSigner, "build_consent_evidence", withParams(p), opts.PostQuantum)
 }
 
 // VerifyConsentEvidenceOptions configures VerifyConsentEvidence. When Capture is
 // supplied, its hash must reproduce the attested capture hash. When ConsentTokens
 // and BystanderKeys (a map of bystander DID to key) are supplied, every token
 // must verify, be bound to this capture and this robot, and match a committed
-// reference. A zero Now uses the current time.
+// reference. A zero Now uses the current time. The post-quantum rule comes
+// from the robot's Keys, for the evidence and every token: put the
+// bystanders' ML-DSA keys in its MLDSAKeys too.
 type VerifyConsentEvidenceOptions struct {
 	Capture       []byte
 	ConsentTokens []map[string]any
@@ -182,9 +192,9 @@ func VerifyConsentEvidence(evidence map[string]any, robotKeys Keys, opts VerifyC
 		}
 		params["bystanderKeys"] = bk
 	}
-	return verifiedSubject("verify_consent_evidence", map[string]any{
+	return verifiedSubject("verify_consent_evidence", withRule(map[string]any{
 		"params": params, "robotPublicKey": req["robotPublicKey"], "now": nowArg(opts.Now),
-	}, evidence)
+	}, robotKeys), evidence)
 }
 
 // ---------------------------------------------------------------------------

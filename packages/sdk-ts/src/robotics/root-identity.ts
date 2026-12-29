@@ -104,16 +104,16 @@ export interface VerifyRobotIdentityChainOptions {
   /** The instant the robot's own credential is checked at (default: now). */
   now?: Date | string;
   /**
-   * The root's and the manufacturer's credentials must carry their ML-DSA
-   * proof (default true). `false` takes credentials signed with the Ed25519
-   * key alone, unless the issuer's ML-DSA key is pinned in `mldsaKeys`. The
-   * robot's own hardware credential is signed by its hardware key, Ed25519.
+   * The root's and the manufacturer's credentials, and the robot's own
+   * hardware credential, must carry their ML-DSA proof (default true).
+   * `false` takes credentials signed with the Ed25519 key alone, unless the
+   * issuer's ML-DSA key is pinned in `mldsaKeys`.
    */
   requirePostQuantum?: boolean;
   /**
-   * The ML-DSA public keys you pinned, by DID (raw bytes or a "u" Multikey).
-   * A did:key names only its Ed25519 key, so each issuer's ML-DSA key comes
-   * from here.
+   * The ML-DSA public keys you pinned, by DID (raw bytes or a "u" Multikey):
+   * the root's, the manufacturer's and the robot's. A did:key names only its
+   * Ed25519 key, so each issuer's ML-DSA key comes from here.
    */
   mldsaKeys?: MldsaKeyMap;
 }
@@ -169,10 +169,11 @@ export async function buildRobotIdentityCredential(
  *    attestation's hardware key must be exactly that key (else
  *    `hardware_root_mismatch`), and only then is `hardwareRooted` true.
  *
- * Post-quantum by default: the root's and the manufacturer's credentials
- * need their ML-DSA proof, checked with the ML-DSA key pinned for the issuer
- * in `mldsaKeys` (see `verifyIdentityChain`); `requirePostQuantum: false`
- * takes Ed25519-only credentials from issuers with no pinned ML-DSA key.
+ * Post-quantum by default: the root's and the manufacturer's credentials,
+ * and the robot's own hardware credential, need their ML-DSA proof, checked
+ * with the ML-DSA key pinned for the issuer in `mldsaKeys` (see
+ * `verifyIdentityChain`); `requirePostQuantum: false` takes Ed25519-only
+ * credentials from issuers with no pinned ML-DSA key.
  *
  * Every rule runs in the Rust core (`rootOfTrustRules` `verifyRobotChain`);
  * returns a {@link RobotIdentityChainResult} with a reason code on any failure.

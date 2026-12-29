@@ -24,12 +24,13 @@ import * as os from 'os';
 import * as path from 'path';
 
 import {
-  AgentIdentity,
   Guard,
   MemoryReplayStore,
   PeerSpiffe,
+  Signer,
   SpiffeBindings,
   checkRequest,
+  generateDidKeyIdentity,
   issueBinding,
   policyFromObject,
   signerVerificationMethod,
@@ -70,16 +71,23 @@ async function main(): Promise<void> {
   const otherWorkload = makeSvid('other', `URI:${OTHER_WORKLOAD}`);
 
   // The agent, and the binding that ties it to its workload.
-  const agent = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
-  const privateKey = crypto.createPrivateKey({ key: JSON.parse(agent.privateKeyJwk()), format: 'jwk' });
-  const binding = issueBinding({ did: agent.did, verificationMethod: signerVerificationMethod(agent.did), privateKey }, AGENT_WORKLOAD);
+  // The binding and each call carry two proofs: Ed25519 and ML-DSA.
+  const agent = await generateDidKeyIdentity();
+  const signer = Signer.fromKeypair(agent);
+  const privateKey = crypto.createPrivateKey({ key: JSON.parse(agent.privateKeyJwk), format: 'jwk' });
+  const [mldsa] = agent.additionalKeys;
+  const binding = issueBinding(
+    { did: agent.did, verificationMethod: signerVerificationMethod(agent.did), privateKey, mldsaSecretKey: mldsa.privateKey },
+    AGENT_WORKLOAD,
+  );
 
   // The server's guard: only this agent, and only from its bound workload.
   const policy = policyFromObject(
     {
       version: 1,
       target: 'files',
-      trust: { issuers: [agent.did] },
+      // A did:key holds its Ed25519 key alone, so its ML-DSA key is pinned here.
+      trust: { issuers: [agent.did], keys: { [agent.did]: { ed25519: agent.publicKeyMultikey, mldsa: mldsa.publicKey } } },
       checks: { revocation: false },
       rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
     },
@@ -112,7 +120,7 @@ async function main(): Promise<void> {
 
   const call = (client?: { cert: Buffer; key: Buffer }, extra: Record<string, string> = {}) =>
     new Promise<string>(async (resolve, reject) => {
-      const credential = await agent.sign({ action: 'read', target: 'files', resource });
+      const credential = await signer.sign({ action: 'read', target: 'files', resource });
       const req = https.request(
         {
           host: '127.0.0.1', port, path: '/reports', ca, checkServerIdentity: () => undefined,

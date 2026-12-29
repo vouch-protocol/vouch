@@ -566,6 +566,23 @@ func Robotics(name string, request any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return roboticsText(name, b)
+}
+
+// RoboticsSecret is Robotics with secrets (an ML-DSA "mldsaSecretKey")
+// spliced into the request and wiped after the call.
+func RoboticsSecret(name string, request map[string]any, secrets map[string][]byte) ([]byte, error) {
+	b, err := withSecrets(request, secrets)
+	if err != nil {
+		return nil, err
+	}
+	return roboticsText(name, b)
+}
+
+// roboticsText runs the robotics facade name on the request text b. Both
+// copies of the request, b and the C one, are wiped after the call.
+func roboticsText(name string, b []byte) ([]byte, error) {
+	defer clear(b)
 	n, err := cText([]byte(name))
 	if err != nil {
 		return nil, err
@@ -578,9 +595,6 @@ func Robotics(name string, request any) ([]byte, error) {
 	var cerr *C.char
 	out := C.vouch_call2(C.vouch_fn2(C.vouch_robotics_call), n, r, &cerr)
 	wipeFree(r, len(b))
-	for i := range b {
-		b[i] = 0
-	}
 	return take(out, cerr)
 }
 

@@ -34,6 +34,7 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { RoboticsError } from './identity';
 import { type Keys, issuerSet, noKeySource, rawOf, strictInt } from './verify';
 
@@ -73,8 +74,8 @@ export const INTEGRITY_SUSPECT = 'suspect';
 // Helpers ------------------------------------------------------------------
 
 /** Build and sign through the core with any Signer; a refusal is a RoboticsError. */
-function dbuild(builder: string, signer: Signer, params: Obj): Promise<Obj> {
-  return signedBuild(builder, signer, { params: defined(params) }, wrapAs(RoboticsError));
+function dbuild(builder: string, signer: Signer, params: Obj, postQuantum: boolean | undefined): Promise<Obj> {
+  return signedBuild(builder, signer, { params: defined(params) }, wrapAs(RoboticsError), postQuantum);
 }
 
 /** Throw unless the caller chose a replay rule (checked before any verification). */
@@ -84,19 +85,32 @@ function requireNonceRule(replay: Replay | undefined): void {
   }
 }
 
-/** A pure rule in the core; a refused input is a RoboticsError. */
-function dcall<T>(name: string, params: Obj): T {
+/**
+ * A rule in the core; a refused input is a RoboticsError. `check` (for a
+ * rule that checks signatures) carries the post-quantum rule.
+ */
+function dcall<T>(name: string, params: Obj, check?: PostQuantumCheck): T {
+  const rule = check === undefined ? {} : pqRule(check);
   try {
-    return rcall<T>(name, { params: defined(params) });
+    return rcall<T>(name, { params: defined(params), ...rule });
   } catch (e) {
     throw new RoboticsError(coreMessage(e));
   }
 }
 
 /** A `{params}` verifier facade answering a subject or null; refused input is undefined. */
-function dverify(name: string, credential: unknown, keys: Keys, extra: Obj, now?: Date | string): Obj | undefined {
+function dverify(
+  name: string,
+  credential: unknown,
+  keys: Keys,
+  extra: Obj,
+  now: Date | string | undefined,
+  check: PostQuantumCheck | undefined
+): Obj | undefined {
+  const rule = pqRule(check);
   return rverify('verify_' + name, {
     params: defined({ ...extra, credential, publicKeys: keyMap(keys, [credential]), now: nowArg(now) }),
+    ...rule,
   });
 }
 
@@ -175,14 +189,14 @@ export function defaultMaxEpochGap(tier: string): number {
 /** Build and sign a freshness_token credential (laid out and checked by the core). */
 export async function buildFreshnessToken(
   relaySigner: Signer,
-  opts: { subjectDid: string; epoch: number; nonce: string }
+  opts: { subjectDid: string; epoch: number; nonce: string } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_freshness_token', relaySigner, {
     relayDid: relaySigner.getDid(),
     subjectDid: opts.subjectDid,
     epoch: opts.epoch,
     nonce: opts.nonce,
-  });
+  }, opts.postQuantum);
 }
 
 /**
@@ -261,7 +275,7 @@ function remember(replay: Replay, subject: Obj): void {
 export function verifyFreshnessToken(
   token: Obj,
   relayKeys: Keys,
-  opts: { expectedSubject: string; replay: Replay; now?: Date | string }
+  opts: { expectedSubject: string; replay: Replay; now?: Date | string } & PostQuantumCheck
 ): Obj | undefined {
   if (!opts || typeof opts.expectedSubject !== 'string' || !opts.expectedSubject) {
     throw new RoboticsError('expectedSubject is required');
@@ -273,7 +287,8 @@ export function verifyFreshnessToken(
     token,
     relayKeys,
     { expectedSubject: opts.expectedSubject, ...replayArgs(opts.replay) },
-    opts.now
+    opts.now,
+    opts
   );
   if (subject) remember(opts.replay, subject);
   return subject;
@@ -335,7 +350,7 @@ export function checkPresence(verifierPosition: Vec3, claimedPeerPosition: Vec3,
 /** Build and sign a presence_attestation credential (laid out and checked by the core). */
 export async function buildPresenceAttestation(
   signer: Signer,
-  opts: { peerDid: string; nonce: string; claimedPosition: Vec3; measuredRangeM: number; toleranceM: number; claimedVelocity?: Vec3 }
+  opts: { peerDid: string; nonce: string; claimedPosition: Vec3; measuredRangeM: number; toleranceM: number; claimedVelocity?: Vec3 } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_presence_attestation', signer, {
     issuerDid: signer.getDid(),
@@ -345,7 +360,7 @@ export async function buildPresenceAttestation(
     measuredRangeM: opts.measuredRangeM,
     toleranceM: opts.toleranceM,
     claimedVelocity: opts.claimedVelocity,
-  });
+  }, opts.postQuantum);
 }
 
 /**
@@ -358,7 +373,7 @@ export async function buildPresenceAttestation(
 export function verifyPresenceAttestation(
   attestation: Obj,
   keys: Keys,
-  opts: { verifierPosition: Vec3; replay: Replay; maxToleranceM?: number; now?: Date | string }
+  opts: { verifierPosition: Vec3; replay: Replay; maxToleranceM?: number; now?: Date | string } & PostQuantumCheck
 ): Obj | undefined {
   const maxTol = opts.maxToleranceM ?? DEFAULT_MAX_TOLERANCE_M;
   if (!Number.isFinite(maxTol)) throw new RoboticsError('maxToleranceM must be a finite number');
@@ -374,7 +389,8 @@ export function verifyPresenceAttestation(
       expectedNonce: r.expectedNonce,
       seenNonces: r.seenNonces,
     },
-    opts.now
+    opts.now,
+    opts
   );
   if (subject) remember(opts.replay, subject);
   return subject;
@@ -406,7 +422,7 @@ export async function buildGeoscopedGrant(
     physicalScope?: Obj;
     parentGrantId?: string;
     validFrom?: Date;
-  }
+  } & PostQuantumSigning
 ): Promise<Obj> {
   if (!Number.isInteger(opts.validSeconds) || opts.validSeconds <= 0) {
     throw new RoboticsError('validSeconds must be a positive whole number of seconds');
@@ -424,7 +440,7 @@ export async function buildGeoscopedGrant(
     parentGrantId: opts.parentGrantId,
     validSeconds: opts.validSeconds,
     created: opts.validFrom ? isoSeconds(opts.validFrom) : undefined,
-  });
+  }, opts.postQuantum);
 }
 
 /**
@@ -433,8 +449,8 @@ export async function buildGeoscopedGrant(
  * physicalScope and parentGrantId, and, with `parentRegion`, a region inside
  * it. The rules run in the core.
  */
-export function verifyGeoscopedGrant(credential: Obj, keys: Keys, parentRegion?: Obj, now?: Date | string): Obj | undefined {
-  return dverify('geoscoped_grant', credential, keys, { parentRegion }, now);
+export function verifyGeoscopedGrant(credential: Obj, keys: Keys, parentRegion?: Obj, now?: Date | string, check?: PostQuantumCheck): Obj | undefined {
+  return dverify('geoscoped_grant', credential, keys, { parentRegion }, now, check);
 }
 
 /**
@@ -477,17 +493,21 @@ export function verifyGeoscopedGrant(credential: Obj, keys: Keys, parentRegion?:
  *   validSeconds: 300,
  * });
  * // The yard grant must come from a party you trust to issue root grants.
- * const ok = verifyGeoscopedSubGrant(bay, yard, { rootKeys: { [site.did]: site.publicKeyMultikey } });
+ * const ok = verifyGeoscopedSubGrant(bay, yard, {
+ *   rootKeys: { [site.did]: site.publicKeyMultikey },
+ *   mldsaKeys: { [site.did]: owner.publicKeyMLDSA() },
+ * });
  * console.log(ok?.grantId); // 'bay-3'
  * ```
  */
 export function verifyGeoscopedSubGrant(
   credential: Obj,
   parent: Obj,
-  opts: { rootKeys: Keys; holderKeys?: Keys; now?: Date | string }
+  opts: { rootKeys: Keys; holderKeys?: Keys; now?: Date | string } & PostQuantumCheck
 ): Obj | undefined {
   if (!parent || typeof parent !== 'object' || Array.isArray(parent)) return undefined;
   if (!opts || typeof opts !== 'object') return undefined;
+  const rule = pqRule(opts);
   return rverify('verify_geoscoped_sub_grant', {
     params: defined({
       credential,
@@ -496,6 +516,7 @@ export function verifyGeoscopedSubGrant(
       holderKeys: opts.holderKeys === undefined ? undefined : keyMap(opts.holderKeys, [credential]),
       now: nowArg(opts.now),
     }),
+    ...rule,
   });
 }
 
@@ -560,7 +581,7 @@ export function kinematicallyReachable(
 /** Build and sign a range_observation credential (laid out and checked by the core). */
 export async function buildRangeObservation(
   observerSigner: Signer,
-  opts: { targetDid: string; observerPosition: Vec3; measuredRangeM: number; nonce: string; epoch: number }
+  opts: { targetDid: string; observerPosition: Vec3; measuredRangeM: number; nonce: string; epoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_range_observation', observerSigner, {
     observerDid: observerSigner.getDid(),
@@ -569,12 +590,12 @@ export async function buildRangeObservation(
     measuredRangeM: opts.measuredRangeM,
     nonce: opts.nonce,
     epoch: opts.epoch,
-  });
+  }, opts.postQuantum);
 }
 
 /** Verify a range observation signed by the observer it names. The rules run in the core. */
-export function verifyRangeObservation(observation: Obj, observerKeys: Keys, now?: Date | string): Obj | undefined {
-  return dverify('range_observation', observation, observerKeys, {}, now);
+export function verifyRangeObservation(observation: Obj, observerKeys: Keys, now?: Date | string, check?: PostQuantumCheck): Obj | undefined {
+  return dverify('range_observation', observation, observerKeys, {}, now, check);
 }
 
 /**
@@ -590,7 +611,7 @@ export function countConsistent(
   observerKeys: Keys,
   claimedPosition: Vec3,
   toleranceM: number,
-  opts: { targetDid?: string; trustedIssuers?: Set<string> | string[]; now?: Date | string } = {}
+  opts: { targetDid?: string; trustedIssuers?: Set<string> | string[]; now?: Date | string } & PostQuantumCheck = {}
 ): number {
   return dcall<number>('count_consistent', {
     observations: Array.isArray(observations) ? observations : [],
@@ -600,7 +621,7 @@ export function countConsistent(
     targetDid: opts.targetDid,
     trustedIssuers: memberList(opts.trustedIssuers),
     now: nowArg(opts.now),
-  });
+  }, opts);
 }
 
 /**
@@ -625,7 +646,7 @@ export function locationConfirmed(
   claimedPosition: Vec3,
   toleranceM: number,
   threshold: number,
-  opts: { targetDid?: string; trustedIssuers?: Set<string> | string[]; now?: Date | string } = {}
+  opts: { targetDid?: string; trustedIssuers?: Set<string> | string[]; now?: Date | string } & PostQuantumCheck = {}
 ): boolean {
   if (!Number.isSafeInteger(threshold) || threshold <= 0) throw new RoboticsError('threshold must be a positive integer');
   return dcall<boolean>('location_confirmed', {
@@ -637,13 +658,13 @@ export function locationConfirmed(
     targetDid: opts.targetDid,
     trustedIssuers: memberList(opts.trustedIssuers),
     now: nowArg(opts.now),
-  });
+  }, opts);
 }
 
 /** Build and sign a proof_of_location credential (laid out and checked by the core). */
 export async function buildProofOfLocation(
   combinerSigner: Signer,
-  opts: { targetDid: string; position: Vec3; observerDids: string[]; epoch: number }
+  opts: { targetDid: string; position: Vec3; observerDids: string[]; epoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_proof_of_location', combinerSigner, {
     combinerDid: combinerSigner.getDid(),
@@ -651,7 +672,7 @@ export async function buildProofOfLocation(
     position: opts.position,
     observerDids: opts.observerDids,
     epoch: opts.epoch,
-  });
+  }, opts.postQuantum);
 }
 
 // PAD-121: narrow-beam presence --------------------------------------------
@@ -667,7 +688,7 @@ export function withinBeam(pointing: Vec3, peerDirection: Vec3, beamwidthRad: nu
 /** Build and sign a beam_presence credential (laid out and checked by the core). */
 export async function buildBeamPresence(
   signer: Signer,
-  opts: { peerDid: string; nonce: string; pointing: Vec3; beamwidthRad: number }
+  opts: { peerDid: string; nonce: string; pointing: Vec3; beamwidthRad: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_beam_presence', signer, {
     issuerDid: signer.getDid(),
@@ -675,7 +696,7 @@ export async function buildBeamPresence(
     nonce: opts.nonce,
     pointing: opts.pointing,
     beamwidthRad: opts.beamwidthRad,
-  });
+  }, opts.postQuantum);
 }
 
 /**
@@ -688,7 +709,7 @@ export async function buildBeamPresence(
 export function verifyBeamPresence(
   attestation: Obj,
   keys: Keys,
-  opts: { peerDirection: Vec3; replay: Replay; maxBeamwidthRad?: number; now?: Date | string }
+  opts: { peerDirection: Vec3; replay: Replay; maxBeamwidthRad?: number; now?: Date | string } & PostQuantumCheck
 ): Obj | undefined {
   requireNonceRule(opts.replay);
   const r = replayArgs(opts.replay);
@@ -702,7 +723,8 @@ export function verifyBeamPresence(
       expectedNonce: r.expectedNonce,
       seenNonces: r.seenNonces,
     },
-    opts.now
+    opts.now,
+    opts
   );
   if (subject) remember(opts.replay, subject);
   return subject;
@@ -712,19 +734,19 @@ export function verifyBeamPresence(
 /** Build and sign a conditional_revocation credential (laid out and checked by the core). */
 export async function buildConditionalRevocation(
   authoritySigner: Signer,
-  opts: { targetCredentialId: string; subjectDid: string; deadlineEpoch: number }
+  opts: { targetCredentialId: string; subjectDid: string; deadlineEpoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_conditional_revocation', authoritySigner, {
     authorityDid: authoritySigner.getDid(),
     targetCredentialId: opts.targetCredentialId,
     subjectDid: opts.subjectDid,
     deadlineEpoch: opts.deadlineEpoch,
-  });
+  }, opts.postQuantum);
 }
 
 /** Verify a dead-man revocation signed by its authority. The rules run in the core. */
-export function verifyConditionalRevocation(credential: Obj, authorityKeys: Keys, now?: Date | string): Obj | undefined {
-  return dverify('conditional_revocation', credential, authorityKeys, {}, now);
+export function verifyConditionalRevocation(credential: Obj, authorityKeys: Keys, now?: Date | string, check?: PostQuantumCheck): Obj | undefined {
+  return dverify('conditional_revocation', credential, authorityKeys, {}, now, check);
 }
 
 /** A signed renewal of a dead-man revocation's target. */
@@ -733,14 +755,14 @@ export const REVOCATION_RENEWAL_TYPE = 'ConditionalRevocationRenewal';
 /** Build and sign a revocation_renewal credential (laid out and checked by the core). */
 export async function buildRevocationRenewal(
   authoritySigner: Signer,
-  opts: { targetCredentialId: string; subjectDid: string; renewalEpoch: number }
+  opts: { targetCredentialId: string; subjectDid: string; renewalEpoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_revocation_renewal', authoritySigner, {
     authorityDid: authoritySigner.getDid(),
     targetCredentialId: opts.targetCredentialId,
     subjectDid: opts.subjectDid,
     renewalEpoch: opts.renewalEpoch,
-  });
+  }, opts.postQuantum);
 }
 
 /**
@@ -759,7 +781,7 @@ export function conditionalRevocationActive(
     authorityKeys?: Keys;
     trustedIssuers?: Set<string> | string[];
     now?: Date | string;
-  }
+  } & PostQuantumCheck
 ): boolean {
   const renewals = Array.isArray(opts.renewals) ? opts.renewals : [];
   return dcall<boolean>('conditional_revocation_active', {
@@ -770,15 +792,10 @@ export function conditionalRevocationActive(
     publicKeys: keyMap(opts.authorityKeys ?? null, renewals, [opts.authorityDid]),
     trustedIssuers: memberList(opts.trustedIssuers),
     now: nowArg(opts.now),
-  });
+  }, opts);
 }
 
 // PAD-120: dynamic revocation accumulator (sparse Merkle tree) --------------
-function sha256(...parts: Buffer[]): Buffer {
-  const h = crypto.createHash('sha256');
-  for (const p of parts) h.update(p);
-  return h.digest();
-}
 function mb64(b: Buffer): string {
   return 'u' + b.toString('base64url');
 }
@@ -832,13 +849,13 @@ export function verifyNonRevocationProof(credentialId: string, proof: Obj, root:
 /** Build and sign a revocation_accumulator_root credential (laid out and checked by the core). */
 export async function buildRevocationAccumulatorRoot(
   authoritySigner: Signer,
-  opts: { tree: SparseMerkleTree; epoch: number }
+  opts: { tree: SparseMerkleTree; epoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_revocation_accumulator_root', authoritySigner, {
     authorityDid: authoritySigner.getDid(),
     revokedIds: opts.tree.revokedIds(),
     epoch: opts.epoch,
-  });
+  }, opts.postQuantum);
 }
 
 export function buildNonRevocationProof(opts: { tree: SparseMerkleTree; credentialId: string }): Obj {
@@ -858,10 +875,11 @@ export function verifyNonRevocation(
   proof: Obj,
   signedRootCredential: Obj,
   authorityKeys: Keys,
-  opts: { verifierEpoch: number; tier?: string; maxEpochGap?: number; seenEpoch?: number; now?: Date | string }
+  opts: { verifierEpoch: number; tier?: string; maxEpochGap?: number; seenEpoch?: number; now?: Date | string } & PostQuantumCheck
 ): { ok: boolean; epoch?: number } {
   if (!credentialId) throw new RoboticsError('credentialId is required');
   checkVerifierEpoch(opts.verifierEpoch);
+  const rule = pqRule(opts);
   return epochResult(() =>
     rcall('verify_non_revocation', {
       params: defined({
@@ -875,6 +893,7 @@ export function verifyNonRevocation(
         seenEpoch: opts.seenEpoch,
         now: nowArg(opts.now),
       }),
+      ...rule,
     })
   );
 }
@@ -892,7 +911,7 @@ function epochResult(f: () => { ok: boolean; epoch: number | null }): { ok: bool
 /** Build and sign a distress_attestation credential (laid out and checked by the core). */
 export async function buildDistressAttestation(
   observerSigner: Signer,
-  opts: { targetDid: string; reason: string; evidenceRef: string; epoch: number }
+  opts: { targetDid: string; reason: string; evidenceRef: string; epoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_distress_attestation', observerSigner, {
     observerDid: observerSigner.getDid(),
@@ -900,12 +919,12 @@ export async function buildDistressAttestation(
     reason: opts.reason,
     evidenceRef: opts.evidenceRef,
     epoch: opts.epoch,
-  });
+  }, opts.postQuantum);
 }
 
 /** Verify a distress attestation signed by the observer it names. The rules run in the core. */
-export function verifyDistressAttestation(attestation: Obj, observerKeys: Keys, now?: Date | string): Obj | undefined {
-  return dverify('distress_attestation', attestation, observerKeys, {}, now);
+export function verifyDistressAttestation(attestation: Obj, observerKeys: Keys, now?: Date | string, check?: PostQuantumCheck): Obj | undefined {
+  return dverify('distress_attestation', attestation, observerKeys, {}, now, check);
 }
 
 /**
@@ -922,7 +941,7 @@ export function isQuarantined(
   threshold: number,
   memberDids: Set<string> | string[],
   window: [number, number],
-  opts: { dedupeByKey?: boolean; trustedIssuers?: Set<string> | string[]; now?: Date | string } = {}
+  opts: { dedupeByKey?: boolean; trustedIssuers?: Set<string> | string[]; now?: Date | string } & PostQuantumCheck = {}
 ): boolean {
   if (!Number.isSafeInteger(threshold) || threshold <= 0) throw new RoboticsError('threshold must be a positive integer');
   if (!Array.isArray(window) || strictInt(window[0]) === null || strictInt(window[1]) === null || window[0] > window[1]) {
@@ -941,13 +960,13 @@ export function isQuarantined(
     dedupeByKey: opts.dedupeByKey === true,
     trustedIssuers: memberList(opts.trustedIssuers),
     now: nowArg(opts.now),
-  });
+  }, opts);
 }
 
 /** Build and sign a trust_state_update credential (laid out and checked by the core). */
 export async function buildTrustStateUpdate(
   anchorSigner: Signer,
-  opts: { scope: string; change: Obj; epoch: number; failureDomain: string }
+  opts: { scope: string; change: Obj; epoch: number; failureDomain: string } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_trust_state_update', anchorSigner, {
     anchorDid: anchorSigner.getDid(),
@@ -955,12 +974,12 @@ export async function buildTrustStateUpdate(
     change: opts.change,
     epoch: opts.epoch,
     failureDomain: opts.failureDomain,
-  });
+  }, opts.postQuantum);
 }
 
 /** Verify a trust-state update self-signed by its anchor. The rules run in the core. */
-export function verifyTrustStateUpdate(update: Obj, anchorKeys: Keys, now?: Date | string): Obj | undefined {
-  return dverify('trust_state_update', update, anchorKeys, {}, now);
+export function verifyTrustStateUpdate(update: Obj, anchorKeys: Keys, now?: Date | string, check?: PostQuantumCheck): Obj | undefined {
+  return dverify('trust_state_update', update, anchorKeys, {}, now, check);
 }
 
 /** One provisioned trust anchor: its key and the failure domain the verifier assigns it. */
@@ -982,8 +1001,9 @@ export interface TrustAnchor {
 export function acceptTrustStateUpdate(
   updates: Obj[],
   anchors: Record<string, TrustAnchor>,
-  opts: { currentEpoch: number; threshold: number; accepted?: Set<string>; now?: Date | string }
+  opts: { currentEpoch: number; threshold: number; accepted?: Set<string>; now?: Date | string } & PostQuantumCheck
 ): boolean {
+  const rule = pqRule(opts);
   if (!Number.isSafeInteger(opts.threshold) || opts.threshold <= 0) throw new RoboticsError('threshold must be a positive integer');
   const provisioned: Record<string, { x: string; domain: string }> = {};
   for (const [did, a] of Object.entries(anchors ?? {})) {
@@ -1014,6 +1034,7 @@ export function acceptTrustStateUpdate(
         accepted,
         now: nowArg(opts.now),
       }),
+      ...rule,
     });
   } catch {
     return false;
@@ -1032,7 +1053,7 @@ export function acceptedTrustUpdateKey(scope: string, epoch: number): string {
 /** Build and sign a key_continuity_predelegation credential (laid out and checked by the core). */
 export async function buildKeyContinuityPredelegation(
   authoritySigner: Signer,
-  opts: { missionCredentialId: string; memberDids: string[]; threshold: number; epochWindow: [number, number] }
+  opts: { missionCredentialId: string; memberDids: string[]; threshold: number; epochWindow: [number, number] } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_key_continuity_predelegation', authoritySigner, {
     authorityDid: authoritySigner.getDid(),
@@ -1040,20 +1061,20 @@ export async function buildKeyContinuityPredelegation(
     memberDids: opts.memberDids,
     threshold: opts.threshold,
     epochWindow: opts.epochWindow,
-  });
+  }, opts.postQuantum);
 }
 
 /** Build and sign a continuity_approval credential (laid out and checked by the core). */
 export async function buildContinuityApproval(
   memberSigner: Signer,
-  opts: { reissuanceId: string; supersedes: string; epoch: number }
+  opts: { reissuanceId: string; supersedes: string; epoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_continuity_approval', memberSigner, {
     memberDid: memberSigner.getDid(),
     reissuanceId: opts.reissuanceId,
     supersedes: opts.supersedes,
     epoch: opts.epoch,
-  });
+  }, opts.postQuantum);
 }
 
 /**
@@ -1085,7 +1106,8 @@ export function verifyKeyContinuity(opts: {
   supersededCredential: Obj;
   reissuedCredential: Obj;
   now?: Date | string;
-}): boolean {
+} & PostQuantumCheck): boolean {
+  const rule = pqRule(opts);
   try {
     return rcall<boolean>('verify_key_continuity', {
       params: defined({
@@ -1099,6 +1121,7 @@ export function verifyKeyContinuity(opts: {
         reissuedCredential: opts.reissuedCredential,
         now: nowArg(opts.now),
       }),
+      ...rule,
     });
   } catch {
     return false;
@@ -1137,7 +1160,7 @@ export function defaultTimeUncertaintyBudget(tier: string): number {
 /** Build and sign a time_quality_attestation credential (laid out and checked by the core). */
 export async function buildTimeQualityAttestation(
   signer: Signer,
-  opts: { sourceClass: string; sinceDisciplineS: number; uncertaintyS: number; epoch: number; nonce?: string }
+  opts: { sourceClass: string; sinceDisciplineS: number; uncertaintyS: number; epoch: number; nonce?: string } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_time_quality_attestation', signer, {
     signerDid: signer.getDid(),
@@ -1146,7 +1169,7 @@ export async function buildTimeQualityAttestation(
     uncertaintyS: opts.uncertaintyS,
     epoch: opts.epoch,
     nonce: opts.nonce ?? crypto.randomUUID(),
-  });
+  }, opts.postQuantum);
 }
 
 /**
@@ -1157,7 +1180,7 @@ export async function buildTimeQualityAttestation(
 export function verifyTimeQualityAttestation(
   attestation: Obj,
   keys: Keys,
-  opts: { replay: Replay; expectedSubject?: string; now?: Date | string }
+  opts: { replay: Replay; expectedSubject?: string; now?: Date | string } & PostQuantumCheck
 ): Obj | undefined {
   return verifyNode('time_quality_attestation', attestation, keys, opts);
 }
@@ -1167,11 +1190,12 @@ function verifyNode(
   name: string,
   attestation: Obj,
   keys: Keys,
-  opts: { replay: Replay; expectedSubject?: string; now?: Date | string }
+  opts: { replay: Replay; expectedSubject?: string; now?: Date | string } & PostQuantumCheck
 ): Obj | undefined {
   if (!opts.replay) throw new RoboticsError('replay rules are required');
   requireNonceRule(opts.replay);
   checkVerifierEpoch(opts.replay.verifierEpoch);
+  const rule = pqRule(opts);
   const subject = rverify('verify_' + name, {
     params: defined({
       credential: attestation,
@@ -1180,6 +1204,7 @@ function verifyNode(
       ...replayArgs(opts.replay),
       now: nowArg(opts.now),
     }),
+    ...rule,
   });
   if (subject) remember(opts.replay, subject);
   return subject;
@@ -1211,13 +1236,13 @@ export function scheduleProblem(steps: unknown): string | null {
 /** Build and sign a autonomy_schedule credential (laid out and checked by the core). */
 export async function buildAutonomySchedule(
   authoritySigner: Signer,
-  opts: { subjectDid: string; steps: Obj[] }
+  opts: { subjectDid: string; steps: Obj[] } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_autonomy_schedule', authoritySigner, {
     authorityDid: authoritySigner.getDid(),
     subjectDid: opts.subjectDid,
     steps: opts.steps,
-  });
+  }, opts.postQuantum);
 }
 
 /**
@@ -1228,10 +1253,10 @@ export async function buildAutonomySchedule(
 export function verifyAutonomySchedule(
   schedule: Obj,
   authorityKeys: Keys,
-  opts: { expectedSubject: string; now?: Date | string }
+  opts: { expectedSubject: string; now?: Date | string } & PostQuantumCheck
 ): Obj | undefined {
   if (!opts || !opts.expectedSubject) throw new RoboticsError('expectedSubject is required');
-  return dverify('autonomy_schedule', schedule, authorityKeys, { expectedSubject: opts.expectedSubject }, opts.now);
+  return dverify('autonomy_schedule', schedule, authorityKeys, { expectedSubject: opts.expectedSubject }, opts.now, opts);
 }
 
 /**
@@ -1267,7 +1292,7 @@ export function autonomyPermits(scheduleSubject: Obj, stalenessEpochs: number, a
 /** Build and sign a integrity_risk_attestation credential (laid out and checked by the core). */
 export async function buildIntegrityRiskAttestation(
   signer: Signer,
-  opts: { cumulativeRisk: number; epoch: number; nonce?: string; metrics?: Obj; prevHash?: string }
+  opts: { cumulativeRisk: number; epoch: number; nonce?: string; metrics?: Obj; prevHash?: string } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_integrity_risk_attestation', signer, {
     signerDid: signer.getDid(),
@@ -1276,7 +1301,7 @@ export async function buildIntegrityRiskAttestation(
     nonce: opts.nonce ?? crypto.randomUUID(),
     metrics: opts.metrics,
     prevHash: opts.prevHash,
-  });
+  }, opts.postQuantum);
 }
 
 /** Multibase SHA-256 of the JCS form of a signed integrity attestation (the prevHash link), computed by the core. */
@@ -1292,7 +1317,7 @@ export function integrityAttestationHash(attestation: Obj): string {
 export function verifyIntegrityRiskAttestation(
   attestation: Obj,
   keys: Keys,
-  opts: { replay: Replay; expectedSubject?: string; now?: Date | string }
+  opts: { replay: Replay; expectedSubject?: string; now?: Date | string } & PostQuantumCheck
 ): Obj | undefined {
   return verifyNode('integrity_risk_attestation', attestation, keys, opts);
 }
@@ -1318,8 +1343,9 @@ export function verifyIntegrityChain(
     priorHead?: string;
     /** The epoch of that link: no link may be older. */
     seenEpoch?: number;
-  }
+  } & PostQuantumCheck
 ): Obj | undefined {
+  const rule = pqRule(opts);
   if (!Array.isArray(attestations) || attestations.length === 0) return undefined;
   if (opts.priorHead !== undefined && opts.priorHead !== null && (typeof opts.priorHead !== 'string' || !opts.priorHead)) {
     return undefined;
@@ -1336,6 +1362,7 @@ export function verifyIntegrityChain(
       seenEpoch: opts.seenEpoch ?? undefined,
       now: nowArg(opts.now),
     }),
+    ...rule,
   });
 }
 
@@ -1349,7 +1376,7 @@ export function integrityAuthorityLevel(cumulativeRisk: number, narrowThreshold 
 /** Build and sign a perception_claim credential (laid out and checked by the core). */
 export async function buildPerceptionClaim(
   signer: Signer,
-  opts: { sceneNonce: string; feature: string; value: unknown; epoch: number }
+  opts: { sceneNonce: string; feature: string; value: unknown; epoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_perception_claim', signer, {
     signerDid: signer.getDid(),
@@ -1357,12 +1384,12 @@ export async function buildPerceptionClaim(
     feature: opts.feature,
     value: opts.value === undefined ? null : opts.value,
     epoch: opts.epoch,
-  });
+  }, opts.postQuantum);
 }
 
 /** Verify a shared perception claim self-signed by its node. The rules run in the core. */
-export function verifyPerceptionClaim(claim: Obj, keys: Keys, now?: Date | string): Obj | undefined {
-  return dverify('perception_claim', claim, keys, {}, now);
+export function verifyPerceptionClaim(claim: Obj, keys: Keys, now?: Date | string, check?: PostQuantumCheck): Obj | undefined {
+  return dverify('perception_claim', claim, keys, {}, now, check);
 }
 
 /**
@@ -1380,7 +1407,7 @@ export function crossCheckPerception(
   keys: Keys,
   tolerance: number,
   threshold: number,
-  opts: { sceneNonce?: string; feature?: string; trustedIssuers?: Set<string> | string[]; now?: Date | string } = {}
+  opts: { sceneNonce?: string; feature?: string; trustedIssuers?: Set<string> | string[]; now?: Date | string } & PostQuantumCheck = {}
 ): { corroborated: string[]; flagged: string[] } {
   if (!Number.isSafeInteger(threshold) || threshold <= 0) throw new RoboticsError('threshold must be a positive integer');
   for (const [name, v] of [['sceneNonce', opts.sceneNonce], ['feature', opts.feature]] as const) {
@@ -1395,25 +1422,25 @@ export function crossCheckPerception(
     feature: opts.feature,
     trustedIssuers: memberList(opts.trustedIssuers),
     now: nowArg(opts.now),
-  });
+  }, opts);
 }
 
 /** Build and sign a interaction_attestation credential (laid out and checked by the core). */
 export async function buildInteractionAttestation(
   signer: Signer,
-  opts: { peerDid: string; outcome: string; epoch: number }
+  opts: { peerDid: string; outcome: string; epoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_interaction_attestation', signer, {
     signerDid: signer.getDid(),
     peerDid: opts.peerDid,
     outcome: opts.outcome,
     epoch: opts.epoch,
-  });
+  }, opts.postQuantum);
 }
 
 /** Verify an interaction attestation signed by the attestor it names. The rules run in the core. */
-export function verifyInteractionAttestation(attestation: Obj, attestorKeys: Keys, now?: Date | string): Obj | undefined {
-  return dverify('interaction_attestation', attestation, attestorKeys, {}, now);
+export function verifyInteractionAttestation(attestation: Obj, attestorKeys: Keys, now?: Date | string, check?: PostQuantumCheck): Obj | undefined {
+  return dverify('interaction_attestation', attestation, attestorKeys, {}, now, check);
 }
 
 /**
@@ -1431,7 +1458,7 @@ export function nodeStanding(
   halfLifeEpochs: number,
   memberDids: Set<string> | string[],
   positiveOutcomes: string[] = ['ok', 'success', 'authenticated'],
-  opts: { trustedIssuers?: Set<string> | string[]; now?: Date | string } = {}
+  opts: { trustedIssuers?: Set<string> | string[]; now?: Date | string } & PostQuantumCheck = {}
 ): number {
   const members = issuerSet(memberDids);
   if (!members) throw new RoboticsError('memberDids must be a set of DIDs');
@@ -1446,14 +1473,14 @@ export function nodeStanding(
     positiveOutcomes,
     trustedIssuers: memberList(opts.trustedIssuers),
     now: nowArg(opts.now),
-  });
+  }, opts);
 }
 
 // PAD-124: DTN bundle custody ----------------------------------------------
 /** Bind a credential's intent to a DTN bundle, signed by the originator (laid out and checked by the core). */
 export async function bindCredentialToBundle(
   originatorSigner: Signer,
-  opts: { bundleId: string; payloadHash: string; intent: Obj; epoch: number; nonce?: string; validSeconds?: number; validFrom?: Date }
+  opts: { bundleId: string; payloadHash: string; intent: Obj; epoch: number; nonce?: string; validSeconds?: number; validFrom?: Date } & PostQuantumSigning
 ): Promise<Obj> {
   const from = opts.validFrom ?? new Date();
   return dbuild('bind_credential_to_bundle', originatorSigner, {
@@ -1464,7 +1491,7 @@ export async function bindCredentialToBundle(
     epoch: opts.epoch,
     nonce: opts.nonce ?? crypto.randomUUID(),
     validWindow: opts.validSeconds !== undefined ? [isoSeconds(from), untilOf(from, opts.validSeconds)] : undefined,
-  });
+  }, opts.postQuantum);
 }
 
 /**
@@ -1477,7 +1504,7 @@ export async function bindCredentialToBundle(
 export function verifyBundleTrust(
   bundleCredential: Obj,
   originatorKeys: Keys,
-  opts: { payloadHash: string; replay: Replay; now?: Date | string }
+  opts: { payloadHash: string; replay: Replay; now?: Date | string } & PostQuantumCheck
 ): Obj | undefined {
   requireNonceRule(opts.replay);
   checkVerifierEpoch(opts.replay.verifierEpoch);
@@ -1486,7 +1513,8 @@ export function verifyBundleTrust(
     bundleCredential,
     originatorKeys,
     { payloadHash: opts.payloadHash, ...replayArgs(opts.replay), tier: opts.replay.tier ?? CONSEQUENCE_CRITICAL },
-    opts.now
+    opts.now,
+    opts
   );
   if (subject) remember(opts.replay, subject);
   return subject;
@@ -1495,19 +1523,19 @@ export function verifyBundleTrust(
 /** Build and sign a custody_transfer credential (laid out and checked by the core). */
 export async function buildBundleCustodyTransfer(
   relaySigner: Signer,
-  opts: { bundleId: string; previousCustodian: string | null; epoch: number }
+  opts: { bundleId: string; previousCustodian: string | null; epoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_custody_transfer', relaySigner, {
     relayDid: relaySigner.getDid(),
     bundleId: opts.bundleId,
     previousCustodian: opts.previousCustodian ?? undefined,
     epoch: opts.epoch,
-  });
+  }, opts.postQuantum);
 }
 
 /** Verify a bundle custody transfer signed by the custodian it names. The rules run in the core. */
-export function verifyBundleCustodyTransfer(transfer: Obj, custodianKeys: Keys, now?: Date | string): Obj | undefined {
-  return dverify('custody_transfer', transfer, custodianKeys, {}, now);
+export function verifyBundleCustodyTransfer(transfer: Obj, custodianKeys: Keys, now?: Date | string, check?: PostQuantumCheck): Obj | undefined {
+  return dverify('custody_transfer', transfer, custodianKeys, {}, now, check);
 }
 
 /**
@@ -1522,8 +1550,9 @@ export function bundleCustodyChainOk(
   custodianKeys: Keys,
   bundleId: string,
   originator: string,
-  opts: { trustedIssuers?: Set<string> | string[]; now?: Date | string } = {}
+  opts: { trustedIssuers?: Set<string> | string[]; now?: Date | string } & PostQuantumCheck = {}
 ): boolean {
+  const rule = pqRule(opts);
   try {
     return rcall<boolean>('custody_chain_ok', {
       params: defined({
@@ -1534,6 +1563,7 @@ export function bundleCustodyChainOk(
         trustedIssuers: memberList(opts.trustedIssuers),
         now: nowArg(opts.now),
       }),
+      ...rule,
     });
   } catch {
     return false;
@@ -1548,14 +1578,14 @@ export const MAX_WITNESS_STEPS = 64;
 /** Build and sign a validity_root credential (laid out and checked by the core). */
 export async function buildValidityRoot(
   authoritySigner: Signer,
-  opts: { validIds: string[]; epoch: number }
+  opts: { validIds: string[]; epoch: number } & PostQuantumSigning
 ): Promise<Obj> {
   return dbuild('build_validity_root', authoritySigner, {
     authorityDid: authoritySigner.getDid(),
     validIds: opts.validIds,
     epoch: opts.epoch,
     created: isoSeconds(new Date()),
-  });
+  }, opts.postQuantum);
 }
 
 /** The compact inclusion witness proving `credentialId` is in the valid set (built by the core). */
@@ -1574,10 +1604,11 @@ export function verifyValidityWitness(
   witness: Obj,
   signedRoot: Obj,
   authorityKeys: Keys,
-  opts: { credentialId: string; verifierEpoch: number; tier?: string; maxEpochGap?: number; seenEpoch?: number; now?: Date | string }
+  opts: { credentialId: string; verifierEpoch: number; tier?: string; maxEpochGap?: number; seenEpoch?: number; now?: Date | string } & PostQuantumCheck
 ): { ok: boolean; epoch?: number } {
   if (!opts.credentialId) throw new RoboticsError('credentialId is required');
   checkVerifierEpoch(opts.verifierEpoch);
+  const rule = pqRule(opts);
   return epochResult(() =>
     rcall('verify_validity_witness', {
       params: defined({
@@ -1591,6 +1622,7 @@ export function verifyValidityWitness(
         seenEpoch: opts.seenEpoch,
         now: nowArg(opts.now),
       }),
+      ...rule,
     })
   );
 }
@@ -1608,9 +1640,10 @@ export function verifyValidityWitness(
 export function verifyStatusListSignature(
   statusList: Obj,
   keys: Keys,
-  opts: { now?: Date | string; clockSkewSeconds?: number } = {}
+  opts: { now?: Date | string; clockSkewSeconds?: number } & PostQuantumCheck = {}
 ): boolean {
   if (!statusList || typeof statusList !== 'object' || Array.isArray(statusList)) return false;
+  const rule = pqRule(opts);
   try {
     return rcall<boolean>('verify_status_list_signature', {
       params: defined({
@@ -1619,6 +1652,7 @@ export function verifyStatusListSignature(
         clockSkewSeconds: opts.clockSkewSeconds ?? 30,
         now: nowArg(opts.now),
       }),
+      ...rule,
     });
   } catch {
     return false;
@@ -1640,7 +1674,7 @@ export function evaluateSnapshotFreshness(opts: {
   now?: Date | string;
   budgetOverride?: number;
   clockSkewSeconds?: number;
-}): FreshnessVerdict {
+} & PostQuantumCheck): FreshnessVerdict {
   const snapshot = opts.snapshot ?? undefined;
   const v = dcall<FreshnessVerdict & { stalenessSeconds: number | null }>('evaluate_snapshot_freshness', {
     tier: opts.tier,
@@ -1651,7 +1685,7 @@ export function evaluateSnapshotFreshness(opts: {
     now: nowArg(opts.now),
     budgetSeconds: opts.budgetOverride,
     clockSkewSeconds: opts.clockSkewSeconds,
-  });
+  }, opts);
   const out: FreshnessVerdict = { allow: v.allow, tier: v.tier, reason: v.reason, budgetSeconds: v.budgetSeconds };
   if (v.stalenessSeconds !== null && v.stalenessSeconds !== undefined) out.stalenessSeconds = v.stalenessSeconds;
   return out;

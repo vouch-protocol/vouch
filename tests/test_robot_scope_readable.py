@@ -57,6 +57,8 @@ def signed_scope():
         max_speed_mps=0.5,
         max_speed_near_humans_mps=0.25,
         valid_seconds=3600,
+        # A module fixture runs before the per-test opt-out.
+        post_quantum=False,
     )
     return kp, signer, cred
 

@@ -283,6 +283,9 @@ pub struct Decision {
     /// a host can check what the issuer's key also signs (a live pass
     /// it must not have issued to itself, an equivocation proof).
     pub issuer_key: Option<Vec<u8>>,
+    /// The ML-DSA key it verified under too, when its proofs held one (only
+    /// when valid), so a host checks the issuer's other records with it.
+    pub issuer_mldsa_key: Option<Vec<u8>>,
     /// The verifier budget limit the chain reached ("size" or "depth"),
     /// only when `reason` is [`REASON_BUDGET`] (Specification 9.4: the
     /// refusal names the specific limit).
@@ -325,6 +328,7 @@ impl Decision {
             passport: None,
             replay: None,
             issuer_key: None,
+            issuer_mldsa_key: None,
             limit: None,
             cause: None,
             window_time: None,
@@ -2049,6 +2053,10 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             input.max_replay_window_seconds,
         )?),
         issuer_key: keys.ed25519.clone(),
+        issuer_mldsa_key: keys
+            .mldsa
+            .clone()
+            .filter(|_| hybrid::proof_suites(cred).iter().any(|s| s.mldsa_level().is_some())),
         limit: None,
         cause: None,
         window_time: None,
@@ -2560,6 +2568,9 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
     });
     // A budget refusal names the limit reached, as the attenuation verdict
     // does ({"code": "verifier_budget_exceeded", "limit": ..}).
+    if let Some(key) = &decision.issuer_mldsa_key {
+        out["issuerMldsaKey"] = json!(multikey::encode_mldsa_public(key)?);
+    }
     if let Some(limit) = decision.limit {
         out["limit"] = json!(limit);
     }

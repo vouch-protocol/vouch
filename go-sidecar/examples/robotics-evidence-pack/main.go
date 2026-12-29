@@ -41,21 +41,28 @@ var robotConfig = map[string]any{"temperature": 0.0, "max_torque": 12.5}
 
 type party struct {
 	signer *signer.Signer
-	pub    ed25519.PublicKey
+	keys   robotics.Keys
 	did    string
 }
 
 // makeParty generates an identity for one party and wraps it in a Signer.
+// The party holds an Ed25519 key and an ML-DSA (post-quantum) key, so each
+// credential it signs carries both proofs, and keys checks both.
 func makeParty(did string) (party, error) {
 	seed := make([]byte, ed25519.SeedSize)
 	if _, err := rand.Read(seed); err != nil {
 		return party{}, err
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	_, mldsa, err := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
 	if err != nil {
 		return party{}, err
 	}
-	return party{signer: s, pub: s.PublicKeyEd25519(), did: did}, nil
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mldsa})
+	if err != nil {
+		return party{}, err
+	}
+	keys := robotics.BothKeysFor(did, s.PublicKeyEd25519(), s.PublicKeyMLDSA())
+	return party{signer: s, keys: keys, did: did}, nil
 }
 
 // digest is the multibase (base64url) SHA-256, the hash form Vouch credentials carry.
@@ -276,7 +283,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		ok, subject := robotics.VerifyConformanceAttestation(attestation, robotics.KeyFor(assessor.did, assessor.pub), robotics.VerifyConformanceAttestationOptions{RobotDID: robot.did})
+		ok, subject := robotics.VerifyConformanceAttestation(attestation, assessor.keys, robotics.VerifyConformanceAttestationOptions{RobotDID: robot.did})
 		reportDigest, _ := subject["reportDigest"].(string)
 		if len(reportDigest) > 16 {
 			reportDigest = reportDigest[:16]

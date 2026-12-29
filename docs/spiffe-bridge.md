@@ -36,17 +36,24 @@ The agent signs a small credential with its own key. I call it a binding. It say
     "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
     "trustDomain": "example.org"
   },
-  "proof": {
-    "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
-    "type": "DataIntegrityProof",
-    "cryptosuite": "eddsa-jcs-2022",
-    "verificationMethod": "did:key:z6Mk...#z6Mk...",
-    "...": "..."
-  }
+  "proof": [
+    {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "verificationMethod": "did:key:z6Mk...#z6Mk...",
+      "...": "..."
+    },
+    {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "mldsa44-jcs-2024",
+      "verificationMethod": "did:key:z6Mk...#key-2",
+      "...": "..."
+    }
+  ]
 }
 ```
 
-Anyone with the agent's public key can verify it. It holds no secret and no SVID, so it is safe to publish.
+It carries two signatures, Ed25519 and ML-DSA, like every other record. Sign it with `post_quantum=False` (`vouch bind --no-post-quantum`) for the Ed25519 signature alone. Anyone with the agent's public keys can verify it. It holds no secret and no SVID, so it is safe to publish.
 
 The binding lasts one day by default and at most 30 days. That is on purpose. SVIDs rotate every hour or so, but the workload they name stays the same, so the binding names the workload and lives longer than any one SVID.
 
@@ -109,13 +116,14 @@ decision = guard.check(credential, Call("read", resource, peer_spiffe_id=peer))
 
 An agent at a domain (a did:web) keeps its key at that domain, so the signature on its binding is checked when the agent calls, with the key its call was checked with. A forged one is refused then, and the log names it once. The rest (how long it lasts, and its trust domain) is checked at the start. When the agent gets a new key, run `vouch bind` again.
 
-By default the guard uses only the bindings you loaded. If you want callers to send their binding with the call, set `accept_presented=True` and pass `Call(spiffe_binding=...)`. Each presented binding is then fully verified on that call. A binding carries the Ed25519 proof alone. So for an agent that signs with a post-quantum key too (its call carried that proof, you pinned that key, or the policy sets `requirePostQuantum`), only a binding you loaded counts.
+By default the guard uses only the bindings you loaded. If you want callers to send their binding with the call, set `accept_presented=True` and pass `Call(spiffe_binding=...)`. Each presented binding is then fully verified on that call. A binding follows the rule of the call it comes with. When post-quantum is asked of an agent (its call carried the ML-DSA proof, you pinned its ML-DSA key, or the policy sets `requirePostQuantum`, the default), its binding counts only with both signatures, and the ML-DSA one is checked with the key the call was checked with. That holds for a binding you loaded and for one that came with the call. A did:key does not carry its ML-DSA key, so pin it in the policy (`trust.keys`). `verify_binding` takes the key as `mldsa_public_key=`.
 
 ## Using it in Go
 
 ```go
 facts, err := spiffe.FetchX509(ctx, "", time.Now())
-binding, err := spiffe.IssueBinding(did, signer.SignerVerificationMethod(did), key, facts, spiffe.IssueOptions{})
+binding, err := spiffe.IssueBinding(did, signer.SignerVerificationMethod(did), key, facts,
+	spiffe.IssueOptions{MLDSAPrivateKey: mldsaKey})
 
 check, err := spiffe.NewBindings(bindings, spiffe.BindingsOptions{TrustDomains: []string{"example.org"}})
 guard, err := policy.Guard(signer.WithGuardPeerCheck(check))
@@ -334,14 +342,17 @@ The TypeScript SDK has the bridge too, and it adds no dependency. It does not fe
 ```ts
 import { Guard, SpiffeBindings, issueBinding, signerVerificationMethod } from '@vouch-protocol-official/sdk';
 
-const binding = issueBinding({ did, verificationMethod: signerVerificationMethod(did), privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+const binding = issueBinding(
+  { did, verificationMethod: signerVerificationMethod(did), privateKey, mldsaSecretKey },
+  'spiffe://example.org/ns/prod/sa/agent',
+);
 const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });
 const guard = new Guard(policy, { spiffe: bindings });
 ```
 
 Pass the peer with each call as `peerSpiffeId`, or let `checkRequest` read it from the socket as above. `peerSpiffeIdFromSocket(socket, { bundles })` and `peerSpiffeIdFromCertificate(chain, { bundles })` give you the ID directly. Node.js reports the certificate as DER bytes, and the SDK reads the URI SAN from those bytes itself, so a SAN written to look like two entries cannot fool it.
 
-A binding made in TypeScript is byte for byte the binding Python and Go make from the same inputs. `test-vectors/spiffe/binding.json` checks all three. A runnable example is `packages/sdk-ts/examples/spiffe-peer-guard.ts`. It makes a small trust domain with `openssl`, starts an https server, and shows the bound workload allowed, another workload refused, and a spoofed header ignored.
+A binding with the Ed25519 signature alone made in TypeScript is byte for byte the binding Python and Go make from the same inputs. `test-vectors/spiffe/binding.json` checks all three. An ML-DSA signature is new each time, so `test-vectors/spiffe/bindings.json` checks that all three take and refuse the same bindings with both signatures. A runnable example is `packages/sdk-ts/examples/spiffe-peer-guard.ts`. It makes a small trust domain with `openssl`, starts an https server, and shows the bound workload allowed, another workload refused, and a spoofed header ignored.
 
 ## Reason codes
 

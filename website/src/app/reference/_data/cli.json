@@ -681,7 +681,7 @@
       "path": "bind",
       "summary": "Say which workspace your agent runs in, for a server that checks it",
       "description": "",
-      "usage": "vouch bind [-h] [--out FILE] [--valid-for DURATION] [--key KEY] [--did DID] CERTIFICATE",
+      "usage": "vouch bind [-h] [--out FILE] [--valid-for DURATION] [--key KEY] [--did DID] [--post-quantum | --no-post-quantum] CERTIFICATE",
       "group": false,
       "source": "python",
       "options": [
@@ -742,6 +742,20 @@
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it when several identities are saved, to say which agent runs in the workspace."
+        },
+        {
+          "name": "--post-quantum, --no-post-quantum",
+          "flags": [
+            "--post-quantum",
+            "--no-post-quantum"
+          ],
+          "positional": false,
+          "help": "Sign the binding with two proofs, Ed25519 and ML-DSA (the default). --no-post-quantum signs with Ed25519 alone; verifiers then need requirePostQuantum false",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Every binding carries both proofs by default. Use --no-post-quantum only when your key has no post-quantum key, and the server that checks it sets requirePostQuantum to false.",
+          "newIn": "4.5.0"
         }
       ],
       "examples": [

@@ -25,6 +25,7 @@ import {
   decodeMultikey,
 } from '../src';
 import { kd } from './robotics-test-keys';
+import { withRealDefaults } from './pq-defaults-helper';
 import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 const VECTOR = JSON.parse(
@@ -212,7 +213,7 @@ describe('post-quantum downgrade by extraction is rejected', () => {
     ).toBe(false);
     // Since 5.0 it is refused by default with no key too; only a caller that
     // opts out and passes no ML-DSA key accepts the classical credential.
-    expect(verifyRobotCredential(stripped, kd(stripped, edJwk))).toBe(false);
+    await withRealDefaults(async () => expect(verifyRobotCredential(stripped, kd(stripped, edJwk))).toBe(false));
     expect(verifyRobotCredential(stripped, kd(stripped, edJwk), { requirePostQuantum: false })).toBe(true);
   });
 });
@@ -222,7 +223,7 @@ describe('classical robot credentials', () => {
     const { signer, edPub } = await newRobotSigner();
     const classical = await signer.attachProof(robotCredentialBody());
     expect(isPostQuantum(classical)).toBe(false);
-    expect(verifyRobotCredential(classical, kd(classical, edPub))).toBe(false);
+    await withRealDefaults(async () => expect(verifyRobotCredential(classical, kd(classical, edPub))).toBe(false));
     expect(verifyRobotCredential(classical, kd(classical, edPub), { requirePostQuantum: false })).toBe(true);
   });
 });

@@ -220,6 +220,7 @@ type verifyConfig struct {
 	causeOut          *string
 	windowTimeOut     *string
 	keyOut            *string
+	mldsaKeyOut       *string
 	revokedList       *string
 	revokedOut        *string
 	// listEnds, when set, is filled with the last moment each status list
@@ -620,6 +621,9 @@ type VerifyOutcome struct {
 	// IssuerKey is the Ed25519 key a valid credential was checked with (a
 	// Multikey).
 	IssuerKey string
+	// issuerMLDSAKey is the ML-DSA key it was checked with too (a
+	// Multikey), for the guard's workspace check.
+	issuerMLDSAKey string
 	// RevokedEntry is the DID or the grant's digest on the server's own
 	// revoked list that refused it (WithRevokedList).
 	RevokedEntry string
@@ -642,22 +646,24 @@ func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyO
 // verifyWithOutcome is VerifyWithOutcome with no trace span, for a guard, whose
 // own span reports the decision.
 func verifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyOutcome, error) {
-	var limit, cause, key, entry, windowTime string
+	var limit, cause, key, mldsaKey, entry, windowTime string
 	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) {
 		c.limitOut, c.causeOut, c.keyOut, c.revokedOut = &limit, &cause, &key, &entry
 		c.windowTimeOut = &windowTime
+		c.mldsaKeyOut = &mldsaKey
 	})
 	ok, passport, reason, err := verifyWithReason(credential, all...)
 	code := ""
 	if ok {
 		limit, cause, windowTime = "", "", ""
 	} else {
-		key = ""
+		key, mldsaKey = "", ""
 		code, _ = help.CodeFor(reason, "")
 	}
 	return VerifyOutcome{
 		Valid: ok, Passport: passport, Reason: reason, Limit: limit, Cause: cause,
 		WindowTime: windowTime, IssuerKey: key, RevokedEntry: entry, Code: code,
+		issuerMLDSAKey: mldsaKey,
 	}, err
 }
 
@@ -842,6 +848,7 @@ type coreDecision struct {
 	Revoked  string          `json:"revokedEntry"`
 	Passport json.RawMessage `json:"passport"`
 	Key      string          `json:"issuerKey"`
+	MLDSAKey string          `json:"issuerMldsaKey"`
 	Replay   *struct {
 		Key       string  `json:"key"`
 		ExpiresAt float64 `json:"expiresAt"`
@@ -1277,6 +1284,9 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 	if cfg.keyOut != nil {
 		*cfg.keyOut = decision.Key
+	}
+	if cfg.mldsaKeyOut != nil {
+		*cfg.mldsaKeyOut = decision.MLDSAKey
 	}
 	passport, err := passportFrom(decision.Passport, credential)
 	if err != nil {

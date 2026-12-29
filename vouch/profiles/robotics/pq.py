@@ -238,6 +238,7 @@ def verify_robot_credential(
         now=now,
         window=WINDOW_IF_PRESENT,
         issuer_did=issuer_did,
+        require_post_quantum=False,
     )
     return res.ok
 

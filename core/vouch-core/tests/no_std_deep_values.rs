@@ -604,9 +604,10 @@ fn time_and_root_of_trust_rules_refuse_deep_values() {
             &action,
             NOW,
             30,
+            &rot::TrustPostQuantum::default(),
             &mut NoKeys,
         );
-        let chain = rot::verify_identity_chain(&shallow, &cred, "did:x", None, None, "a", NOW, 30);
+        let chain = rot::verify_identity_chain(&shallow, &cred, "did:x", None, None, "a", NOW, 30, &rot::TrustPostQuantum::default());
         let tail = robotics::robot_identity_chain_tail(
             rot::IdentityChainResult {
                 ok: true,
@@ -620,6 +621,7 @@ fn time_and_root_of_trust_rules_refuse_deep_values() {
             "did:x",
             &[0u8; 32],
             NOW,
+            &rot::TrustPostQuantum::default(),
         );
         format!(
             "{:?} {:?} {:?} {:?} {:?} {:?}",
@@ -641,6 +643,7 @@ fn time_and_root_of_trust_rules_refuse_deep_values() {
                 "did:x",
                 &[0u8; 32],
                 NOW,
+                &rot::TrustPostQuantum::default(),
             )
             .reason,
         )
@@ -704,6 +707,7 @@ fn identity_builders_refuse_and_drop_a_deep_owned_status() {
                 t,
                 Some(a),
                 "urn:uuid:1",
+                None,
             )
             .map(|_| ()),
             vouch_core::root_of_trust::build_agent_identity_credential(
@@ -715,6 +719,7 @@ fn identity_builders_refuse_and_drop_a_deep_owned_status() {
                 t,
                 Some(b),
                 "urn:uuid:2",
+                None,
             )
             .map(|_| ()),
             robotics::build_robot_identity(
@@ -727,6 +732,7 @@ fn identity_builders_refuse_and_drop_a_deep_owned_status() {
                 t,
                 Some(c),
                 "urn:uuid:3",
+                None,
                 None,
             )
             .map(|_| ()),

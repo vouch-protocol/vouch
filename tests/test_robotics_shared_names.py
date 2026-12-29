@@ -337,6 +337,8 @@ def scope_setup():
         shift_windows=[{"start": "06:00", "end": "18:00"}],
         valid_from=T0,
         valid_seconds=3600,
+        # A module fixture runs before the per-test opt-out.
+        post_quantum=False,
     )
     return kp, maker, cred, {kp.did: kp.public_key_jwk}
 

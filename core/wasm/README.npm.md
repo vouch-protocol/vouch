@@ -93,6 +93,7 @@ input. Highlights:
 - `generateEd25519() -> {seed_b64, public_b64, multikey, did_key}` (JSON)
 - `ed25519Sign(seed_b64, message_b64) -> string`, `ed25519Verify(public_b64, message_b64, signature_b64) -> bool`
 - `encodeEd25519Multikey(public_b64) -> string`, `decodeMultikey(mk) -> {algorithm, raw_b64}`
+- `generateMldsa() -> {secret_b64, public_b64}` (JSON) and `encodeMldsaMultikey(public_b64) -> string`: an ML-DSA key pair for a robot builder's `mldsaSecretKey` and `mldsaPublicKey`, and its public key as a check's `mldsaKeys` takes it
 - `didKeyFromEd25519(public_b64) -> string`, `ed25519FromDidKey(did) -> string`
 - `buildProof(credentialJson, seed_b64, verificationMethod, createdIso) -> proofJson`
 - `sign(...)`, `verifyProof(credentialJson, public_b64) -> bool`

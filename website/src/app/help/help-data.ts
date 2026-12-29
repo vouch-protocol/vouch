@@ -5257,7 +5257,7 @@ Things to know:
 - A refused call doesn't use the credential up.
 - \`SpiffeBindings\` checks every binding when you load it, and doesn't start with a forged one. For an agent at a domain (a did:web), the signature is checked when that agent calls, and a forged one is refused then. The log names it.
 - To let callers send their binding with the call, set \`accept_presented=True\` and pass \`Call(spiffe_binding=...)\`. Each binding sent this way is fully checked on that call.
-- A binding carries only the Ed25519 proof. For an agent that signs with a post-quantum key too (its call carried that proof, you pinned that key, or the policy sets \`requirePostQuantum\`), only a binding you loaded counts.
+- A binding carries two signatures, Ed25519 and ML-DSA, by default. When post-quantum is asked of the agent (the default, or its call carried that proof, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call. Pin a did:key's ML-DSA key in \`trust.keys\`. For the Ed25519 signature alone, sign with \`post_quantum=False\` or \`vouch bind --no-post-quantum\`.
 
 TLS still does its job: it checks the peer's certificate against the SPIFFE trust bundle. The bridge reads the SPIFFE ID from that certificate and adds the agent check on top.
 
@@ -9004,7 +9004,9 @@ cred = identity.mint_robot_identity(robot, root,
     owner="did:web:owner.example.com")
 
 robot_key = {robot.did: robot.get_public_key_multikey()}    # DID -> key
-ok, subject = identity.verify_robot_identity(cred, robot_key)
+# The credential carries two proofs, Ed25519 and ML-DSA. The check needs both keys.
+robot_mldsa = {robot.did: robot.public_key_mldsa_multikey()}
+ok, subject = identity.verify_robot_identity(cred, robot_key, mldsa_keys=robot_mldsa)
 assert ok and subject["make"] == "Acme Robotics"
 \`\`\`
 
@@ -9370,12 +9372,14 @@ Motors wear, joints loosen and sensors drift. A robot can sign its own wear leve
 4. \`attenuate_for_wear\` scales the force and speed caps down by the wear level. The result is a valid narrowing of the original limits.
 
 \`\`\`python
-from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, attenuate_for_wear
+from vouch.profiles.robotics import (build_wear_attestation, verify_wear_chain,
+                                     attenuate_for_wear, proof_reference)
 
 w1 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.1)
 w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.3,
-                            prev_proof=w1["proof"]["proofValue"], challenge="check-512")
-ok, latest = verify_wear_chain([w1, w2], robot_key, challenge="check-512")
+                            prev_proof=proof_reference(w1), challenge="check-512")
+# Each record carries two proofs, Ed25519 and ML-DSA. The check needs both keys.
+ok, latest = verify_wear_chain([w1, w2], robot_key, challenge="check-512", mldsa_keys=robot_mldsa)
 narrowed = attenuate_for_wear(scope, latest["wearLevel"])   # caps scaled to 0.7
 \`\`\`
 
@@ -9432,7 +9436,7 @@ from vouch.profiles.robotics import (verify_provenance_attestation, check_physic
                                      PhysicalAction, BlackBoxLog, verify_blackbox_chain)
 
 # 1. No provenance, no autonomy (att and config come from the identity guide).
-ok, _ = verify_provenance_attestation(att, robot_key, config=config)
+ok, _ = verify_provenance_attestation(att, robot_key, config=config, mldsa_keys=robot_mldsa)
 assert ok
 
 # 2. Gate the move. 3. Record the decision.
@@ -9683,7 +9687,13 @@ robot_tools = guard_robot_tools(
     [move_arm],
     robot=robot,
     grant=grant,
-    trust={operator.did: operator.signer.get_public_key_jwk()},
+    # Grants carry two signatures, Ed25519 and ML-DSA, so the pin names both keys.
+    trust={
+        operator.did: {
+            "ed25519": operator.signer.get_public_key_multikey(),
+            "mldsa": operator.signer.public_key_mldsa_multikey(),
+        }
+    },
     trail="robot-audit.jsonl",
 )
 
@@ -9695,6 +9705,8 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
 \`\`\`
 
 Your tool names, arguments and docstrings stay the same. The guard reads the point from \`x\`, \`y\`, \`z\`, and the force, speed and zone from \`force_n\`, \`speed_mps\` and \`zone\`. Use \`@robot_tool(...)\` to name others or give a fixed value.
+
+No ML-DSA keys yet? Pass \`post_quantum=False\` to \`guard_robot_tools\`, \`check_motor_command\` and \`issue_robot_grant\` (\`postQuantum: false\` in TypeScript). The guard logs a warning, and accepts an operator pinned by the Ed25519 key alone. A pin that names an ML-DSA key still needs that signature.
 
 For a risky tool, add \`@robot_tool(needs_approval=True)\`, and give the guard \`approve=\` (asks a person) and \`approvers=\` (who may say yes). The approval holds for that one call.
 
@@ -9895,8 +9907,11 @@ token = build_consent_token(person, bystander_did=person.did, capture_hash=ch,
                             robot_did=robot_did, valid_seconds=3600)
 ev = build_consent_evidence(robot, robot_did=robot_did, capture_hash=ch,
                             basis="explicit-consent", consent_tokens=[token])
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+mldsa = {robot.did: robot.public_key_mldsa_multikey(), person.did: person.public_key_mldsa_multikey()}
 ok, subject = verify_consent_evidence(ev, robot_key, capture=frame, consent_tokens=[token],
-                                      bystander_keys={person.did: person.get_public_key_multikey()})
+                                      bystander_keys={person.did: person.get_public_key_multikey()},
+                                      mldsa_keys=mldsa)
 \`\`\`
 
 ## Certified safety stacks such as NVIDIA Halos {#robotics-halos}
@@ -10025,12 +10040,16 @@ a = Signer.from_keypair(generate_identity(domain="robot-a.example.com"))
 b = Signer.from_keypair(generate_identity(domain="robot-b.example.com"))
 a_keys = {a.did: a.get_public_key_multikey()}
 b_keys = {b.did: b.get_public_key_multikey()}
+# Each message carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+a_mldsa = {a.did: a.public_key_mldsa_multikey()}
+b_mldsa = {b.did: b.public_key_mldsa_multikey()}
 
 policy = handshake.TrustPolicy(trusted_domains={"robot-a.example.com"})
 hello = handshake.build_hello(a, proposed_scope=["lift", "carry", "scan"], peer_did=b.did)
 accept = handshake.build_accept(b, hello=hello, hello_public_key=a_keys,
-    policy=policy, offered_scope=["carry", "scan", "weld"])
-ok, session = handshake.verify_accept(accept, b_keys, hello=hello, expected_nonce=hello["nonce"])
+    policy=policy, offered_scope=["carry", "scan", "weld"], mldsa_keys=a_mldsa)
+ok, session = handshake.verify_accept(accept, b_keys, hello=hello, expected_nonce=hello["nonce"],
+    mldsa_keys=b_mldsa)
 # session.scope == ["carry", "scan"]  (the overlap)
 \`\`\`
 

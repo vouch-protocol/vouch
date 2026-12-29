@@ -35,6 +35,12 @@ A case has the members of a case in `../guard-decision`, without `step` and
 A `call` may also have `spiffeBinding`, a binding that came with it, and
 `peerRead`: the server looked which workload is calling, whatever it found.
 
+A binding counts with the rule of the call it goes with. When post-quantum is
+asked of the agent (the policy requires it, the call carries an ML-DSA proof, or
+its ML-DSA key is pinned), a binding counts only with both proofs, the ML-DSA one
+under the ML-DSA key the call was checked with. `mldsa` is the key pair of the
+agent whose calls and bindings carry both proofs.
+
 `can` and `answers` have two more kinds:
 
 | Kind | By | The answer |

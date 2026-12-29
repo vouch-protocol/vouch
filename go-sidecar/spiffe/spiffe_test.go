@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
 	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
@@ -517,12 +518,73 @@ func TestAnExpiredBindingAndPresentedBindings(t *testing.T) {
 	}
 }
 
-// A binding carries the Ed25519 proof alone, so one that came with the call
-// does not count for an agent that must sign with a post-quantum key too. The
-// refusal says so in the words the Python and TypeScript guards use.
+// bindBoth is a binding with both proofs.
+func (a agent) bindBoth(t *testing.T, id string, at time.Time, ml sign.PrivateKey) map[string]any {
+	t.Helper()
+	b, err := spiffe.IssueBindingForID(a.did, a.vm, a.key, id, spiffe.IssueOptions{
+		Now: at, PostQuantum: signer.Bool(true), MLDSAPrivateKey: ml,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// cutMLDSA is a two-proof binding with only its Ed25519 proof left, as a set.
+func cutMLDSA(b map[string]any) map[string]any {
+	out := roundTrip(b)
+	out["proof"] = out["proof"].([]any)[0]
+	return out
+}
+
+func TestABindingWithTwoProofs(t *testing.T) {
+	a := newAgent(t)
+	private := mldsaTestKey(t)
+	public := private.Public().(sign.PublicKey)
+	other := mldsaTestKey(t).Public().(sign.PublicKey)
+	both := roundTrip(a.bindBoth(t, peer, now, private))
+	alone := roundTrip(a.bind(t, peer, now))
+	if set, _ := both["proof"].([]any); len(set) != 2 {
+		t.Fatalf("not two proofs: %v", both["proof"])
+	}
+	no := signer.Bool(false)
+	for _, c := range []struct {
+		name    string
+		binding map[string]any
+		key     sign.PublicKey
+		require *bool
+		want    string
+	}{
+		{"both proofs", both, public, signer.Bool(true), ""},
+		{"Ed25519 alone, post-quantum asked", alone, nil, signer.Bool(true), spiffe.ReasonBindingSignature},
+		{"Ed25519 alone, a key given", alone, public, no, spiffe.ReasonBindingSignature},
+		{"a set, no key, opted out", both, nil, no, ""},
+		{"a set, no key, post-quantum asked", both, nil, signer.Bool(true), spiffe.ReasonBindingSignature},
+		{"ML-DSA proof cut", cutMLDSA(both), public, signer.Bool(true), spiffe.ReasonBindingSignature},
+		{"another ML-DSA key", both, other, signer.Bool(true), spiffe.ReasonBindingSignature},
+	} {
+		got := spiffe.VerifyBinding(c.binding, spiffe.VerifyOptions{Now: now, MLDSAPublicKey: c.key, RequirePostQuantum: c.require})
+		if got.Reason != c.want || got.Valid != (c.want == "") {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+	}
+	// An array with one member is no proof set.
+	one := roundTrip(both)
+	one["proof"] = one["proof"].([]any)[:1]
+	if got := spiffe.VerifyBinding(one, spiffe.VerifyOptions{Now: now, RequirePostQuantum: no}); got.Reason != spiffe.ReasonBindingMalformed {
+		t.Errorf("a set of one: %+v", got)
+	}
+	if _, err := spiffe.IssueBindingForID(a.did, a.vm, a.key, peer, spiffe.IssueOptions{PostQuantum: signer.Bool(true)}); err == nil {
+		t.Error("a binding was made with no ML-DSA key")
+	}
+}
+
+// For an agent that must sign with a post-quantum key too, a binding, kept or
+// sent with the call, counts only with both proofs.
 func TestAPresentedBindingUnderAPostQuantumRule(t *testing.T) {
 	a := newAgent(t)
-	s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60, MLDSAPrivateKey: mldsaTestKey(t)})
+	private := mldsaTestKey(t)
+	s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60, MLDSAPrivateKey: private})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,6 +595,8 @@ func TestAPresentedBindingUnderAPostQuantumRule(t *testing.T) {
 	}
 	trust := map[string]any{"keys": map[string]any{a.did: map[string]any{"ed25519": ed, "mldsa": ml}}}
 	binding := a.bind(t, peer, time.Now())
+	both := a.bindBoth(t, peer, time.Now(), private)
+	wrong := a.bindBoth(t, peer, time.Now(), mldsaTestKey(t))
 	for _, tc := range []struct {
 		loaded []map[string]any
 		sent   any
@@ -540,7 +604,12 @@ func TestAPresentedBindingUnderAPostQuantumRule(t *testing.T) {
 	}{
 		{nil, nil, spiffe.DetailNoBinding},
 		{nil, roundTrip(binding), spiffe.DetailBindingInvalid},
-		{[]map[string]any{binding}, nil, ""},
+		{[]map[string]any{binding}, nil, spiffe.DetailBindingInvalid},
+		{nil, roundTrip(both), ""},
+		{[]map[string]any{both}, nil, ""},
+		{nil, cutMLDSA(both), spiffe.DetailBindingInvalid},
+		{nil, roundTrip(wrong), spiffe.DetailBindingInvalid},
+		{[]map[string]any{wrong}, nil, spiffe.DetailBindingInvalid},
 	} {
 		held, err := spiffe.NewBindings(tc.loaded, spiffe.BindingsOptions{AcceptPresented: true})
 		if err != nil {
@@ -558,7 +627,7 @@ func TestAPresentedBindingUnderAPostQuantumRule(t *testing.T) {
 }
 
 // The same for an agent whose DID document lists its post-quantum key: its call
-// carries both proofs, so a binding that came with the call does not count.
+// carries both proofs, so its bindings must too.
 func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
 	const did = "did:web:agent.example"
 	_, key, err := ed25519.GenerateKey(rand.Reader)
@@ -566,7 +635,8 @@ func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := agent{did: did, vm: did + "#key-1", key: key}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60, MLDSAPrivateKey: mldsaTestKey(t)})
+	private := mldsaTestKey(t)
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60, MLDSAPrivateKey: private})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -579,6 +649,7 @@ func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
 		return map[string]any{"id": id, "type": "Multikey", "controller": did, "publicKeyMultibase": key}
 	}
 	binding := a.bind(t, peer, time.Now())
+	both := a.bindBoth(t, peer, time.Now(), private)
 	for name, tc := range map[string]struct {
 		listed []any
 		sign   func(signer.SignOptions) (map[string]any, error)
@@ -589,8 +660,14 @@ func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
 		"both keys, a binding with the call": {
 			[]any{s.VerificationMethodID(), s.MLDSAVerificationMethodID()}, s.SignPostQuantum, nil, roundTrip(binding), spiffe.DetailBindingInvalid,
 		},
-		"both keys, a binding the server has": {
-			[]any{s.VerificationMethodID(), s.MLDSAVerificationMethodID()}, s.SignPostQuantum, []map[string]any{binding}, nil, "",
+		"both keys, an Ed25519 binding the server has": {
+			[]any{s.VerificationMethodID(), s.MLDSAVerificationMethodID()}, s.SignPostQuantum, []map[string]any{binding}, nil, spiffe.DetailBindingInvalid,
+		},
+		"both keys, two proofs the server has": {
+			[]any{s.VerificationMethodID(), s.MLDSAVerificationMethodID()}, s.SignPostQuantum, []map[string]any{both}, nil, "",
+		},
+		"both keys, two proofs with the call": {
+			[]any{s.VerificationMethodID(), s.MLDSAVerificationMethodID()}, s.SignPostQuantum, nil, roundTrip(both), "",
 		},
 		"one key, a binding with the call": {[]any{s.VerificationMethodID()}, s.Sign, nil, roundTrip(binding), ""},
 	} {
@@ -756,7 +833,7 @@ func TestAFileOfBindingsIsReadAgainAtEveryCheck(t *testing.T) {
 	}
 	want := func(what, did, id, detail string) {
 		t.Helper()
-		if got := held.Refusal(did, id, nil, nil, live); got != detail {
+		if got := held.Refusal(did, id, nil, signer.PeerKeys{}, live); got != detail {
 			t.Fatalf("%s: got %q, want %q", what, got, detail)
 		}
 	}
@@ -855,7 +932,7 @@ func TestAChangedFileAsksForNoKeyUntilTheAgentCalls(t *testing.T) {
 	}
 	want := func(what, detail string) {
 		t.Helper()
-		if got := held.Refusal(did, peer, nil, nil, live); got != detail {
+		if got := held.Refusal(did, peer, nil, signer.PeerKeys{}, live); got != detail {
 			t.Fatalf("%s: got %q, want %q", what, got, detail)
 		}
 	}
@@ -881,7 +958,7 @@ func TestAChangedFileAsksForNoKeyUntilTheAgentCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := sent.Refusal(did, otherPeer, other.bind(t, otherPeer, live), nil, live); got != spiffe.DetailBindingInvalid || len(asked) != 0 {
+	if got := sent.Refusal(did, otherPeer, other.bind(t, otherPeer, live), signer.PeerKeys{}, live); got != spiffe.DetailBindingInvalid || len(asked) != 0 {
 		t.Fatalf("got %q, asked for %v", got, asked)
 	}
 }
@@ -905,7 +982,7 @@ func TestADidKeyAgentAndALookUpThatFails(t *testing.T) {
 			after  time.Duration
 			detail string
 		}{{0, ""}, {time.Minute, ""}, {6 * time.Minute, spiffe.DetailBindingInvalid}} {
-			if got := held.Refusal(a.did, peer, nil, nil, live.Add(tc.after)); got != tc.detail {
+			if got := held.Refusal(a.did, peer, nil, signer.PeerKeys{}, live.Add(tc.after)); got != tc.detail {
 				t.Fatalf("down at the start: %v, after %s: %q", atStart, tc.after, got)
 			}
 			down = true
@@ -990,7 +1067,7 @@ func TestAWaitingBinding(t *testing.T) {
 	want := func(what string, b *spiffe.Bindings, id string, key any, detail string) {
 		t.Helper()
 		public, _ := key.(ed25519.PublicKey)
-		if got := b.Refusal(did, id, nil, public, live); got != detail {
+		if got := b.Refusal(did, id, nil, signer.PeerKeys{Ed25519: public}, live); got != detail {
 			t.Fatalf("%s: got %q, want %q", what, got, detail)
 		}
 	}
@@ -1031,7 +1108,7 @@ func TestAWaitingBinding(t *testing.T) {
 		after  time.Duration
 		detail string
 	}{{4 * time.Minute, ""}, {6 * time.Minute, spiffe.DetailBindingInvalid}, {4 * time.Minute, spiffe.DetailBindingInvalid}} {
-		if got := held.Refusal(did, peer, nil, nil, live.Add(tc.after)); got != tc.detail {
+		if got := held.Refusal(did, peer, nil, signer.PeerKeys{}, live.Add(tc.after)); got != tc.detail {
 			t.Fatalf("after %s: %q", tc.after, got)
 		}
 	}

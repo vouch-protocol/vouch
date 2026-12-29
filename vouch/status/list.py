@@ -27,7 +27,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from vouch import timefmt
 from vouch._lifetime import check_valid_seconds
@@ -828,10 +828,17 @@ class _ListKeys:
         }
 
 
-def _list_keys(lst: Any, issuer: Optional[str], key_resolver: KeyResolver) -> _ListKeys:
+def _list_keys(
+    lst: Any,
+    issuer: Optional[str],
+    key_resolver: KeyResolver,
+    mldsa_pin: Optional[bytes] = None,
+) -> _ListKeys:
     """The issuer's keys for a list's proofs, from the resolver, each proof's
     key read as the kind its cryptosuite needs (Ed25519, ML-DSA-44 or
-    SLH-DSA). Raises _Unavailable for a list that is not a JSON object."""
+    SLH-DSA). With ``mldsa_pin`` (the issuer's pinned ML-DSA key), an ML-DSA
+    proof is checked with that key only, and the resolver is never asked for
+    one. Raises _Unavailable for a list that is not a JSON object."""
     from vouch import _corecall
     from vouch.crypto import data_integrity_hybrid as hybrid
     from vouch.crypto.ed25519_check import raw_public_key
@@ -848,10 +855,13 @@ def _list_keys(lst: Any, issuer: Optional[str], key_resolver: KeyResolver) -> _L
         if not data_integrity.proof_names_issuer(proof, issuer):
             continue  # the core refuses it as not the issuer's
         suite = proof["cryptosuite"]
-        try:
-            key = key_resolver(issuer, vm)
-        except Exception:  # noqa: BLE001 - a failed lookup is "no key"
-            key = None
+        if suite in hybrid.MLDSA_LEVEL_OF_SUITE and mldsa_pin is not None:
+            key = mldsa_pin
+        else:
+            try:
+                key = key_resolver(issuer, vm)
+            except Exception:  # noqa: BLE001 - a failed lookup is "no key"
+                key = None
         if suite in hybrid.MLDSA_LEVEL_OF_SUITE:
             raw = _coerce_mldsa(key)
             if raw is None:
@@ -886,6 +896,8 @@ def verify_status_list_signature(
     key_resolver: Optional[KeyResolver] = None,
     now: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
+    *,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """True when a status list credential is signed by the issuer it names.
 
@@ -898,6 +910,10 @@ def verify_status_list_signature(
     key the issuer's DID document lists. It does not judge the list's validity
     window; callers that weigh a snapshot's age (:func:`evaluate_freshness`) do
     that themselves.
+
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) pins the issuer's ML-DSA
+    key. A pinned issuer's list must carry an ML-DSA proof under that key,
+    and the key comes from the pin only, never from ``key_resolver``.
     """
     from vouch import _corecall
     from vouch._limits import too_deep
@@ -911,10 +927,18 @@ def verify_status_list_signature(
         return False
     issuer = _issuer_id(status_list_credential.get("issuer"))
     required: Tuple[bool, List[str]] = (False, [])
+    pin: Optional[bytes] = None
+    if mldsa_keys is not None and issuer in mldsa_keys:
+        pin = _coerce_mldsa(mldsa_keys[issuer])
+        if pin is None:
+            return False  # a pin that is not an ML-DSA key checks nothing
+        from vouch.crypto.data_integrity_hybrid import mldsa_suite_of_public
+
+        required = (True, [mldsa_suite_of_public(pin)])
     if key_resolver is None:
         key_resolver, required = _from_the_issuer(issuer or "", *required)
     try:
-        keys = _list_keys(status_list_credential, issuer, key_resolver)
+        keys = _list_keys(status_list_credential, issuer, key_resolver, pin)
     except _Unavailable:
         return False
     if keys.missing:

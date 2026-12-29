@@ -11,6 +11,14 @@
 //! is, a boolean answer as `true` / `false`, and a text answer (a hash, a
 //! passport URI) as a JSON string.
 //!
+//! Every credential carries two proofs by default: the Ed25519 proof and the
+//! ML-DSA proof beside it. A builder's `params` give the signer's ML-DSA key
+//! pair as `mldsaSecretKey` and `mldsaPublicKey` (standard base64), or
+//! `postQuantum: false` for the Ed25519 proof alone. A check reads
+//! `mldsaKeys` (the ML-DSA keys it knows: {DID: ML-DSA Multikey}) and
+//! `requirePostQuantum` (true when absent): it asks for both proofs, the
+//! ML-DSA one under the issuer's key from `mldsaKeys`.
+//!
 //! Generated from the facade signatures; edit `robotics_json.rs` and
 //! regenerate (scripts/gen_robotics_call.py) rather than editing the table
 //! by hand.
@@ -87,6 +95,24 @@ fn only_keys(req: &Value, known: &[&str]) -> Result<()> {
             }
         ))),
     }
+}
+/// The post-quantum rule of a check, from the request members `mldsaKeys`
+/// ({DID: ML-DSA Multikey}) and `requirePostQuantum` (true when absent), as
+/// the facade reads it. None when neither is given: the default rule.
+fn rule_arg(req: &Value) -> Result<Option<String>> {
+    let keys = field(req, "mldsaKeys");
+    let require = field(req, "requirePostQuantum");
+    if keys.is_none() && require.is_none() {
+        return Ok(None);
+    }
+    let mut rule = serde_json::Map::new();
+    if let Some(k) = keys {
+        rule.insert("mldsaKeys".into(), k.clone());
+    }
+    if let Some(r) = require {
+        rule.insert("requirePostQuantum".into(), r.clone());
+    }
+    Ok(Some(Value::Object(rule).to_string()))
 }
 fn opt_str_arg(req: &Value, k: &str) -> Result<Option<String>> {
     match field(req, k) {
@@ -356,6 +382,7 @@ pub const NAMES: &[&str] = &[
     "tier_defaults",
     "evaluate_freshness",
     "verify_status_list_signature",
+    "proof_reference",
     "conformance_profile",
     "verify_log_segment",
     "finish_log_segments",
@@ -423,18 +450,27 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
         "verify_robot_identity" => {
             only_keys(
                 req,
-                &["credential", "robotPub", "issuerDid", "hardwareRootMb"],
+                &[
+                    "credential",
+                    "robotPub",
+                    "issuerDid",
+                    "hardwareRootMb",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
             )?;
             let credential_json = json_arg(req, "credential")?;
             let robot_pub = bytes_arg(req, "robotPub")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             let hardware_root_mb = opt_str_arg(req, "hardwareRootMb")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_robot_identity(
                 &credential_json,
                 &robot_pub,
                 issuer_did.as_deref(),
                 hardware_root_mb.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "config_hash" => {
@@ -449,17 +485,29 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_provenance_attestation(&signer_seed, &params_json)
         }
         "verify_provenance_attestation" => {
-            only_keys(req, &["attestation", "publicKey", "config", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "attestation",
+                    "publicKey",
+                    "config",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let attestation_json = json_arg(req, "attestation")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let config_json = opt_json_arg(req, "config")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_provenance_attestation(
                 &attestation_json,
                 &public_key,
                 config_json.as_deref(),
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "build_physical_scope_credential" => {
@@ -477,6 +525,8 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
                     "publicKey",
                     "issuerDid",
                     "robotDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
                 ],
             )?;
             let scope_credential_json = json_arg(req, "scopeCredential")?;
@@ -484,6 +534,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             let robot_did = opt_str_arg(req, "robotDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::check_physical_action(
                 &scope_credential_json,
                 &action_json,
@@ -491,20 +542,33 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
                 issuer_did.as_deref(),
                 robot_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "verify_physical_scope_credential" => {
-            only_keys(req, &["credential", "publicKey", "issuerDid", "subjectDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "publicKey",
+                    "issuerDid",
+                    "subjectDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             let subject_did = opt_str_arg(req, "subjectDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_physical_scope_credential(
                 &credential_json,
                 &public_key,
                 issuer_did.as_deref(),
                 subject_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "check_physical_action_scope" => {
@@ -528,19 +592,29 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
         "build_accept" => {
             only_keys(
                 req,
-                &["signerSeed", "hello", "helloPublicKey", "policy", "params"],
+                &[
+                    "signerSeed",
+                    "hello",
+                    "helloPublicKey",
+                    "policy",
+                    "params",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
             )?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let hello_json = json_arg(req, "hello")?;
             let hello_public_key = bytes_arg(req, "helloPublicKey")?;
             let policy_json = json_arg(req, "policy")?;
             let params_json = json_arg(req, "params")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::build_accept(
                 &signer_seed,
                 &hello_json,
                 &hello_public_key,
                 &policy_json,
                 &params_json,
+                post_quantum_json.as_deref(),
             )
         }
         "verify_accept" => {
@@ -553,6 +627,8 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
                     "expectedNonce",
                     "policy",
                     "responderDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
                 ],
             )?;
             let accept_json = json_arg(req, "accept")?;
@@ -561,6 +637,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             let expected_nonce = opt_str_arg(req, "expectedNonce")?;
             let policy_json = opt_json_arg(req, "policy")?;
             let responder_did = opt_str_arg(req, "responderDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_accept(
                 &accept_json,
                 &accept_public_key,
@@ -569,31 +646,51 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
                 policy_json.as_deref(),
                 responder_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "build_confirm" => {
-            only_keys(req, &["signerSeed", "fromDid", "session", "created"])?;
+            only_keys(
+                req,
+                &["signerSeed", "fromDid", "session", "created", "params"],
+            )?;
             let signer_seed = bytes_arg(req, "signerSeed")?;
             let from_did = str_arg(req, "fromDid")?;
             let session_json = json_arg(req, "session")?;
             let created = str_arg(req, "created")?;
-            rj::build_confirm(&signer_seed, &from_did, &session_json, &created)
+            let params_json = json_arg(req, "params")?;
+            rj::build_confirm(
+                &signer_seed,
+                &from_did,
+                &session_json,
+                &created,
+                &params_json,
+            )
         }
         "verify_confirm" => {
             only_keys(
                 req,
-                &["confirm", "confirmPublicKey", "accept", "initiatorDid"],
+                &[
+                    "confirm",
+                    "confirmPublicKey",
+                    "accept",
+                    "initiatorDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
             )?;
             let confirm_json = json_arg(req, "confirm")?;
             let confirm_public_key = bytes_arg(req, "confirmPublicKey")?;
             let accept_json = json_arg(req, "accept")?;
             let initiator_did = opt_str_arg(req, "initiatorDid")?;
+            let post_quantum_json = rule_arg(req)?;
             Ok(Value::Bool(rj::verify_confirm(
                 &confirm_json,
                 &confirm_public_key,
                 &accept_json,
                 initiator_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )?)
             .to_string())
         }
@@ -636,31 +733,51 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
         "verify_killswitch_credential" => {
             only_keys(
                 req,
-                &["credential", "publicKey", "trustedAuthorities", "issuerDid"],
+                &[
+                    "credential",
+                    "publicKey",
+                    "trustedAuthorities",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
             )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let trusted_authorities_json = opt_json_arg(req, "trustedAuthorities")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_killswitch_credential(
                 &credential_json,
                 &public_key,
                 trusted_authorities_json.as_deref(),
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "verify_blackbox_head" => {
-            only_keys(req, &["params", "robotPub", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "params",
+                    "robotPub",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let params_json = json_arg(req, "params")?;
             let robot_pub = bytes_arg(req, "robotPub")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             drop(req_value);
             rj::verify_blackbox_head_with(
                 &params_json,
                 &robot_pub,
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
                 limits,
             )
         }
@@ -677,17 +794,29 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_safety_evidence(&signer_seed, &params_json)
         }
         "verify_safety_evidence" => {
-            only_keys(req, &["credential", "robotPub", "entries", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "robotPub",
+                    "entries",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let robot_pub = bytes_arg(req, "robotPub")?;
             let entries_json = opt_json_arg(req, "entries")?.unwrap_or_else(|| "null".into());
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_safety_evidence(
                 &credential_json,
                 &robot_pub,
                 &entries_json,
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "build_passport" => {
@@ -707,18 +836,50 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::decode_passport(&uri)
         }
         "verify_passport" => {
-            only_keys(req, &["passport", "publicKey", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "passport",
+                    "publicKey",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let passport_json = json_arg(req, "passport")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
-            rj::verify_passport(&passport_json, &public_key, &now, issuer_did.as_deref())
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_passport(
+                &passport_json,
+                &public_key,
+                &now,
+                issuer_did.as_deref(),
+                post_quantum_json.as_deref(),
+            )
         }
         "verify_passport_uri" => {
-            only_keys(req, &["uri", "publicKey", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "uri",
+                    "publicKey",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let uri = str_arg(req, "uri")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
-            rj::verify_passport_uri(&uri, &public_key, &now, issuer_did.as_deref())
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_passport_uri(
+                &uri,
+                &public_key,
+                &now,
+                issuer_did.as_deref(),
+                post_quantum_json.as_deref(),
+            )
         }
         "motion_digest" => {
             only_keys(req, &["params"])?;
@@ -737,15 +898,26 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_robot_heartbeat(&robot_seed, &params_json)
         }
         "verify_robot_heartbeat" => {
-            only_keys(req, &["credential", "robotPublicKey", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "robotPublicKey",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let robot_public_key = bytes_arg(req, "robotPublicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_robot_heartbeat(
                 &credential_json,
                 &robot_public_key,
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "is_live" => {
@@ -829,17 +1001,29 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_safety_record(&signer_seed, &params_json)
         }
         "verify_safety_record" => {
-            only_keys(req, &["credential", "publicKey", "entries", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "publicKey",
+                    "entries",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let entries_json = opt_json_arg(req, "entries")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_safety_record(
                 &credential_json,
                 &public_key,
                 entries_json.as_deref(),
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "hash_frame" => {
@@ -866,25 +1050,53 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_perception_attestation(&robot_seed, &params_json)
         }
         "verify_perception_attestation" => {
-            only_keys(req, &["credential", "publicKey", "frameMb", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "publicKey",
+                    "frameMb",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let frame_mb = opt_str_arg(req, "frameMb")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_perception_attestation(
                 &credential_json,
                 &public_key,
                 frame_mb.as_deref(),
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "verify_perception_segment" => {
-            only_keys(req, &["params", "publicKey", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "params",
+                    "publicKey",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
-            rj::verify_perception_segment(&params_json, &public_key, issuer_did.as_deref(), &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_perception_segment(
+                &params_json,
+                &public_key,
+                issuer_did.as_deref(),
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "build_delegation_lease" => {
             only_keys(req, &["signerSeed", "params"])?;
@@ -901,6 +1113,8 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
                     "parentScope",
                     "issuerDid",
                     "expectedRobot",
+                    "mldsaKeys",
+                    "requirePostQuantum",
                 ],
             )?;
             let credential_json = json_arg(req, "credential")?;
@@ -908,6 +1122,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             let parent_scope_json = opt_json_arg(req, "parentScope")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             let expected_robot = str_arg(req, "expectedRobot")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_delegation_lease(
                 &credential_json,
                 &public_key,
@@ -915,17 +1130,25 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
                 parent_scope_json.as_deref(),
                 issuer_did.as_deref(),
                 &expected_robot,
+                post_quantum_json.as_deref(),
             )
         }
         "verify_lease_chain" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_lease_chain(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_lease_chain(&params_json, &now, post_quantum_json.as_deref())
         }
         "lease_permits" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            Ok(Value::Bool(rj::lease_permits(&params_json, &now)?).to_string())
+            let post_quantum_json = rule_arg(req)?;
+            Ok(Value::Bool(rj::lease_permits(
+                &params_json,
+                &now,
+                post_quantum_json.as_deref(),
+            )?)
+            .to_string())
         }
         "build_action_approval" => {
             only_keys(req, &["approverSeed", "params"])?;
@@ -934,9 +1157,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_action_approval(&approver_seed, &params_json)
         }
         "verify_action_authorization" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_action_authorization(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_action_authorization(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_ownership_transfer" => {
             only_keys(req, &["currentOwnerSeed", "params"])?;
@@ -945,23 +1169,36 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_ownership_transfer(&current_owner_seed, &params_json)
         }
         "verify_ownership_transfer" => {
-            only_keys(req, &["credential", "publicKey", "issuerDid", "robotDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "publicKey",
+                    "issuerDid",
+                    "robotDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             let robot_did = opt_str_arg(req, "robotDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_ownership_transfer(
                 &credential_json,
                 &public_key,
                 issuer_did.as_deref(),
                 robot_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "verify_custody_chain" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_custody_chain(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_custody_chain(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_custody_head" => {
             only_keys(req, &["robotSeed", "params"])?;
@@ -976,21 +1213,33 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_key_rotation(&old_key_seed, &params_json)
         }
         "verify_key_rotation" => {
-            only_keys(req, &["credential", "oldPublicKey", "robotDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "oldPublicKey",
+                    "robotDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let old_public_key = bytes_arg(req, "oldPublicKey")?;
             let robot_did = opt_str_arg(req, "robotDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_key_rotation(
                 &credential_json,
                 &old_public_key,
                 robot_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "verify_key_history" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_key_history(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_key_history(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_decommission" => {
             only_keys(req, &["signerSeed", "params"])?;
@@ -1001,18 +1250,27 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
         "verify_decommission" => {
             only_keys(
                 req,
-                &["credential", "publicKey", "trustedAuthorities", "issuerDid"],
+                &[
+                    "credential",
+                    "publicKey",
+                    "trustedAuthorities",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
             )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let trusted_authorities_json = opt_json_arg(req, "trustedAuthorities")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_decommission(
                 &credential_json,
                 &public_key,
                 trusted_authorities_json.as_deref(),
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "check_conformance" => {
@@ -1033,15 +1291,26 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_conformance_attestation(&signer_seed, &params_json)
         }
         "verify_conformance_attestation" => {
-            only_keys(req, &["credential", "publicKey", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "publicKey",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_conformance_attestation(
                 &credential_json,
                 &public_key,
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "sign_pq" => {
@@ -1150,22 +1419,47 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_embodiment(&agent_seed, &params_json)
         }
         "verify_embodiment" => {
-            only_keys(req, &["credential", "agentPublicKey", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "agentPublicKey",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let agent_public_key = bytes_arg(req, "agentPublicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_embodiment(
                 &credential_json,
                 &agent_public_key,
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "verify_continuity_chain" => {
-            only_keys(req, &["params", "agentPublicKey"])?;
+            only_keys(
+                req,
+                &[
+                    "params",
+                    "agentPublicKey",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let params_json = json_arg(req, "params")?;
             let agent_public_key = bytes_arg(req, "agentPublicKey")?;
-            rj::verify_continuity_chain(&params_json, &agent_public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_continuity_chain(
+                &params_json,
+                &agent_public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "check_no_fork" => {
             only_keys(req, &["params"])?;
@@ -1186,21 +1480,33 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_release(&releaser_seed, &params_json)
         }
         "verify_handoff" => {
-            only_keys(req, &["credential", "receiverPublicKey", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "receiverPublicKey",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let receiver_public_key = bytes_arg(req, "receiverPublicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_handoff(
                 &credential_json,
                 &receiver_public_key,
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "verify_handoff_chain" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_handoff_chain(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_handoff_chain(&params_json, &now, post_quantum_json.as_deref())
         }
         "holder_at" => {
             only_keys(req, &["params"])?;
@@ -1219,10 +1525,24 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_access_grant(&operator_seed, &params_json)
         }
         "verify_access_grant" => {
-            only_keys(req, &["credential", "operatorPublicKey"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "operatorPublicKey",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let operator_public_key = bytes_arg(req, "operatorPublicKey")?;
-            rj::verify_access_grant(&credential_json, &operator_public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_access_grant(
+                &credential_json,
+                &operator_public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "build_access_request" => {
             only_keys(req, &["robotSeed", "params"])?;
@@ -1231,11 +1551,27 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_access_request(&robot_seed, &params_json)
         }
         "authorize_access" => {
-            only_keys(req, &["params", "operatorPublicKey", "robotPublicKey"])?;
+            only_keys(
+                req,
+                &[
+                    "params",
+                    "operatorPublicKey",
+                    "robotPublicKey",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let params_json = json_arg(req, "params")?;
             let operator_public_key = bytes_arg(req, "operatorPublicKey")?;
             let robot_public_key = bytes_arg(req, "robotPublicKey")?;
-            rj::authorize_access(&params_json, &operator_public_key, &robot_public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::authorize_access(
+                &params_json,
+                &operator_public_key,
+                &robot_public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "attenuates_grant" => {
             only_keys(req, &["params"])?;
@@ -1261,18 +1597,27 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
         "verify_fused_attestation" => {
             only_keys(
                 req,
-                &["credential", "publicKey", "fusedOutputMb", "issuerDid"],
+                &[
+                    "credential",
+                    "publicKey",
+                    "fusedOutputMb",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
             )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let fused_output_mb = opt_str_arg(req, "fusedOutputMb")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let post_quantum_json = rule_arg(req)?;
             rj::verify_fused_attestation(
                 &credential_json,
                 &public_key,
                 fused_output_mb.as_deref(),
                 issuer_did.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
             )
         }
         "verify_fusion_inputs" => {
@@ -1287,17 +1632,42 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_wear_attestation(&robot_seed, &params_json)
         }
         "verify_wear_attestation" => {
-            only_keys(req, &["credential", "publicKey", "issuerDid"])?;
+            only_keys(
+                req,
+                &[
+                    "credential",
+                    "publicKey",
+                    "issuerDid",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let credential_json = json_arg(req, "credential")?;
             let public_key = bytes_arg(req, "publicKey")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
-            rj::verify_wear_attestation(&credential_json, &public_key, issuer_did.as_deref(), &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_wear_attestation(
+                &credential_json,
+                &public_key,
+                issuer_did.as_deref(),
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "verify_wear_chain" => {
-            only_keys(req, &["params", "publicKey"])?;
+            only_keys(
+                req,
+                &["params", "publicKey", "mldsaKeys", "requirePostQuantum"],
+            )?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
-            rj::verify_wear_chain(&params_json, &public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_wear_chain(
+                &params_json,
+                &public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "attenuate_for_wear" => {
             only_keys(req, &["params"])?;
@@ -1316,10 +1686,24 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_consent_token(&bystander_seed, &params_json)
         }
         "verify_consent_token" => {
-            only_keys(req, &["params", "bystanderPublicKey"])?;
+            only_keys(
+                req,
+                &[
+                    "params",
+                    "bystanderPublicKey",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let params_json = json_arg(req, "params")?;
             let bystander_public_key = bytes_arg(req, "bystanderPublicKey")?;
-            rj::verify_consent_token(&params_json, &bystander_public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_consent_token(
+                &params_json,
+                &bystander_public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "build_consent_evidence" => {
             only_keys(req, &["robotSeed", "params"])?;
@@ -1328,10 +1712,24 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_consent_evidence(&robot_seed, &params_json)
         }
         "verify_consent_evidence" => {
-            only_keys(req, &["params", "robotPublicKey"])?;
+            only_keys(
+                req,
+                &[
+                    "params",
+                    "robotPublicKey",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let params_json = json_arg(req, "params")?;
             let robot_public_key = bytes_arg(req, "robotPublicKey")?;
-            rj::verify_consent_evidence(&params_json, &robot_public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_consent_evidence(
+                &params_json,
+                &robot_public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "build_odd_credential" => {
             only_keys(req, &["operatorSeed", "params"])?;
@@ -1340,9 +1738,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_odd_credential(&operator_seed, &params_json)
         }
         "verify_odd_credential" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_odd_credential(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_odd_credential(&params_json, &now, post_quantum_json.as_deref())
         }
         "check_in_domain" => {
             only_keys(req, &["params"])?;
@@ -1356,9 +1755,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_odd_conformance(&robot_seed, &params_json)
         }
         "verify_odd_conformance" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_odd_conformance(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_odd_conformance(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_human_handover" => {
             only_keys(req, &["robotSeed", "params"])?;
@@ -1367,9 +1767,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_human_handover(&robot_seed, &params_json)
         }
         "verify_human_handover" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_human_handover(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_human_handover(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_handover_ack" => {
             only_keys(req, &["recipientSeed", "params"])?;
@@ -1378,9 +1779,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_handover_ack(&recipient_seed, &params_json)
         }
         "verify_handover_ack" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_handover_ack(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_handover_ack(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_validity_root" => {
             only_keys(req, &["authoritySeed", "params"])?;
@@ -1394,24 +1796,28 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_validity_witness(&params_json)
         }
         "verify_validity_witness" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_validity_witness(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_validity_witness(&params_json, &now, post_quantum_json.as_deref())
         }
         "evaluate_snapshot_freshness" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::evaluate_snapshot_freshness(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::evaluate_snapshot_freshness(&params_json, &now, post_quantum_json.as_deref())
         }
         "check_credential_status_signed" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::check_credential_status_signed(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::check_credential_status_signed(&params_json, &now, post_quantum_json.as_deref())
         }
         "verify_passport_summary" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_passport_summary(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_passport_summary(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_swarm_membership" => {
             only_keys(req, &["seed", "params"])?;
@@ -1420,9 +1826,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_swarm_membership(&seed, &params_json)
         }
         "verify_swarm_membership" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_swarm_membership(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_swarm_membership(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_collective_action" => {
             only_keys(req, &["seed", "params"])?;
@@ -1431,9 +1838,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_collective_action(&seed, &params_json)
         }
         "verify_collective_action" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_collective_action(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_collective_action(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_control_handoff" => {
             only_keys(req, &["seed", "params"])?;
@@ -1442,14 +1850,16 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_control_handoff(&seed, &params_json)
         }
         "verify_control_handoff" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_control_handoff(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_control_handoff(&params_json, &now, post_quantum_json.as_deref())
         }
         "verify_control_chain" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_control_chain(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_control_chain(&params_json, &now, post_quantum_json.as_deref())
         }
         "controller_at" => {
             only_keys(req, &["params"])?;
@@ -1495,19 +1905,22 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_revocation_renewal(&seed, &params_json, &now)
         }
         "verify_conditional_revocation" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_conditional_revocation(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_conditional_revocation(&params_json, &now, post_quantum_json.as_deref())
         }
         "conditional_revocation_active" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::conditional_revocation_active(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::conditional_revocation_active(&params_json, &now, post_quantum_json.as_deref())
         }
         "verify_non_revocation" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_non_revocation(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_non_revocation(&params_json, &now, post_quantum_json.as_deref())
         }
         "bind_credential_to_bundle" => {
             only_keys(req, &["seed", "params"])?;
@@ -1522,19 +1935,22 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_custody_transfer(&seed, &params_json, &now)
         }
         "verify_bundle_trust" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_bundle_trust(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_bundle_trust(&params_json, &now, post_quantum_json.as_deref())
         }
         "verify_custody_transfer" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_custody_transfer(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_custody_transfer(&params_json, &now, post_quantum_json.as_deref())
         }
         "custody_chain_ok" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::custody_chain_ok(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::custody_chain_ok(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_time_quality_attestation" => {
             only_keys(req, &["seed", "params"])?;
@@ -1543,9 +1959,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_time_quality_attestation(&seed, &params_json, &now)
         }
         "verify_time_quality_attestation" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_time_quality_attestation(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_time_quality_attestation(&params_json, &now, post_quantum_json.as_deref())
         }
         "time_quality_permits" => {
             only_keys(req, &["params"])?;
@@ -1564,9 +1981,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_autonomy_schedule(&seed, &params_json, &now)
         }
         "verify_autonomy_schedule" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_autonomy_schedule(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_autonomy_schedule(&params_json, &now, post_quantum_json.as_deref())
         }
         "select_envelope" => {
             only_keys(req, &["params"])?;
@@ -1590,14 +2008,16 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_integrity_risk_attestation(&seed, &params_json, &now)
         }
         "verify_integrity_risk_attestation" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_integrity_risk_attestation(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_integrity_risk_attestation(&params_json, &now, post_quantum_json.as_deref())
         }
         "verify_integrity_chain" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_integrity_chain(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_integrity_chain(&params_json, &now, post_quantum_json.as_deref())
         }
         "integrity_authority_level" => {
             only_keys(req, &["params"])?;
@@ -1611,9 +2031,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_freshness_token(&seed, &params_json, &now)
         }
         "verify_freshness_token" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_freshness_token(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_freshness_token(&params_json, &now, post_quantum_json.as_deref())
         }
         "epoch_gap_budget" => {
             only_keys(req, &["params"])?;
@@ -1657,14 +2078,16 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_geoscoped_grant(&seed, &params_json, &now)
         }
         "verify_geoscoped_grant" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_geoscoped_grant(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_geoscoped_grant(&params_json, &now, post_quantum_json.as_deref())
         }
         "verify_geoscoped_sub_grant" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_geoscoped_sub_grant(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_geoscoped_sub_grant(&params_json, &now, post_quantum_json.as_deref())
         }
         "geoscope_permits" => {
             only_keys(req, &["params"])?;
@@ -1678,19 +2101,22 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_range_observation(&seed, &params_json, &now)
         }
         "verify_range_observation" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_range_observation(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_range_observation(&params_json, &now, post_quantum_json.as_deref())
         }
         "count_consistent" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::count_consistent(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::count_consistent(&params_json, &now, post_quantum_json.as_deref())
         }
         "location_confirmed" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::location_confirmed(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::location_confirmed(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_proof_of_location" => {
             only_keys(req, &["seed", "params"])?;
@@ -1715,9 +2141,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_beam_presence(&seed, &params_json, &now)
         }
         "verify_beam_presence" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_beam_presence(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_beam_presence(&params_json, &now, post_quantum_json.as_deref())
         }
         "propagate_two_body" => {
             only_keys(req, &["params"])?;
@@ -1736,14 +2163,16 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_perception_claim(&seed, &params_json, &now)
         }
         "verify_perception_claim" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_perception_claim(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_perception_claim(&params_json, &now, post_quantum_json.as_deref())
         }
         "cross_check_perception" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::cross_check_perception(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::cross_check_perception(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_interaction_attestation" => {
             only_keys(req, &["seed", "params"])?;
@@ -1752,14 +2181,16 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_interaction_attestation(&seed, &params_json, &now)
         }
         "verify_interaction_attestation" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_interaction_attestation(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_interaction_attestation(&params_json, &now, post_quantum_json.as_deref())
         }
         "node_standing" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::node_standing(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::node_standing(&params_json, &now, post_quantum_json.as_deref())
         }
         "expected_range_m" => {
             only_keys(req, &["params"])?;
@@ -1788,9 +2219,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_presence_attestation(&seed, &params_json, &now)
         }
         "verify_presence_attestation" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_presence_attestation(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_presence_attestation(&params_json, &now, post_quantum_json.as_deref())
         }
         "provenance_attestation_id" => {
             only_keys(req, &["params"])?;
@@ -1798,9 +2230,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::provenance_attestation_id(&params_json, &now)
         }
         "verify_provenance_chain" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_provenance_chain(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_provenance_chain(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_distress_attestation" => {
             only_keys(req, &["seed", "params"])?;
@@ -1809,14 +2242,16 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_distress_attestation(&seed, &params_json, &now)
         }
         "verify_distress_attestation" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_distress_attestation(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_distress_attestation(&params_json, &now, post_quantum_json.as_deref())
         }
         "is_quarantined" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::is_quarantined(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::is_quarantined(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_trust_state_update" => {
             only_keys(req, &["seed", "params"])?;
@@ -1825,14 +2260,16 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_trust_state_update(&seed, &params_json, &now)
         }
         "verify_trust_state_update" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_trust_state_update(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_trust_state_update(&params_json, &now, post_quantum_json.as_deref())
         }
         "accept_trust_state_update" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::accept_trust_state_update(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::accept_trust_state_update(&params_json, &now, post_quantum_json.as_deref())
         }
         "build_key_continuity_predelegation" => {
             only_keys(req, &["seed", "params"])?;
@@ -1847,9 +2284,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::build_continuity_approval(&seed, &params_json, &now)
         }
         "verify_key_continuity" => {
-            only_keys(req, &["params"])?;
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
             let params_json = json_arg(req, "params")?;
-            rj::verify_key_continuity(&params_json, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_key_continuity(&params_json, &now, post_quantum_json.as_deref())
         }
         "preserves_or_narrows" => {
             only_keys(req, &["params"])?;
@@ -1879,58 +2317,144 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::validate_safety_summary(&params_json, &now)
         }
         "verify_robotics_credential" => {
-            only_keys(req, &["params", "publicKey"])?;
+            only_keys(
+                req,
+                &["params", "publicKey", "mldsaKeys", "requirePostQuantum"],
+            )?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
-            rj::verify_robotics_credential(&params_json, &public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_robotics_credential(
+                &params_json,
+                &public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "collect_verified" => {
-            only_keys(req, &["params", "publicKey"])?;
+            only_keys(
+                req,
+                &["params", "publicKey", "mldsaKeys", "requirePostQuantum"],
+            )?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
-            rj::collect_verified(&params_json, &public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::collect_verified(
+                &params_json,
+                &public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "verify_safety_record_params" => {
-            only_keys(req, &["params", "publicKey"])?;
+            only_keys(
+                req,
+                &["params", "publicKey", "mldsaKeys", "requirePostQuantum"],
+            )?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
-            rj::verify_safety_record_params(&params_json, &public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_safety_record_params(
+                &params_json,
+                &public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "verify_conformance_attestation_params" => {
-            only_keys(req, &["params", "publicKey"])?;
+            only_keys(
+                req,
+                &["params", "publicKey", "mldsaKeys", "requirePostQuantum"],
+            )?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
-            rj::verify_conformance_attestation_params(&params_json, &public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_conformance_attestation_params(
+                &params_json,
+                &public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "verify_delegation_lease_params" => {
-            only_keys(req, &["params", "publicKey"])?;
+            only_keys(
+                req,
+                &["params", "publicKey", "mldsaKeys", "requirePostQuantum"],
+            )?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
-            rj::verify_delegation_lease_params(&params_json, &public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_delegation_lease_params(
+                &params_json,
+                &public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "verify_decommission_params" => {
-            only_keys(req, &["params", "publicKey"])?;
+            only_keys(
+                req,
+                &["params", "publicKey", "mldsaKeys", "requirePostQuantum"],
+            )?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
-            rj::verify_decommission_params(&params_json, &public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_decommission_params(
+                &params_json,
+                &public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "verify_embodiment_params" => {
-            only_keys(req, &["params", "publicKey"])?;
+            only_keys(
+                req,
+                &["params", "publicKey", "mldsaKeys", "requirePostQuantum"],
+            )?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
-            rj::verify_embodiment_params(&params_json, &public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_embodiment_params(
+                &params_json,
+                &public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "verify_handoff_params" => {
-            only_keys(req, &["params", "publicKey"])?;
+            only_keys(
+                req,
+                &["params", "publicKey", "mldsaKeys", "requirePostQuantum"],
+            )?;
             let params_json = json_arg(req, "params")?;
             let public_key = bytes_arg(req, "publicKey")?;
-            rj::verify_handoff_params(&params_json, &public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_handoff_params(
+                &params_json,
+                &public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "verify_accept_params" => {
-            only_keys(req, &["params", "acceptPublicKey"])?;
+            only_keys(
+                req,
+                &[
+                    "params",
+                    "acceptPublicKey",
+                    "mldsaKeys",
+                    "requirePostQuantum",
+                ],
+            )?;
             let params_json = json_arg(req, "params")?;
             let accept_public_key = bytes_arg(req, "acceptPublicKey")?;
-            rj::verify_accept_params(&params_json, &accept_public_key, &now)
+            let post_quantum_json = rule_arg(req)?;
+            rj::verify_accept_params(
+                &params_json,
+                &accept_public_key,
+                &now,
+                post_quantum_json.as_deref(),
+            )
         }
         "trust_policy_is_trusted" => {
             only_keys(req, &["params"])?;
@@ -1980,9 +2504,20 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             rj::evaluate_freshness(&params_json, &now)
         }
         "verify_status_list_signature" => {
+            only_keys(req, &["params", "mldsaKeys", "requirePostQuantum"])?;
+            let params_json = json_arg(req, "params")?;
+            let post_quantum_json = rule_arg(req)?;
+            Ok(Value::Bool(rj::verify_status_list_signature(
+                &params_json,
+                &now,
+                post_quantum_json.as_deref(),
+            )?)
+            .to_string())
+        }
+        "proof_reference" => {
             only_keys(req, &["params"])?;
             let params_json = json_arg(req, "params")?;
-            Ok(Value::Bool(rj::verify_status_list_signature(&params_json, &now)?).to_string())
+            rj::proof_reference(&params_json)
         }
         "conformance_profile" => {
             only_keys(req, &["params"])?;
@@ -2041,6 +2576,8 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
                     "robotPub",
                     "issuerDid",
                     "stateKey",
+                    "mldsaKeys",
+                    "requirePostQuantum",
                     "historyId",
                 ],
             )?;
@@ -2049,6 +2586,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             let robot_pub = bytes_arg(req, "robotPub")?;
             let issuer_did = opt_str_arg(req, "issuerDid")?;
             let state_key = opt_bytes_arg(req, "stateKey")?;
+            let post_quantum_json = rule_arg(req)?;
             let history = history_arg(req)?;
             drop(req_value);
             rj::finish_log_segments_head_with(
@@ -2059,6 +2597,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
                 state_key.as_deref().map(|b| &b[..]),
                 history.as_deref(),
                 &now,
+                post_quantum_json.as_deref(),
                 limits,
             )
         }

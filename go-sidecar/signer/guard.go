@@ -350,11 +350,23 @@ type GuardCall struct {
 // requires the caller's mTLS SPIFFE ID to be the one the credential's
 // verified issuer bound itself to. Refusal returns "" to allow, or a fixed
 // detail; the guard then refuses with "untrusted issuer". binding is the one
-// that came with the call, nil for none (one that cannot count for this issuer
-// is something that is no binding). issuerKey is the Ed25519 key the credential
-// was checked with.
+// that came with the call, nil for none. keys are what the credential was
+// checked with.
 type PeerCheck interface {
-	Refusal(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, now time.Time) string
+	Refusal(issuer, peerSpiffeID string, binding any, keys PeerKeys, now time.Time) string
+}
+
+// PeerKeys is what a credential was checked with, for a PeerCheck.
+type PeerKeys struct {
+	// Ed25519 is the issuer's key the credential was checked with.
+	Ed25519 ed25519.PublicKey
+	// MLDSA is the ML-DSA key it was checked with too, nil when it carried no
+	// such proof.
+	MLDSA sign.PublicKey
+	// PostQuantum says post-quantum is asked of this issuer: the policy
+	// requires it, the credential carries such a proof, or a post-quantum key
+	// is pinned for it.
+	PostQuantum bool
 }
 
 // peerCheckUntil is a PeerCheck that reads the guard's clock and, with a
@@ -362,16 +374,12 @@ type PeerCheck interface {
 // spiffe.Bindings is one. The guard judges that moment again before and
 // after it marks the credential used.
 type peerCheckUntil interface {
-	RefusalUntil(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, clock func() time.Time) (string, time.Time)
+	RefusalUntil(issuer, peerSpiffeID string, binding any, keys PeerKeys, clock func() time.Time) (string, time.Time)
 }
 
 // guardDetailBindingEnded is the peer check's detail for a binding that ended
 // during the check (spiffe.DetailBindingInvalid).
 const guardDetailBindingEnded = "the SPIFFE binding did not verify"
-
-// notCounted stands in for a binding that came with a call and cannot count,
-// so the peer check answers as for any other that does not verify.
-type notCounted struct{}
 
 // GuardDecision is a guard's answer for one call.
 type GuardDecision struct {
@@ -789,7 +797,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		statusTier = p.DefaultTier
 	}
 	if !allow {
-		failed, passport, _ := g.verified(credential, text, claimed, statusTier, listed, map[string]time.Time{})
+		failed, passport, _, _ := g.verified(credential, text, claimed, statusTier, listed, map[string]time.Time{})
 		if failed == nil {
 			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 		}
@@ -801,7 +809,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	// 6. Verify, without marking. listEnds keeps, for each status list used,
 	// the last moment it counts, to judge it again below.
 	listEnds := map[string]time.Time{}
-	failed, passport, issuerKey := g.verified(credential, text, claimed, statusTier, listed, listEnds)
+	failed, passport, issuerKey, issuerMLDSA := g.verified(credential, text, claimed, statusTier, listed, listEnds)
 	if failed != nil {
 		failed.Issuer = shown
 		return *failed
@@ -866,22 +874,19 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	if g.peer != nil {
 		// The caller's workload must be the one the verified issuer bound
 		// itself to (spiffe.Bindings).
-		// A binding carries the Ed25519 proof alone: for an issuer whose
-		// credentials must carry a post-quantum proof (pinned post-quantum
-		// key, requirePostQuantum, or a required suite other than
-		// eddsa-jcs-2022), only a configured binding counts, never one that
-		// came with the call. The same holds when the credential carries such
-		// a proof: its issuer signs with that key too.
-		presented := call.SpiffeBinding
-		if presented != nil && (p.postQuantumRequired(passport.Issuer) || carriesPostQuantumProof(credential)) {
-			presented = notCounted{}
+		// Post-quantum asked of this issuer means a binding counts only with
+		// both proofs, the ML-DSA one under the key of this call.
+		keys := PeerKeys{
+			Ed25519: issuerKey, MLDSA: issuerMLDSA,
+			PostQuantum: p.postQuantumRequired(passport.Issuer) || carriesPostQuantumProof(credential),
 		}
+		presented := call.SpiffeBinding
 		var detail string
 		if timed, ok := g.peer.(peerCheckUntil); ok {
 			// The end of the binding that counted, to judge it again below.
-			detail, bindingUntil = timed.RefusalUntil(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, func() time.Time { return g.now().UTC() })
+			detail, bindingUntil = timed.RefusalUntil(passport.Issuer, call.PeerSpiffeID, presented, keys, func() time.Time { return g.now().UTC() })
 		} else {
-			detail = g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, g.now().UTC())
+			detail = g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, keys, g.now().UTC())
 		}
 		if detail != "" {
 			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: detail, Issuer: shown, Passport: passport}
@@ -1203,7 +1208,7 @@ var windowCauses = map[string]bool{"the signature holds": true, "the signature d
 //
 // listEnds is filled with the last moment each status list used still counts:
 // its own end, or the tier's statusMaxAge, whichever comes first.
-func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading, listEnds map[string]time.Time) (*GuardDecision, *CredentialPassport, ed25519.PublicKey) {
+func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading, listEnds map[string]time.Time) (*GuardDecision, *CredentialPassport, ed25519.PublicKey, sign.PublicKey) {
 	p := g.policy
 	// The moment each list handed on becomes older than the tier accepts, and
 	// each list's own end.
@@ -1340,7 +1345,7 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		if !errors.Is(err, ErrMissingMLDSAKey) {
 			d.Note = "error"
 		}
-		return &d, nil, nil
+		return &d, nil, nil, nil
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
@@ -1370,11 +1375,11 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		if (d.Note == "" || windowCauses[d.Note]) && endReasons[reason] && !hasEnded(credential, g.skew, started) {
 			d.Note = noteEnded
 		}
-		return &d, nil, nil
+		return &d, nil, nil, nil
 	}
 	if passport.Issuer != claimed {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
-		return &d, nil, nil
+		return &d, nil, nil, nil
 	}
 	for _, found := range []map[string]time.Time{ends, aged} {
 		for url, end := range found {
@@ -1387,7 +1392,11 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	if err != nil || algorithm != "Ed25519" {
 		key = nil
 	}
-	return nil, passport, key
+	var mldsa sign.PublicKey
+	if algorithm, raw, err := MultikeyDecode(outcome.issuerMLDSAKey); err == nil && isMLDSALevel(algorithm) {
+		mldsa, _ = ParseMLDSAPublicKey(raw)
+	}
+	return nil, passport, key, mldsa
 }
 
 // hasFetcherFor reports whether the guard was given a fetcher for did's

@@ -56,6 +56,7 @@ func buildRobotScenario(t *testing.T, recognizedActions []string) robotScenario 
 // scenarios can coexist with different robot, manufacturer, and root keys.
 func buildRobotScenarioSeed(t *testing.T, recognizedActions []string, base byte) robotScenario {
 	t.Helper()
+	realDefaults(t)
 	root := didKeySigner(t, base)
 	manufacturer := didKeySigner(t, base+1)
 	robot := didKeySigner(t, base+2)
@@ -120,9 +121,11 @@ func mldsaPins(signers ...*signer.Signer) map[string]sign.PublicKey {
 	return out
 }
 
-// pins are the ML-DSA keys of the scenario's root and manufacturer.
+// pins are the ML-DSA keys of the scenario's root, manufacturer and robot.
+// The robot's own hardware credential carries both proofs, so the chain
+// checks the robot's ML-DSA proof too.
 func (s robotScenario) pins() map[string]sign.PublicKey {
-	return mldsaPins(s.root, s.manufacturer)
+	return mldsaPins(s.root, s.manufacturer, s.robot)
 }
 
 func (s robotScenario) verify() RobotIdentityChainResult {
@@ -228,7 +231,7 @@ func TestRobotIdentityHardwareCredentialForDifferentRobot(t *testing.T) {
 	r := VerifyRobotIdentityChain(s.authority, s.recognized, other.robotHWCred, VerifyRobotIdentityChainOptions{
 		TrustedRoot:    s.root.DID(),
 		RobotPublicKey: other.robot.PublicKeyEd25519(),
-		MLDSAKeys:      s.pins(),
+		MLDSAKeys:      mldsaPins(s.root, s.manufacturer, other.robot),
 	})
 	if r.Ok || r.Reason != "hardware_subject_mismatch" {
 		t.Fatalf("expected hardware_subject_mismatch, got ok=%v reason=%q", r.Ok, r.Reason)

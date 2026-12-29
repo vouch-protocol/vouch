@@ -8843,6 +8843,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--valid-for DURATION`: Use it when the default of one day is too short. The most is 30d. Run the command again before it ends: a running server reads the new file by itself.
 - `--key KEY`: Use it when the agent's key is not the saved identity: point at a key file.
 - `--did DID`: Use it when several identities are saved, to say which agent runs in the workspace.
+- `--post-quantum, --no-post-quantum`: Every binding carries both proofs by default. Use --no-post-quantum only when your key has no post-quantum key, and the server that checks it sets requirePostQuantum to false.
 
 ### vouch verify
 
@@ -11815,7 +11816,13 @@ robot_tools = guard_robot_tools(
     [move_arm],
     robot=robot,
     grant=grant,
-    trust={operator.did: operator.signer.get_public_key_jwk()},
+    # Grants carry two signatures, Ed25519 and ML-DSA, so the pin names both keys.
+    trust={
+        operator.did: {
+            "ed25519": operator.signer.get_public_key_multikey(),
+            "mldsa": operator.signer.public_key_mldsa_multikey(),
+        }
+    },
     trail="robot-audit.jsonl",
 )
 
@@ -11840,9 +11847,20 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
   function turns the points into meters first. The pixels are never checked.
 - **Hand-off tools.** A tool that passes a plain instruction to the robot's own
   controller gets a signed order. The controller checks each motor command with
-  `check_motor_command`, so a stop or a revocation halts that order too. For a
-  robot with a did:web identity, give the controller the robot's public key
-  with `robot_key=` (`robotKey` in TypeScript).
+  `check_motor_command`, so a stop or a revocation halts that order too. Give
+  the controller the robot's pin, both public keys, with `robot_key=`
+  (`robotKey` in TypeScript), for did:key and did:web robots alike.
+- **Both signatures.** Grants, approvals and orders carry two signatures,
+  Ed25519 and ML-DSA, and both are checked. Each key in `trust`, `approvers`,
+  `peers` and `stop_authorities` is a pin with both public keys, as a policy's
+  `trust.keys` pins them: `{"ed25519": ..., "mldsa": ...}`. An operator pinned
+  by the Ed25519 key alone is refused. A stop signed by the Ed25519 key still
+  counts.
+- **Ed25519 alone.** `post_quantum=False` on `guard_robot_tools`,
+  `check_motor_command` and `issue_robot_grant` (`postQuantum: false` in
+  TypeScript) runs the robot with Ed25519 alone, and the guard logs a warning.
+  An operator pinned by the Ed25519 key alone is then accepted. A pin that
+  names an ML-DSA key still needs that signature.
 - **Robot to robot.** `robot_peer_message` signs a message, and the receiver
   reads it with `read_peer_message`. An old or repeated message is dropped.
 - **TypeScript.** The same guard is `guardRobotTools` with `issueRobotGrant`, and
@@ -14189,7 +14207,8 @@ After the credential verifies, the guard looks for a valid binding signed by the
 - With none, it refuses with `untrusted issuer` and a fixed detail (`no SPIFFE ID from the mTLS peer`, `no SPIFFE binding for this issuer`, `the mTLS peer SPIFFE ID does not match the binding`, and a few more).
 - A refused call doesn't use the credential up.
 - The option is off unless given.
-- `accept_presented=True` lets a caller send its binding with `Call(spiffe_binding=...)`. For an agent that signs with a post-quantum key too (its call carried that proof, you pinned that key, or the policy sets `requirePostQuantum`), only a binding you loaded counts.
+- `accept_presented=True` lets a caller send its binding with `Call(spiffe_binding=...)`.
+- A binding carries two signatures, Ed25519 and ML-DSA, by default (`post_quantum=False`, or `vouch bind --no-post-quantum`, for Ed25519 alone). When post-quantum is asked of the agent (the default, or its call carried that proof, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call, and the ML-DSA one is checked with the key the call was checked with. Pin a did:key's ML-DSA key in `trust.keys`.
 
 The Go sidecar has the same bridge (`go-sidecar/spiffe`), and a binding made in Python is byte for byte the one Go makes. The full guide is `docs/spiffe-bridge.md`.
 
@@ -16507,6 +16526,10 @@ from vouch.profiles.robotics import authorize_access, build_access_grant, build_
 operator, robot_a, robot_b = (generate_identity() for _ in range(3))
 # The door knows the operator's and the robots' public keys ahead of time.
 keys = {k.did: k.public_key_jwk for k in (operator, robot_a, robot_b)}
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+mldsa = {
+    k.did: Signer.from_keypair(k).public_key_mldsa_multikey() for k in (operator, robot_a, robot_b)
+}
 seen = set()  # the door remembers each request it has allowed, so none is used twice
 
 # 1. The operator grants Robot A "open" and "close" on door-3, for one hour.
@@ -16538,7 +16561,7 @@ def ask(label, robot, operation, grant, expect, request=None):
         operation=operation,
         zone="cell-3",
     )
-    result = authorize_access(grant, request, keys, keys, seen_nonces=seen)
+    result = authorize_access(grant, request, keys, keys, seen_nonces=seen, mldsa_keys=mldsa)
     assert result.ok == expect, result.reasons
     print(
         f"{label}: {'authorized' if result.ok else 'refused (' + '; '.join(result.reasons) + ')'}"
@@ -16576,6 +16599,8 @@ from vouch.profiles.robotics import (
 
 robot_keys = generate_identity()  # a throwaway robot identity
 robot = Signer.from_keypair(robot_keys)
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+robot_mldsa = {robot_keys.did: robot.public_key_mldsa_multikey()}
 
 # 1. The robot records its safety-event stream. Each entry is encrypted and
 #    linked to the one before it.
@@ -16605,7 +16630,10 @@ seal = build_safety_evidence(
 def check(label, entries, expect, why=""):
     """A verifier holds the seal and the encrypted entries, but no black-box key."""
     ok, _ = verify_safety_evidence(
-        seal, {robot_keys.did: robot_keys.public_key_jwk}, entries=entries
+        seal,
+        {robot_keys.did: robot_keys.public_key_jwk},
+        entries=entries,
+        mldsa_keys=robot_mldsa,
     )
     assert ok == expect
     print(f"{label}: {'verified' if ok else 'refused (' + why + ')'}")

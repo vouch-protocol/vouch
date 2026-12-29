@@ -31,6 +31,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from vouch import Signer
 from vouch.crypto import multikey
+from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 from vouch.integrations.gemini_robotics import (
     ROBOT_GRANT_TYPE,
     guard_robot_tools,
@@ -105,7 +106,8 @@ def b64(raw: bytes) -> str:
 
 
 class Party:
-    """A signer made from a fixed seed, so the vector names its keys."""
+    """A signer made from a fixed Ed25519 seed and a saved ML-DSA key pair,
+    so the vector names its keys."""
 
     def __init__(self, seed_byte: int) -> None:
         self.seed = bytes([seed_byte]) * 32
@@ -122,11 +124,25 @@ class Party:
             "d": base64.urlsafe_b64encode(self.seed).rstrip(b"=").decode(),
             "x": x,
         }
-        self.signer = Signer(private_key=json.dumps(jwk), did=self.did)
+        # The ML-DSA-44 key pair is made fresh on each write, and saved.
+        self.mldsa = generate_mldsa_keypair()
+        self.signer = Signer(private_key=json.dumps(jwk), did=self.did, mldsa_keypair=self.mldsa)
         self.public_jwk = {"kty": "OKP", "crv": "Ed25519", "x": x}
 
+    def pin(self) -> Dict[str, str]:
+        """Both public keys by name, as a policy's trust.keys pins them."""
+        return {
+            "ed25519": self.signer.get_public_key_multikey(),
+            "mldsa": multikey.encode_mldsa_public(self.mldsa[0]),
+        }
+
     def saved(self) -> Dict[str, str]:
-        return {"seed": b64(self.seed), "did": self.did}
+        return {
+            "seed": b64(self.seed),
+            "did": self.did,
+            "mldsaPublicKey": b64(self.mldsa[0]),
+            "mldsaSecretKey": b64(self.mldsa[1]),
+        }
 
 
 def party_from(saved: Dict[str, str]) -> Party:
@@ -146,7 +162,11 @@ def party_from(saved: Dict[str, str]) -> Party:
         "d": base64.urlsafe_b64encode(seed).rstrip(b"=").decode(),
         "x": x,
     }
-    party.signer = Signer(private_key=json.dumps(jwk), did=party.did)
+    party.mldsa = (
+        base64.b64decode(saved["mldsaPublicKey"]),
+        base64.b64decode(saved["mldsaSecretKey"]),
+    )
+    party.signer = Signer(private_key=json.dumps(jwk), did=party.did, mldsa_keypair=party.mldsa)
     party.public_jwk = {"kty": "OKP", "crv": "Ed25519", "x": x}
     return party
 
@@ -614,7 +634,7 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
         return made
 
     near = case.get("nearHumans", False)
-    trust = {parties["operator"].did: parties["operator"].public_jwk}
+    trust = {parties["operator"].did: parties["operator"].pin()}
     options: Dict[str, Any] = {}
     if "stops" in case:
         stops = [vector["stops"][n] for n in case["stops"]]
@@ -639,7 +659,7 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
         where=lambda: list(case.get("where", [0.5, 0.5, 0.5])),
         near_humans=lambda: near,
         approve=approve,
-        approvers={person.did: person.public_jwk},
+        approvers={person.did: person.pin()},
         approval_timeout_seconds=10,
         **options,
     )
@@ -671,7 +691,9 @@ def build() -> Dict[str, Any]:
     vector = {
         "description": (
             "What the Gemini Robotics guard answers for each function call. Parties are "
-            "Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers "
+            "Ed25519 seeds with ML-DSA-44 key pairs (base64); every credential carries both "
+            "proofs. The guard trusts the operator and the person by pins: "
+            "{did: {ed25519: Multikey, mldsa: Multikey}}. Grants are RobotToolGrant objects. Each tool answers "
             "'<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); "
             "'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its "
             "arguments' default values. A step's approval says what the approve function "
@@ -688,7 +710,7 @@ def build() -> Dict[str, Any]:
             "repeat window in seconds. A call's 'id' is its function call id; in a repeat answer the "
             "time of the first run is written as <time>."
         ),
-        "version": "2.0",
+        "version": "3.0",
         "parties": {k: p.saved() for k, p in parties.items()},
         "grantType": ROBOT_GRANT_TYPE,
         "tools": TOOLS,

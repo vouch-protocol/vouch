@@ -155,7 +155,7 @@ The module carries more than the sidecar:
 - Stop an agent from code (new in 4.5.0): `g.Revoke(did)` stops an agent, or one grant, at this server, and `g.Unrevoke(did)` lets it in again. See below.
 - `help`: what to do next after a refusal, and its fixed code. `help.CodeFor(reason, detail)` gives the code when there is one, and `help.RefusalCodes()` lists them all. `VerifyOutcome`, `FleetResult` and `GuardDecision` have a `Code` too. The one on `GuardDecision` can say more than the reason does, so keep it for your own log. Send a caller `help.CodeFor(d.Reason, d.Detail)`.
 - `robotics`: the robotics profile on the core, with `VerifyLogStream` and `CheckNoForkStream` for long logs.
-- `spiffe`: the SPIFFE bridge, built on go-spiffe. `IssueBinding` signs an agent's binding to the SPIFFE ID of its workload, `NewBindings` loads the bindings a server accepts, `PeerID` reads the mTLS peer's SPIFFE ID, a `PeerReader` (`NewPeerReader`) reads it from an HTTP request's client certificate, checked against the bundle of its own trust domain (never from a header), and `signer.WithGuardPeerCheck` makes the guard refuse a call from any other workload. A binding made here is byte for byte the one the Python SDK makes. See [docs/spiffe-bridge.md](../docs/spiffe-bridge.md).
+- `spiffe`: the SPIFFE bridge, built on go-spiffe. `IssueBinding` signs an agent's binding to the SPIFFE ID of its workload, with two proofs, Ed25519 and ML-DSA (`IssueOptions.MLDSAPrivateKey`, or `PostQuantum: signer.Bool(false)` for the Ed25519 proof alone), `NewBindings` loads the bindings a server accepts, `PeerID` reads the mTLS peer's SPIFFE ID, a `PeerReader` (`NewPeerReader`) reads it from an HTTP request's client certificate, checked against the bundle of its own trust domain (never from a header), and `signer.WithGuardPeerCheck` makes the guard refuse a call from any other workload. An Ed25519-alone binding made here is byte for byte the one the Python SDK makes. See [docs/spiffe-bridge.md](../docs/spiffe-bridge.md).
 
 ### Stop an agent from code (new in 4.5.0)
 
@@ -940,17 +940,27 @@ fmt.Println(must(signer.ParseProtocolTime("2026-01-02T03:04:05Z")).Unix())
 
 (new in the next release: `NewAgentIdentity` and `CheckSignedPhysicalAction`)
 
+A robot credential carries two proofs by default: the Ed25519 one and an ML-DSA (post-quantum) one beside it. So the signer needs its ML-DSA key, which `NewAgentIdentity` makes. A check needs both proofs too, so it needs the issuer's ML-DSA public key: `BothKeysFor` names both keys of one DID.
+
+To sign with the Ed25519 key alone, set `PostQuantum: signer.Bool(false)` in a builder's options (a builder that takes its inputs one by one takes `robotics.Signing{PostQuantum: signer.Bool(false)}` last). To let a check take such a credential, set `RequirePostQuantum: signer.Bool(false)` in its `Keys`. A known ML-DSA key in `MLDSAKeys` always needs its proof.
+
+A record that names another record's proof (a wear reading's `PrevProof`, a consent token reference, a handover acknowledgement) uses `robotics.ProofReference(record)`.
+
 ```go
 // import: crypto/rand, fmt, time, signer, robotics
 robot := must(signer.NewAgentIdentity(""))
 seed := make([]byte, 32)
 rand.Read(seed)
 chip := must(robotics.NewSoftwareRoot(seed, "software")) // a real robot uses its hardware chip
+// Both public keys of an identity, for the checks below
+keysOf := func(a *signer.AgentIdentity) robotics.Keys {
+    return robotics.BothKeysFor(a.DID(), a.PublicKey(), a.Signer().PublicKeyMLDSA())
+}
 
 // Identity
 id := must(robotics.MintRobotIdentity(robot.Signer(), chip, robotics.MintOptions{
     Make: "Acme", Model: "Arm-7", Serial: "A1", ValidSeconds: 3600}))
-ok, _ := robotics.VerifyRobotIdentity(id, robotics.PinnedDID(robot.DID()),
+ok, _ := robotics.VerifyRobotIdentity(id, keysOf(robot),
     robotics.VerifyRobotIdentityOptions{HardwareRootKey: chip.PublicKeyRaw()})
 fmt.Println(ok)
 
@@ -960,7 +970,7 @@ limits := must(robotics.BuildPhysicalScopeCredential(robot.Signer(), robotics.Bu
     SubjectDID: robot.DID(), MaxSpeedMps: &maxSpeed, AllowedZones: []string{"bay-1"}, ValidSeconds: 3600}))
 fast := 2.0
 res := robotics.CheckSignedPhysicalAction(limits, robotics.PhysicalAction{SpeedMps: &fast, Zone: "bay-1"},
-    robotics.KeyFor(robot.DID(), robot.PublicKey()), robot.DID(), time.Now())
+    keysOf(robot), robot.DID(), time.Now())
 fmt.Println(res.OK, res.Reasons)
 
 // Black box: an encrypted log that shows tampering
@@ -973,8 +983,8 @@ peer := must(signer.NewAgentIdentity(""))
 trust := robotics.NewTrustPolicy(nil, true)
 hello := must(robotics.BuildHello(robot.Signer(), robotics.BuildHelloOptions{ProposedScope: []string{"lift"}}))
 accept := must(robotics.BuildAccept(peer.Signer(), robotics.BuildAcceptOptions{
-    Hello: hello, HelloKeys: robotics.PinnedDID(robot.DID()), Policy: trust, OfferedScope: []string{"lift"}}))
-ok, session := robotics.VerifyAccept(accept, robotics.PinnedDID(peer.DID()),
+    Hello: hello, HelloKeys: keysOf(robot), Policy: trust, OfferedScope: []string{"lift"}}))
+ok, session := robotics.VerifyAccept(accept, keysOf(peer),
     robotics.VerifyAcceptOptions{Hello: hello, Policy: trust})
 fmt.Println(ok, session != nil && session.IsCurrent(time.Now()))
 ```

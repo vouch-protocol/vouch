@@ -2104,6 +2104,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_reasoned_action_and_its_receipt_carry_two_proofs() {
         let digest = digest_of(&pq_action(Some(agent_ml()), None));
         let receipt = pq_receipt(Some(escrow_ml()), &digest);
@@ -2141,6 +2142,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_known_ml_dsa_key_needs_its_proof_even_on_the_opt_out() {
         let action = pq_action(None, None);
         let ml = agent_ml().public_key();
@@ -2153,6 +2155,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_stripped_or_swapped_ml_dsa_proof_is_refused() {
         let action = pq_action(Some(agent_ml()), None);
         let mut stripped = action.clone();
@@ -2171,6 +2174,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_wrong_ml_dsa_key_or_no_key_refuses_a_post_quantum_record() {
         let action = pq_action(Some(agent_ml()), None);
         let other = escrow_ml().public_key();
@@ -2187,6 +2191,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_receipt_with_the_ed25519_proof_alone_is_refused_inside_an_action() {
         let digest = digest_of(&pq_action(Some(agent_ml()), None));
         let receipt = pq_receipt(None, &digest);
@@ -2195,6 +2200,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn the_json_builders_need_the_ml_dsa_key_or_the_opt_out() {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
         let request = json!({

@@ -1118,6 +1118,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 root,
                 &key,
                 required_text(request, "now")?,
+                &post_quantum_of(request)?,
             );
             Ok(json!({"result": {
                 "ok": r.ok, "reason": r.reason, "robotDid": r.robot_did,

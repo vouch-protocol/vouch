@@ -34,6 +34,10 @@ type BuildLeaseOptions struct {
 	ValidSeconds  int
 	ValidFrom     time.Time
 	ParentLeaseID string
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildDelegationLease builds a signed DelegationLeaseCredential granting RobotDID
@@ -51,7 +55,7 @@ func BuildDelegationLease(s *signer.Signer, opts BuildLeaseOptions) (map[string]
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(s, "build_delegation_lease", withParams(p))
+	return build(s, "build_delegation_lease", withParams(p), opts.PostQuantum)
 }
 
 // VerifyLeaseOptions configures VerifyDelegationLease. ExpectedRobot is
@@ -91,10 +95,10 @@ func VerifyLeaseChain(leases []map[string]any, keys Keys, expectedRobot string, 
 	if len(leases) == 0 || len(rootIssuers) == 0 || expectedRobot == "" {
 		return false, nil
 	}
-	res, err := rcallObject("verify_lease_chain", map[string]any{"now": nowArg(now), "params": map[string]any{
+	res, err := rcallObject("verify_lease_chain", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"leases": anyMaps(leases), "publicKeys": keyMap(keys, leases...),
 		"rootIssuers": setList(rootIssuers), "expectedRobot": expectedRobot,
-	}})
+	}}, keys))
 	if err != nil || res["ok"] != true {
 		return false, nil
 	}
@@ -127,9 +131,9 @@ func LeasePermits(subject map[string]any, action PhysicalAction, cred map[string
 	if len(bad) > 0 {
 		return false
 	}
-	ok, err := rcallBool("lease_permits", map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
+	ok, err := rcallBool("lease_permits", withRule(map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
 		"subject": subject, "action": a, "credential": cred,
 		"publicKeys": keyMap(opts.Keys, cred), "trustedIssuers": setList(opts.TrustedIssuers),
-	}})
+	}}, opts.Keys))
 	return err == nil && ok
 }

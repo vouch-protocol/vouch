@@ -11,6 +11,9 @@ import * as path from 'node:path';
 
 import { describe, expect, test, vi } from 'vitest';
 
+import { withRealDefaults } from './pq-defaults-helper';
+
+
 const ROOT = path.resolve(__dirname, '..');
 const SRC = path.join(ROOT, 'src');
 const OUT = path.join(__dirname, '.doc-examples');
@@ -77,7 +80,8 @@ describe('doc comment examples', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       const mod = (await import(modulePath)) as { run: () => Promise<void> };
-      await mod.run();
+      // Every example runs with the package's real post-quantum defaults, as a reader's code would.
+      await withRealDefaults(() => mod.run());
     } finally {
       log.mockRestore();
     }

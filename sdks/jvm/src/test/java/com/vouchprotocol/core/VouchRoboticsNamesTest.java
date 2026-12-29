@@ -86,21 +86,24 @@ class VouchRoboticsNamesTest {
         String mint = "{\"robotDid\":\"" + DID + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
             + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
             + "\"attestation\":\"uAAAA\",\"validFrom\":\"" + T0 + "\"}";
-        assertTrue(isOk(outcome(() -> VouchRobotics.mintRobotIdentity(SEED, mint))));
-        assertFalse(isOk(outcome(() -> VouchRobotics.mintRobotIdentity(SEED, "{}"))));
+        assertTrue(isOk(outcome(() -> VouchRobotics.mintRobotIdentity(SEED, Classical.params(mint)))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.mintRobotIdentity(SEED, Classical.params("{}")))));
 
         Map<String, Object> vector = Json.parseObject(read("vector.json"));
         String cred = Json.write(vector.get("robot_identity_credential"));
         String pub = stdB64((String) ((Map<String, Object>) vector.get("robot_public_key_jwk")).get("x"));
-        assertFalse(refused(outcome(() -> VouchRobotics.verifyRobotIdentity(cred, pub, DID))));
-        assertTrue(refused(outcome(() -> VouchRobotics.verifyRobotIdentity(cred, PUB, DID))));
+        assertFalse(refused(outcome(() -> VouchRobotics.verifyRobotIdentity(cred, pub, DID, Classical.RULE))));
+        assertTrue(refused(outcome(() -> VouchRobotics.verifyRobotIdentity(cred, PUB, DID, Classical.RULE))));
         String edited = cred.replace("\"SN-000123\"", "\"SN-000124\"");
         assertNotEquals(cred, edited);
-        assertTrue(refused(outcome(() -> VouchRobotics.verifyRobotIdentity(edited, pub, DID))));
+        assertTrue(refused(outcome(() -> VouchRobotics.verifyRobotIdentity(edited, pub, DID, Classical.RULE))));
 
         String maker = "{\"robotDid\":\"" + DID + "\",\"hardwareKeyMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
             + "\"attributes\":{\"make\":\"Acme\"},\"validSeconds\":3600,\"credentialId\":\"urn:uuid:1\",\"created\":\"" + T0 + "\"}";
-        assertTrue(isOk(outcome(() -> VouchRobotics.buildRobotIdentityCredential(SEED2, maker))));
+        // Both proofs by default: with no ML-DSA key pair the request is refused.
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildRobotIdentityCredential(SEED2, maker))));
+        String makerEd = maker.substring(0, maker.length() - 1) + ",\"postQuantum\":false}";
+        assertTrue(isOk(outcome(() -> VouchRobotics.buildRobotIdentityCredential(SEED2, makerEd))));
         assertFalse(isOk(outcome(() -> VouchRobotics.buildRobotIdentityCredential(SEED2, "[]"))));
     }
 
@@ -109,59 +112,59 @@ class VouchRoboticsNamesTest {
         String hbParams = "{\"robotDid\":\"" + DID + "\",\"sessionId\":\"s1\",\"intervalIndex\":0,\"intervalSeconds\":60,"
             + "\"motionDigest\":{\"samples\":2,\"maxForceN\":20.0,\"maxSpeedMps\":0.4,\"maxSpeedNearHumansMps\":0.2,"
             + "\"zoneBreaches\":0,\"breachCount\":0,\"withinEnvelope\":true},\"validFrom\":\"" + T0 + "\"}";
-        String hb = outcome(() -> VouchRobotics.buildRobotHeartbeat(SEED, hbParams));
+        String hb = outcome(() -> VouchRobotics.buildRobotHeartbeat(SEED, Classical.params(hbParams)));
         assertTrue(isOk(hb));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildRobotHeartbeat(SEED, "{\"robotDid\":1}"))));
-        assertFalse(refused(outcome(() -> VouchRobotics.verifyRobotHeartbeat(body(hb), PUB, DID, T1))));
-        assertTrue(refused(outcome(() -> VouchRobotics.verifyRobotHeartbeat(body(hb), OTHER_PUB, DID, T1))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildRobotHeartbeat(SEED, Classical.params("{\"robotDid\":1}")))));
+        assertFalse(refused(outcome(() -> VouchRobotics.verifyRobotHeartbeat(body(hb), PUB, DID, T1, Classical.RULE))));
+        assertTrue(refused(outcome(() -> VouchRobotics.verifyRobotHeartbeat(body(hb), OTHER_PUB, DID, T1, Classical.RULE))));
 
         String ksParams = "{\"issuerDid\":\"" + DID + "\",\"target\":\"did:web:r2.example.com\",\"reason\":\"test\",\"validFrom\":\"" + T0 + "\"}";
-        String ks = outcome(() -> VouchRobotics.buildKillswitchCredential(SEED, ksParams));
+        String ks = outcome(() -> VouchRobotics.buildKillswitchCredential(SEED, Classical.params(ksParams)));
         assertTrue(isOk(ks));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildKillswitchCredential(SEED, "not json"))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildKillswitchCredential(SEED, Classical.params("not json")))));
         String trusted = "[\"" + DID + "\"]";
         String others = "[\"" + OTHER + "\"]";
-        assertFalse(refused(outcome(() -> VouchRobotics.verifyKillswitchCredential(body(ks), PUB, trusted, DID, T1))));
-        assertTrue(refused(outcome(() -> VouchRobotics.verifyKillswitchCredential(body(ks), PUB, others, DID, T1))));
+        assertFalse(refused(outcome(() -> VouchRobotics.verifyKillswitchCredential(body(ks), PUB, trusted, DID, T1, Classical.RULE))));
+        assertTrue(refused(outcome(() -> VouchRobotics.verifyKillswitchCredential(body(ks), PUB, others, DID, T1, Classical.RULE))));
 
         String leaseParams = "{\"issuerDid\":\"" + DID + "\",\"robotDid\":\"did:web:r2.example.com\",\"leaseId\":\"l1\","
             + "\"scope\":{\"maxForceN\":10.0},\"validFrom\":\"" + T0 + "\",\"validUntil\":\"2026-01-01T01:00:00Z\"}";
-        String lease = outcome(() -> VouchRobotics.buildDelegationLease(SEED, leaseParams));
+        String lease = outcome(() -> VouchRobotics.buildDelegationLease(SEED, Classical.params(leaseParams)));
         assertTrue(isOk(lease));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildDelegationLease("not base64!", leaseParams))));
-        assertFalse(refused(outcome(() -> VouchRobotics.verifyDelegationLease(body(lease), PUB, T1, null, DID, "did:web:r2.example.com"))));
-        assertTrue(refused(outcome(() -> VouchRobotics.verifyDelegationLease(body(lease), PUB, T1, null, DID, "did:web:r3.example.com"))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildDelegationLease("not base64!", Classical.params(leaseParams)))));
+        assertFalse(refused(outcome(() -> VouchRobotics.verifyDelegationLease(body(lease), PUB, T1, null, DID, "did:web:r2.example.com", Classical.RULE))));
+        assertTrue(refused(outcome(() -> VouchRobotics.verifyDelegationLease(body(lease), PUB, T1, null, DID, "did:web:r3.example.com", Classical.RULE))));
     }
 
     @Test
     void perceptionAndProvenanceCalls() {
         String frame = "u_eq5rPNxA2K9JljNyaKej5x1f8-YEWA6jER80dkVEQg";
         String pcParams = "{\"robotDid\":\"" + DID + "\",\"sensorId\":\"cam\",\"modality\":\"camera\",\"frameHash\":\"" + frame + "\",\"validFrom\":\"" + T0 + "\"}";
-        String pc = outcome(() -> VouchRobotics.buildPerceptionAttestation(SEED, pcParams));
+        String pc = outcome(() -> VouchRobotics.buildPerceptionAttestation(SEED, Classical.params(pcParams)));
         assertTrue(isOk(pc));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildPerceptionAttestation(SEED, "{\"robotDid\":[]}"))));
-        assertFalse(refused(outcome(() -> VouchRobotics.verifyPerceptionAttestation(body(pc), PUB, null, DID, T1))));
-        assertTrue(refused(outcome(() -> VouchRobotics.verifyPerceptionAttestation(body(pc), OTHER_PUB, null, DID, T1))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildPerceptionAttestation(SEED, Classical.params("{\"robotDid\":[]}")))));
+        assertFalse(refused(outcome(() -> VouchRobotics.verifyPerceptionAttestation(body(pc), PUB, null, DID, T1, Classical.RULE))));
+        assertTrue(refused(outcome(() -> VouchRobotics.verifyPerceptionAttestation(body(pc), OTHER_PUB, null, DID, T1, Classical.RULE))));
 
         String pvParams = "{\"issuerDid\":\"" + DID + "\",\"robotDid\":\"did:web:r2.example.com\",\"modelName\":\"m\","
             + "\"weightsHash\":\"uW\",\"safetyPolicy\":\"uP\",\"validFrom\":\"" + T0 + "\",\"config\":{\"a\":1}}";
-        String pv = outcome(() -> VouchRobotics.buildProvenanceAttestation(SEED, pvParams));
+        String pv = outcome(() -> VouchRobotics.buildProvenanceAttestation(SEED, Classical.params(pvParams)));
         assertTrue(isOk(pv));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildProvenanceAttestation(SEED, "{\"modelName\":1}"))));
-        assertFalse(refused(outcome(() -> VouchRobotics.verifyProvenanceAttestation(body(pv), PUB, "{\"a\":1}", DID, T1))));
-        assertTrue(refused(outcome(() -> VouchRobotics.verifyProvenanceAttestation(body(pv), PUB, "{\"a\":2}", DID, T1))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildProvenanceAttestation(SEED, Classical.params("{\"modelName\":1}")))));
+        assertFalse(refused(outcome(() -> VouchRobotics.verifyProvenanceAttestation(body(pv), PUB, "{\"a\":1}", DID, T1, Classical.RULE))));
+        assertTrue(refused(outcome(() -> VouchRobotics.verifyProvenanceAttestation(body(pv), PUB, "{\"a\":2}", DID, T1, Classical.RULE))));
     }
 
     @Test
     void scopeCallsAndTheStrictUnsignedCheck() {
-        String sc = outcome(() -> VouchRobotics.buildPhysicalScopeCredential(SEED, SCOPE_PARAMS));
+        String sc = outcome(() -> VouchRobotics.buildPhysicalScopeCredential(SEED, Classical.params(SCOPE_PARAMS)));
         assertTrue(isOk(sc));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildPhysicalScopeCredential(SEED, "{\"maxForceN\":\"80\"}"))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildPhysicalScopeCredential(SEED, Classical.params("{\"maxForceN\":\"80\"}")))));
         String cred = body(sc);
-        assertTrue(outcome(() -> VouchRobotics.checkSignedPhysicalAction(cred, GOOD_ACTION, PUB, DID, null)).contains("\"ok\":true"));
-        String fast = outcome(() -> VouchRobotics.checkSignedPhysicalAction(cred, FAST_ACTION, PUB, DID, null));
+        assertTrue(outcome(() -> VouchRobotics.checkSignedPhysicalAction(cred, GOOD_ACTION, PUB, DID, null, Classical.RULE)).contains("\"ok\":true"));
+        String fast = outcome(() -> VouchRobotics.checkSignedPhysicalAction(cred, FAST_ACTION, PUB, DID, null, Classical.RULE));
         assertTrue(fast.contains("\"ok\":false"));
-        assertTrue(outcome(() -> VouchRobotics.checkSignedPhysicalAction(cred, GOOD_ACTION, OTHER_PUB, DID, null)).contains("\"ok\":false"));
+        assertTrue(outcome(() -> VouchRobotics.checkSignedPhysicalAction(cred, GOOD_ACTION, OTHER_PUB, DID, null, Classical.RULE)).contains("\"ok\":false"));
 
         assertTrue(VouchRobotics.checkPhysicalAction(SCOPE_OBJECT, GOOD_ACTION).contains("\"ok\":true"));
         assertEquals(body(fast), VouchRobotics.checkPhysicalAction(SCOPE_OBJECT, FAST_ACTION));
@@ -187,10 +190,10 @@ class VouchRoboticsNamesTest {
     void statusCallsAndTheRobotCheckAlwaysChecksTheSignature() throws Exception {
         assertTrue(isOk(outcome(() -> VouchRobotics.buildStatusListEntry("https://fleet.example.com/status/1", 42, "revocation", null))));
         assertFalse(isOk(outcome(() -> VouchRobotics.buildStatusListEntry("https://fleet.example.com/status/1", -1, "revocation", null))));
-        String scope = VouchRobotics.buildPhysicalScopeCredential(SEED, SCOPE_PARAMS);
+        String scope = VouchRobotics.buildPhysicalScopeCredential(SEED, Classical.params(SCOPE_PARAMS));
         String attach = "{\"statusListCredential\":\"https://fleet.example.com/status/1\",\"statusListIndex\":42,\"statusPurpose\":\"revocation\",\"created\":\"" + T0 + "\"}";
-        assertTrue(isOk(outcome(() -> VouchRobotics.attachCredentialStatus(scope, SEED, attach))));
-        assertFalse(isOk(outcome(() -> VouchRobotics.attachCredentialStatus("[]", SEED, attach))));
+        assertTrue(isOk(outcome(() -> VouchRobotics.attachCredentialStatus(scope, SEED, Classical.params(attach)))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.attachCredentialStatus("[]", SEED, Classical.params(attach)))));
 
         Map<String, Object> parity = Json.parseObject(read("parity_vector.json"));
         Map<String, Object> set = vectorCase(parity, "a set bit in a signed list is revoked");
@@ -201,11 +204,11 @@ class VouchRoboticsNamesTest {
         String keys = Json.write(set.get("keys"));
         String now = "2026-01-01T00:10:00Z";
         java.util.function.BiFunction<Map<String, Object>, String, String> check = (c, k) -> outcome(() ->
-            VouchRobotics.checkRobotCredentialStatus(Json.write(c.get("credential")), Json.write(c.get("statusList")), k, "revocation", now));
+            VouchRobotics.checkRobotCredentialStatus(Json.write(c.get("credential")), Json.write(c.get("statusList")), k, "revocation", now, Classical.RULE));
 
         assertEquals("ok:true", check.apply(set, keys));
         assertEquals("ok:false", check.apply(clear, keys));
-        assertEquals("ok:false", outcome(() -> VouchRobotics.checkRobotCredentialStatus(Json.write(set.get("credential")), Json.write(set.get("statusList")), keys, "suspension", now)));
+        assertEquals("ok:false", outcome(() -> VouchRobotics.checkRobotCredentialStatus(Json.write(set.get("credential")), Json.write(set.get("statusList")), keys, "suspension", now, Classical.RULE)));
         assertFalse(isOk(check.apply(edited, keys)));
         assertFalse(isOk(check.apply(editedNoKeys, keys)));
         assertFalse(isOk(check.apply(foreign, keys)));
@@ -216,12 +219,12 @@ class VouchRoboticsNamesTest {
         assertFalse(isOk(check.apply(clear, "{\"did:web:other.example.com\":\"" + PUB_URL + "\"}")));
         String clearCred = Json.write(clear.get("credential"));
         String clearList = Json.write(clear.get("statusList"));
-        assertFalse(isOk(outcome(() -> VouchRobotics.checkRobotCredentialStatus(clearCred, clearList, keys, "", now))));
-        assertFalse(isOk(outcome(() -> VouchRobotics.checkRobotCredentialStatus(clearCred, clearList, keys, null, now))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.checkRobotCredentialStatus(clearCred, clearList, keys, "", now, Classical.RULE))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.checkRobotCredentialStatus(clearCred, clearList, keys, null, now, Classical.RULE))));
         assertThrows(Vouch.VouchException.class, () -> VouchRobotics.checkRobotCredentialStatus(null, clearList, keys));
-        assertFalse(isOk(outcome(() -> VouchRobotics.checkRobotCredentialStatus(clearCred + ",\"publicKeys\":{},\"statusPurpose\":\"suspension\"", clearList, keys, "revocation", now))));
-        assertFalse(isOk(outcome(() -> VouchRobotics.checkRobotCredentialStatus(clearCred, clearList, keys + ",\"now\":\"2020-01-01T00:00:00Z\"", "revocation", now))));
-        String quoted = outcome(() -> VouchRobotics.checkRobotCredentialStatus(clearCred, clearList, keys, "revocation\",\"publicKeys\":{}", now));
+        assertFalse(isOk(outcome(() -> VouchRobotics.checkRobotCredentialStatus(clearCred + ",\"publicKeys\":{},\"statusPurpose\":\"suspension\"", clearList, keys, "revocation", now, Classical.RULE))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.checkRobotCredentialStatus(clearCred, clearList, keys + ",\"now\":\"2020-01-01T00:00:00Z\"", "revocation", now, Classical.RULE))));
+        String quoted = outcome(() -> VouchRobotics.checkRobotCredentialStatus(clearCred, clearList, keys, "revocation\",\"publicKeys\":{}", now, Classical.RULE));
         assertTrue(quoted.equals("ok:false") || !isOk(quoted));
 
         // The bit-only call.
@@ -268,45 +271,45 @@ class VouchRoboticsNamesTest {
         String robot = DID;
         String seller = "did:web:owner-a.example.com";
         String buyer = "did:web:owner-b.example.com";
-        String transfer = VouchRobotics.buildOwnershipTransfer(SEED2, "{\"issuerDid\":\"" + seller + "\",\"robotDid\":\"" + robot
-            + "\",\"toOwner\":\"" + buyer + "\",\"fromOwner\":\"" + seller + "\",\"credentialId\":\"urn:uuid:t1\",\"validFrom\":\"" + T0 + "\"}");
+        String transfer = VouchRobotics.buildOwnershipTransfer(SEED2, Classical.params("{\"issuerDid\":\"" + seller + "\",\"robotDid\":\"" + robot
+            + "\",\"toOwner\":\"" + buyer + "\",\"fromOwner\":\"" + seller + "\",\"credentialId\":\"urn:uuid:t1\",\"validFrom\":\"" + T0 + "\"}"));
         String headParams = "{\"robotDid\":\"" + robot + "\",\"owner\":\"" + buyer + "\",\"headTransferId\":\"urn:uuid:t1\",\"attestedAt\":\"" + T0 + "\",\"challenge\":\"c-1\"}";
-        String head = outcome(() -> VouchRobotics.buildOwnershipHead(SEED, headParams));
+        String head = outcome(() -> VouchRobotics.buildOwnershipHead(SEED, Classical.params(headParams)));
         assertTrue(isOk(head));
-        assertEquals(body(head), VouchRobotics.call("build_custody_head", "{\"robotSeed\":\"" + SEED + "\",\"params\":" + headParams + "}"));
+        assertEquals(body(head), VouchRobotics.call("build_custody_head", "{\"robotSeed\":\"" + SEED + "\",\"params\":" + Classical.params(headParams) + "}"));
 
         java.util.function.Function<String, String> chainParams = h -> "{\"transfers\":[" + transfer + "],\"publicKeys\":{\"" + seller + "\":\"" + PUB2_URL
             + "\",\"" + robot + "\":\"" + PUB_URL + "\"},\"robotDid\":\"" + robot + "\",\"originOwner\":\"" + seller
             + "\",\"custodyHead\":" + h + ",\"challenge\":\"c-1\",\"now\":\"" + T1 + "\"}";
-        assertTrue(outcome(() -> VouchRobotics.verifyOwnershipChain(chainParams.apply(body(head)))).contains("\"ok\":true"));
-        String stale = VouchRobotics.buildOwnershipHead(SEED, headParams.replace(buyer, seller));
-        assertFalse(outcome(() -> VouchRobotics.verifyOwnershipChain(chainParams.apply(stale))).contains("\"ok\":true"));
-        String forged = VouchRobotics.buildOwnershipHead(SEED2, headParams);
-        assertFalse(VouchRobotics.verifyOwnershipChain(chainParams.apply(forged)).contains("\"ok\":true"));
+        assertTrue(outcome(() -> VouchRobotics.verifyOwnershipChain(chainParams.apply(body(head)), Classical.RULE)).contains("\"ok\":true"));
+        String stale = VouchRobotics.buildOwnershipHead(SEED, Classical.params(headParams.replace(buyer, seller)));
+        assertFalse(outcome(() -> VouchRobotics.verifyOwnershipChain(chainParams.apply(stale), Classical.RULE)).contains("\"ok\":true"));
+        String forged = VouchRobotics.buildOwnershipHead(SEED2, Classical.params(headParams));
+        assertFalse(VouchRobotics.verifyOwnershipChain(chainParams.apply(forged), Classical.RULE).contains("\"ok\":true"));
 
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead(SEED + "\",\"x\":\"", headParams))));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead(SEED, "[]"))));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead(SEED, headParams + ",\"robotSeed\":\"x\""))));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead(SEED, "{\"robotDid\":\"" + robot + "\"}"))));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead(SEED, headParams.replace(T0, "yesterday")))));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead("", headParams))));
-        assertThrows(Vouch.VouchException.class, () -> VouchRobotics.buildOwnershipHead(null, headParams));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead(SEED + "\",\"x\":\"", Classical.params(headParams)))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead(SEED, Classical.params("[]")))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead(SEED, Classical.params(headParams + ",\"robotSeed\":\"x\"")))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead(SEED, Classical.params("{\"robotDid\":\"" + robot + "\"}")))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead(SEED, Classical.params(headParams.replace(T0, "yesterday"))))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildOwnershipHead("", Classical.params(headParams)))));
+        assertThrows(Vouch.VouchException.class, () -> VouchRobotics.buildOwnershipHead(null, Classical.params(headParams)));
     }
 
     @Test
     void bundleCustodyCalls() {
         String origin = "did:web:edge-origin.example.com";
         String p = "{\"relayDid\":\"" + DID + "\",\"bundleId\":\"bundle-1\",\"previousCustodian\":\"" + origin + "\",\"epoch\":1,\"created\":\"" + T0 + "\"}";
-        String ct = outcome(() -> VouchRobotics.buildBundleCustodyTransfer(SEED, p));
+        String ct = outcome(() -> VouchRobotics.buildBundleCustodyTransfer(SEED, Classical.params(p)));
         assertTrue(isOk(ct));
-        assertFalse(isOk(outcome(() -> VouchRobotics.buildBundleCustodyTransfer(SEED, "{\"relayDid\":\"x\"}"))));
+        assertFalse(isOk(outcome(() -> VouchRobotics.buildBundleCustodyTransfer(SEED, Classical.params("{\"relayDid\":\"x\"}")))));
         java.util.function.Function<String, String> verify = key -> "{\"credential\":" + body(ct) + ",\"publicKeys\":{\"" + DID + "\":\"" + key + "\"},\"now\":\"" + T1 + "\"}";
-        assertFalse(refused(outcome(() -> VouchRobotics.verifyBundleCustodyTransfer(verify.apply(PUB_URL)))));
-        assertTrue(refused(outcome(() -> VouchRobotics.verifyBundleCustodyTransfer(verify.apply(OTHER_PUB_URL)))));
+        assertFalse(refused(outcome(() -> VouchRobotics.verifyBundleCustodyTransfer(verify.apply(PUB_URL), Classical.RULE))));
+        assertTrue(refused(outcome(() -> VouchRobotics.verifyBundleCustodyTransfer(verify.apply(OTHER_PUB_URL), Classical.RULE))));
         java.util.function.Function<String, String> chain = key -> "{\"transfers\":[" + body(ct) + "],\"publicKeys\":{\"" + DID + "\":\"" + key
             + "\"},\"bundleId\":\"bundle-1\",\"originator\":\"" + origin + "\",\"now\":\"" + T1 + "\"}";
-        assertEquals("ok:true", outcome(() -> VouchRobotics.bundleCustodyChainOk(chain.apply(PUB_URL))));
-        assertNotEquals("ok:true", outcome(() -> VouchRobotics.bundleCustodyChainOk(chain.apply(OTHER_PUB_URL))));
+        assertEquals("ok:true", outcome(() -> VouchRobotics.bundleCustodyChainOk(chain.apply(PUB_URL), Classical.RULE)));
+        assertNotEquals("ok:true", outcome(() -> VouchRobotics.bundleCustodyChainOk(chain.apply(OTHER_PUB_URL), Classical.RULE)));
     }
 
     @Test
@@ -316,7 +319,7 @@ class VouchRoboticsNamesTest {
         String secret = (String) keys.get("secret_b64");
         String pub = (String) keys.get("public_b64");
         String otherPub = (String) otherKeys.get("public_b64");
-        String cred = VouchRobotics.buildPhysicalScopeCredential(SEED, SCOPE_PARAMS);
+        String cred = VouchRobotics.buildPhysicalScopeCredential(SEED, Classical.params(SCOPE_PARAMS));
 
         String signedFirst = outcome(() -> VouchRobotics.signRobotPostQuantum(cred, SEED, secret, pub, T0));
         String signedSecond = outcome(() -> VouchRobotics.signRobotPostQuantum(cred, SEED, secret, pub, T0));

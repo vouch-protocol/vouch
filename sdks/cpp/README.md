@@ -36,7 +36,13 @@ and builder, with the host's limits for long logs. A curated robotics surface in
 post-quantum), mints and verifies identity, checks regulatory conformance, verifies
 a passport, and checks a physical action. The black-box head, perception segment and
 robot credential checks take the moment to check at (`now_iso`, empty or NULL for the host
-clock). Every value crossing the ABI is a NUL-terminated
+clock). Robot credentials carry two proofs by default, the Ed25519 proof and an ML-DSA-44
+proof beside it: a builder's params give the signer's `mldsaSecretKey` and `mldsaPublicKey`,
+or `"postQuantum": false` for the Ed25519 proof alone. Each robot check takes a last
+`post_quantum_json` argument, `{"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}`.
+Empty keeps the default rule, which asks for both proofs: pin the issuer's ML-DSA key, or set
+`requirePostQuantum` false to accept the Ed25519 proof alone. `vouch::robotics::proof_reference`
+gives the reference one record makes to another signed record. Every value crossing the ABI is a NUL-terminated
 UTF-8 C string: JSON for credentials and proofs, base64 for binary. So
 `vouch.hpp` refuses a `std::string` that holds a zero character with a
 `VouchError`, and the core always reads the whole text you pass. Returned
@@ -811,12 +817,15 @@ auto key = vouch::root_of_trust::generate_did_key_identity();
 auto chip = vouch::root_of_trust::generate_did_key_identity();
 
 // A robot's identity, tied to its hardware. attestation is your hardware
-// root's statement, as multibase.
+// root's statement, as multibase. It carries two proofs: the Ed25519 proof and
+// an ML-DSA-44 proof made with the key's ML-DSA key pair.
 std::string robot = vouch::robotics::mint_robot_identity(
     key.seed_b64, R"({"robotDid":"did:web:arm-7.example.com","make":"Acme","model":"Arm",)"
                   R"("serial":"7","rootKind":"TPM","rootPublicMultibase":")" +
                       chip.did.substr(8) +
-                      R"(","attestation":"uAQID","validFrom":"2026-07-01T00:00:00Z"})");
+                      R"(","attestation":"uAQID","validFrom":"2026-07-01T00:00:00Z",)"
+                      R"("mldsaSecretKey":")" + key.mldsa_secret_b64 + R"(","mldsaPublicKey":")" +
+                      key.mldsa_public_b64 + R"("})");
 
 // Sign a picture, and check who made it.
 std::vector<uint8_t> picture = {'p', 'i', 'x'};

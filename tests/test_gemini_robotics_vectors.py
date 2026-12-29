@@ -26,6 +26,10 @@ def _generator():
 
 PLAY = _generator().play
 
+# The vector's credentials carry both proofs and the guard checks both: the
+# cases play with the real post-quantum defaults.
+pytestmark = pytest.mark.post_quantum_default
+
 
 @pytest.mark.parametrize("case", VECTOR["cases"], ids=[c["name"] for c in VECTOR["cases"]])
 def test_the_guard_plays_the_shared_vector(case):

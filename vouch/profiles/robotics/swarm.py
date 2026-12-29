@@ -25,7 +25,7 @@ scope for the open layer.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Union
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
@@ -47,11 +47,19 @@ def build_swarm_membership(
     role: Optional[str] = None,
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed SwarmMembershipCredential: the coordinator admits `robot_did` to
     `swarm_id`, optionally with a `role`. Signed by the coordinator.
+
+    ``post_quantum`` (True by default) signs the credential with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone. Raises ValueError
+    when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
     """
+    how = _core.signing_params(coordinator_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not swarm_id or not robot_did:
         raise RoboticsError("swarm_id and robot_did are required")
@@ -66,7 +74,8 @@ def build_swarm_membership(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_swarm_membership", {"seed": _core.seed_of(coordinator_signer), "params": params}
+        "build_swarm_membership",
+        {"seed": _core.seed_of(coordinator_signer), "params": {**params, **how}},
     )
 
 
@@ -77,6 +86,8 @@ def verify_swarm_membership(
     swarm_id: Optional[str] = None,
     coordinator_did: Optional[str] = None,
     now: Now = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a SwarmMembershipCredential.
@@ -89,9 +100,15 @@ def verify_swarm_membership(
     coordinator verifies under its own key only when ``coordinator_did``
     names it.
 
+    The credential must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the coordinator's
+    ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the coordinator's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, subject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     keys = _core.key_map(
         coordinator_public_key, _core.issuers_of([credential]), issuer_did=coordinator_did
     )
@@ -103,7 +120,8 @@ def verify_swarm_membership(
                 "publicKeys": keys,
                 "swarmId": swarm_id,
                 "coordinatorDid": coordinator_did,
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -120,12 +138,20 @@ def build_collective_action(
     participants: List[str],
     action_at: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed CollectiveActionAttestation: the coordinator records that the
     members in `participants` took `action` together as `swarm_id`. Signed by the
     coordinator.
+
+    ``post_quantum`` (True by default) signs the attestation with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone. Raises ValueError
+    when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
     """
+    how = _core.signing_params(coordinator_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not swarm_id or not action:
         raise RoboticsError("swarm_id and action are required")
@@ -142,7 +168,8 @@ def build_collective_action(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_collective_action", {"seed": _core.seed_of(coordinator_signer), "params": params}
+        "build_collective_action",
+        {"seed": _core.seed_of(coordinator_signer), "params": {**params, **how}},
     )
 
 
@@ -153,6 +180,8 @@ def verify_collective_action(
     memberships: Optional[List[Dict[str, Any]]] = None,
     now: Now = None,
     coordinator_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, List[str]]":
     """
     Verify a CollectiveActionAttestation.
@@ -164,10 +193,17 @@ def verify_collective_action(
     ``coordinator_public_key`` None, a did:key coordinator verifies under its
     own key only when ``coordinator_did`` names it.
 
+    The attestation and each membership must carry two proofs, Ed25519 and
+    ML-DSA, by default: ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the
+    coordinator's ML-DSA key. ``require_post_quantum=False`` accepts the
+    Ed25519 proof alone, unless the coordinator's ML-DSA key is in
+    ``mldsa_keys``.
+
     Returns:
         (ok, unverified), where `unverified` lists any participant without a
         valid membership.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     keys = _core.key_map(
         coordinator_public_key, _core.issuers_of([credential]), issuer_did=coordinator_did
     )
@@ -180,7 +216,8 @@ def verify_collective_action(
                 "publicKeys": keys,
                 "memberships": None if bad_list else memberships,
                 "coordinatorDid": coordinator_did,
-            }
+            },
+            **rule,
         },
         now,
     )

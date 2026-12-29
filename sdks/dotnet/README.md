@@ -18,6 +18,7 @@ the exact same bytes as every other Vouch SDK. Apache-2.0.
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`Call` / `CallLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
   The black-box head, perception segment and robot credential checks take the moment to check at (`nowIso`; leave it out for the host clock), and a robot credential from a did:key issuer needs a key or a trusted set to verify.
+  Robot credentials carry two proofs by default, the Ed25519 proof and an ML-DSA-44 proof beside it. A builder's params give the signer's `mldsaSecretKey` and `mldsaPublicKey`, or `"postQuantum": false` for the Ed25519 proof alone. Each robot check takes a last `postQuantumJson` argument, `{"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}`; null keeps the default rule, which asks for both proofs. `ProofReference` gives the reference one record makes to another signed record.
 
 ## Install
 
@@ -622,20 +623,26 @@ string listJson = await VouchFetch.SafeFetchJsonAsync("https://vouch-protocol.or
 ```csharp
 using System.Text.Json.Nodes;
 
+// robot credentials carry two proofs: the Ed25519 proof and an ML-DSA-44 proof
+var mldsa = JsonNode.Parse(Vouch.GenerateMldsa())!;   // {secret_b64, public_b64, multikey}
+string signer = ",\"mldsaSecretKey\":\"" + mldsa["secret_b64"] + "\",\"mldsaPublicKey\":\"" + mldsa["public_b64"] + "\"}";
+
 // a robot's identity. attestation is its secure chip's signature over the robot's key.
 string parameters = "{\"robotDid\":\"" + did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
     + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
-    + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"}";
+    + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"" + signer;
 string robot = VouchRobotics.MintRobotIdentity(seed, parameters);
 
-// check an identity a robot shows you; "null" means no
-string subject = VouchRobotics.VerifyRobotIdentity(robotCredential, robotKey, "did:web:robot.example.com");
+// check an identity a robot shows you, with its ML-DSA key pinned; "null" means no
+string subject = VouchRobotics.VerifyRobotIdentity(robotCredential, robotKey, "did:web:robot.example.com",
+    "{\"mldsaKeys\":{\"did:web:robot.example.com\":\"" + robotMldsaMultikey + "\"}}");
 
 // what the robot may do, and one action checked against it
 string scope = VouchRobotics.BuildPhysicalScopeCredential(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
-    + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
+    + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"" + signer);
 string verdict = VouchRobotics.CheckSignedPhysicalAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
-    publicB64, did);      // {"ok":true,...}
+    publicB64, did, postQuantumJson: "{\"mldsaKeys\":{\"" + did + "\":\"" + mldsa["multikey"] + "\"}}");   // {"ok":true,...}
+// a credential with the Ed25519 proof alone passes only with "{\"requirePostQuantum\":false}"
 
 // sign a file, then check it
 string record = (string)VouchMedia.SignImageNative(file, seedBytes,

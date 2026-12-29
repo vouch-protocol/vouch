@@ -204,6 +204,13 @@ pub fn encode_ed25519_multikey(public_b64: &str) -> Result<String, JsError> {
     multikey::encode_ed25519_public(&b64d(public_b64)?).map_err(jerr)
 }
 
+/// The Multikey text (`u...`) of a raw ML-DSA public key in standard
+/// base64, the form a check's `mldsaKeys` takes.
+#[wasm_bindgen(js_name = encodeMldsaMultikey)]
+pub fn encode_mldsa_multikey(public_b64: &str) -> Result<String, JsError> {
+    multikey::encode_mldsa_public(&b64d(public_b64)?).map_err(jerr)
+}
+
 #[wasm_bindgen(js_name = decodeMultikey)]
 pub fn decode_multikey(multikey_str: &str) -> Result<String, JsError> {
     let d = multikey::decode(multikey_str).map_err(jerr)?;
@@ -1282,6 +1289,7 @@ pub fn robotics_verify_identity(
     issuer_did: Option<String>,
     hardware_root_mb: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_robot_identity(
         credential_json,
@@ -1289,6 +1297,7 @@ pub fn robotics_verify_identity(
         issuer_did.as_deref(),
         hardware_root_mb.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1310,6 +1319,7 @@ pub fn robotics_verify_provenance(
     config_json: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_provenance_attestation(
         attestation_json,
@@ -1317,6 +1327,7 @@ pub fn robotics_verify_provenance(
         config_json.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1332,6 +1343,7 @@ pub fn robotics_check_action(
     issuer_did: Option<String>,
     robot_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::check_physical_action(
         scope_credential_json,
@@ -1340,6 +1352,7 @@ pub fn robotics_check_action(
         issuer_did.as_deref(),
         robot_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1358,6 +1371,7 @@ pub fn robotics_build_accept(
     hello_public_b64: &str,
     policy_json: &str,
     params_json: &str,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::build_accept(
         &b64d(signer_seed_b64)?,
@@ -1365,6 +1379,7 @@ pub fn robotics_build_accept(
         &b64d(hello_public_b64)?,
         policy_json,
         params_json,
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1377,6 +1392,7 @@ pub fn robotics_verify_accept(
     policy_json: Option<String>,
     responder_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_accept(
         accept_json,
@@ -1386,6 +1402,7 @@ pub fn robotics_verify_accept(
         policy_json.as_deref(),
         responder_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1395,8 +1412,16 @@ pub fn robotics_build_confirm(
     from_did: &str,
     session_json: &str,
     created: &str,
+    params_json: &str,
 ) -> Result<String, JsError> {
-    rjson::build_confirm(&b64d(signer_seed_b64)?, from_did, session_json, created).map_err(jerr)
+    rjson::build_confirm(
+        &b64d(signer_seed_b64)?,
+        from_did,
+        session_json,
+        created,
+        params_json,
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyConfirm)]
 pub fn robotics_verify_confirm(
@@ -1405,6 +1430,7 @@ pub fn robotics_verify_confirm(
     accept_json: &str,
     initiator_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<bool, JsError> {
     rjson::verify_confirm(
         confirm_json,
@@ -1412,6 +1438,7 @@ pub fn robotics_verify_confirm(
         accept_json,
         initiator_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1463,6 +1490,7 @@ pub fn robotics_verify_killswitch(
     trusted_authorities_json: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_killswitch_credential(
         credential_json,
@@ -1470,6 +1498,7 @@ pub fn robotics_verify_killswitch(
         trusted_authorities_json.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1494,12 +1523,14 @@ pub fn robotics_verify_passport(
     public_b64: &str,
     now_iso: Option<String>,
     issuer_did: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_passport(
         passport_json,
         &b64d(public_b64)?,
         &now_or_host(now_iso),
         issuer_did.as_deref(),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1509,12 +1540,14 @@ pub fn robotics_verify_passport_uri(
     public_b64: &str,
     now_iso: Option<String>,
     issuer_did: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_passport_uri(
         uri,
         &b64d(public_b64)?,
         &now_or_host(now_iso),
         issuer_did.as_deref(),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1541,12 +1574,14 @@ pub fn robotics_verify_heartbeat(
     robot_public_b64: &str,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_robot_heartbeat(
         credential_json,
         &b64d(robot_public_b64)?,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1628,6 +1663,7 @@ pub fn robotics_verify_safety_record(
     entries_json: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_safety_record(
         credential_json,
@@ -1635,6 +1671,7 @@ pub fn robotics_verify_safety_record(
         entries_json.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1669,6 +1706,7 @@ pub fn robotics_verify_perception(
     frame_mb: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_perception_attestation(
         credential_json,
@@ -1676,6 +1714,7 @@ pub fn robotics_verify_perception(
         frame_mb.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1693,6 +1732,7 @@ pub fn robotics_verify_lease(
     parent_scope_json: Option<String>,
     issuer_did: Option<String>,
     expected_robot: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     // No `now` means the JavaScript clock; an empty or malformed `now` is an
     // error. The lease must be for `expected_robot` (required).
@@ -1704,12 +1744,13 @@ pub fn robotics_verify_lease(
         parent_scope_json.as_deref(),
         issuer_did.as_deref(),
         &robot,
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsLeasePermits)]
-pub fn robotics_lease_permits(params_json: &str) -> Result<bool, JsError> {
-    rjson::lease_permits(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_lease_permits(params_json: &str, post_quantum_json: Option<String>) -> Result<bool, JsError> {
+    rjson::lease_permits(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 // Physical quorum (Phase 5.12).
@@ -1721,8 +1762,8 @@ pub fn robotics_build_action_approval(
     rjson::build_action_approval(&b64d(approver_seed_b64)?, params_json).map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyActionAuthorization)]
-pub fn robotics_verify_action_authorization(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_action_authorization(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_action_authorization(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_action_authorization(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 // Robot lifecycle (Phase 5.13).
@@ -1740,6 +1781,7 @@ pub fn robotics_verify_ownership_transfer(
     issuer_did: Option<String>,
     robot_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_ownership_transfer(
         credential_json,
@@ -1747,12 +1789,13 @@ pub fn robotics_verify_ownership_transfer(
         issuer_did.as_deref(),
         robot_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyCustodyChain)]
-pub fn robotics_verify_custody_chain(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_custody_chain(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_custody_chain(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_custody_chain(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsBuildKeyRotation)]
 pub fn robotics_build_key_rotation(
@@ -1767,18 +1810,20 @@ pub fn robotics_verify_key_rotation(
     old_public_b64: &str,
     robot_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_key_rotation(
         credential_json,
         &b64d(old_public_b64)?,
         robot_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyKeyHistory)]
-pub fn robotics_verify_key_history(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_key_history(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_key_history(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_key_history(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsBuildDecommission)]
 pub fn robotics_build_decommission(
@@ -1794,6 +1839,7 @@ pub fn robotics_verify_decommission(
     trusted_authorities_json: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_decommission(
         credential_json,
@@ -1801,6 +1847,7 @@ pub fn robotics_verify_decommission(
         trusted_authorities_json.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1828,12 +1875,14 @@ pub fn robotics_verify_conformance_attestation(
     public_b64: &str,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_conformance_attestation(
         credential_json,
         &b64d(public_b64)?,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1940,12 +1989,14 @@ pub fn robotics_verify_embodiment(
     agent_public_b64: &str,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_embodiment(
         credential_json,
         &b64d(agent_public_b64)?,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1953,8 +2004,9 @@ pub fn robotics_verify_embodiment(
 pub fn robotics_verify_continuity_chain(
     params_json: &str,
     agent_public_b64: &str,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_continuity_chain(params_json, &b64d(agent_public_b64)?, &host_now_iso())
+    rjson::verify_continuity_chain(params_json, &b64d(agent_public_b64)?, &host_now_iso(), post_quantum_json.as_deref())
         .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsCheckNoFork)]
@@ -1975,18 +2027,20 @@ pub fn robotics_verify_handoff(
     receiver_public_b64: &str,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_handoff(
         credential_json,
         &b64d(receiver_public_b64)?,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyHandoffChain)]
-pub fn robotics_verify_handoff_chain(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_handoff_chain(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_handoff_chain(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_handoff_chain(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsHolderAt)]
 pub fn robotics_holder_at(params_json: &str) -> Result<String, JsError> {
@@ -2008,11 +2062,13 @@ pub fn robotics_build_access_grant(
 pub fn robotics_verify_access_grant(
     credential_json: &str,
     operator_public_b64: &str,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_access_grant(
         credential_json,
         &b64d(operator_public_b64)?,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -2028,12 +2084,14 @@ pub fn robotics_authorize_access(
     params_json: &str,
     operator_public_b64: &str,
     robot_public_b64: &str,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::authorize_access(
         params_json,
         &b64d(operator_public_b64)?,
         &b64d(robot_public_b64)?,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -2065,6 +2123,7 @@ pub fn robotics_verify_fused_attestation(
     fused_output_mb: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_fused_attestation(
         credential_json,
@@ -2072,6 +2131,7 @@ pub fn robotics_verify_fused_attestation(
         fused_output_mb.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -2094,18 +2154,20 @@ pub fn robotics_verify_wear_attestation(
     public_b64: &str,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_wear_attestation(
         credential_json,
         &b64d(public_b64)?,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyWearChain)]
-pub fn robotics_verify_wear_chain(params_json: &str, public_b64: &str) -> Result<String, JsError> {
-    rjson::verify_wear_chain(params_json, &b64d(public_b64)?, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_wear_chain(params_json: &str, public_b64: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_wear_chain(params_json, &b64d(public_b64)?, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsAttenuateForWear)]
 pub fn robotics_attenuate_for_wear(params_json: &str) -> Result<String, JsError> {
@@ -2128,8 +2190,9 @@ pub fn robotics_build_consent_token(
 pub fn robotics_verify_consent_token(
     params_json: &str,
     bystander_public_b64: &str,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_consent_token(params_json, &b64d(bystander_public_b64)?, &host_now_iso())
+    rjson::verify_consent_token(params_json, &b64d(bystander_public_b64)?, &host_now_iso(), post_quantum_json.as_deref())
         .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsBuildConsentEvidence)]
@@ -2143,8 +2206,9 @@ pub fn robotics_build_consent_evidence(
 pub fn robotics_verify_consent_evidence(
     params_json: &str,
     robot_public_b64: &str,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_consent_evidence(params_json, &b64d(robot_public_b64)?, &host_now_iso())
+    rjson::verify_consent_evidence(params_json, &b64d(robot_public_b64)?, &host_now_iso(), post_quantum_json.as_deref())
         .map_err(jerr)
 }
 
@@ -2163,6 +2227,7 @@ pub fn robotics_verify_safety_evidence(
     entries_json: &str,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_safety_evidence(
         credential_json,
@@ -2170,6 +2235,7 @@ pub fn robotics_verify_safety_evidence(
         entries_json,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -2188,12 +2254,14 @@ pub fn robotics_verify_blackbox_head(
     robot_public_b64: &str,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_blackbox_head(
         params_json,
         &b64d(robot_public_b64)?,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -2204,12 +2272,14 @@ pub fn robotics_verify_perception_segment(
     public_b64: &str,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_perception_segment(
         params_json,
         &b64d(public_b64)?,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )
     .map_err(jerr)
 }
@@ -2223,8 +2293,8 @@ pub fn robotics_build_release(
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyLeaseChain)]
-pub fn robotics_verify_lease_chain(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_lease_chain(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_lease_chain(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_lease_chain(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 // --------------------------------------------------------------------------
@@ -2275,43 +2345,43 @@ pub fn robotics_build_validity_root(
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyOddCredential)]
-pub fn robotics_verify_odd_credential(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_odd_credential(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_odd_credential(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_odd_credential(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyOddConformance)]
-pub fn robotics_verify_odd_conformance(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_odd_conformance(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_odd_conformance(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_odd_conformance(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyHumanHandover)]
-pub fn robotics_verify_human_handover(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_human_handover(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_human_handover(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_human_handover(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyHandoverAck)]
-pub fn robotics_verify_handover_ack(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_handover_ack(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_handover_ack(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_handover_ack(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyValidityWitness)]
-pub fn robotics_verify_validity_witness(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_validity_witness(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_validity_witness(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_validity_witness(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsEvaluateSnapshotFreshness)]
-pub fn robotics_evaluate_snapshot_freshness(params_json: &str) -> Result<String, JsError> {
-    rjson::evaluate_snapshot_freshness(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_evaluate_snapshot_freshness(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::evaluate_snapshot_freshness(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsCheckCredentialStatusSigned)]
-pub fn robotics_check_credential_status_signed(params_json: &str) -> Result<String, JsError> {
-    rjson::check_credential_status_signed(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_check_credential_status_signed(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::check_credential_status_signed(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyPassportSummary)]
-pub fn robotics_verify_passport_summary(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_passport_summary(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_passport_summary(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_passport_summary(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsCheckInDomain)]
@@ -2333,8 +2403,8 @@ pub fn robotics_build_swarm_membership(
 }
 
 #[wasm_bindgen(js_name = roboticsVerifySwarmMembership)]
-pub fn robotics_verify_swarm_membership(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_swarm_membership(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_swarm_membership(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_swarm_membership(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsBuildCollectiveAction)]
@@ -2346,8 +2416,8 @@ pub fn robotics_build_collective_action(
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyCollectiveAction)]
-pub fn robotics_verify_collective_action(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_collective_action(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_collective_action(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_collective_action(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsBuildControlHandoff)]
@@ -2359,13 +2429,13 @@ pub fn robotics_build_control_handoff(
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyControlHandoff)]
-pub fn robotics_verify_control_handoff(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_control_handoff(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_control_handoff(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_control_handoff(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyControlChain)]
-pub fn robotics_verify_control_chain(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_control_chain(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_control_chain(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_control_chain(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsControllerAt)]
@@ -2643,38 +2713,38 @@ pub fn robotics_verify_non_revocation_proof(params_json: &str) -> Result<String,
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyConditionalRevocation)]
-pub fn robotics_verify_conditional_revocation(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_conditional_revocation(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_conditional_revocation(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_conditional_revocation(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsConditionalRevocationActive)]
-pub fn robotics_conditional_revocation_active(params_json: &str) -> Result<String, JsError> {
-    rjson::conditional_revocation_active(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_conditional_revocation_active(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::conditional_revocation_active(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyNonRevocation)]
-pub fn robotics_verify_non_revocation(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_non_revocation(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_non_revocation(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_non_revocation(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyBundleTrust)]
-pub fn robotics_verify_bundle_trust(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_bundle_trust(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_bundle_trust(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_bundle_trust(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyCustodyTransfer)]
-pub fn robotics_verify_custody_transfer(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_custody_transfer(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_custody_transfer(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_custody_transfer(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsCustodyChainOk)]
-pub fn robotics_custody_chain_ok(params_json: &str) -> Result<String, JsError> {
-    rjson::custody_chain_ok(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_custody_chain_ok(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::custody_chain_ok(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyTimeQualityAttestation)]
-pub fn robotics_verify_time_quality_attestation(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_time_quality_attestation(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_time_quality_attestation(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_time_quality_attestation(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsTimeQualityPermits)]
@@ -2688,8 +2758,8 @@ pub fn robotics_schedule_problem(params_json: &str) -> Result<String, JsError> {
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyAutonomySchedule)]
-pub fn robotics_verify_autonomy_schedule(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_autonomy_schedule(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_autonomy_schedule(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_autonomy_schedule(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsSelectEnvelope)]
@@ -2708,13 +2778,13 @@ pub fn robotics_integrity_attestation_hash(params_json: &str) -> Result<String, 
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyIntegrityRiskAttestation)]
-pub fn robotics_verify_integrity_risk_attestation(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_integrity_risk_attestation(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_integrity_risk_attestation(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_integrity_risk_attestation(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyIntegrityChain)]
-pub fn robotics_verify_integrity_chain(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_integrity_chain(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_integrity_chain(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_integrity_chain(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsIntegrityAuthorityLevel)]
@@ -2723,8 +2793,8 @@ pub fn robotics_integrity_authority_level(params_json: &str) -> Result<String, J
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyFreshnessToken)]
-pub fn robotics_verify_freshness_token(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_freshness_token(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_freshness_token(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_freshness_token(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsEpochGapBudget)]
@@ -2763,8 +2833,8 @@ pub fn robotics_region_attenuates(params_json: &str) -> Result<String, JsError> 
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyGeoscopedGrant)]
-pub fn robotics_verify_geoscoped_grant(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_geoscoped_grant(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_geoscoped_grant(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_geoscoped_grant(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsGeoscopePermits)]
@@ -2773,18 +2843,18 @@ pub fn robotics_geoscope_permits(params_json: &str) -> Result<String, JsError> {
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyRangeObservation)]
-pub fn robotics_verify_range_observation(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_range_observation(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_range_observation(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_range_observation(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsCountConsistent)]
-pub fn robotics_count_consistent(params_json: &str) -> Result<String, JsError> {
-    rjson::count_consistent(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_count_consistent(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::count_consistent(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsLocationConfirmed)]
-pub fn robotics_location_confirmed(params_json: &str) -> Result<String, JsError> {
-    rjson::location_confirmed(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_location_confirmed(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::location_confirmed(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsKinematicallyReachable)]
@@ -2798,8 +2868,8 @@ pub fn robotics_within_beam(params_json: &str) -> Result<String, JsError> {
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyBeamPresence)]
-pub fn robotics_verify_beam_presence(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_beam_presence(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_beam_presence(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_beam_presence(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsPropagateTwoBody)]
@@ -2813,23 +2883,23 @@ pub fn robotics_reachable_two_body(params_json: &str) -> Result<String, JsError>
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyPerceptionClaim)]
-pub fn robotics_verify_perception_claim(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_perception_claim(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_perception_claim(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_perception_claim(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsCrossCheckPerception)]
-pub fn robotics_cross_check_perception(params_json: &str) -> Result<String, JsError> {
-    rjson::cross_check_perception(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_cross_check_perception(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::cross_check_perception(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyInteractionAttestation)]
-pub fn robotics_verify_interaction_attestation(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_interaction_attestation(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_interaction_attestation(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_interaction_attestation(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsNodeStanding)]
-pub fn robotics_node_standing(params_json: &str) -> Result<String, JsError> {
-    rjson::node_standing(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_node_standing(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::node_standing(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsExpectedRangeM)]
@@ -2853,8 +2923,8 @@ pub fn robotics_check_presence(params_json: &str) -> Result<String, JsError> {
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyPresenceAttestation)]
-pub fn robotics_verify_presence_attestation(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_presence_attestation(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_presence_attestation(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_presence_attestation(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsProvenanceAttestationId)]
@@ -2863,33 +2933,33 @@ pub fn robotics_provenance_attestation_id(params_json: &str) -> Result<String, J
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyProvenanceChain)]
-pub fn robotics_verify_provenance_chain(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_provenance_chain(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_provenance_chain(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_provenance_chain(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyDistressAttestation)]
-pub fn robotics_verify_distress_attestation(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_distress_attestation(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_distress_attestation(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_distress_attestation(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsIsQuarantined)]
-pub fn robotics_is_quarantined(params_json: &str) -> Result<String, JsError> {
-    rjson::is_quarantined(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_is_quarantined(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::is_quarantined(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyTrustStateUpdate)]
-pub fn robotics_verify_trust_state_update(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_trust_state_update(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_trust_state_update(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_trust_state_update(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsAcceptTrustStateUpdate)]
-pub fn robotics_accept_trust_state_update(params_json: &str) -> Result<String, JsError> {
-    rjson::accept_trust_state_update(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_accept_trust_state_update(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::accept_trust_state_update(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsVerifyKeyContinuity)]
-pub fn robotics_verify_key_continuity(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_key_continuity(params_json, &host_now_iso()).map_err(jerr)
+pub fn robotics_verify_key_continuity(params_json: &str, post_quantum_json: Option<String>) -> Result<String, JsError> {
+    rjson::verify_key_continuity(params_json, &host_now_iso(), post_quantum_json.as_deref()).map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsPreservesOrNarrows)]

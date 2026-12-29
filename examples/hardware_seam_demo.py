@@ -63,7 +63,7 @@ def network_disabled():
 
 def _mk(domain):
     kp = generate_identity(domain=domain)
-    return Signer(private_key=kp.private_key_jwk, did=kp.did), kp
+    return Signer.from_keypair(kp), kp
 
 
 def _rule(t):
@@ -85,6 +85,8 @@ def main() -> None:
         obs2.get_did(): obs2_kp.public_key_jwk,
         obs3.get_did(): obs3_kp.public_key_jwk,
     }
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    mldsa = {s.get_did(): s.public_key_mldsa_multikey() for s in (a, b, relay, obs2, obs3)}
 
     # A's true position in B's local metric frame (meters), and its motion.
     A_POSITION = [100.0, 0.0, 0.0]
@@ -133,6 +135,7 @@ def main() -> None:
             tier=CONSEQUENCE_CRITICAL,
             expected_subject=a.get_did(),
             seen_nonces=seen_nonces,
+            mldsa_keys=mldsa,
         )
         print(f"  [freshness] A contacted a relay this epoch: fresh_enough={ok_fresh}")
 
@@ -145,7 +148,9 @@ def main() -> None:
             range_sensor=b_radio,
             tolerance_m=1.0,
         )
-        ok_present, _ = verify_presence_live(att, anchors, nav=b_nav, expected_nonce="maneuver-42")
+        ok_present, _ = verify_presence_live(
+            att, anchors, nav=b_nav, expected_nonce="maneuver-42", mldsa_keys=mldsa
+        )
         print(f"  [presence] B's measured range matches A's claimed position: {ok_present}")
 
         # An imposter at the wrong location: B's radio would read a different range.
@@ -158,7 +163,9 @@ def main() -> None:
             range_sensor=b_radio_spoof,
             tolerance_m=1.0,
         )
-        ok_spoof, _ = verify_presence_live(att_spoof, anchors, nav=b_nav, expected_nonce="x")
+        ok_spoof, _ = verify_presence_live(
+            att_spoof, anchors, nav=b_nav, expected_nonce="x", mldsa_keys=mldsa
+        )
         print(f"  [presence] an imposter 480 m away claiming A's spot: accepted={ok_spoof}")
 
         # 2c. Proof of location by triangulation: three observers range A.
@@ -189,12 +196,12 @@ def main() -> None:
                 nonce="tri-42",
                 epoch_source=epoch,
             )
-            if verify_range_observation(o, anchors)[0]:
+            if verify_range_observation(o, anchors, mldsa_keys=mldsa)[0]:
                 signed.append(o)
         # The predicate verifies each observation and counts its signer, never
         # a name written in the body.
         confirmed = location_confirmed(
-            signed, A_POSITION, tolerance_m=2.0, threshold=2, public_keys=anchors
+            signed, A_POSITION, tolerance_m=2.0, threshold=2, public_keys=anchors, mldsa_keys=mldsa
         )
         print(
             f"  [location] {len(signed)} signed observations, position confirmed (>=2): {confirmed}"
@@ -202,7 +209,11 @@ def main() -> None:
 
         # 2d. Time quality: is A's clock good enough to trust its time-bound claims?
         _, tq = verify_time_quality_attestation(
-            a_clock, anchors, verifier_epoch=epoch.current_epoch(), seen_nonces=seen_nonces
+            a_clock,
+            anchors,
+            verifier_epoch=epoch.current_epoch(),
+            seen_nonces=seen_nonces,
+            mldsa_keys=mldsa,
         )
         ok_time = time_quality_permits(tq, tier=CONSEQUENCE_CRITICAL)
         print(
@@ -226,7 +237,11 @@ def main() -> None:
 
         # 2f. Integrity: what authority does A's key-store integrity justify?
         _, isub = verify_integrity_risk_attestation(
-            a_integrity, anchors, verifier_epoch=epoch.current_epoch(), seen_nonces=seen_nonces
+            a_integrity,
+            anchors,
+            verifier_epoch=epoch.current_epoch(),
+            seen_nonces=seen_nonces,
+            mldsa_keys=mldsa,
         )
         level = integrity_authority_level(isub["cumulativeRisk"])
         print(

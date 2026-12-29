@@ -7,7 +7,14 @@ use vouch_core::robotics_call::call;
 
 const NOW: &str = "2026-06-01T00:00:00Z";
 
-fn ask(name: &str, req: Value) -> Value {
+/// Call by name. A builder here signs with the Ed25519 key alone (the
+/// opt-out): these tests are about the options, not the proofs.
+fn ask(name: &str, mut req: Value) -> Value {
+    if name.starts_with("build_") {
+        if let Some(params) = req.get_mut("params").and_then(Value::as_object_mut) {
+            params.entry("postQuantum").or_insert(json!(false));
+        }
+    }
     let out = call(name, &req.to_string(), NOW).unwrap_or_else(|e| panic!("{name}: {e}"));
     serde_json::from_str(&out).unwrap()
 }
@@ -93,24 +100,24 @@ fn the_kernel_verifies_and_refuses() {
     );
     let ok = ask(
         "verify_robotics_credential",
-        json!({"params": {"credential": scope, "expectedType": "PhysicalCapabilityScope", "window": "fromRequired", "trustedIssuers": [did]}}),
+        json!({"params": {"credential": scope, "expectedType": "PhysicalCapabilityScope", "window": "fromRequired", "trustedIssuers": [did]}, "requirePostQuantum": false}),
     );
     assert_eq!(ok["ok"], json!(true), "{ok}");
     assert_eq!(ok["issuer"], json!(did));
     // No key source and no trusted set: a did:key issuer is not trusted on its own say-so.
     let no = ask(
         "verify_robotics_credential",
-        json!({"params": {"credential": scope, "window": "fromRequired"}}),
+        json!({"params": {"credential": scope, "window": "fromRequired"}, "requirePostQuantum": false}),
     );
     assert_eq!(no["ok"], json!(false));
     let wrong_type = ask(
         "verify_robotics_credential",
-        json!({"params": {"credential": scope, "expectedType": "Other", "pinnedIssuer": did, "window": "fromRequired"}}),
+        json!({"params": {"credential": scope, "expectedType": "Other", "pinnedIssuer": did, "window": "fromRequired"}, "requirePostQuantum": false}),
     );
     assert_eq!(wrong_type["ok"], json!(false));
     let pairs = ask(
         "collect_verified",
-        json!({"params": {"credentials": [scope, {"bad": 1}], "expectedType": "PhysicalCapabilityScope", "window": "fromRequired", "pinnedIssuer": did}}),
+        json!({"params": {"credentials": [scope, {"bad": 1}], "expectedType": "PhysicalCapabilityScope", "window": "fromRequired", "pinnedIssuer": did}, "requirePostQuantum": false}),
     );
     assert_eq!(pairs.as_array().unwrap().len(), 1);
 }
@@ -217,11 +224,11 @@ fn a_member_list_without_a_trusted_set_is_no_quarantine_quorum() {
         .collect();
     let base = json!({"credentials": distress, "targetDid": target, "threshold": 3, "members": dids, "window": [0, 100]});
     // No keys and no trusted set: the member list alone trusts nobody.
-    assert_eq!(ask("is_quarantined", json!({"params": base})), json!(false));
+    assert_eq!(ask("is_quarantined", json!({"params": base, "requirePostQuantum": false})), json!(false));
     // The same members named as trusted issuers do form the quorum.
     let mut named = base.clone();
     named["trustedIssuers"] = json!(dids);
-    assert_eq!(ask("is_quarantined", json!({"params": named})), json!(true));
+    assert_eq!(ask("is_quarantined", json!({"params": named, "requirePostQuantum": false})), json!(true));
 }
 
 #[test]
@@ -240,10 +247,10 @@ fn a_member_list_without_a_trusted_set_gives_no_standing() {
         })
         .collect();
     let base = json!({"attestations": atts, "nodeDid": node, "currentEpoch": 5, "halfLifeEpochs": 4.0, "memberDids": dids});
-    let unnamed = ask("node_standing", json!({"params": base}));
+    let unnamed = ask("node_standing", json!({"params": base, "requirePostQuantum": false}));
     let mut named_req = base.clone();
     named_req["trustedIssuers"] = json!(dids);
-    let named = ask("node_standing", json!({"params": named_req}));
+    let named = ask("node_standing", json!({"params": named_req, "requirePostQuantum": false}));
     assert_eq!(unnamed, json!(0.0), "{unnamed}");
     assert!(named.as_f64().unwrap() > 0.0, "{named}");
 }

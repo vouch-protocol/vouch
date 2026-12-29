@@ -25,7 +25,7 @@ use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::keys;
 use crate::pq::{MlDsaKeyPair, MlDsaLevel};
-use crate::robotics_verify::{self as rv, Keys, VerifyOptions, Window};
+use crate::robotics_verify::{self as rv, Keys, Source, VerifyOptions, Window};
 use crate::root_of_trust::{self, ACTION_ISSUE_ROBOT_IDENTITY};
 use crate::{hybrid, jcs, multikey};
 
@@ -408,6 +408,7 @@ pub fn verify_robot_identity_chain(
         trusted_root,
         robot_public_key,
         now_iso,
+        post_quantum,
     )
 }
 
@@ -421,6 +422,7 @@ pub fn robot_identity_chain_tail(
     trusted_root: &str,
     robot_public_key: &[u8],
     now_iso: &str,
+    post_quantum: &root_of_trust::TrustPostQuantum,
 ) -> RobotIdentityChainResult {
     // `chain` is the caller's and is dropped here: a deep `attributes` is
     // taken apart without recursion before the refusal.
@@ -459,7 +461,7 @@ pub fn robot_identity_chain_tail(
     let any_did = |_: &str| Some(robot_public_key.to_vec());
     let hw_subject = match verify_robot_identity(
         robot_hardware_credential,
-        Keys::Resolver(&any_did),
+        Keys::Resolver(&any_did).with_rule(post_quantum),
         None,
         now_iso,
     ) {
@@ -1187,7 +1189,7 @@ fn handshake_message_ok(obj: &Value, keys: Keys<'_>, expected_type: &str) -> boo
         Some(s) if s.starts_with("did:") => s,
         _ => return false,
     };
-    if rv::proof_unbound_reason(obj.get("proof").unwrap_or(&Value::Null), sender).is_some() {
+    if rv::proof_shape(obj, sender).is_err() {
         return false;
     }
     // The handshake binds each message to the DID in `from`; whether that
@@ -1197,7 +1199,7 @@ fn handshake_message_ok(obj: &Value, keys: Keys<'_>, expected_type: &str) -> boo
         Ok(k) => k,
         Err(_) => return false,
     };
-    matches!(data_integrity::verify_proof(obj, &key), Ok(true))
+    rv::signed_by(obj, sender, &key, keys).is_ok()
 }
 
 fn scope_list(v: Option<&Value>) -> Option<Vec<String>> {
@@ -4080,11 +4082,13 @@ pub fn verify_action_authorization(
         approver_set,
         MAX_APPROVAL_SECONDS,
         now_iso,
+        None,
     )
 }
 
 /// [`verify_action_authorization`] with the caller's longest approval
-/// lifetime instead of [`MAX_APPROVAL_SECONDS`].
+/// lifetime instead of [`MAX_APPROVAL_SECONDS`], and the post-quantum rule
+/// each approval is checked under (`rule`, none for no rule).
 #[allow(clippy::too_many_arguments)]
 pub fn verify_action_authorization_with(
     approvals: &[Value],
@@ -4095,6 +4099,7 @@ pub fn verify_action_authorization_with(
     approver_set: Option<&HashSet<String>>,
     max_approval_seconds: i64,
     now_iso: &str,
+    rule: Option<&root_of_trust::TrustPostQuantum>,
 ) -> Result<(bool, Vec<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); approvals);
     if max_approval_seconds < 1 {
@@ -4108,7 +4113,7 @@ pub fn verify_action_authorization_with(
     let now = rv::require_now(now_iso)?;
     let map: alloc::collections::BTreeMap<String, Vec<u8>> =
         Keys::map_of(approver_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
-    let keys = Keys::Map(&map);
+    let keys = Keys::Map(&map).under(rule);
 
     // The approver set is a named member set: with no key on file, its
     // did:key members verify under their own keys. A freshly minted did:key
@@ -4330,6 +4335,7 @@ fn custody_links(
     robot_did: &str,
     origin_owner: Option<&str>,
     now_iso: &str,
+    rule: Option<&root_of_trust::TrustPostQuantum>,
 ) -> Result<(bool, Option<String>, Option<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); transfers);
     rv::require_now(now_iso)?;
@@ -4342,7 +4348,7 @@ fn custody_links(
     let mut prev_id: Option<String> = None;
     let mut prev_time: Option<i128> = None;
     for (i, transfer) in transfers.iter().enumerate() {
-        let keys = rv::pin_if_keyless(Keys::Map(&map), expected_from.as_deref());
+        let keys = rv::pin_if_keyless(Keys::Map(&map).under(rule), expected_from.as_deref());
         let subject = match verify_ownership_transfer(transfer, keys, Some(robot_did), now_iso)? {
             Some(s) => s,
             None => return Ok((false, None, None)),
@@ -4451,6 +4457,8 @@ pub struct CustodyCheck<'a> {
     pub max_age_seconds: Option<i64>,
     /// When given, the head must carry exactly this challenge.
     pub challenge: Option<&'a str>,
+    /// The post-quantum rule the transfers and the head are checked under.
+    pub rule: Option<&'a root_of_trust::TrustPostQuantum>,
 }
 
 /// The outcome of [`verify_custody_chain`].
@@ -4491,7 +4499,7 @@ pub fn verify_custody_chain(
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); transfers, check);
     let refused = CustodyResult::default();
     let (ok, last_owner, last_id) =
-        custody_links(transfers, public_keys, robot_did, origin_owner, now_iso)?;
+        custody_links(transfers, public_keys, robot_did, origin_owner, now_iso, check.rule)?;
     if !ok {
         return Ok(refused);
     }
@@ -4513,7 +4521,8 @@ pub fn verify_custody_chain(
         Keys::Map(&map)
     } else {
         Keys::Pinned(robot_did)
-    };
+    }
+    .under(check.rule);
     let v = match bound(head, keys, CUSTODY_HEAD_TYPE, now_iso, Window::FromRequired)? {
         Some(v) if issuer_is_subject(&v) && v.issuer == robot_did => v,
         _ => return Ok(refused),
@@ -4612,12 +4621,12 @@ pub fn verify_key_rotation(
         Some(i) => i.to_string(),
         None => return Ok(None),
     };
-    let trusted: Option<Vec<u8>> = match old_keys {
-        Keys::Embedded | Keys::Pinned(_) => None,
-        Keys::Bare(k) => Some(k.to_vec()),
-        Keys::One(did, k) => (did == issuer).then(|| k.to_vec()),
-        Keys::Map(m) => m.get(&issuer).cloned(),
-        Keys::Resolver(f) => f(&issuer),
+    let trusted: Option<Vec<u8>> = match old_keys.source {
+        Source::Embedded | Source::Pinned(_) => None,
+        Source::Bare(k) => Some(k.to_vec()),
+        Source::One(did, k) => (did == issuer).then(|| k.to_vec()),
+        Source::Map(m) => m.get(&issuer).cloned(),
+        Source::Resolver(f) => f(&issuer),
     };
     let trusted = match trusted {
         Some(t) if t.len() == 32 => t,
@@ -4631,7 +4640,7 @@ pub fn verify_key_rotation(
     }
     let v = match rv::verify_robotics_credential(
         credential,
-        Keys::One(&issuer, &trusted),
+        old_keys.same_rule(Keys::One(&issuer, &trusted)),
         Some(KEY_ROTATION_TYPE),
         now,
         VerifyOptions::window(Window::FromRequired),
@@ -4659,6 +4668,7 @@ pub fn verify_key_history(
     origin_key_multibase: &str,
     robot_did: Option<&str>,
     now_iso: &str,
+    rule: Option<&root_of_trust::TrustPostQuantum>,
 ) -> Result<(bool, Option<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); rotations);
     rv::require_now(now_iso)?;
@@ -4674,7 +4684,7 @@ pub fn verify_key_history(
     for rotation in rotations {
         let subject = match verify_key_rotation(
             rotation,
-            Keys::Bare(&current_raw),
+            Keys::Bare(&current_raw).under(rule),
             pinned.as_deref(),
             now_iso,
         )? {
@@ -5683,12 +5693,12 @@ pub fn verify_robot_credential_keyed(
     let issuer = rv::issuer_id(credential.get("issuer"))
         .unwrap_or("")
         .to_string();
-    let picked: Option<Vec<u8>> = match ml {
-        Keys::Embedded | Keys::Pinned(_) => None,
-        Keys::Bare(k) => Some(k.to_vec()),
-        Keys::One(d, k) => (d == issuer).then(|| k.to_vec()),
-        Keys::Map(m) => m.get(&issuer).cloned(),
-        Keys::Resolver(f) => f(&issuer),
+    let picked: Option<Vec<u8>> = match ml.source {
+        Source::Embedded | Source::Pinned(_) => None,
+        Source::Bare(k) => Some(k.to_vec()),
+        Source::One(d, k) => (d == issuer).then(|| k.to_vec()),
+        Source::Map(m) => m.get(&issuer).cloned(),
+        Source::Resolver(f) => f(&issuer),
     };
     match picked {
         Some(k) => verify_robot_credential_with(
@@ -6664,6 +6674,7 @@ pub fn verify_handoff_chain(
     origin_actor: Option<&str>,
     require_release: bool,
     now_iso: &str,
+    rule: Option<&root_of_trust::TrustPostQuantum>,
 ) -> Result<(bool, Option<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); handoffs);
     rv::require_now(now_iso)?;
@@ -6671,7 +6682,7 @@ pub fn verify_handoff_chain(
         return Ok((false, None));
     }
     let map = Keys::map_of(public_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
-    let keys = Keys::Map(&map);
+    let keys = Keys::Map(&map).under(rule);
     let mut expected_from: Option<String> = origin_actor.map(String::from);
     let mut current_holder: Option<String> = origin_actor.map(String::from);
     let mut prev_id: Option<String> = None;
@@ -7497,8 +7508,9 @@ pub struct BuildWearAttestation {
 
 /// Build a signed `RobotWearAttestation`: the robot attests its own degradation as
 /// a normalized `wear_level` in `[0, 1]`, optionally with detailed `metrics`. When
-/// `prev_proof` is the proof value of the previous attestation, the new one links
-/// to it, forming a tamper-evident wear history. Signed by the robot.
+/// `prev_proof` is the proof reference of the previous attestation
+/// ([`rv::proof_reference`]: its proof value, or for two proofs the hash of
+/// both), the new one links to it, forming a tamper-evident wear history. Signed by the robot.
 pub fn build_wear_attestation(robot_seed: &[u8], params: &BuildWearAttestation) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.robot_did.is_empty() {
@@ -7678,11 +7690,7 @@ pub fn verify_wear_chain(
             Some(t) if prev_time.is_none_or(|p| t >= p) => prev_time = Some(t),
             _ => return Ok(None),
         }
-        prev_proof = att
-            .get("proof")
-            .and_then(|p| p.get("proofValue"))
-            .and_then(|v| v.as_str())
-            .map(String::from);
+        prev_proof = rv::proof_reference(att);
         latest = Some(subject);
     }
     let Some(latest) = latest else {
@@ -7883,14 +7891,10 @@ pub struct BuildConsentEvidence {
     pub valid_until: Option<String>,
 }
 
-/// A privacy-preserving reference to a token: its proof value. Never embeds a
-/// bystander's identifying data.
+/// A privacy-preserving reference to a token: its proof reference
+/// ([`rv::proof_reference`]). Never embeds a bystander's identifying data.
 fn consent_token_ref(token: &Value) -> Result<String> {
-    token
-        .get("proof")
-        .and_then(|p| p.get("proofValue"))
-        .and_then(|v| v.as_str())
-        .map(String::from)
+    rv::proof_reference(token)
         .ok_or_else(|| CoreError::Json("consent token is missing a proof value".into()))
 }
 
@@ -8028,7 +8032,13 @@ pub fn verify_consent_evidence(
         let mut matched: HashSet<String> = HashSet::new();
         for token in tokens {
             let tok_ok = !map.is_empty()
-                && verify_consent_token(token, Keys::Map(&map), &capture_hash, &v.issuer, now_iso)?
+                && verify_consent_token(
+                    token,
+                    robot_keys.same_rule(Keys::Map(&map)),
+                    &capture_hash,
+                    &v.issuer,
+                    now_iso,
+                )?
                     .is_some();
             if !tok_ok {
                 return Ok(None);
@@ -10116,6 +10126,7 @@ mod tests {
             &k1.public_multikey(),
             None,
             "2026-03-01T00:00:00Z",
+            None,
         )
         .unwrap();
         assert!(ok);
@@ -10127,6 +10138,7 @@ mod tests {
             &k3.public_multikey(),
             None,
             "2026-03-01T00:00:00Z",
+            None,
         )
         .unwrap();
         assert!(!bad_origin);
@@ -10959,7 +10971,7 @@ mod tests {
         let origin = vector["custody_origin_actor"].as_str().unwrap();
 
         let (ok, current) =
-            verify_handoff_chain(&chain, &keys, "tote-42", Some(origin), false, TNOW).unwrap();
+            verify_handoff_chain(&chain, &keys, "tote-42", Some(origin), false, TNOW, None).unwrap();
         assert!(ok, "the Python custody chain must verify in Rust");
         assert_eq!(
             current.as_deref(),
@@ -11098,6 +11110,7 @@ mod tests {
             Some(worker),
             false,
             TNOW,
+            None,
         )
         .unwrap();
         assert!(ok);
@@ -11111,6 +11124,7 @@ mod tests {
             Some(robot_b),
             false,
             TNOW,
+            None,
         )
         .unwrap();
         assert!(!bad_origin);
@@ -11139,6 +11153,7 @@ mod tests {
             Some(worker),
             false,
             TNOW,
+            None,
         )
         .unwrap();
         assert!(!bad_link);
@@ -11155,6 +11170,7 @@ mod tests {
             Some(worker),
             false,
             TNOW,
+            None,
         )
         .unwrap();
         assert!(!no_key);

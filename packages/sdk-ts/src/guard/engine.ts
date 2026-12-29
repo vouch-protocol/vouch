@@ -111,6 +111,7 @@ import {
   keepUntilMs,
   replayIdentity,
   statusRefusal,
+  issuerMldsaKeyOf,
   verifyWithoutSpan,
 } from '../verifier';
 
@@ -1054,7 +1055,7 @@ export class Guard {
     // 6. Verify, without marking. `listEnds` keeps, for each status list used,
     // the last moment it counts, to judge it again below.
     const listEnds = new Map<string, bigint>();
-    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text, listed, listEnds);
+    const [failed, passport, issuerKey, issuerMldsaKey] = await this.verified(credential, claimed, tier, text, listed, listEnds);
     if (failed) return withExtra(failed, { issuer: shown });
     if (!passport) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown });
 
@@ -1108,7 +1109,7 @@ export class Guard {
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
       // Any suite other than Ed25519, required here or on the call, is a
-      // post-quantum one: an Ed25519-only binding is refused then too.
+      // post-quantum one: the binding then needs both proofs.
       const suites = [...p.credential.requireSuites, ...proofSuites(credential)];
       const postQuantum = Boolean(
         p.credential.requirePostQuantum ||
@@ -1116,7 +1117,7 @@ export class Guard {
           pinnedKeys?.mldsa ||
           pinnedKeys?.slhdsa128,
       );
-      const asked = { presented: call.spiffeBinding, postQuantum, issuerKey };
+      const asked = { presented: call.spiffeBinding, postQuantum, issuerKey, issuerMldsaKey };
       const spiffe = this.options.spiffe;
       let detail: string | undefined;
       if (typeof spiffe.refusalUntil === 'function') {
@@ -1283,7 +1284,7 @@ export class Guard {
     text: string | undefined,
     listed: string | undefined,
     listEnds: Map<string, bigint>,
-  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined]> {
+  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined, string?]> {
     const p = this.policy;
     const pinned = p.trust.keys;
     // Why a status list was not used, for the log only.
@@ -1355,7 +1356,7 @@ export class Guard {
       const kept = listEnds.get(url);
       listEnds.set(url, kept !== undefined && kept < end ? kept : end);
     }
-    return [undefined, passport, result.issuerKey];
+    return [undefined, passport, result.issuerKey, issuerMldsaKeyOf(result)];
   }
 
   /**

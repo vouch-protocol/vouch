@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 from vouch._corecall import message
 from vouch.profiles.robotics import _core
@@ -172,12 +172,18 @@ def build_safety_record(
     period_end: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed RobotSafetyRecordCredential summarizing a robot's safety
     ledger. The issuer (an owner, an auditor, or the robot itself) attests the
     summary; `summary` is produced by SafetyEventLog.summarize or summarize_entries.
+
+    ``post_quantum`` (True by default) signs the record with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     check_valid_seconds(valid_seconds)
     validate_safety_summary(summary)
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -192,7 +198,7 @@ def build_safety_record(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_safety_record", {"signerSeed": _core.seed_of(signer), "params": params}
+        "build_safety_record", {"signerSeed": _core.seed_of(signer), "params": {**params, **how}}
     )
 
 
@@ -216,6 +222,8 @@ def verify_safety_record(
     robot_did: Optional[str] = None,
     trusted_issuers: Optional[Set[str]] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a RobotSafetyRecordCredential.
@@ -231,9 +239,15 @@ def verify_safety_record(
     A summary is its issuer's own count. Without `entries` to recount it, the
     record is accepted only when `trusted_issuers` names its issuer.
 
+    The record must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the issuer's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, credentialSubject).
     """
+    _core.post_quantum_rule(mldsa_keys, require_post_quantum)  # bad input raises, not "no"
     trusted = _core.trusted_list(trusted_issuers)
     if trusted is _core.NOT_A_SET:
         return False, None
@@ -245,6 +259,8 @@ def verify_safety_record(
         public_key,
         {"entries": entries, "robotDid": robot_did, "trustedIssuers": trusted},
         now,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if not isinstance(subject, dict):
         return False, None

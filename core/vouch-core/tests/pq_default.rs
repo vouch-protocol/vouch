@@ -6,6 +6,8 @@
 //! retired base58btc spelling, and ML-DSA-87 while the W3C draft does not
 //! define it.
 
+#![cfg(feature = "std")]
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use vouch_core::decision::decide_json;

@@ -26,7 +26,9 @@ import sys
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
 
+import _classical  # noqa: E402
 from binding_generate import Party, resign  # noqa: E402
 
 from vouch.profiles.robotics import accumulator, blackbox, bundle, dtn_revocation  # noqa: E402
@@ -52,6 +54,8 @@ def km(*parties):
 
 
 def main():
+    # The cases carry the Ed25519 proof alone, and each says postQuantum false.
+    _classical.apply_here()
     a = Party(0x61, "did:web:edge-a.example.com")
     bb = Party(0x62, "did:web:edge-b.example.com")
     c = Party(0x63, "did:web:edge-c.example.com")
@@ -60,6 +64,9 @@ def main():
     cases = []
 
     def add(name, fn, params, expect, seed=None, json_number_grammar=False):
+        if seed is not None:
+            # The vector's credentials carry the Ed25519 proof alone.
+            params = {**params, "postQuantum": False}
         case = {"name": name, "fn": fn, "params": params, "expect": expect}
         if seed is not None:
             case["seed"] = seed

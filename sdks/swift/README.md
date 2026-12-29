@@ -26,7 +26,7 @@ and .NET SDKs. Apache-2.0.
 - `AgentIdentity.load()` opens the identity `vouch init` saved. `AgentIdentity.fromBackend` signs with a key held in a key service.
 - `Guard` decides whether a call may run, from `vouch-policy.json` or from rules written in Swift
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`call` / `callLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
-- Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks. The black-box head, perception segment and robot credential checks take `nowIso` (nil for the host clock)
+- Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks. The black-box head, perception segment and robot credential checks take `nowIso` (nil for the host clock). Robot credentials carry two proofs by default, the Ed25519 proof and an ML-DSA-44 proof beside it: a builder's params give the signer's `mldsaSecretKey` and `mldsaPublicKey`, or `"postQuantum": false` for the Ed25519 proof alone. Each robot check takes a last `postQuantumJson` argument, `{"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}`; nil keeps the default rule, which asks for both proofs. `proofReference` gives the reference one record makes to another signed record
 
 ## Build
 
@@ -715,12 +715,18 @@ let key = try Vouch.generateEd25519()
 let chip = try Vouch.generateEd25519()
 
 // A robot's identity, tied to its hardware. attestation is your hardware
-// root's statement, as multibase.
+// root's statement, as multibase. It carries two proofs: the Ed25519 proof
+// and an ML-DSA-44 proof made with the robot's ML-DSA key pair.
+let mldsa = try Vouch.generateMldsa()
 let robot = try VouchRobotics.mintRobotIdentity(
     robotSeed: key.seed,
     paramsJson: #"{"robotDid":"did:web:arm-7.example.com","make":"Acme","model":"Arm","serial":"7","#
         + #""rootKind":"TPM","rootPublicMultibase":"\#(chip.didKey.dropFirst(8))","#
-        + #""attestation":"uAQID","validFrom":"2026-07-01T00:00:00Z"}"#)
+        + #""attestation":"uAQID","validFrom":"2026-07-01T00:00:00Z","#
+        + #""mldsaSecretKey":"\#(mldsa.secretKey.base64EncodedString())","#
+        + #""mldsaPublicKey":"\#(mldsa.publicKey.base64EncodedString())"}"#)
+// A check pins that key: postQuantumJson {"mldsaKeys": {DID: Multikey}}, with
+// the Multikey from Multikey.encodeMldsaPublic(mldsa.publicKey).
 
 // Sign a picture, and check who made it.
 let picture = Data("picture bytes".utf8)

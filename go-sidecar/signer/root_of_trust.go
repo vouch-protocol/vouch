@@ -38,7 +38,6 @@ import (
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
-	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 )
 
 // Credential type identifiers (the second entry in each type array).
@@ -712,8 +711,7 @@ func signTrustCredential(s *Signer, cred map[string]any, created time.Time, post
 // core (vouch_root_of_trust_rules "sign").
 func signTrustCredentialBoth(s *Signer, cred map[string]any, created time.Time) (map[string]any, error) {
 	if s.signFunc != nil {
-		return nil, fmt.Errorf("the key of %s is held elsewhere, so this signer signs with the Ed25519 key "+
-			"alone: sign with PostQuantum: signer.Bool(false)", shown.DID(s.did))
+		return nil, s.heldElsewhere()
 	}
 	if isNilValue(s.mldsaPrivate) {
 		return nil, s.noMLDSA()

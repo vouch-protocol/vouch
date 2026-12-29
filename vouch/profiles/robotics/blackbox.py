@@ -29,7 +29,7 @@ import base64
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set, Union
+from typing import Any, Dict, List, Mapping, Optional, Set, Union
 
 
 from vouch.profiles.robotics import _core
@@ -225,12 +225,18 @@ def build_blackbox_head(
     entry_count: Optional[int] = None,
     valid_from: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Sign the current head of a black-box log (entry count plus last hash).
 
     Pass the ``log``, or both ``head`` and ``entry_count``. The robot is the
     issuer and the subject.
+
+    ``post_quantum`` (True by default) signs the head with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(robot_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if log is not None:
         head, entry_count = log.head(), log.count()
@@ -246,7 +252,8 @@ def build_blackbox_head(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_blackbox_head", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+        "build_blackbox_head",
+        {"robotSeed": _core.seed_of(robot_signer), "params": {**params, **how}},
     )
 
 
@@ -259,6 +266,8 @@ def verify_blackbox_head(
     now: Optional[Union[datetime, str]] = None,
     robot_did: Optional[str] = None,
     limits: Any = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[str]]":
     """Verify a log against the robot's signed head.
 
@@ -268,9 +277,15 @@ def verify_blackbox_head(
     head must be its own. With ``robot_public_key`` None, a did:key robot
     verifies under its own key only when ``robot_did`` names it.
 
+    The head credential must carry two proofs, Ed25519 and ML-DSA, by
+    default: ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's
+    ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519 proof
+    alone, unless the robot's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, reason).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     key = _core.issuer_key(credential, robot_public_key, issuer_did=robot_did)
     if key is None:
         return False, "no usable key for the robot"
@@ -291,6 +306,7 @@ def verify_blackbox_head(
             "robotPub": key[0],
             "issuerDid": key[1],
             **now_req,
+            **rule,
         },
         limits=limits,
     )
@@ -310,14 +326,20 @@ def build_killswitch_credential(
     scope: Optional[List[str]] = None,
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed KillSwitchCredential proving who issued an emergency stop.
+
+    ``post_quantum`` (True by default) signs it with two proofs, the Ed25519
+    one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
 
     Args:
       target: The robot DID, fleet id, or zone the stop applies to.
       command: The action (default emergency_stop).
     """
+    how = _core.signing_params(authority_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     params: Dict[str, Any] = {
@@ -332,7 +354,7 @@ def build_killswitch_credential(
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
         "build_killswitch_credential",
-        {"authoritySeed": _core.seed_of(authority_signer), "params": params},
+        {"authoritySeed": _core.seed_of(authority_signer), "params": {**params, **how}},
     )
 
 
@@ -342,6 +364,8 @@ def verify_killswitch_credential(
     *,
     trusted_authorities: Optional[Set[str]] = None,
     now: Optional[Union[datetime, str]] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a KillSwitchCredential.
@@ -357,9 +381,15 @@ def verify_killswitch_credential(
     a non-empty ``trusted_authorities`` set: otherwise anyone could mint a
     did:key and stop the robot.
 
+    The credential must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the issuer's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, credentialSubject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     trusted = None
     if trusted_authorities is not None:
         members = issuer_set(trusted_authorities)
@@ -376,6 +406,7 @@ def verify_killswitch_credential(
             "publicKey": key[0],
             "issuerDid": key[1],
             "trustedAuthorities": trusted,
+            **rule,
         },
         now,
     )
