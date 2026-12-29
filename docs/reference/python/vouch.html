@@ -3108,7 +3108,7 @@ busy limits.</p>
 <li><strong>reasons:</strong>  the refusal codes, such as "canary_chain_broken".</li>
 <li><strong>answer:</strong>  the whole answer, as the <code>vouch vitals</code> service sends it
 ({"ok": false, "reasons": [...], and "evidence", "equivocation" or
-"lineage_head" when there are any}).</li>
+"lineageHead" when there are any}).</li>
 </ul>
 
 <h6 id="example">Example:</h6>
@@ -3197,7 +3197,7 @@ busy limits.</p>
 <p>The scheduler does NOT itself transport the request; it invokes the
 callback so the caller can perform the HTTP submission. The callback
 returns the vitals service's answer: the response body
-({"ok": true, "live_pass": {...}, "reasons": []}) or the live pass.
+({"ok": true, "livePass": {...}, "reasons": []}) or the live pass.
 The scheduler keeps the latest live pass in <code><a href="#HeartbeatScheduler.latest_live_pass">latest_live_pass</a></code>.</p>
 
 <p>A send counts as failed when the callback raises (for example
@@ -3215,7 +3215,7 @@ exactly that). An HTTP error that carries the vitals service's answer
 (httpx.HTTPStatusError and requests.HTTPError keep the response) is read
 as that vitals service's answer, so its refusal reasons count. In a list, an
 answer counts as accepted only when it is a LivePass or a body with
-"ok": true and a "live_pass"; a body with "ok": false is a refusal,
+"ok": true and a "livePass"; a body with "ok": false is a refusal,
 and anything else (None, an error page's JSON) is no answer from that
 vitals service. The scheduler moves on to a new heartbeat when at least one
 vitals service accepted, and resends only when none did. When fewer than
@@ -3264,7 +3264,7 @@ heartbeat.</p>
   <p>async def submit(req):
     resp = await http.post(vitals_url, json=req.to_dict())
     resp.raise_for_status()
-    return resp.json()  # {"ok": true, "live_pass": {...}, ...}</p>
+    return resp.json()  # {"ok": true, "livePass": {...}, ...}</p>
   
   <p>scheduler = HeartbeatScheduler(
     session=session,
