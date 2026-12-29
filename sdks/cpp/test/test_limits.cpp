@@ -903,7 +903,7 @@ static void the_shared_census_vectors_hold() {
     CHECK(vouch::pacing::census_device_dids(dumps_of(one.at("enrollments"))) == texts_of(one.at("deviceDids")));
   }
 
-  const vouch::Agent owner = vouch::Agent::create();
+  const vouch::AgentIdentity owner = vouch::AgentIdentity::create();
   Json own = Json::object();
   own.set(owner.did(), Json::text(multikey_of(owner.did())));
   const std::string record =
