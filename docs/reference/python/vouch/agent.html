@@ -172,9 +172,10 @@ key, <code><a href="#Agent.from_keypair">from_keypair()</a></code> and <code><a 
 a <code>domain</code> the identity is <code>did:web:&lt;domain&gt;</code>; without one it is a
 self-certifying <code>did:key</code> (verifiable offline, no DID document to host).</p>
 
-<p>Storage (secure by default): a freshly minted identity is persisted to the
-most secure store available (OS keyring, else an encrypted file when a
-password is set) so it is not lost when the process exits. Pass <code>store=</code> to
+<p>Storage (secure by default): a freshly minted identity is saved in a
+sealed file in <code>~/.vouch/keys</code> whose lock the OS vault keeps (the macOS
+Keychain, Windows DPAPI, or the TPM or Secret Service on Linux), or a
+passphrase when one is given, so it is not lost when the process exits. Pass <code>store=</code> to
 choose one explicitly, or <code>persist=False</code> to keep it in memory (logged
 clearly, since an unsaved identity disappears on exit). See
 <code><a href="keys/store.html">vouch.keys.store</a></code>.</p>
@@ -860,8 +861,8 @@ async def read_one(session):
             <div class="docstring"><p>Persist this identity and return where it was saved.</p>
 
 <p>Pass a <code>KeyStore</code> to choose the backend. With no store, this saves
-to the on-disk encrypted keystore (<code>~/.vouch/keys</code>); pass a
-<code>password</code> to encrypt the private key at rest (strongly recommended).</p>
+a sealed file in the keystore (<code>~/.vouch/keys</code>), locked with
+<code>password</code> when one is given, else with a lock the OS vault keeps.</p>
 
 <h6 id="raises">Raises:</h6>
 
