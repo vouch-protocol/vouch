@@ -1054,7 +1054,7 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
       },
       {
         q: 'Identity proves who acted. What stops an authorized agent from doing harm?',
-        a: `Vouch Protocol puts each action that goes through a guard on the record, the way institutions do with people they trust.
+        a: `Vouch Protocol keeps a record of each action that goes through a guard, much as institutions do for people they trust.
 
 An agent can do something it's allowed to do and still cause damage. Vouch Protocol can't read its mind. What it can do is make the agent explain itself, wait, and leave a trail:
 

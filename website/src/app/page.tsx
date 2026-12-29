@@ -37,7 +37,7 @@ const BENEFITS: Benefit[] = [
   },
   {
     problem: 'An agent goes beyond its limits.',
-    title: "Take back an agent's permission the moment it goes too far.",
+    title: "Take back an agent's permission when it goes too far.",
     body: 'Cancel it once, and each service that checks it says no once it has your updated list.',
     seeHow: '/concepts/revocation/',
     tryIt: '/demos/stop-an-agent/',
