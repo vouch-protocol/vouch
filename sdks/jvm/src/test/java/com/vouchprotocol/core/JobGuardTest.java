@@ -286,6 +286,50 @@ class JobGuardTest {
         assertEquals("allowed", f.code("run_tests", "{}"));
     }
 
+    /** A call through the SDK's own last check, the way TaskGrantGuard and InputLevels ask the guard. */
+    private static Decision hooked(Family f, String action, String argumentsJson, String credential,
+            Guard.LastCheck last) {
+        return f.guard.checkHooked(credential, new Call(action, "-"),
+                new LinkedHashMap<>(JsonReader.objectStrict(argumentsJson)), last);
+    }
+
+    @Test
+    void aCallTheLastCheckRefusesUsesNoSlotAndFilesNoRequest() {
+        MemoryJobStore store = new MemoryJobStore();
+        Family f = new Family(store.storeId(), store);
+        String args = "{\"customer_id\":\"C1\"}";
+        List<Decision> seen = new ArrayList<>();
+        Guard.LastCheck no = first -> {
+            seen.add(first);
+            return Decision.refused("the task does not allow this call", null, null, "crm_lookup", first);
+        };
+        Decision refused = hooked(f, "crm_lookup", args, f.sign("crm_lookup", args), no);
+        assertFalse(refused.allowed());
+        assertEquals("the task does not allow this call", refused.reason());
+        assertEquals(1, seen.size());
+        assertTrue(seen.get(0).allowed());
+        assertEquals(f.agent.did(), seen.get(0).issuer());
+        assertEquals("C1", seen.get(0).arguments().get("customer_id"));
+        assertEquals(List.of(), list(read(store).get("lines")));
+        assertEquals(List.of(), list(read(store).get("requests")));
+        // A later good call, with a fresh credential, still gets the slot.
+        int[] asked = {0};
+        Decision yes = hooked(f, "crm_lookup", args, f.sign("crm_lookup", args), first -> {
+            asked[0]++;
+            return null;
+        });
+        assertTrue(yes.allowed(), String.valueOf(yes));
+        assertEquals(1, asked[0]);
+        assertEquals(List.of(1L), column(store, "lines", "n"));
+        // An ask line the last check refuses files no request.
+        Decision deploy = hooked(f, "deploy", "{\"env\":\"prod\"}", f.sign("deploy", "{\"env\":\"prod\"}"), no);
+        assertFalse(deploy.allowed());
+        assertEquals(List.of(), list(read(store).get("requests")));
+        assertEquals("job_ask", Family.code(hooked(f, "deploy", "{\"env\":\"prod\"}",
+                f.sign("deploy", "{\"env\":\"prod\"}"), first -> null)));
+        assertEquals(List.of(1L), column(store, "requests", "n"));
+    }
+
     @Test
     void callsAtTheSameTimeNeverTakeMoreThanTheLimit() throws Exception {
         MemoryJobStore store = new MemoryJobStore();

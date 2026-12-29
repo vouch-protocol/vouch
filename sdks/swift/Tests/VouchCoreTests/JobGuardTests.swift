@@ -149,6 +149,55 @@ final class JobGuardTests: XCTestCase {
         XCTAssertEqual(try lines(store), [])
     }
 
+    /// A last check that refuses the first call it sees, and says what it saw.
+    private final class Refuser: @unchecked Sendable {
+        var left = 1
+        var seen: [Decision] = []
+
+        func last(_ pending: Decision) throws -> Decision? {
+            seen.append(pending)
+            guard left > 0 else { return nil }
+            left -= 1
+            return try Decision.refused(
+                .object([Json.Member("allowed", .bool(false)), Json.Member("reason", .string("not a trusted input"))]),
+                issuer: pending.issuer)
+        }
+    }
+
+    func testALastCheckThatRefusesUsesNoSlot() throws {
+        let store = try MemoryJobStore()
+        let job = try family(store)
+        let refuser = Refuser()
+        let arguments = #"{"customer_id":"C1"}"#
+        let resource = try Job.callResource(cardId: job.cardId, arguments: arguments)
+        let call = Call("crm_lookup", resource, arguments: arguments)
+        let refused = job.gate.check(try job.sign("crm_lookup", arguments), call, last: refuser.last)
+        XCTAssertFalse(refused.allowed)
+        XCTAssertEqual(refused.reason, "not a trusted input")
+        XCTAssertEqual(refuser.seen.count, 1)
+        XCTAssertTrue(refuser.seen[0].allowed)
+        XCTAssertEqual(refuser.seen[0].issuer, job.agent.did)
+        XCTAssertNotNil(refuser.seen[0].passport)
+        XCTAssertEqual(try VJ.parse(refuser.seen[0].arguments ?? "null"), try VJ.parse(arguments))
+        let held = try VJ.parse(store.read())
+        XCTAssertEqual(held["lines"], .arr([]))
+        XCTAssertEqual(held["requests"], .arr([]))
+        // A good call with a fresh credential still gets the slot, and the check ran once for it.
+        XCTAssertTrue(job.gate.check(try job.sign("crm_lookup", arguments), call, last: refuser.last).allowed)
+        XCTAssertEqual(refuser.seen.count, 2)
+        XCTAssertEqual(try lines(store).map { $0["n"] }, [.int(1)])
+    }
+
+    func testARefusedAskCallFilesNoRequest() throws {
+        let store = try MemoryJobStore()
+        let job = try family(store)
+        let prod = #"{"env":"prod"}"#
+        let call = Call("deploy", try Job.callResource(cardId: job.cardId, arguments: prod), arguments: prod)
+        let refused = job.gate.check(try job.sign("deploy", prod), call, last: Refuser().last)
+        XCTAssertEqual(refused.reason, "not a trusted input")
+        XCTAssertEqual(try VJ.parse(store.read())["requests"], .arr([]))
+    }
+
     func testAMarkedCallIsNotCountedTwice() throws {
         let store = try MemoryJobStore()
         let job = try family(store)

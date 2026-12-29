@@ -237,6 +237,55 @@ public sealed class JobGuardTests : IDisposable
         Assert.Equal(new[] { "2" }, Column(store, "lines", "values"));
     }
 
+    /// <summary>A call through the guard with a rule beside it, as the governor's tool check runs one.</summary>
+    private static Decision Hooked(Family f, string action, string args, Func<Decision, Decision?> last)
+    {
+        using var read = System.Text.Json.JsonDocument.Parse(args);
+        var call = new Call(action, Job.CallResource(f.CardId, args));
+        return f.Guard.CheckHooked(f.Sign(action, args), call, read.RootElement.Clone(), last);
+    }
+
+    [Fact]
+    public void ACallTheRuleBesideTheGuardRefusesUsesNoSlot()
+    {
+        var store = new MemoryJobStore();
+        var f = new Family(store.StoreId, store);
+        const string args = """{"customer_id":"C1"}""";
+        Decision? seen = null;
+        Decision refused = Hooked(f, "crm_lookup", args, yes =>
+        {
+            seen = yes;
+            return Decision.Refused(GuardReason.DidNotVerify, "not today", null, "crm_lookup", yes);
+        });
+        Assert.False(refused.Allowed);
+        Assert.Equal("not today", refused.Detail);
+        // The rule saw the would-be yes, with who the caller is and the arguments.
+        Assert.True(seen!.Allowed);
+        Assert.Equal(f.Agent.Did, seen.Issuer);
+        Assert.Equal("C1", seen.Arguments.GetProperty("customer_id").GetString());
+        Assert.Empty(Read(store)["lines"]!.AsArray());
+        Assert.Empty(Read(store)["requests"]!.AsArray());
+        // A later good call with a fresh credential still gets the slot, and the rule runs once.
+        int asked = 0;
+        Assert.True(Hooked(f, "crm_lookup", args, _ => { asked++; return null; }).Allowed);
+        Assert.Equal(1, asked);
+        Assert.Equal(new[] { "1" }, Column(store, "lines", "n"));
+    }
+
+    [Fact]
+    public void AnAskCallTheRuleRefusesFilesNoRequest()
+    {
+        var store = new MemoryJobStore();
+        var f = new Family(store.StoreId, store);
+        Decision refused = Hooked(f, "deploy", """{"env":"prod"}""",
+            yes => Decision.Refused(GuardReason.DidNotVerify, "not today", null, "deploy", yes));
+        Assert.False(refused.Allowed);
+        Assert.Empty(Read(store)["requests"]!.AsArray());
+        // Without the rule's no, the same call waits for the owner.
+        Assert.Equal("job_ask", Family.Code(Hooked(f, "deploy", """{"env":"prod"}""", _ => null)));
+        Assert.Single(Read(store)["requests"]!.AsArray());
+    }
+
     [Fact]
     public void WithNoStoreAndNoFolderEveryCallIsRefused()
     {
