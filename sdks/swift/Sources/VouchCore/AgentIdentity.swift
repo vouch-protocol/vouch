@@ -816,8 +816,9 @@ public struct AgentIdentity {
 
 /// An agent signs the records a limit makes.
 extension AgentIdentity: RecordSigner {
-    /// The identity's ML-DSA key pair, base64, when it holds one here.
-    public var mldsaKeys: (secret: String, publicKey: String)? {
+    /// The identity's ML-DSA key pair, base64, when it holds one here. Inside
+    /// the module only, as the seed is.
+    var mldsaKeys: (secret: String, publicKey: String)? {
         guard let secret = extra["mldsaSecretKey"] as? String, let publicKey = extra["mldsaPublicKey"] as? String
         else { return nil }
         return (secret, publicKey)

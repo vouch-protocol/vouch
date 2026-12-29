@@ -161,15 +161,6 @@ public protocol RecordSigner {
     var publicKey: Data { get }
     /// The 64-byte Ed25519 signature of `input`.
     func signBytes(_ input: Data) throws -> Data
-    /// The signer's ML-DSA key pair (secret and public key, standard base64)
-    /// when it holds one in this process. The governor's records then carry
-    /// the ML-DSA proof beside the Ed25519 one. Nil (the default) signs with
-    /// Ed25519 alone.
-    var mldsaKeys: (secret: String, publicKey: String)? { get }
-}
-
-extension RecordSigner {
-    public var mldsaKeys: (secret: String, publicKey: String)? { nil }
 }
 
 /// What every limit wrapper uses: one core entry, the store loop, and signing.
@@ -372,7 +363,10 @@ enum Limits {
     /// when it holds an ML-DSA key: the governor's records, checked under the
     /// default rule that both proofs are there.
     static func attach(_ signer: RecordSigner, _ step: Json, withMldsa: Bool = false) throws -> Json {
-        let keys = withMldsa ? signer.mldsaKeys : nil
+        // An AgentIdentity holds its ML-DSA key pair here: the record then
+        // carries the ML-DSA proof beside the Ed25519 one. Another signer
+        // signs with Ed25519 alone.
+        let keys = withMldsa ? (signer as? AgentIdentity)?.mldsaKeys : nil
         let request = Json.object(object([
             ("fn", .string("attach")), ("prepared", try need(step["prepared"])),
             ("publicKey", .string(signer.publicKey.base64EncodedString())),
