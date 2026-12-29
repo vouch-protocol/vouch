@@ -34,7 +34,7 @@
             "resourcesAccessed": [
               "order:1"
             ],
-            "intentDriftScore": 0.05
+            "lastCallAt": "2026-01-01T00:00:00Z"
           },
           "actionLeafHashes": [
             "uC4UoZWWmcYWDm0hYeMKZv1vG1vghW7vlrAApKQvVbbU",
@@ -47,7 +47,7 @@
             "created": "2026-01-01T00:00:00Z",
             "verificationMethod": "did:web:agent.example.com#key-1",
             "proofPurpose": "assertionMethod",
-            "proofValue": "z3bz7FnFycFXMrKBtZVyhSWtdVFPdGU5yxYWciTwXTzTjkv9NecNWR5uytBztisfHSgYS4z3fMZDeUaPjbjB2Mvaf"
+            "proofValue": "z3knyt5k7Jxk6Em3cScDXqrr7Fi2yQ8AHsek6PagCFGHpmNZBCds3sL6onYfoHVAjPGWPAC3B8Lgb63CsYJLzRsTj"
           }
         },
         "interval_1": {
@@ -63,7 +63,7 @@
             "apiCalls": 1,
             "tokensConsumed": 40,
             "resourcesAccessed": [],
-            "intentDriftScore": 0.1
+            "lastCallAt": "2026-01-01T00:00:00Z"
           },
           "canaryReveal": "uAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
           "actionLeafHashes": [
@@ -75,7 +75,7 @@
             "created": "2026-01-01T00:01:00Z",
             "verificationMethod": "did:web:agent.example.com#key-1",
             "proofPurpose": "assertionMethod",
-            "proofValue": "z2yknPFqWLdwzozarestsVw2EVsT3qj5cPwL9oAnL96JazNi2QWqycNXWpoYD4jf4r5am9ZCE2cXABqU3HBaFU9as"
+            "proofValue": "z4HCXm8SxFuqer7XHr2wKpAKavodxt7J1KTBHqQv85xb9AA9TjSzdGiFPCqJjx6ywFtfgbaaZhQNdWRjdYkjsJcHr"
           }
         }
       }
@@ -100,7 +100,7 @@
             "resourcesAccessed": [
               "order:1"
             ],
-            "intentDriftScore": 0.05
+            "lastCallAt": "2026-01-01T00:00:00Z"
           },
           "actionLeafHashes": [
             "uC4UoZWWmcYWDm0hYeMKZv1vG1vghW7vlrAApKQvVbbU",
@@ -113,14 +113,14 @@
             "created": "2026-01-01T00:00:00Z",
             "verificationMethod": "did:web:agent.example.com#key-1",
             "proofPurpose": "assertionMethod",
-            "proofValue": "z3bz7FnFycFXMrKBtZVyhSWtdVFPdGU5yxYWciTwXTzTjkv9NecNWR5uytBztisfHSgYS4z3fMZDeUaPjbjB2Mvaf"
+            "proofValue": "z3knyt5k7Jxk6Em3cScDXqrr7Fi2yQ8AHsek6PagCFGHpmNZBCds3sL6onYfoHVAjPGWPAC3B8Lgb63CsYJLzRsTj"
           }
         }
       },
       "expected": {
         "ok": true,
         "reasons": [],
-        "live_pass": {
+        "livePass": {
           "@context": [
             "https://www.w3.org/ns/credentials/v2",
             "https://vouch-protocol.com/contexts/v1"
@@ -166,7 +166,7 @@
             "apiCalls": 1,
             "tokensConsumed": 40,
             "resourcesAccessed": [],
-            "intentDriftScore": 0.1
+            "lastCallAt": "2026-01-01T00:00:00Z"
           },
           "canaryReveal": "u__________________________________________8",
           "actionLeafHashes": [
@@ -178,7 +178,7 @@
             "created": "2026-01-01T00:01:00Z",
             "verificationMethod": "did:web:agent.example.com#key-1",
             "proofPurpose": "assertionMethod",
-            "proofValue": "z3DxSntyQoi89hBxBmguB8FECTMkb6WTHQGe7R92J3hLeU2fMYYMLtxdWqX2CcKiRnPuGi5bsPfB7QmCYrrfse2oB"
+            "proofValue": "z4bcfCpbTixN7D81BYji5o6PUxrEor8gRSsLECLdh1TSpQ4V22LQueFEB8LNV6Ne2DoXtEazUzvYzAMiqSA7fmU7b"
           }
         }
       },
@@ -187,7 +187,7 @@
         "reasons": [
           "canary_chain_broken"
         ],
-        "live_pass": null
+        "livePass": null
       }
     }
   ]

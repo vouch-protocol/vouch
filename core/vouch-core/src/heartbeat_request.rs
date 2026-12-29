@@ -179,8 +179,8 @@ fn for_each_count(d: &mut Map<String, Value>, mut f: impl FnMut(&mut Value)) {
 /// must be a whole number put as `false`, so the rules refuse it at that
 /// member's place in their order: the reference reads `-0.0` as a float,
 /// which is no count. ([`read_request`] has already put back each `-0` it
-/// can tell apart.) A negative zero in a member that may be any number, such
-/// as `intentDriftScore`, is a number like any other.
+/// can tell apart.) A negative zero in a member that may be any number is a
+/// number like any other.
 fn counts_as_read(d: &Map<String, Value>) -> Map<String, Value> {
     let mut body = strip_sidecars(d);
     for_each_count(&mut body, |v| {
@@ -682,7 +682,7 @@ mod tests {
             "actionMerkleRoot": "ubjQLnP-zepicpUTmu3gKLHiQHT-zNzh2hRGjBhevoB0",
             "canaryCommitment": "uUv5glHQ7_U-b5DIdmK3H4jwatiKwuoMOJx0e4cv9eFA",
             "behavioralDigest": {"apiCalls": 0, "tokensConsumed": 0,
-                "resourcesAccessed": [], "intentDriftScore": 0.0},
+                "resourcesAccessed": []},
             "actionLeafHashes": [],
             "audience": "did:web:vitals.example.com",
             "predecessor": "genesis"
@@ -1075,7 +1075,6 @@ mod tests {
                 "\"interval_index\":0",
                 "\"interval_index\":0,\"authorityEpoch\":-0",
             ),
-            ("\"intentDriftScore\":0.0", "\"intentDriftScore\":-0.0"),
             ("\"interval_index\":0", "\"interval_index\":0,\"x\":-0.0"),
             (
                 "\"interval_index\":0",

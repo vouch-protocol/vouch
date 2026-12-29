@@ -4,13 +4,19 @@ import sys
 from vouch import Guard, sign_tools
 from vouch.guard import require, Refused
 from vouch.policy import Rules
+from vouch.job import FileJobStore
+from vouch.job._rules import jobs_folder
 
 card = json.load(open(os.environ["VOUCH_GRANT"]))
 owner = card["issuer"] if isinstance(card["issuer"], str) else card["issuer"]["id"]
 rules = Rules(target="acme-dev", roots=[owner])
 for a in ("crm_lookup", "send_email", "deploy"):
     rules = rules.allow(a, resource="job:*/*")
-guard = Guard(rules, audit=False)  # the test leaves nothing in the repo
+# Count at the store the card names, in the jobs folder `vouch job` made
+# ($VOUCH_DIR/jobs, a temporary folder in the tests).
+store_id = card["credentialSubject"]["intent"]["policy"]["job"]["countedAt"]["store"]
+store = FileJobStore(store_id, folder=os.path.join(jobs_folder(), store_id))
+guard = Guard(rules, audit=False, job_store=store)  # the test leaves nothing in the repo
 
 from vouch import current_credential
 

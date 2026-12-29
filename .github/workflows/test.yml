@@ -126,7 +126,15 @@ jobs:
         cache: pip
         cache-dependency-path: pyproject.toml
 
+    # GitHub's artifact service sometimes drops the connection; try once more.
     - uses: actions/download-artifact@v8
+      id: built-core
+      continue-on-error: true
+      with:
+        name: built-core
+        path: ${{ runner.temp }}/built
+    - uses: actions/download-artifact@v8
+      if: steps.built-core.outcome == 'failure'
       with:
         name: built-core
         path: ${{ runner.temp }}/built
@@ -146,10 +154,12 @@ jobs:
         # and API suites run instead of skipping; tests/test_cli_without_server_extra.py
         # still checks the CLI with them hidden. The MCP SDK needs Python 3.10:
         # 3.10 gets mcp 1.x, and 3.11 and later get mcp 2.x. The tracing extra
-        # (OpenTelemetry, also Python 3.10 and later) lets the trace tests run.
+        # (OpenTelemetry, also Python 3.10 and later) lets the trace tests run,
+        # and the gemini-robotics extra (google-genai, 3.10 and later) lets the
+        # Gemini Robotics Live API tests run.
         pip install "$wheel[dev,vitals,fastapi]"
         if python -c "import sys; sys.exit(sys.version_info < (3, 10))"; then
-          pip install "$wheel[mcp,mcp-signer,tracing]"
+          pip install "$wheel[mcp,mcp-signer,tracing,gemini-robotics]"
         fi
         bash .github/scripts/use-built-core.sh "$RUNNER_TEMP/built"
 
@@ -330,7 +340,15 @@ jobs:
         cache: pip
         cache-dependency-path: pyproject.toml
 
+    # GitHub's artifact service sometimes drops the connection; try once more.
     - uses: actions/download-artifact@v8
+      id: built-core
+      continue-on-error: true
+      with:
+        name: built-core
+        path: ${{ runner.temp }}/built
+    - uses: actions/download-artifact@v8
+      if: steps.built-core.outcome == 'failure'
       with:
         name: built-core
         path: ${{ runner.temp }}/built

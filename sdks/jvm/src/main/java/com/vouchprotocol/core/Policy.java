@@ -248,9 +248,17 @@ public final class Policy {
         return JsonReader.string(filled.get("checks"), "revokedList");
     }
 
+    /** {@code credential.clockSkew}, in seconds. */
+    long clockSkewSeconds() {
+        return seconds(JsonReader.string(filled.get("credential"), "clockSkew"));
+    }
+
     /** {@code network.fetchBudget}: how long one call may fetch, in seconds. */
     long fetchBudget() {
-        String budget = JsonReader.string(filled.get("network"), "fetchBudget");
+        return seconds(JsonReader.string(filled.get("network"), "fetchBudget"));
+    }
+
+    private static long seconds(String budget) {
         if (budget == null || !budget.matches("[0-9]{1,9}[smhd]")) {
             return 0; // not a time, so nothing is fetched
         }

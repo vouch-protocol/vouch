@@ -30,7 +30,14 @@ let package = Package(
         .target(
             name: "VouchCore",
             dependencies: ["vouch_coreFFI"],
-            path: "Sources/VouchCore"
+            path: "Sources/VouchCore",
+            // The core keeps a saved identity's lock in the macOS Keychain,
+            // through Apple's Security framework, so an app that links the
+            // static core links these too.
+            linkerSettings: [
+                .linkedFramework("Security", .when(platforms: [.macOS])),
+                .linkedFramework("CoreFoundation", .when(platforms: [.macOS])),
+            ]
         ),
         .testTarget(
             name: "VouchCoreTests",
@@ -50,8 +57,21 @@ let package = Package(
             // revoked-list-edit.json links test-vectors/revoked-list-edit/vector.json,
             // replica-identity.json links test-vectors/replica-identity/vector.json,
             // live-cosign.json links test-vectors/live-cosign/vector.json,
-            // did-webvh.json links test-vectors/did-webvh/vector.json and
-            // guard-audit.json links test-vectors/guard-audit/vector.json.
+            // did-webvh.json links test-vectors/did-webvh/vector.json,
+            // guard-audit.json links test-vectors/guard-audit/vector.json,
+            // heartbeat-vitals.json and heartbeat-vitals-random.json link
+            // vector.json and random.json in test-vectors/heartbeat-vitals,
+            // heartbeat-agent.json links test-vectors/heartbeat-agent/vector.json,
+            // budget.json links test-vectors/limits/budget.json,
+            // reputation.json links test-vectors/reputation/vector.json,
+            // governor.json links test-vectors/governor/vector.json,
+            // pacing.json links test-vectors/pacing/vector.json, each
+            // pacing-<part>.json links test-vectors/pacing/<part>.json,
+            // gemini-robotics.json links test-vectors/gemini-robotics/vector.json,
+            // gemini-robotics-declarations.json links
+            // test-vectors/gemini-robotics/declarations.json and
+            // job-<name>.json links test-vectors/job/<name>.json (wire, suggest,
+            // text, counter and edge).
             resources: [
                 .process("Resources/vector.json"),
                 .process("Resources/flat.json"),
@@ -74,6 +94,30 @@ let package = Package(
                 .process("Resources/did-webvh.json"),
                 .process("Resources/mt-vec1.json"),
                 .process("Resources/mt-vec2.json"),
+                .process("Resources/heartbeat-vitals.json"),
+                .process("Resources/heartbeat-vitals-random.json"),
+                .process("Resources/heartbeat-agent.json"),
+                .process("Resources/budget.json"),
+                .process("Resources/reputation.json"),
+                .process("Resources/governor.json"),
+                .process("Resources/pacing.json"),
+                .process("Resources/pacing-ordering.json"),
+                .process("Resources/pacing-recursion.json"),
+                .process("Resources/pacing-fuse.json"),
+                .process("Resources/pacing-dissent.json"),
+                .process("Resources/pacing-prereg.json"),
+                .process("Resources/pacing-redline.json"),
+                .process("Resources/pacing-disclosure.json"),
+                .process("Resources/pacing-oversight.json"),
+                .process("Resources/pacing-custody.json"),
+                .process("Resources/pacing-restraint.json"),
+                .process("Resources/gemini-robotics.json"),
+                .process("Resources/gemini-robotics-declarations.json"),
+                .process("Resources/job-wire.json"),
+                .process("Resources/job-suggest.json"),
+                .process("Resources/job-text.json"),
+                .process("Resources/job-counter.json"),
+                .process("Resources/job-edge.json"),
             ]
         ),
     ]

@@ -90,6 +90,12 @@ that code too, when it stops such a call before it is sent.
 | `job_store_unavailable` | The job's counter could not be read or written. |
 | `job_stopped` | The owner stopped the job. |
 | `job_already_used` | This signed call was counted once already. |
+| `job_pass_missing` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
+| `job_pass_wrong_vitals` | The job pass is not signed by the vitals service the job card names. |
+| `job_pass_stale` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
+| `job_session_proof_missing` | The call came without a proof by the session key its job pass names. |
+| `job_session_proof_invalid` | The session proof is not by the pass's session key, is for another call, or is too old. |
+| `job_held` | The vitals service put this member's work under the card on hold until the owner decides. |
 
 Where you find the code:
 
@@ -498,15 +504,17 @@ tool's `credential` argument instead.
 names a signing key. It takes:
 
 - a key file path
-- `keyring:<did>`
 - `kms:aws:<key>` or `kms:gcp:<key version>`
 - the key inline
 - `ephemeral` (a throwaway key, never a silent fallback)
 
 With it unset, the keystore folder `$VOUCH_DIR/keys` (default `~/.vouch/keys`,
 written by `vouch init`) is used, and `VOUCH_DID` picks the identity.
-`vouch init --env` prints the two `export` lines. A locked key opens with
-`VOUCH_KEY_PASSPHRASE`.
+`vouch init --env` prints the two `export` lines. A key saved with a passphrase
+opens with `VOUCH_KEY_PASSPHRASE`. A key whose lock is in the OS vault needs
+nothing: if the vault is locked (a locked desktop keyring, say), unlock it and
+try again. A file copied from another computer or user cannot be opened, since
+its lock stayed behind.
 
 **Older settings.** If a service stops at start naming an older setting
 (`VOUCH_PRIVATE_KEY`, `VOUCH_ED25519_SEED`, `VOUCH_KEYSTORE` and similar),

@@ -12,8 +12,8 @@ The protocol assembles three primitives from sibling modules:
 
 - canary.py: commit/reveal chain that makes a skipped heartbeat
  cryptographically detectable.
-- behavioral_attestation.py: per-interval signal collection
- (api calls, tokens, resources, intent drift).
+- behavioral.py: per-interval signal collection
+ (api calls, tokens, resources, the time of the last call).
 - merkle.py: actionMerkleRoot over the agent's actions in the interval.
 - trust.py and live_pass.py: decay parameters and live_pass checks for verifiers.
 
@@ -627,8 +627,6 @@ def _validate_request_shape(d: Dict[str, Any]) -> None:
             raise HeartbeatError(
                 f"behavioralDigest.{counter} must be a whole number from 0 to 2^53 - 1"
             )
-    if isinstance(digest.get("intentDriftScore"), bool):
-        raise HeartbeatError("behavioralDigest.intentDriftScore must be a number")
     if "audience" in d and _audience_list(d["audience"]) is None:
         raise HeartbeatError(
             f"audience must be a vitals service DID or a list of 1 to {MAX_AUDIENCE} of them"

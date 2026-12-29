@@ -30,14 +30,14 @@ Vouch Protocol replaces "bot-prod did it" with something you can check:
 3. **Delegation layer**: chains of credentials that prove an action was authorized down a line of principals (the people or agents handing on authority).
    - Each link carries the signed grant it came from.
    - No link may be broader than the one before it on action, target, resource, time, rate, or policy.
-   - A job card is one grant the owner signs for a whole job. The agent and every helper it makes work under it and share its limits (new in 5.0.0, see Swarms of Agents and Job Cards).
+   - A job card is one grant the owner signs for a whole job. The agent and every helper it makes work under it and share its limits (in the next release, see Swarms of Agents and Job Cards).
 4. **Revocation layer**: two ways to cancel.
    - A DID-level revocation registry kills a whole key.
    - BitstringStatusList retracts one credential at a time.
 
 ## Swarms of agents
 
-Approve the job once. Every helper stays inside it. One prompt becomes a job card the owner reads and signs once: what the agent is free to do, what it may do only so many times, and what it must ask about first. The agent and every helper it makes share one set of limits, at one server. Hit a limit, and only that kind of action stops. The rest carries on. Start one with `vouch job "<prompt>" --tools tools.json -- python agent.py`. Full reference: Swarms of Agents and Job Cards.
+Approve the job once. Every helper stays inside it. One prompt becomes a job card the owner reads and signs once: what the agent is free to do, what it may do only so many times, and what it must ask about first. The agent and every helper it makes share one set of limits, on one server or many, and one stop reaches them all. Hit a limit, and only that kind of action stops. The rest carries on. Start one with `vouch job "<prompt>" --tools tools.json -- python agent.py`. Full reference: Swarms of Agents and Job Cards.
 
 ## Cryptographic profile
 
@@ -55,7 +55,7 @@ Release 4.0 is a simplification. The protocol is the same. There are fewer ways 
   - always applies the rules.
 - **One policy file.** `vouch-policy.json` says who may call, what each caller may do, how old a credential may be and what the network settings are. Every guard, the MCP signer, the vitals service, the sidecar and the media server read it. `vouch policy init --root yourcompany.com` writes one that works as it is, and `vouch policy check` checks one.
 - **One sidecar.** The Go `vouch-sidecar` is the signing sidecar for every language. `vouch sidecar` and `vouch-sidecar-ts` find and start it.
-- **One key variable.** `VOUCH_KEY` names the signing key: a key file, `keyring:<did>`, `kms:aws:<key>`, the key itself, or `ephemeral`.
+- **One key variable.** `VOUCH_KEY` names the signing key: a key file, `kms:aws:<key>`, the key itself, or `ephemeral`.
 - **One package, small import.** `pip install vouch-protocol` is the core. Each profile, server, guard adapter and framework integration is an extra of the same name. `import vouch` gives you 46 names. The rest lives under `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`, `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`, `vouch.servers`, `vouch.tools` and `vouch.integrations`.
 
 ## SDKs

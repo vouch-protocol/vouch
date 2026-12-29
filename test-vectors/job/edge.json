@@ -1,0 +1,3874 @@
+{
+  "about": [
+    "Devices that count on their own, played step by step. One card: crm_lookup may reach 20 different customers, with 7 given to device A and 7 to device B, so the hub counts the 6 left; deploy asks the owner first; run_tests is free.",
+    "Each step: the store the guard counts at, the signed call, the core's job.check of it with that storeId, what a memory counter for that store answers (taken), and job.answer.",
+    "A request filed at a device on its own has the id job.requestId gives (with no boot text), and names the store. events: after that many steps, 'approve' keeps the owner's yes (a file, valid until the card ends, for that store only) at that store; 'stop' checks a signed stop file there, against the event's own 'card' when it has one, else the card, and stops that one card at the store.",
+    "The first stop is a stranger's: they signed a card of their own that names device A, and a stop for it. It checks out, and stops only the stranger's card, so device A goes on: its next ask files a request and the owner's yes lets it go.",
+    "end: what each counter holds at the end.",
+    "Made by the Rust core: cargo test --lib write_the_edge_vector -- --ignored."
+  ],
+  "hub": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+  "alone": [
+    "st_DAtP5wL2Yia8gyXwPLep9L",
+    "st_XbkhTqDBrouc3zGGbwBn89"
+  ],
+  "other": "st_9j47HiQShRq3QpsnhR38yN",
+  "card": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+    "type": [
+      "VerifiableCredential",
+      "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "validFrom": "2026-12-28T10:00:00Z",
+    "validUntil": "2026-12-28T11:00:00Z",
+    "credentialSubject": {
+      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "vouchVersion": "1.0",
+      "intent": {
+        "action": [
+          "crm_lookup",
+          "deploy",
+          "run_tests"
+        ],
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+        "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "policy": {
+          "job": {
+            "format": 1,
+            "title": "Look up 20 customers across the fleet",
+            "lines": [
+              {
+                "id": "f1",
+                "action": "run_tests"
+              },
+              {
+                "id": "l1",
+                "action": "crm_lookup",
+                "different": "customer_id",
+                "max": 20,
+                "shares": {
+                  "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                  "st_XbkhTqDBrouc3zGGbwBn89": 7
+                }
+              },
+              {
+                "id": "a1",
+                "action": "deploy",
+                "ask": true
+              }
+            ],
+            "countedAt": {
+              "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+              "alone": [
+                "st_DAtP5wL2Yia8gyXwPLep9L",
+                "st_XbkhTqDBrouc3zGGbwBn89"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-28T10:00:00Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+    }
+  },
+  "steps": [
+    {
+      "what": "device A, customer",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:04473000-df5f-458a-85fc-cdbe170b4f3d",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:7832422489a8b5bbb7c69ca8c9c005ca744372013cc7a30f7f6443deedd8c03a"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:7832422489a8b5bbb7c69ca8c9c005ca744372013cc7a30f7f6443deedd8c03a"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5EJeCWxmhK9t3nCu8tUeHuixJWC6ZnJMqv77kAyLrzN35ZhAs3JPKukiVHjhb4FB3rrVNot83wdtEvHXDjoUb28N"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:7832422489a8b5bbb7c69ca8c9c005ca744372013cc7a30f7f6443deedd8c03a",
+        "arguments": {
+          "customer_id": "A0"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "f0461e9cd423d31577168d184f1a390db2fce2e9c3b4a981a57c5360bd7ce663",
+        "requestKey": "3339d1310e077241eb7ebb14152f8ad1cc64fb6a81e25a8745ad9bdaa928886a",
+        "credentialKey": "dd256be5fad0a2f1dad3e0f78a69e3b00d46686b072a11c12983e39ffe3fbc37",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 7,
+            "valueDigest": "b3135a464023a86ec37c4f148b01b79f413b28625fe33740809918617fc151ab"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "device A, customer",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:7564a390-09b3-428b-8eed-9773e2b58127",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c17010d6d0707910697b64d1420bdb1b4dc0dc9cca4d61ba0e7697c6e3d0700a"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c17010d6d0707910697b64d1420bdb1b4dc0dc9cca4d61ba0e7697c6e3d0700a"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zXmsjr6geh6bAC3ebbJ4ad6RnGEmUUJ2koR2VxC2XweZREsSuS9MxYSE7c5WEhvC1aJkfYgY4beqsirKc6XmwY9j"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c17010d6d0707910697b64d1420bdb1b4dc0dc9cca4d61ba0e7697c6e3d0700a",
+        "arguments": {
+          "customer_id": "A1"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "2460fc072b5dc2f7e15953945756f34403f1540e15c178c3f63d67cd71f2ef13",
+        "requestKey": "03d6d887668f24b0a15c93ca2195d5701caaff09f94c6e83461baec145fd6d91",
+        "credentialKey": "bffe3ff9ffdf46e546038a7f3319b2faa8ca07309f22080f3393a9b736d8fdf5",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 7,
+            "valueDigest": "c640f6a21c4817ca5e9c5fa30639c5ff86693e3914347558174c5849e2cb8f1f"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "device A, customer",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:5ebd7b14-1e5a-4807-ac3c-befc3976e23f",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:761ef375be43d09f2c9f536ca1b794351438abcafb5bb22b1d73f92f78edfede"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:761ef375be43d09f2c9f536ca1b794351438abcafb5bb22b1d73f92f78edfede"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zGrNUZHU7jiWeu2QS2MnwEKPfy56rf2WFqkNKDhFS1DRACCro1gmtEqjvUDG9gLYF3X196MiC9AnNZRdFJeUrU7a"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:761ef375be43d09f2c9f536ca1b794351438abcafb5bb22b1d73f92f78edfede",
+        "arguments": {
+          "customer_id": "A2"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "bae4339cf55311289266ec736ec0581fe595e0648eefc1f9d619ffa1d652b55e",
+        "requestKey": "9606862f31cf7e3bc1f877c730ef7fcbf1877ee9347f32837d12e5c4711795be",
+        "credentialKey": "04eea0582964c77b12791fb0d816be0b5a68424f1908b213106177c715d5e710",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 7,
+            "valueDigest": "294a015a93ed0d6d7b134866e8a0a6d0a6fa6cae2266dea563a70930afe509c5"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "device A, customer",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:12d051ce-125b-4c6b-a070-75c05546c474",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:fd4b1fe7adc2444a464d0def35fae5130943166b8d2603b907b8b4f7fe057fab"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:fd4b1fe7adc2444a464d0def35fae5130943166b8d2603b907b8b4f7fe057fab"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2uJSTbAoEavbYcAf3GjYdJiac7uc6F5J6oNHmBoVhnb4L5k9dXPUiNwb4vyBZA9qo5FAeH3iGPCnNcmoximedqvL"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:fd4b1fe7adc2444a464d0def35fae5130943166b8d2603b907b8b4f7fe057fab",
+        "arguments": {
+          "customer_id": "A3"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "b67ce9c205479771cd3697175724cdab19dd9486e3d9434be9b9d513f0c87a6f",
+        "requestKey": "1057ed5759b3fb3b790683cbf46d1303225a83488da4acac1ea4dededa1ead67",
+        "credentialKey": "e713a3c4d01794bd823957c58ebfa8bbd387ef32d21b652e772e6827b559ea32",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 7,
+            "valueDigest": "cc5f4310dde01c07550058384723ebfbdecba5dd2e9ff81b7ab001e73c8d47c3"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "device A, customer",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:dde9f442-166e-4f9e-a2d6-48781be6ff21",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:d6df5a9a7fe24a50ec5d99da86a6bbed0be6263585f8b5c7e66755328f7cfe0f"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:d6df5a9a7fe24a50ec5d99da86a6bbed0be6263585f8b5c7e66755328f7cfe0f"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2eiasttAyHfneSadBhCSawbTyZsUp9pC1oQPXw88h6xrPLoK26RBxp4PJDie6J2xCNWiMcUW6fDmPGhXaRDF8YHG"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:d6df5a9a7fe24a50ec5d99da86a6bbed0be6263585f8b5c7e66755328f7cfe0f",
+        "arguments": {
+          "customer_id": "A4"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "3cd500138c6e3f24b7023c7fe01cdbcac66e9cbbf7a0cf56a73f585b773dfbce",
+        "requestKey": "e857466ba31733a8399b80b002d9cf31ce0a65b4c20d362ffa55c70dcec5986f",
+        "credentialKey": "72a81502046b2ec92ae2edcedbbcac259c97527ce57758a1d8648d6a358dd82a",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 7,
+            "valueDigest": "d0f0c98dbef2918d843318012374b0674b7233cdc923e85288f22176da039f89"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "device A, customer",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:278406fe-c985-4327-b065-79f36c30d787",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:3f88e1fc421e2717e2d68878d26187abce09f9a13799b0f9f9ef3fbaca786a92"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:3f88e1fc421e2717e2d68878d26187abce09f9a13799b0f9f9ef3fbaca786a92"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3XNmiSuhmeCae4rhTHdeBGAhCg8Tm4Ns7pZgqU1JfrjstiYJpCKGGGWZ7sph6hNHGWMGngFBkzywAQSybPzj6Mxx"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:3f88e1fc421e2717e2d68878d26187abce09f9a13799b0f9f9ef3fbaca786a92",
+        "arguments": {
+          "customer_id": "A5"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "d43cccf95c218d6660b274792a329580a72590468aab626676fe3a6b4e36ec4e",
+        "requestKey": "f0f82a98fdf9f8c2b5371a15966d8995255542638f3e8580e73d0b75dd083d00",
+        "credentialKey": "650e68be019294b228b78c3fe303fcbe540d93823e59751eb282ba1adb405f8e",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 7,
+            "valueDigest": "c7ac0c082014c7f71c727f4cbbafad82e1b102c922041d16da83aecbc1f454a1"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "device A, customer",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:cbe95936-9015-4b38-b61a-97d5713ac575",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:2770f3f69430be00ff0643e88909e6b0303513e845f97f00c74169e3fae20a94"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:2770f3f69430be00ff0643e88909e6b0303513e845f97f00c74169e3fae20a94"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2atTzQRDXzLuqrnBgrLMZv45FJc5P79uh6BnppTzteVELNabYhupCSSNSx7A8WGiFCQdTaEjCLNFnvxRLb54ZQK1"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:2770f3f69430be00ff0643e88909e6b0303513e845f97f00c74169e3fae20a94",
+        "arguments": {
+          "customer_id": "A6"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "dec39194bb0bcab06994c6546cb4a2572a017a2025aa103824ae66c728cefb23",
+        "requestKey": "533ed240118878e69d6f4708139cb54602b189e19b8bb99a81afcbe29db3e506",
+        "credentialKey": "d888447d510c4b4b89d74ed72389d17e8bf006f61f0aa57dffed9033d014ae3c",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 7,
+            "valueDigest": "0073600b50095c016518f2f66ebc9e0a64ac47107b411c70042cce67254b6ff6"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "device A, customer",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:c3fc64d5-76bf-45d7-85eb-580cf07429b5",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:3fdd00ad003a50eba37e9946061c35322f82f6a4028ee4cf2e6fae1ad64e2595"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:3fdd00ad003a50eba37e9946061c35322f82f6a4028ee4cf2e6fae1ad64e2595"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5pkpFLC36acUCgHQLD3Xx8z3d1ShBU4JUyr4Bk8duewMECJz3kmYuR7AimyhUUBjXsnQuhHP8eHAAPhPCkb78ufX"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:3fdd00ad003a50eba37e9946061c35322f82f6a4028ee4cf2e6fae1ad64e2595",
+        "arguments": {
+          "customer_id": "A7"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "917d8ea5b766f07ce2c4c384f89a122615d5808b0195552b5490ba1609344871",
+        "requestKey": "656340726960a33fce9de11b4a1ad6121d3597de6f64187ae38e7f5102b30bc1",
+        "credentialKey": "fd5a7c33582ed8a03393beba5c782ab757f97e500ba317926cbf9ea0cc169ccd",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 7,
+            "valueDigest": "647371ba6326c6bfac27f7c7fb68ea3e400e8466ff26eaec42ba5e399a01f10b"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "full",
+        "full": {
+          "lineId": "l1",
+          "used": 7,
+          "limit": 7,
+          "noun": "customers",
+          "kind": "different"
+        },
+        "request": 1
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_full",
+        "reason": "job limit reached",
+        "detail": "Stopped: 7 of 7 customers used. Ask the owner for more. Request 1 is waiting for the owner."
+      }
+    },
+    {
+      "what": "the hub, customer",
+      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:231e59ea-ff28-4b38-862d-694bba249384",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:512f679f96e96a2d93ef7171a6f6cc5e32caaf01a320be2c98d3b0f204b53579"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:512f679f96e96a2d93ef7171a6f6cc5e32caaf01a320be2c98d3b0f204b53579"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z54QzL4g1bsd2H3KQRqoj7qpZDHigq5Fp967sWFFc61bEM2RH7drF6E4iM3n8iZMX3oMuLvQTY9mAzsRUcdsPJL8"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:512f679f96e96a2d93ef7171a6f6cc5e32caaf01a320be2c98d3b0f204b53579",
+        "arguments": {
+          "customer_id": "H0"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "f8d9c8bb66e418b5d43952b8139050f4c8a13e7d37f3e5c8ece0c7b799e9e596",
+        "requestKey": "7ed7f4ced4cc7e9ba7005b408ab95237569284e12b61b61d352d5b92a066737a",
+        "credentialKey": "65bd1478498346ed982434c6fa6f78d8418733cdabe68eb8581db3d365698565",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 6,
+            "valueDigest": "af9a64939bb6f1e7064f09dc019d4e1231b4cb01d6992f0cad88dbc15dc45792"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "the hub, customer",
+      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:2248f6ad-e734-4281-b4df-549ec104fa75",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:d08ed27fe51f86d79dd6a00fbf987a747e0532e6a6263b3588777d584dff20fd"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:d08ed27fe51f86d79dd6a00fbf987a747e0532e6a6263b3588777d584dff20fd"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2GbPM18xnxpekZi3DLX8qFvUvmezHwYgSg1ron7SfoRi79Z4fGS1HaAkBhQLVx1wsuiP6m5NXXspUuZoYm8J2Jep"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:d08ed27fe51f86d79dd6a00fbf987a747e0532e6a6263b3588777d584dff20fd",
+        "arguments": {
+          "customer_id": "H1"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "a2207c0cf02fda28b158aad32307d0092780b01464816770f8afd9f82ea06b59",
+        "requestKey": "42753eda2940fcb55dbd2bf2068f9ac66f4cb4fce1b3c7f8e460e30a6f910f08",
+        "credentialKey": "06ab1c42bb6f7a38a3e7924d867206072e98a0e6b0007571a8d7c14b6d40edde",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 6,
+            "valueDigest": "651185fa2d91b606cd5bc11490e3779175b481e40c973cb1b0c6aff98ee6f9ff"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "the hub, customer",
+      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:27332a06-eb50-442c-a058-75acdfad5719",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:a383a9aca61f888a36e920230997f01d58a5e044902e59a15c84a8ea202d26c8"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:a383a9aca61f888a36e920230997f01d58a5e044902e59a15c84a8ea202d26c8"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "ziwgCSC9gGnX5ffyVkvt45mtKfpwLunAbjhDqFZJZ39LGfSjs8bFqjJ1KGgthHgsASqYEmQAjb7eRbDeG2X13TM2"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:a383a9aca61f888a36e920230997f01d58a5e044902e59a15c84a8ea202d26c8",
+        "arguments": {
+          "customer_id": "H2"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "32bbd411f70a9ef9981ed0b3b51591480b5b8522d34a00b8642ade097c8c2712",
+        "requestKey": "1a2c4db2b6f50fa15729183f2c73cb73962cf08573f8d051cfff014b965fcfc0",
+        "credentialKey": "86370f71268ee0f7c0e363c8576fb8867793ceec1a553505f3cfad009aeea610",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 6,
+            "valueDigest": "a08b73004fe9ec0e553faf7358b36e805af0980201c442d4e8aa73556f213974"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "the hub, customer",
+      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:914efc83-c382-4018-a471-2813aae1c7b7",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:24fdb715b76e601f6b3645810d676b2f405e5219ea00320654f293b0921b2273"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:24fdb715b76e601f6b3645810d676b2f405e5219ea00320654f293b0921b2273"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z42WahYBTUawaHHakVjsAqxuDtZiPg8sU7sN9WoBhAWkKmNQa79rD3JYAJkPsFwgm1pJUAae3B4qwA5CModNyZaST"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:24fdb715b76e601f6b3645810d676b2f405e5219ea00320654f293b0921b2273",
+        "arguments": {
+          "customer_id": "H3"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "4a8cb9bfa9211b10dceadcae4cb8d66b49b9544d5b88f083e43c0e64ab0bf86a",
+        "requestKey": "2fc328b73ff09c062b39ac469eeb2f03b11f136966da02cd9572b6cbada5ea97",
+        "credentialKey": "1c83f15fad64d377a8149cb1cb109ac8d70019ef01bdb8212abb8811678aafc8",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 6,
+            "valueDigest": "1d9a4fe23f69f10af9216c1398858b432c990e035071e45405baaf1a206210e2"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "the hub, customer",
+      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:6b96b779-6d85-4599-9f63-7261ab504b88",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:7def4929fbab5ed3b4682671b2e45544fbfc770b271d4386ca4ff03546b12617"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:7def4929fbab5ed3b4682671b2e45544fbfc770b271d4386ca4ff03546b12617"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z55jcQkpqWexBLa7ZrmuHFg2c25DqcrQNQvhFuuEaaCm5YYJmZL1Gvn3RHZED7TgFZzcbeij5NDwRcaXJvvo8LHq5"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:7def4929fbab5ed3b4682671b2e45544fbfc770b271d4386ca4ff03546b12617",
+        "arguments": {
+          "customer_id": "H4"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "c9d1395392a06f391e9daaa1dfa07d930d4b3ec594550f52c7eb4344ae3e1f18",
+        "requestKey": "a36fc828be60b476081f1743c28fef0ec8046f793b7ec2213dc77ed258fb76b0",
+        "credentialKey": "d048181ac4968904cbf0f3fd170b2818e030809450f0a8f7b1b97972e926dbbc",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 6,
+            "valueDigest": "4d098e1e8f7b8b43d4a5e763c73fa0015e988aa61e683ba58be45353b598d1da"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "the hub, customer",
+      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:0b9c91ba-1167-4489-9726-af979754cc7b",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:bb9e343706dab1a746b716c7feeef90732a9391fb3d65f5d220415522ba94b71"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:bb9e343706dab1a746b716c7feeef90732a9391fb3d65f5d220415522ba94b71"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5scpQGXKNLtohnnCEj41LkbC3DhNboGLX7nYqHk3zFMFT5HCwV2uhLT3x2fETpSU6ZEc3ajBLMc9eLCxMEoYME6A"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:bb9e343706dab1a746b716c7feeef90732a9391fb3d65f5d220415522ba94b71",
+        "arguments": {
+          "customer_id": "H5"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "f40bf71634dea9a2c20724e2e61d225052d2cdba10a1a6931c0592876dc744dc",
+        "requestKey": "1461d63cffac7e95a75c8bc9b3f5c9c75c6bfa8f313cf6ccbb1421b4efedfe3e",
+        "credentialKey": "3f2161e885a03b58f019551336be41170b3f3bd9694a0b8cd0f07c3822ce0727",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 6,
+            "valueDigest": "bf87281d799f101dd629f31c70504504484bbbe0475cc37422076b71df30796f"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "the hub, customer",
+      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:15df51b7-f9f5-4e1c-b332-59d7b9ef40a8",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:cea2f9dccdf3a6793eba6c41abe82505ead47219145f8c8971e9302d26400807"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:cea2f9dccdf3a6793eba6c41abe82505ead47219145f8c8971e9302d26400807"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3Z8KqJV5t8yKerfzjTFsoWo2nAiuAJaXvkTDPXAjqw1c9yYjutTPRCpXgpCiCh8GPar7khrA4mFgpEDNoc72LzGF"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:cea2f9dccdf3a6793eba6c41abe82505ead47219145f8c8971e9302d26400807",
+        "arguments": {
+          "customer_id": "H6"
+        }
+      },
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "06299daca84d3e4c2601970d3a524b8237399812fc5ff593cf3a2e18f1212191",
+        "requestKey": "8c93c4b0113305d90acd380af9d4ab441243fd985c5298e2b118b2a56791bd2a",
+        "credentialKey": "6c1371562aff5c394d8f3388d112a212b4988f66c7e9bd13255c942e00169a83",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:l1",
+            "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 6,
+            "valueDigest": "b632bca9ad0de246cc1245809971b4a480b9ad9c7a3b5a1d06cc92a6ad9ffd01"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "full",
+        "full": {
+          "lineId": "l1",
+          "used": 6,
+          "limit": 6,
+          "noun": "customers",
+          "kind": "different"
+        },
+        "request": 1
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_full",
+        "reason": "job limit reached",
+        "detail": "Stopped: 6 of 6 customers used. Ask the owner for more. Request 1 is waiting for the owner."
+      }
+    },
+    {
+      "what": "a store the card does not name",
+      "store": "st_9j47HiQShRq3QpsnhR38yN",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:30775aa4-275f-4442-a454-5aa6fca7c1d2",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:f1faef6be2285e865654d11f4ce46c887cf8ad06fbf832e2ba748bf733d347d0"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:f1faef6be2285e865654d11f4ce46c887cf8ad06fbf832e2ba748bf733d347d0"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2oZiPJrigMQMDx5maTUC8a4ULNe32YvHeYeAixDzMnT8guYHsDrPSW7SvMzU7QsXjQY2pys48ohVc5tUUzUWA8F9"
+        }
+      },
+      "call": {
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:f1faef6be2285e865654d11f4ce46c887cf8ad06fbf832e2ba748bf733d347d0",
+        "arguments": {
+          "customer_id": "X1"
+        }
+      },
+      "check": {
+        "kind": "refused",
+        "refusal": {
+          "code": "job_wrong_store",
+          "reason": "job counted elsewhere",
+          "detail": "this guard counts in another store than the one the job card names"
+        }
+      },
+      "taken": {
+        "answer": "unavailable"
+      },
+      "answer": {
+        "code": "job_wrong_store",
+        "reason": "job counted elsewhere",
+        "detail": "this guard counts in another store than the one the job card names",
+        "allowed": false
+      }
+    },
+    {
+      "what": "device B, a free line",
+      "store": "st_XbkhTqDBrouc3zGGbwBn89",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:ef18ba69-9717-48f3-badc-4671bff99eb4",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "run_tests",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "run_tests",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3GmTkXwV2X8ZAck9w6AUX1aZwsimEBwm27u6FLYQXjCksxHeNab7TBbW1th1ebHRomVzrADazs6izcjnU2STYt1A"
+        }
+      },
+      "call": {
+        "action": "run_tests",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "arguments": {}
+      },
+      "check": {
+        "kind": "free",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "95247c581bdf1b4e92ceaa7971fa6f8224adf89eabaf538156d50499c88009a9",
+        "requestKey": "09a01ee549edece6fa288e20b7a66bb195769afc252921dfa62fbe25cc5b156f",
+        "credentialKey": "50dc3e4fa6c8473a335c4b15ffbc5cf92242261eb5822bb72f37ba7bb731233b",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "run_tests",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_XbkhTqDBrouc3zGGbwBn89",
+        "cardUntil": "2026-12-28T11:00:00Z"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "device A asks the owner",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:d02de067-e872-495d-a5b3-51da364f7994",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "deploy",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:fdf65bc0fcace2d9faa201074629f8b59f8fed36951697309a4df91be5b0261b"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "deploy",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:fdf65bc0fcace2d9faa201074629f8b59f8fed36951697309a4df91be5b0261b"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5z6mQNUfLRtwnayiTAgg71HQtRMuswfJARLkDDJChzSypb8xZ1Y8AJoV8P2KqhsxEmzk8QCDsDYbwZqXgyDBHMw"
+        }
+      },
+      "call": {
+        "action": "deploy",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:fdf65bc0fcace2d9faa201074629f8b59f8fed36951697309a4df91be5b0261b",
+        "arguments": {
+          "env": "prod"
+        }
+      },
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "81a790e0da3f222119a47be1a829ef4a1a7e8dd0a74713f680205a75f5e62e5b",
+        "requestKey": "223f23e609810e351737a7622c09d77c411f14af8d69867e3c8ce64cd8c4b4a9",
+        "credentialKey": "b2112a6ec087227e481820fd21af1a3b6d6066f9991fd660178bc635310e03ef",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:a1",
+            "keyHex": "b4684b4a926af6606dd2fecf718fe195fd7e031c796ea713c76ac5c567633bc2",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "need_approval",
+        "request": 2
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_ask",
+        "reason": "needs the owner's approval",
+        "detail": "Waiting: 'deploy' needs the owner's yes first. Ask the owner. Request 2 is waiting for the owner."
+      }
+    },
+    {
+      "what": "device A, after the yes came as a file",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:6c0c5a98-6dd2-4d9a-bb1e-da210867042f",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "deploy",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:fdf65bc0fcace2d9faa201074629f8b59f8fed36951697309a4df91be5b0261b"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "deploy",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:fdf65bc0fcace2d9faa201074629f8b59f8fed36951697309a4df91be5b0261b"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4cgRbuRRMsTJyXUX5uVaghaXoGa5t1ZQiaHWrsNLghw63oVjLgY1ZLAPovD5L5bBCQuSHccmA7ahQGcxgbAupxJy"
+        }
+      },
+      "call": {
+        "action": "deploy",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:fdf65bc0fcace2d9faa201074629f8b59f8fed36951697309a4df91be5b0261b",
+        "arguments": {
+          "env": "prod"
+        }
+      },
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "81a790e0da3f222119a47be1a829ef4a1a7e8dd0a74713f680205a75f5e62e5b",
+        "requestKey": "223f23e609810e351737a7622c09d77c411f14af8d69867e3c8ce64cd8c4b4a9",
+        "credentialKey": "2f739e5a3117d3b9775c479bb8813764eb51411fa012437d2a126ae396374e4e",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z",
+        "takes": [
+          {
+            "key": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg:a1",
+            "keyHex": "b4684b4a926af6606dd2fecf718fe195fd7e031c796ea713c76ac5c567633bc2",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "device A, after the stop came as a file",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "now": "2026-12-28T10:30:00Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:59dcd806-a7e0-43c4-98e2-75bd8c5ee281",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:05:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "run_tests",
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "intent": {
+                "action": "run_tests",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+              },
+              "validFrom": "2026-12-28T10:00:00Z",
+              "validUntil": "2026-12-28T11:00:00Z",
+              "parentProofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrS",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00dec171-2792-420b-a28c-780c23243b63",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": [
+                      "crm_lookup",
+                      "deploy",
+                      "run_tests"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "policy": {
+                      "job": {
+                        "format": 1,
+                        "title": "Look up 20 customers across the fleet",
+                        "lines": [
+                          {
+                            "id": "f1",
+                            "action": "run_tests"
+                          },
+                          {
+                            "id": "l1",
+                            "action": "crm_lookup",
+                            "different": "customer_id",
+                            "max": 20,
+                            "shares": {
+                              "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                              "st_XbkhTqDBrouc3zGGbwBn89": 7
+                            }
+                          },
+                          {
+                            "id": "a1",
+                            "action": "deploy",
+                            "ask": true
+                          }
+                        ],
+                        "countedAt": {
+                          "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                          "alone": [
+                            "st_DAtP5wL2Yia8gyXwPLep9L",
+                            "st_XbkhTqDBrouc3zGGbwBn89"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "proof": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-28T10:00:00Z",
+                  "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4q42B3KZbHCTQsZsW7rboNsr4edrebxaUzLnsY3V9LVWadf8py7tMTyejm3wVrScu23u177vy1oY77qBJpHkWXnb"
+                }
+              }
+            }
+          ]
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zzctCGPksxQuRpVsXbFYTCFRsSQdspNjeEdxjigaShK9UeR3F5pdPbnJfC2Hq4YhHVePtKSvcwm1sKBY7fiPRLTr"
+        }
+      },
+      "call": {
+        "action": "run_tests",
+        "target": "acme-dev",
+        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "arguments": {}
+      },
+      "check": {
+        "kind": "free",
+        "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+        "cardIssuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "cardStore": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+        "callDigest": "95247c581bdf1b4e92ceaa7971fa6f8224adf89eabaf538156d50499c88009a9",
+        "requestKey": "09a01ee549edece6fa288e20b7a66bb195769afc252921dfa62fbe25cc5b156f",
+        "credentialKey": "2de59c683eb91278cefe0f6d07825d4c63852c8689c9b78b28b1c09a4111fb41",
+        "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "family": [
+          {
+            "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          }
+        ],
+        "action": "run_tests",
+        "target": "acme-dev",
+        "title": "Look up 20 customers across the fleet",
+        "countStore": "st_DAtP5wL2Yia8gyXwPLep9L",
+        "cardUntil": "2026-12-28T11:00:00Z"
+      },
+      "taken": {
+        "answer": "stopped"
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_stopped",
+        "reason": "job stopped",
+        "detail": "Stopped: the owner stopped this job."
+      }
+    }
+  ],
+  "events": [
+    {
+      "after": 17,
+      "kind": "stop",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "stop": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchApproval"
+        ],
+        "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T11:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "job": "uEiAbb8gFGllTneCjJcxP80OUCNhYi4dmTXL-xl6JdWcbbQ",
+          "approves": "job:uEiAbb8gFGllTneCjJcxP80OUCNhYi4dmTXL-xl6JdWcbbQ",
+          "decision": "stop"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3YRutkN4czToz7qFNB5AMrxqTWYBeDKSpXj2AwapTCoTGXuZF6fcc44reiTJnd1KWEDJdqhgj45sNDz4YrPxKhfG"
+        }
+      },
+      "card": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:39695855-27fa-4c92-ac0f-bf93bfcc5ad2",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T11:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": [
+              "crm_lookup",
+              "deploy",
+              "run_tests"
+            ],
+            "target": "acme-dev",
+            "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+            "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "policy": {
+              "job": {
+                "format": 1,
+                "title": "Look up 20 customers across the fleet",
+                "lines": [
+                  {
+                    "id": "f1",
+                    "action": "run_tests"
+                  },
+                  {
+                    "id": "l1",
+                    "action": "crm_lookup",
+                    "different": "customer_id",
+                    "max": 20,
+                    "shares": {
+                      "st_DAtP5wL2Yia8gyXwPLep9L": 7,
+                      "st_XbkhTqDBrouc3zGGbwBn89": 7
+                    }
+                  },
+                  {
+                    "id": "a1",
+                    "action": "deploy",
+                    "ask": true
+                  }
+                ],
+                "countedAt": {
+                  "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+                  "alone": [
+                    "st_DAtP5wL2Yia8gyXwPLep9L",
+                    "st_XbkhTqDBrouc3zGGbwBn89"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4cjQKS1UYhRy4X5FdGW67cUFvjmhWZYjswbcFMy7azenSKe9S5QK9GRoUfcogCjRkeq3fwoXsXXyRhmfmt6Qkxhn"
+        }
+      },
+      "now": "2026-12-28T10:30:00Z"
+    },
+    {
+      "after": 18,
+      "kind": "approve",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "n": 2,
+      "approval": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchApproval"
+        ],
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-28T10:10:00Z",
+        "validUntil": "2026-12-28T11:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "job": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+          "request": "4SpRFp2wfEoTgxvVxsjM8y",
+          "approves": "call:81a790e0da3f222119a47be1a829ef4a1a7e8dd0a74713f680205a75f5e62e5b",
+          "decision": "approve",
+          "store": "st_DAtP5wL2Yia8gyXwPLep9L"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:10:00Z",
+          "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zEmgGyj1ToptmwETqV6UhT2QKZ8E82jXnwURt8qHJdPAVDF4XWYhggcN4bMmCVkd2zXqmfRXyxjQ1RtBzZvmyCiN"
+        }
+      },
+      "now": "2026-12-28T10:30:00Z"
+    },
+    {
+      "after": 19,
+      "kind": "stop",
+      "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "stop": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchApproval"
+        ],
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T11:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "job": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+          "approves": "job:uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+          "decision": "stop"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5t3QjUJvkN6JCNhDU3YEos9aNru9jN1ZxuQRnMZmBwg4wRosSJXvZBQ6aph64xXLAbfEHh2euF8VLFrRcV3ucT4u"
+        }
+      },
+      "now": "2026-12-28T10:30:00Z"
+    }
+  ],
+  "end": {
+    "st_9QmAqGjPA3PbbJ1ZcDw5Hr": {
+      "storeId": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+      "stopped": false,
+      "lines": [
+        {
+          "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+          "n": 6,
+          "total": 0,
+          "values": 6
+        }
+      ],
+      "requests": [
+        {
+          "kind": "full",
+          "lineId": "l1",
+          "callDigest": "06299daca84d3e4c2601970d3a524b8237399812fc5ff593cf3a2e18f1212191",
+          "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+          "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+          "action": "crm_lookup",
+          "target": "acme-dev",
+          "arguments": {
+            "customer_id": "H6"
+          },
+          "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "title": "Look up 20 customers across the fleet",
+          "n": 1,
+          "requestId": "YXs6FMwSQ92h3mqTE9wMYB",
+          "approved": false,
+          "used": false
+        }
+      ],
+      "members": [
+        {
+          "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+        }
+      ]
+    },
+    "st_9j47HiQShRq3QpsnhR38yN": {
+      "storeId": "st_9j47HiQShRq3QpsnhR38yN",
+      "stopped": false,
+      "lines": [],
+      "requests": [],
+      "members": []
+    },
+    "st_DAtP5wL2Yia8gyXwPLep9L": {
+      "storeId": "st_DAtP5wL2Yia8gyXwPLep9L",
+      "stopped": false,
+      "lines": [
+        {
+          "keyHex": "a820215c3385a9c4f858c7db23c30bc16bb090130330aa90aecc4ec20a3202d3",
+          "n": 7,
+          "total": 0,
+          "values": 7
+        },
+        {
+          "keyHex": "b4684b4a926af6606dd2fecf718fe195fd7e031c796ea713c76ac5c567633bc2",
+          "n": 1,
+          "total": 0,
+          "values": 0
+        }
+      ],
+      "requests": [
+        {
+          "kind": "full",
+          "lineId": "l1",
+          "callDigest": "917d8ea5b766f07ce2c4c384f89a122615d5808b0195552b5490ba1609344871",
+          "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+          "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+          "action": "crm_lookup",
+          "target": "acme-dev",
+          "arguments": {
+            "customer_id": "A7"
+          },
+          "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "title": "Look up 20 customers across the fleet",
+          "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+          "cardUntil": "2026-12-28T11:00:00Z",
+          "n": 1,
+          "requestId": "MZ2YdMfvhgkKUVaCtR2iL5",
+          "approved": false,
+          "used": false
+        },
+        {
+          "kind": "ask",
+          "lineId": "a1",
+          "callDigest": "81a790e0da3f222119a47be1a829ef4a1a7e8dd0a74713f680205a75f5e62e5b",
+          "cardDigest": "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg",
+          "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ",
+          "action": "deploy",
+          "target": "acme-dev",
+          "arguments": {
+            "env": "prod"
+          },
+          "caller": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "title": "Look up 20 customers across the fleet",
+          "store": "st_DAtP5wL2Yia8gyXwPLep9L",
+          "cardUntil": "2026-12-28T11:00:00Z",
+          "n": 2,
+          "requestId": "4SpRFp2wfEoTgxvVxsjM8y",
+          "approved": true,
+          "used": true
+        }
+      ],
+      "members": [
+        {
+          "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+        }
+      ],
+      "stoppedCards": [
+        "uEiAbb8gFGllTneCjJcxP80OUCNhYi4dmTXL-xl6JdWcbbQ",
+        "uEiCydntxfp2Skdfu1lSmrqSSkAHL5UPm9WdqSmAz3pceXg"
+      ]
+    },
+    "st_XbkhTqDBrouc3zGGbwBn89": {
+      "storeId": "st_XbkhTqDBrouc3zGGbwBn89",
+      "stopped": false,
+      "lines": [],
+      "requests": [],
+      "members": [
+        {
+          "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "parent": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+        }
+      ]
+    }
+  }
+}

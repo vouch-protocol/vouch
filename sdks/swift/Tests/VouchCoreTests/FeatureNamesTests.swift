@@ -14,6 +14,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.delegate(to:action:target:resource:options:)
         _ = AgentIdentity.fromBackend(did:publicKey:sign:)
         _ = AgentIdentity.issueReplica(action:target:resource:options:)
+        _ = AgentIdentity.jobCard(_:to:tools:target:options:)
         _ = AgentIdentity.load(did:)
         _ = AgentIdentity.save(passphrase:keyDir:)
         _ = AgentIdentity.sign(action:target:resource:options:)
@@ -24,6 +25,8 @@ final class FeatureNamesTests: XCTestCase {
         _ = Audit.self
         _ = AuditTrail.self
         _ = AuthorityEpochs.self
+        _ = BudgetVerifier.self
+        _ = CanaryChain.self
         _ = DidKey.didKeyFromEd25519Public(_:)
         _ = DidWebvh.createLog(seed:domain:path:now:)
         _ = Guard.self
@@ -34,16 +37,30 @@ final class FeatureNamesTests: XCTestCase {
         _ = Guard.self
         _ = GuardReason.self
         _ = HasuraWebhook.self
+        _ = HeartbeatSession.self
         _ = LiveCosign.build(authority:epoch:status:nonce:created:sign:)
         _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = MemoryReplayStore.self
         _ = Multikey.encodeEd25519Public(_:)
+        _ = Pacing.buildCensus(_:enrollments:publicKeys:)
+        _ = Pacing.paceEpoch(epoch:paceLambda:effectiveFrom:scope:classOverrides:statement:)
+        _ = PacingCustody.admitWorkload(_:mandate:mandatePublicKey:providerDid:workloadId:period:magnitude:tally:admitted:now:)
+        _ = PacingDisclosure.collectDisclosureRound(descriptor:commitments:reveals:participantPublicKeys:convenorPublicKey:logSize:log:evidence:allowAssertedOrdering:)
+        _ = PacingDissent.registerConcern(concern:escrowPublicKey:registrySalt:blinding:)
+        _ = PacingFuse.checkAdvancement(credential:operatorPublicKey:logRoot:registrationDigest:parameters:expectedIncrement:maxCheckpointInterval:)
+        _ = PacingOrdering.provePosition(log:record:evidence:)
+        _ = PacingOversight.authorizeOversightStep(_:stepId:computeMeasure:accumulation:ratio:ledger:policyReference:classFloors:now:)
+        _ = PacingPrereg.decideStepAdmission(execution:registration:submittedConfiguration:operatorPublicKey:objections:objectionPublicKeys:now:supersededBy:log:registrationEvidence:firstSeen:minWindowSeconds:allowAssertedOrdering:)
+        _ = PacingRecursion.checkPipelineStep(step:operatorPublicKey:graph:bound:classBounds:)
+        _ = PacingRedline.checkRedlineOrdering(policy:measurement:operatorPublicKey:evaluatorPublicKey:operatorPublicKeys:operatorDid:log:logEntries:digestEntries:policyHistory:allowAssertedOrdering:)
+        _ = PacingRestraint.attestRestraint(_:accounting:ceiling:quota:mode:openings:seedRoot:sampleSize:externalProof:totalOpening:now:)
         _ = Policy.checkRules(did:action:target:resource:chain:)
         _ = Policy.load(_:)
         _ = ProtocolTime.parseProtocolTime(_:)
         _ = Reasoning.commitIntent(_:)
         _ = Reasoning.signReasonedAction(_:)
         _ = Reasoning.verifyCapability(_:keyOf:revoked:)
+        _ = ReputationEngine.self
         _ = RevocationRegistry.self
         _ = Revoking.self
         _ = RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)
@@ -52,6 +69,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = SpiffeBindings.self
         _ = StatusList.self
         _ = TransportManager.self
+        _ = Vitals.self
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
@@ -67,6 +85,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = VouchMedia.signImageNative(_:seed:members:)
         _ = VouchRobotics.mintIdentity(robotSeed:paramsJson:)
         _ = VouchTools.signTools(_:_:options:)
+        _ = compileTask(_:assignment:standing:workerDid:target:validSeconds:workerEpoch:now:compiler:)
         _ = signDual(credentialJson:ed25519Seed:mldsaSecret:mldsaPublic:ed25519Vm:mldsaVm:created:)
         _ = verifyEquivocationProof(proofJson:publicKey:)
     }

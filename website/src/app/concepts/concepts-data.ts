@@ -931,10 +931,10 @@ When something goes past the card, that one kind of action stops, and the rest o
 2. Vouch Protocol turns your prompt and the agent's tool list into a card. No AI model is used, so the same prompt gives the same card every time.
 3. You read the card, and say Yes, Change or No. Only a yes signs it, with your key.
 4. The agent starts with a fresh identity of its own and the card. Each helper it makes gets its own identity, and a grant under the card.
-5. Every call goes through a guard. The guard checks the call is on the card, then counts it in one place for the whole family.
+5. Every call goes through a guard. The guard checks the call is on the card, then counts it in one place for the whole family: a folder on this computer, or one vitals service when the tools sit on several servers.
 6. At a limit, that one line stops, and the agent is told what to do next: "Stopped: 20 of 20 customers used. Ask the owner for more." Everything else carries on.
 7. A call on the ask-first list waits. \`vouch job\` shows it, and \`vouch job approve 3\` says yes to that one call, for that one agent.
-8. \`vouch revoke\` with the card's file stops the whole job.
+8. \`vouch revoke\` with the card's file stops the whole job, on every server that counts it.
 
 ## The three groups
 
@@ -944,7 +944,7 @@ When something goes past the card, that one kind of action stops, and the rest o
 | Limited | Allowed up to a number, for the whole family. | 20 different customers |
 | Ask me first | Waits for your yes, one call at a time. | deploy |
 
-Anything that is not on the card is refused.
+Anything that is not on the card is refused. So is a call that leaves out an argument a line rules on, since the tool would fill it in with a value nobody checked.
 
 ## It counts what matters
 
@@ -956,9 +956,21 @@ Twenty helpers get 20 customer look-ups between them, never 20 each. A helper's 
 
 There is no built-in cap on how many helpers an agent makes. A cap pushes people to share keys instead, and then you can't tell the helpers apart. Each helper signs with its own key, so you can see which one did what.
 
+## On several servers
+
+When the tools sit on different servers, every guard counts at one vitals service (\`vouch vitals --counter\`), so the whole family still shares one set of limits. This comes in the next release, for guards in Python and TypeScript and for mcp-guard.
+
+- **One count.** Twenty helpers on five servers still get 20 look-ups between them. One call shown at two servers takes one slot.
+- **One stop.** \`vouch revoke card.json --vitals <url>\` reaches every server at its next call, free ones too.
+- **A last look.** Just before the tool runs, the guard asks the counter once more. A stop that landed after the count still refuses the call.
+- **A yes is used once,** at whichever server the call comes to.
+- **No counter, no call.** When the counter can't be reached, or takes more than 2 seconds to answer, every call under the card is refused.
+
+A stop takes as long as it takes to reach the counter. A call that already passed its last look runs to the end. Reports from guards, and pausing one helper or the whole family, come later.
+
 ## Your key is never the agent's key
 
-You and the agent are two programs. \`vouch job\` signs the card with your key, and starts the agent with a fresh key of its own. On Linux, the agent runs inside a fence that can't reach your key or the counts. On other systems, your key needs your passphrase each time it signs, or you pass \`--unlocked-owner-key\` and the card says so.
+You and the agent are two programs. \`vouch job\` signs the card with your key, and starts the agent with a fresh key of its own. On Linux, the agent runs inside a fence that can't reach your key or the counts. On other systems, your key needs your passphrase each time it signs. A lock kept in your computer's own vault, which \`vouch init\` uses by default, does not count here: the agent runs as you, so it could open the vault too. Make an owner key with a passphrase with \`VOUCH_VAULT=none VOUCH_DIR=<a new folder> vouch init\`. Or pass \`--unlocked-owner-key\`, and the card says so.
 
 ## The attack it stops
 
@@ -970,7 +982,7 @@ A company card with one monthly limit. Give a copy to everyone on the team, and 
 
 ## Which languages
 
-Job cards are new in release 5.0.0. Owners sign cards from Python (\`AgentIdentity.job_card\`) and TypeScript (\`AgentIdentity.jobCard\`), or from a terminal with \`vouch job\`. The Python guard checks and counts job calls, on one computer. Guards in the other languages refuse every call under a job card until they count them too.
+Job cards come in the next release, in all eight languages. Owners sign cards from a terminal with \`vouch job\`, or in code with \`job_card\` in Python and C++, \`jobCard\` in TypeScript, Java and Swift, \`JobCard\` in Go and .NET, and \`job::issue\` in Rust. Every guard, in every language, checks and counts calls under a card. Counting at a vitals service, for guards on several servers, is in Python and TypeScript, and in mcp-guard.
 `,
     card: {
       job: 'It turns one prompt into one signed job card, and keeps your agent and every helper it makes inside it.',
@@ -978,9 +990,10 @@ Job cards are new in release 5.0.0. Owners sign cards from Python (\`AgentIdenti
       questions: [
         { ask: 'Is the card the first grant of the chain, signed by someone this guard trusts?', no: ['no job card', 'job card in the wrong place'] },
         { ask: 'Is the call on the card, with the values the card pins?', no: ['outside the job card'] },
+        { ask: 'Can the job\'s counter answer?', no: ['job counter unavailable'] },
         { ask: 'Is there room left on its line, for the whole family?', no: ['job limit reached'] },
         { ask: 'Does this action need your yes, and did you give it for this call by this agent?', no: ['needs the owner\'s approval'] },
-        { ask: 'Is the job still running?', no: ['job stopped'] },
+        { ask: 'Is the job still running, at the count and at a last look just before the tool runs?', no: ['job stopped'] },
       ],
       questionsNote: `
 Each no also says what to do next, such as "Stopped: 20 of 20 customers used. Ask the owner for more." A call refused for any other reason uses no slot and no yes.
@@ -992,7 +1005,7 @@ Each no also says what to do next, such as "Stopped: 20 of 20 customers used. As
         'It does not check what an allowed call says, such as the words of the one email.',
       ],
       example: `
-Save this as \`swarm.py\` and run \`python swarm.py\`. It needs only \`pip install vouch-protocol\`, release 5.0.0 or later.
+Save this as \`swarm.py\` and run \`python swarm.py\`. It needs only \`pip install vouch-protocol\`.
 
 \`\`\`python
 from vouch import AgentIdentity, Guard, current_credential, sign_tools
@@ -1045,14 +1058,13 @@ The lead and the helper share one limit of 2 customers, so the third look-up is 
 `,
     },
     notCovered: [
-      'Bad or unwise work inside the limits. Tests and people must catch it.',
-      'Anything that skips a guard, such as a password the agent found.',
-      'Files on the agent\'s own computer, unless its folder is fenced off.',
+      'Bad work inside the limits. Tests and people must catch it.',
+      'Any route without a guard, such as a password the agent found, files on its own computer, or code it writes and runs. Only calls that pass a guard are checked.',
       'Harm built from small allowed steps. Limits make it smaller. They do not stop it.',
-      'Whatever happened before the stop.',
-      'A checker or guard you trusted by mistake.',
-      'Code the agent writes and runs, such as tests. It runs as you.',
-      'An agent running unfenced as you can, in the end, do what you can. That includes changing the counts on your computer. Use the fence, or keep your key on another device.',
+      'Whatever happened before the stop. Work done stays done.',
+      'An agent on the same computer that can reach the counter when the fence is off. It runs as you, so it could change the counts. Use the fence.',
+      'A call that never ran can still use up a slot: the counter took it, then its answer was lost or the last look refused the call. A limit of 20 can let fewer than 20 calls run, never more.',
+      'A call already under way when you stop the job. It finishes. Every call after it asks the counter, free ones too, and is refused.',
     ],
     related: [
       { label: 'Help: job cards', href: '/help/#job-cards' },
@@ -1420,7 +1432,7 @@ That is about 17,000 heartbeats a second. Your options:
 
 ## Part of every install
 
-Heartbeats are not an add-on. They come with every install of Vouch Protocol. Today the Python SDK sends heartbeats and runs the vitals service.
+Heartbeats are not an add-on. They come with every install of Vouch Protocol. An agent can send heartbeats, and a program can run the vitals service, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). Each one runs the same shared rules, so a refusal reads the same in all eight.
 `,
     related: [
       { label: 'Help: heartbeat quickstart', href: '/help/#state-verifiability-quickstart' },
@@ -1542,9 +1554,9 @@ Note: test code the agent writes runs as you. Vouch Protocol checks tool calls, 
 
 The agent checks in with a checker every so often. This is its heartbeat. Each time, the checker gives it a live pass: a short note that says "still allowed", good for a couple of minutes. A guard that asks for a live pass refuses an agent that has none.
 
-A heartbeat shows the agent is alive and still allowed. It does not show the agent is behaving. Guards decide that, one call at a time.
+A heartbeat shows the agent is alive and still allowed. It does not show the agent is behaving. Guards decide that, one call at a time. A heartbeat carries facts only: how many calls, how many tokens, which resources, and when the last call was. Nothing in it scores how the agent behaves.
 
-If an agent goes quiet, its pass runs out on its own. If you suspend it, the checker stops giving it new passes.
+If an agent goes quiet, its pass runs out on its own. If you suspend it, the checker stops giving it new passes. If the checker can't be reached, no new pass comes, so a guard that asks for one refuses once the last one runs out.
 
 ## Staying inside the job
 
@@ -1552,11 +1564,15 @@ A job card lasts as long as the job, up to 24 hours. All night, every call by th
 
 ## Stopping it in the middle
 
-- **Stop the whole job:** \`vouch revoke\` with the card's file. Every call under the card is refused from then on, free ones too.
+- **Stop the whole job:** \`vouch revoke\` with the card's file. Every call under the card is refused from then on, free ones too. When the tools sit on several servers and count at one vitals service, add \`--vitals <url>\`: the stop reaches every server at its next call.
 - **Stop one agent at your server:** \`vouch revoke\` with its DID. It is refused there from its next call, with every helper under it.
 - **Suspend it:** the checker stops giving it new passes. A pass it already has lasts up to 2 minutes.
 
-Work done before the stop stays done.
+Work done before the stop stays done. A call that already passed its last look runs to the end.
+
+All night, every guard of the job counts at the same counter. When that counter can't answer, every call under the card is refused, free ones too. Nothing runs uncounted.
+
+Coming later: a guard that reports an agent to the checker, and a pause of one helper or the whole family until you say go on.
 
 ## An everyday picture
 
@@ -1565,12 +1581,13 @@ A night nurse signs in at the desk every hour. That shows she is on shift. It sa
 The heartbeat says the agent is alive. The guards say what it may do.
 `,
     notCovered: [
-      'Bad or unwise work inside the limits. Tests and people must catch it.',
-      'Anything that skips a guard, such as a password the agent found.',
+      'Bad work inside the limits. Tests and people must catch it.',
+      'Any route without a guard, such as a password the agent found, files on its own computer, or code it writes and runs. Only calls that pass a guard are checked.',
       'Harm built from small allowed steps. Limits make it smaller. They do not stop it.',
-      'Whatever happened before the stop.',
-      'A checker or guard you trusted by mistake.',
-      'An agent that keeps checking in. A heartbeat shows it is alive, never that it behaves.',
+      'Whatever happened before the stop. Work done stays done.',
+      'An agent on the same computer that can reach the counter when the fence is off. It runs as you, so it could change the counts. Use the fence.',
+      'A call that never ran can still use up a slot: the counter took it, then its answer was lost or the last look refused the call. A limit of 20 can let fewer than 20 calls run, never more.',
+      'A call already under way when you stop the job. It finishes. Every call after it asks the counter, free ones too, and is refused.',
     ],
     related: [
       { label: 'Concept: heartbeats and live trust', href: '/concepts/heartbeats/' },

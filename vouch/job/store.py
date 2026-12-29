@@ -50,8 +50,19 @@ class JobStore:
         """For a free call: ``{answer: "allowed" | "stopped"}``."""
         raise NotImplementedError
 
-    def stop(self) -> None:
-        """Stop every card counted here, free lines too."""
+    def stop(
+        self,
+        stop: Optional[Mapping[str, Any]] = None,
+        card: Optional[Mapping[str, Any]] = None,
+        now: Optional[str] = None,
+    ) -> None:
+        """Stop every card counted here, free lines too.
+
+        With ``stop``, the owner's signed stop file (``vouch revoke`` writes
+        one), the store stops that one card, when the file checks out against
+        ``card`` at ``now`` and the card is counted here. This is how a stop
+        reaches a device that counts on its own. A stop someone signed for a
+        card of their own stops only that card."""
         raise NotImplementedError
 
     def read(self) -> Dict[str, Any]:
@@ -112,8 +123,23 @@ class FileJobStore(JobStore):
         except ValueError as e:
             return {"answer": "unavailable", "why": str(e)}
 
-    def stop(self) -> None:
-        rule("job.storeStop", folder=self.folder, storeId=self.store_id)
+    def stop(
+        self,
+        stop: Optional[Mapping[str, Any]] = None,
+        card: Optional[Mapping[str, Any]] = None,
+        now: Optional[str] = None,
+    ) -> None:
+        if stop is None:
+            rule("job.storeStop", folder=self.folder, storeId=self.store_id)
+            return
+        rule(
+            "job.storeStop",
+            folder=self.folder,
+            storeId=self.store_id,
+            stop=dict(stop),
+            card=dict(card or {}),
+            now=now or now_text(),
+        )
 
     def keep_card(self, card: Mapping[str, Any]) -> str:
         """Keep the signed card beside its counts, for ``vouch job`` to show
@@ -153,12 +179,29 @@ class MemoryJobStore(JobStore):
     what the core says to keep, so it counts, files requests and checks
     approvals exactly as the file store and every other language do.
 
+    A device that counts on its own (a store the card lists in
+    ``countedAt.alone``) counts only its share of each line here, and gives a
+    request an id worked out from the request itself, so the owner's yes can
+    travel to it as a file.
+
+    A store in memory forgets everything when the process ends: its counts,
+    its stops and the yeses it used. So each one has its own ``boot`` text,
+    and it goes into the id of every request filed at a device on its own: a
+    yes signed for a request before a restart names an id that no longer
+    exists, and is no yes. Apply the owner's stop files again when the
+    process starts. A ``FileJobStore`` keeps its state, and needs none of it.
+
     Args:
-      store_id: the id a card's ``countedAt.store`` names. Default: a new one.
+      store_id: the id the card counts at (``countedAt.store``, or one of
+        ``countedAt.alone``). Default: a new one.
+      boot: this start's own text. Default: a new random one. Give ``""``
+        only when what this store holds is kept across restarts some other
+        way.
     """
 
-    def __init__(self, store_id: Optional[str] = None):
+    def __init__(self, store_id: Optional[str] = None, boot: Optional[str] = None):
         self.store_id = store_id or new_ids()["storeId"]
+        self.boot = new_ids()["cardId"] if boot is None else boot
         self._lock = threading.Lock()
         self._lines: Dict[str, Dict[str, Any]] = {}
         self._creds: Set[str] = set()
@@ -168,6 +211,11 @@ class MemoryJobStore(JobStore):
         self._used: Set[str] = set()
         self._members: Dict[str, Dict[str, Any]] = {}
         self._stopped = False
+        self._stopped_cards: Set[str] = set()
+
+    def _stopped_for(self, checked: Mapping[str, Any]) -> bool:
+        """True when calls under the card of ``checked`` may not run here."""
+        return self._stopped or checked.get("cardDigest") in self._stopped_cards
 
     def _open(self, key: str) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
         """The open request kept under a request key, and its approval."""
@@ -193,7 +241,7 @@ class MemoryJobStore(JobStore):
     ) -> Dict[str, Any]:
         from vouch.guard._resource import json_ready
 
-        if checked.get("cardStore") != self.store_id:
+        if _counting_store(checked) != self.store_id:
             return {"answer": "wrong_store"}
         key = str(checked.get("requestKey"))
         with self._lock:
@@ -213,7 +261,7 @@ class MemoryJobStore(JobStore):
                 credentialSeen=checked.get("credentialKey") in self._creds,
                 request=request,
                 approval=approval,
-                stopped=self._stopped,
+                stopped=self._stopped_for(checked),
                 now=now or now_text(),
             )
             out: Dict[str, Any] = {"answer": step["answer"]}
@@ -235,9 +283,20 @@ class MemoryJobStore(JobStore):
                 self._creds.add(str(checked.get("credentialKey")))
             elif "newRequest" in step:
                 n = len(self._requests) + 1
-                self._requests.append(
-                    {**step["newRequest"], "n": n, "requestId": new_ids()["cardId"]}
-                )
+                made = step["newRequest"]
+                if made.get("store") is not None:
+                    # At a device on its own the id comes from the request.
+                    request_id = rule(
+                        "job.requestId",
+                        cardDigest=made["cardDigest"],
+                        store=made["store"],
+                        requestKey=key,
+                        n=n,
+                        boot=self.boot,
+                    )["requestId"]
+                else:
+                    request_id = new_ids()["cardId"]
+                self._requests.append({**made, "n": n, "requestId": request_id})
                 self._calls[key] = n
                 out["request"] = n
             elif "request" in step:
@@ -246,15 +305,32 @@ class MemoryJobStore(JobStore):
             return out
 
     def free(self, checked: Mapping[str, Any]) -> Dict[str, Any]:
-        if checked.get("cardStore") != self.store_id:
+        if _counting_store(checked) != self.store_id:
             return {"answer": "wrong_store"}
         with self._lock:
-            if self._stopped:
+            if self._stopped_for(checked):
                 return {"answer": "stopped"}
             self._record_members(checked)
             return {"answer": "allowed"}
 
-    def stop(self) -> None:
+    def stop(
+        self,
+        stop: Optional[Mapping[str, Any]] = None,
+        card: Optional[Mapping[str, Any]] = None,
+        now: Optional[str] = None,
+    ) -> None:
+        if stop is not None:
+            # A signed stop ends the card it was signed for, and no other.
+            digest = rule(
+                "job.stopVerify",
+                stop=dict(stop),
+                card=dict(card or {}),
+                storeId=self.store_id,
+                now=now or now_text(),
+            )["cardDigest"]
+            with self._lock:
+                self._stopped_cards.add(digest)
+            return
         with self._lock:
             self._stopped = True
 
@@ -266,7 +342,7 @@ class MemoryJobStore(JobStore):
                 copy["approved"] = r["requestId"] in self._approvals
                 copy["used"] = r["requestId"] in self._used
                 requests.append(copy)
-            return {
+            out: Dict[str, Any] = {
                 "storeId": self.store_id,
                 "stopped": self._stopped,
                 "lines": [
@@ -276,6 +352,9 @@ class MemoryJobStore(JobStore):
                 "requests": requests,
                 "members": [self._members[d] for d in sorted(self._members)],
             }
+            if self._stopped_cards:
+                out["stoppedCards"] = sorted(self._stopped_cards)
+            return out
 
     def approve(
         self,
@@ -288,9 +367,9 @@ class MemoryJobStore(JobStore):
         with self._lock:
             if not 1 <= n <= len(self._requests):
                 raise ValueError(f"there is no request {n}")
-            if self._stopped:
-                raise ValueError("this job was stopped, so nothing can be approved")
             request = self._requests[n - 1]
+            if self._stopped_for(request):
+                raise ValueError("this job was stopped, so nothing can be approved")
             rule(
                 "approval.verify",
                 approval=dict(approval),
@@ -312,6 +391,12 @@ class MemoryJobStore(JobStore):
                 else:
                     raise ValueError(f"request {n} is approved already")
             self._approvals[rid] = dict(approval)
+
+
+def _counting_store(checked: Mapping[str, Any]) -> Any:
+    """The store a check is counted at: a device's own store when it counts
+    on its own, else the card's hub."""
+    return checked.get("countStore") or checked.get("cardStore")
 
 
 __all__ = ["CARD_FILE", "FileJobStore", "JobStore", "MemoryJobStore"]

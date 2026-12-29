@@ -134,6 +134,25 @@ jobs:
       - name: Build the WebAssembly facade
         run: cargo build --manifest-path core/wasm/Cargo.toml --target wasm32-unknown-unknown
 
+  rust-windows:
+    name: Rust core on Windows
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust-windows
+          path: |
+            core/vouch-core/target
+      # Who may read or change a file is read from Windows itself. These are the
+      # limit file, the saved key file, their access list checks and the
+      # limits kept in the limit file.
+      - name: Test the limit file and the key file on Windows
+        run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk --lib -- limit windows_acl identity_store sdk::budget sdk::reputation sdk::pacing
+
   microcontrollers:
     name: Rust core without std (microcontrollers)
     needs: changes
@@ -239,6 +258,47 @@ jobs:
           # The tests take about two minutes. If they are still running after
           # twelve, the log names the test each process is in, and the step fails.
           ../../scripts/watch_tests.sh npm test
+
+  typescript-windows:
+    name: TypeScript job counter on Windows
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: ts-windows
+          path: |
+            core/wasm/target
+            ~/.cargo/bin/wasm-pack.exe
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+      - name: Install wasm-pack (pinned, from crates.io with its lockfile)
+        run: cargo install wasm-pack --locked --version 0.13.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            packages/sdk-ts/package-lock.json
+      - name: Build the WASM core
+        working-directory: core/wasm
+        shell: bash
+        run: bash build-npm.sh
+      # On Windows the job counter folder is made and checked through its
+      # access list, which Windows PowerShell reads and the core judges.
+      - name: Test the job counter folder on Windows
+        working-directory: packages/sdk-ts
+        shell: bash
+        run: |
+          npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
+          npm install --legacy-peer-deps
+          npx vitest run tests/job-file.test.ts
 
   vouch-mcp-ts:
     name: MCP server wrapper (TypeScript)

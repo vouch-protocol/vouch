@@ -29,6 +29,7 @@
 import { CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY, callResource } from './guard/index';
 import { helpFor } from './help';
 import { canonicalizeToString } from './jcs';
+import { JOB_RESOURCE_PREFIX, jobCallResource } from './job';
 import { grantFor, grantedIntent, signChecked, type Under } from './operator-grant';
 import { isPrintableChar } from './pycompat';
 import { checkResource, fillTemplate } from './template';
@@ -472,7 +473,18 @@ function intentOf(tool: string, target: string, listed: Listed, sent: Obj, under
   // The server fills an argument the call leaves out with its default.
   const values: Obj = { ...listed.defaults, ...sent };
   const intent: Obj = { action: tool, target };
-  if (listed.template === undefined) intent.resource = callResource(sent);
+  // Under a job card, a call signs its own arguments, as sent:
+  // job:<card id>/sha256:<hex of their JCS>. The guard counts the call on them.
+  const granted = grantedIntent(under.parent).resource;
+  const cardId =
+    typeof granted === 'string' && granted.startsWith(JOB_RESOURCE_PREFIX) ? granted.slice(JOB_RESOURCE_PREFIX.length) : '';
+  if (cardId !== '' && !cardId.includes('/')) {
+    try {
+      intent.resource = jobCallResource(cardId, sent);
+    } catch (error) {
+      refuse(messageOf(error));
+    }
+  } else if (listed.template === undefined) intent.resource = callResource(sent);
   else {
     checkValues(listed.template, listed.names, values, sent, refuse);
     try {

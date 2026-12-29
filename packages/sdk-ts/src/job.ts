@@ -18,6 +18,7 @@
 
 import type { Agent } from './agent';
 import { ruleCall } from './core';
+import { attachSignature, prepareProof } from './data-integrity';
 import type { Signer } from './signer';
 import type { Intent } from './types';
 import type { VouchCredential } from './vc';
@@ -31,6 +32,8 @@ export interface JobCardBody {
   /** Seconds the card lasts, 60 to 86400. */
   endsIn: number;
   lines: JobCardLine[];
+  /** Store ids of the devices that count on their own (the card's `countedAt.alone`). */
+  alone?: string[];
 }
 
 /** One line of a card: free (no `max`, `total` or `ask`), limited, or ask-first. */
@@ -42,6 +45,8 @@ export interface JobCardLine {
   max?: number;
   total?: { argument: string; max: number };
   ask?: boolean;
+  /** A limited line's parts for devices that count on their own: `{store id: n}`. */
+  shares?: Record<string, number>;
 }
 
 /** A tool as the suggester reads it. */
@@ -122,9 +127,16 @@ export function reviewJobCard(
   return jobRule('job.review', { proposal, ...request });
 }
 
-/** The card's YAML, as the owner reads and edits it. */
-export function jobCardText(body: JobCardBody, target?: string): string {
-  return jobRule<{ text: string }>('job.toText', target === undefined ? { body } : { body, target }).text;
+/**
+ * The card's YAML, as the owner reads and edits it. `names` gives the
+ * owner's name for each device that counts on its own (store id to name),
+ * which the text uses in place of the id.
+ */
+export function jobCardText(body: JobCardBody, target?: string, names?: Record<string, string>): string {
+  const request: Record<string, unknown> = { body };
+  if (target !== undefined) request.target = target;
+  if (names !== undefined) request.names = names;
+  return jobRule<{ text: string }>('job.toText', request).text;
 }
 
 /**
@@ -132,7 +144,11 @@ export function jobCardText(body: JobCardBody, target?: string): string {
  *
  * @throws Error the text is not a card; the message names the line.
  */
-export function jobCardFromText(text: string): { body: JobCardBody; target?: string } {
+export function jobCardFromText(text: string): {
+  body: JobCardBody;
+  target?: string;
+  names?: Record<string, string>;
+} {
   return jobRule('job.fromText', { text });
 }
 
@@ -147,6 +163,7 @@ export function showJobCard(opts: {
   labels?: Record<string, string>;
   fence?: 'on' | 'off';
   keyLocked?: boolean;
+  names?: Record<string, string>;
 }): string {
   return jobRule<{ text: string }>('job.show', {
     body: opts.body,
@@ -154,6 +171,7 @@ export function showJobCard(opts: {
     labels: opts.labels ?? {},
     fence: opts.fence ?? 'off',
     keyLocked: opts.keyLocked ?? false,
+    ...(opts.names === undefined ? {} : { names: opts.names }),
   }).text;
 }
 
@@ -217,6 +235,57 @@ export async function issueJobCard(
   });
 }
 
+/** `doc` signed by `owner` (an `AgentIdentity` or a `Signer`), its proof made at `doc.validFrom`. */
+async function ownerSigned(owner: Agent | Signer, doc: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const signer: Signer = 'signer' in owner ? owner.signer : owner;
+  const { proof, signingInput } = prepareProof(doc, {
+    verificationMethod: signer.verificationMethodId(),
+    created: new Date(String(doc.validFrom)),
+  });
+  return { ...doc, proof: attachSignature(proof, await signer.signBytes(signingInput)) };
+}
+
+/**
+ * Sign the owner's yes to one request a job counter filed, with `owner` (an
+ * `AgentIdentity` or a `Signer` holding the card owner's key). A yes to a
+ * request a device filed on its own names that device's store, so only it may
+ * spend it, and lasts until the card ends by default; any other yes lasts 300
+ * seconds by default and at most 900. It is checked before it comes back.
+ *
+ * @throws Error `owner` is not the card's owner, or the request is not one the core takes.
+ */
+export async function signJobApproval(
+  owner: Agent | Signer,
+  card: VouchCredential | Record<string, unknown>,
+  request: JobRequest | Record<string, unknown>,
+  seconds?: number,
+): Promise<Record<string, unknown>> {
+  const now = jobTime();
+  const asked: Record<string, unknown> = { card, request, now };
+  if (seconds !== undefined) asked.seconds = seconds;
+  const { approval } = jobRule<{ approval: Record<string, unknown> }>('approval.build', asked);
+  const signed = await ownerSigned(owner, approval);
+  jobRule('approval.verify', { approval: signed, card, request, now });
+  return signed;
+}
+
+/**
+ * Sign the owner's stop of a card: a file every counter of that card honours
+ * (`store.stop(stop, card)`), for the card's whole window. It stops that card
+ * and no other. It is checked before it comes back.
+ *
+ * @throws Error `owner` is not the card's owner.
+ */
+export async function signJobStop(
+  owner: Agent | Signer,
+  card: VouchCredential | Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const { stop } = jobRule<{ stop: Record<string, unknown> }>('job.stopBuild', { card });
+  const signed = await ownerSigned(owner, stop);
+  jobRule('job.stopVerify', { stop: signed, card, now: String(stop.validFrom) });
+  return signed;
+}
+
 /** `policy.job` of a grant, when it is a card, else null. */
 export function jobOf(grant: unknown): Record<string, unknown> | null {
   const subject = (grant as { credentialSubject?: { intent?: { policy?: { job?: unknown } } } } | null)
@@ -234,6 +303,89 @@ export function jobOf(grant: unknown): Record<string, unknown> | null {
  */
 export function jobCallResource(cardId: string, args: Record<string, unknown>): string {
   return jobRule<{ resource: string }>('job.callResource', { cardId, arguments: args }).resource;
+}
+
+/**
+ * What the guard's session step needs of a call under a card counted at a
+ * vitals service: `{vitals, cardDigest, cardUntil}`, or null for any other call.
+ *
+ * @example
+ * ```ts
+ * import { jobPassContext } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(jobPassContext({ type: ['VerifiableCredential'] })); // null
+ * ```
+ */
+export function jobPassContext(credential: Record<string, unknown>): Record<string, unknown> | null {
+  return jobRule<{ job: Record<string, unknown> | null }>('job.passContext', { credential }).job;
+}
+
+function seedHex(seed: Uint8Array): string {
+  if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new TypeError('the session seed must be 32 bytes');
+  return Buffer.from(seed).toString('hex');
+}
+
+/**
+ * The session proof of `call`, the signed call credential, by the session key
+ * with this 32-byte Ed25519 seed, made at `created` (a protocol time). It
+ * travels beside the call: as `_meta["com.vouch-protocol/session-proof"]` in
+ * MCP and as the `Vouch-Session-Proof` header in HTTP.
+ *
+ * @example
+ * ```ts
+ * import { randomBytes } from 'node:crypto';
+ * import { sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
+ *
+ * const seed = new Uint8Array(randomBytes(32));
+ * const meta = { [SESSION_PROOF_META_KEY]: sessionProof(signedCall, seed) };
+ * ```
+ */
+export function sessionProof(call: Record<string, unknown>, seed: Uint8Array, created: string = jobTime()): Record<string, unknown> {
+  return jobRule<{ sessionProof: Record<string, unknown> }>('job.sessionProofBuild', {
+    call,
+    sessionSeed: seedHex(seed),
+    created,
+  }).sessionProof;
+}
+
+/**
+ * The session key (an Ed25519 Multikey) of a 32-byte session seed. The
+ * vitals service names it in each job pass it signs for the agent.
+ *
+ * @example
+ * ```ts
+ * import { randomBytes } from 'node:crypto';
+ * import { sessionKeyOf } from '@vouch-protocol-official/sdk';
+ *
+ * const sessionKey = sessionKeyOf(new Uint8Array(randomBytes(32))); // "z6Mk..."
+ * ```
+ */
+export function sessionKeyOf(seed: Uint8Array): string {
+  return jobRule<{ sessionKey: string }>('job.sessionProofBuild', {
+    call: {},
+    sessionSeed: seedHex(seed),
+    created: '1970-01-01T00:00:00Z',
+  }).sessionKey;
+}
+
+/**
+ * Why `proof` is not the session key's proof of `call` at `now`, or null when it holds.
+ *
+ * @example
+ * ```ts
+ * import { sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
+ *
+ * const proof = sessionProof(signedCall, seed);
+ * console.log(sessionProofProblem(proof, signedCall, sessionKeyOf(seed))); // null
+ * ```
+ */
+export function sessionProofProblem(
+  proof: unknown,
+  call: Record<string, unknown>,
+  sessionKey: string,
+  now: string = jobTime(),
+): string | null {
+  return jobRule<{ problem: string | null }>('job.sessionProofVerify', { sessionProof: proof, call, sessionKey, now }).problem;
 }
 
 /** What an owner's approval approves: SHA-256 of the JCS of `{action, target, resource}`. */
@@ -277,6 +429,11 @@ export function jobFamily(
   return jobRule('job.family', { members, ...(opts ?? {}) });
 }
 
+/** The store a check is counted at: a device's own store, else the card's hub. */
+function countingStore(check: JobCheck): unknown {
+  return check.countStore ?? check.cardStore;
+}
+
 /** What a guard needs from a job counter. `storeId` is the id a card's `countedAt.store` names. */
 export interface JobStore {
   readonly storeId: string;
@@ -288,8 +445,14 @@ export interface JobStore {
   take(check: JobCheck, args: Record<string, unknown>, now?: string): JobTaken;
   /** For a free call: allowed, or stopped. */
   free(check: JobCheck): JobTaken;
-  /** Stop every card counted here, free lines too. */
-  stop(): void;
+  /**
+   * Stop every card counted here, free lines too. With `stop`, the owner's
+   * signed stop file, the store stops that one card, when the file checks out
+   * against `card` at `now` and the card is counted here: how a stop reaches
+   * a device that counts on its own. A stop someone signed for a card of
+   * their own stops only that card.
+   */
+  stop(stop?: Record<string, unknown>, card?: VouchCredential | Record<string, unknown>, now?: string): void;
   /** The counts, the requests and the family. */
   read(): JobStoreState;
   /** Keep the owner's approval of request `n`, once the core has checked it. */
@@ -318,6 +481,8 @@ export interface JobRequest {
 export interface JobStoreState {
   storeId: string;
   stopped: boolean;
+  /** The digests of the cards a signed stop ended here, when there are any. */
+  stoppedCards?: string[];
   lines: { keyHex: string; n: number; total: number; values: number }[];
   requests: JobRequest[];
   members: { did: string; parent?: string | null }[];
@@ -356,10 +521,31 @@ export class MemoryJobStore implements JobStore {
   private readonly used = new Set<string>();
   private readonly members = new Map<string, { did: string; parent?: string | null }>();
   private stopped = false;
+  /** The cards a signed stop ended here, by card digest. */
+  private readonly stoppedCards = new Set<string>();
+  /**
+   * This start's own text. A store in memory forgets everything when the
+   * process ends (its counts, its stops and the yeses it used), so the boot
+   * text goes into the id of every request filed at a device on its own: a
+   * yes signed before a restart names an id that no longer exists, and is no
+   * yes. Apply the owner's stop files again when the process starts.
+   */
+  readonly boot: string;
 
-  /** @param storeId the id a card's `countedAt.store` names; default: a new one. */
-  constructor(storeId?: string) {
+  /**
+   * @param storeId the id a card's `countedAt.store` names; default: a new one.
+   * @param boot this start's own text; default: a new random one. Give `''`
+   *   only when what this store holds is kept across restarts some other way.
+   */
+  constructor(storeId?: string, boot?: string) {
     this.storeId = storeId ?? newJobIds().storeId;
+    this.boot = boot ?? newJobIds().cardId;
+  }
+
+  /** True when calls under the card of `check` may not run here. */
+  private stoppedFor(check: Record<string, unknown> | JobRequest): boolean {
+    const digest = (check as { cardDigest?: unknown }).cardDigest;
+    return this.stopped || (typeof digest === 'string' && this.stoppedCards.has(digest));
   }
 
   /** The open request kept under a request key, and its approval. */
@@ -380,7 +566,7 @@ export class MemoryJobStore implements JobStore {
   }
 
   take(check: JobCheck, args: Record<string, unknown>, now?: string): JobTaken {
-    if (check.cardStore !== this.storeId) return { answer: 'wrong_store' };
+    if (countingStore(check) !== this.storeId) return { answer: 'wrong_store' };
     const takes = (check.takes as { keyHex: string; valueDigest?: string }[]) ?? [];
     const key = String(check.requestKey);
     const stored: Record<string, Record<string, unknown>> = {};
@@ -405,7 +591,7 @@ export class MemoryJobStore implements JobStore {
       credentialSeen: this.creds.has(String(check.credentialKey)),
       request,
       approval,
-      stopped: this.stopped,
+      stopped: this.stoppedFor(check),
       now: now ?? jobTime(),
     });
     const out: JobTaken = { answer: step.answer };
@@ -429,7 +615,19 @@ export class MemoryJobStore implements JobStore {
       this.creds.add(String(check.credentialKey));
     } else if (step.newRequest !== undefined) {
       const n = this.requests.length + 1;
-      this.requests.push({ ...step.newRequest, n, requestId: newJobIds().cardId } as JobRequest);
+      const made = step.newRequest as Record<string, unknown>;
+      // At a device on its own the id comes from the request itself.
+      const requestId =
+        typeof made.store === 'string'
+          ? jobRule<{ requestId: string }>('job.requestId', {
+              cardDigest: made.cardDigest,
+              store: made.store,
+              requestKey: key,
+              n,
+              boot: this.boot,
+            }).requestId
+          : newJobIds().cardId;
+      this.requests.push({ ...step.newRequest, n, requestId } as JobRequest);
       this.calls.set(key, n);
       out.request = n;
     } else if (step.request !== undefined) {
@@ -440,18 +638,29 @@ export class MemoryJobStore implements JobStore {
   }
 
   free(check: JobCheck): JobTaken {
-    if (check.cardStore !== this.storeId) return { answer: 'wrong_store' };
-    if (this.stopped) return { answer: 'stopped' };
+    if (countingStore(check) !== this.storeId) return { answer: 'wrong_store' };
+    if (this.stoppedFor(check)) return { answer: 'stopped' };
     this.recordMembers(check);
     return { answer: 'allowed' };
   }
 
-  stop(): void {
+  stop(stop?: Record<string, unknown>, card?: VouchCredential | Record<string, unknown>, now?: string): void {
+    if (stop !== undefined) {
+      // A signed stop ends the card it was signed for, and no other.
+      const { cardDigest } = jobRule<{ cardDigest: string }>('job.stopVerify', {
+        stop,
+        card: card ?? {},
+        storeId: this.storeId,
+        now: now ?? jobTime(),
+      });
+      this.stoppedCards.add(cardDigest);
+      return;
+    }
     this.stopped = true;
   }
 
   read(): JobStoreState {
-    return {
+    const out: JobStoreState = {
       storeId: this.storeId,
       stopped: this.stopped,
       lines: [...this.lines.entries()]
@@ -464,12 +673,14 @@ export class MemoryJobStore implements JobStore {
       })),
       members: [...this.members.keys()].sort().map((did) => this.members.get(did)!),
     };
+    if (this.stoppedCards.size > 0) out.stoppedCards = [...this.stoppedCards].sort();
+    return out;
   }
 
   approve(n: number, approval: Record<string, unknown>, card: VouchCredential | Record<string, unknown>, now?: string): void {
     if (!Number.isInteger(n) || n < 1 || n > this.requests.length) throw new Error(`there is no request ${n}`);
-    if (this.stopped) throw new Error('this job was stopped, so nothing can be approved');
     const request = this.requests[n - 1];
+    if (this.stoppedFor(request)) throw new Error('this job was stopped, so nothing can be approved');
     const when = now ?? jobTime();
     jobRule('approval.verify', { approval, card, request, now: when });
     if (this.used.has(request.requestId)) throw new Error(`request ${n} was approved and used already`);

@@ -82,7 +82,7 @@ def single(vitals: HeartbeatVitals, signer: Signer):
         result = vitals.validate(request.to_dict())
         out = _normalize(result)
         if result.ok:
-            out["live_pass"] = sign_live_pass(result.live_pass, signer)
+            out["livePass"] = sign_live_pass(result.live_pass, signer)
         return out
 
     return submit

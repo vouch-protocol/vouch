@@ -474,6 +474,8 @@ REASONS = {
     "invalid signature length": "A signature is the wrong length, so it was cut short or changed. Send the signed data exactly as it was signed.",
     "crypto error": "A signing or checking step failed, usually because a key or a signature is damaged. Check that the key and the signed data are exactly as they were made.",
     "json error": "The input is not in the form this call expects, and the text after the colon says what is wrong. Fix that part of the input, then call again.",
+    "the call was refused": "The call was refused, and the error message says why. Change what it names, then try again.",
+    "* means nothing special in a grant: wildcards belong in policy rules. <what to grant>": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
     "threshold signing error": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given.",
     "this is a sub-grant, and the grants above it are not in this file": "This file holds only the last grant of a chain. Verify the whole chain the agent was given, from the first grant down to this one.",
     "the signer is not one of the names you trust, and it carries no grant from one": "You do not trust this signer, and it shows no grant from anyone you do trust. Ask for a credential signed under such a grant, or decide whether to trust this signer.",
@@ -489,6 +491,12 @@ REASONS = {
     "job_card_misplaced": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
     "arguments do not match the credential": "The arguments sent with this call are not the ones its credential signed. Sign a new credential for exactly these arguments.",
     "call already counted": "This signed call was counted once already, and each signed call counts once. Sign the call again to make a new one, and check whether the earlier call already ran.",
+    "no job pass": "This call works under a job card counted at a vitals service, so it needs that vitals' job pass for this card, and it came with none. Let the agent send its next heartbeat to the card's vitals, then sign the call again.",
+    "job pass from the wrong vitals": "Only the vitals service the job card names gives passes for it, and this pass is from another one or its signature does not check out. Point the agent's heartbeats at the vitals the card names.",
+    "job pass out of date": "A job pass lasts 30 seconds and must be within 5 seconds of the guard's clock, and this one is older, ahead, longer or past the card's end. Check that the agent sends heartbeats and that both clocks are right.",
+    "no session proof": "A call under a card counted at a vitals service also needs a signature by the session key its pass names, so a copy of the agent's key alone cannot make it. Send the call from the running agent, which holds that key.",
+    "session proof does not hold": "The call's session proof is not by the session key its job pass names, was made for another call, or is too old. Sign the call again from the running agent.",
+    "job on hold": "The vitals service put this agent's work under the job card on hold after reports of calls the card does not allow. Ask the owner to look at the hold and decide.",
 }
 
 TEMPLATES = (
@@ -532,6 +540,7 @@ TEMPLATES = (
     (("the identity ", " is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it", ), "the identity <DID> is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it"),
     (("validity must be between 1 and ", " seconds; leave it out for the default of ", "", ), "validity must be between 1 and <max> seconds; leave it out for the default of <default>"),
     (("Delegation refused: the parent grant names delegatee ", ", not this signer ", "", ), "Delegation refused: the parent grant names delegatee <DID>, not this signer <DID>"),
+    (("* means nothing special in a grant: wildcards belong in policy rules. ", "", ), "* means nothing special in a grant: wildcards belong in policy rules. <what to grant>"),
     (("Delegation refused: ", " ", ", and the parent grant allows at most ", " (maxSpend)", ), "Delegation refused: <what> <amount>, and the parent grant allows at most <cap> (maxSpend)"),
     (("INVALID: the credential did not verify", ", so its status was not trusted.", ), "INVALID: the credential did not verify<why>, so its status was not trusted."),
     (("the server sends us to another address, and does not say which (HTTP ", ")", ), "the server sends us to another address, and does not say which (HTTP <code>)"),
@@ -818,6 +827,8 @@ TOOL_PREFIXES = ("vouch-sidecar: ", "vouch-sidecar-ts: ", )
 GROUPS = (
     ("bad-arguments", "The command was given an option or argument it does not know, or is missing one. Run it again with --help to see what it takes.", ("usage: ", "error: unrecognized arguments", "error: the following arguments are required", "error: argument ", "flag provided but not defined", ), (), (2, )),
     ("no-identity", "There is no identity on this computer to sign with. Run vouch init to make one, or name a key with --key.", ("No identity found", "no identity is saved", "no signing key found", "no signing key for ", "Error: no Vouch identity configured", ), (), ()),
+    ("no-vault", "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Run the command the error shows, which adds --no-passphrase, to save it with no lock at all, or set VOUCH_KEY_PASSPHRASE to a passphrase and run it again.", (), ("has no OS vault to keep its lock in", "has no OS vault for the key's lock", ), ()),
+    ("vault-locked", "The OS vault that keeps this identity's lock did not give it back, so unlock the vault (log in to the desktop so its keyring opens) and try again. A file copied from another computer or user does not open here, so run `vouch init` to make an identity here.", (), ("and the lock could not be read", "VOUCH_VAULT is ", ), ()),
     ("identity-locked", "The saved identity is locked with a passphrase, and it was not unlocked. Set VOUCH_KEY_PASSPHRASE to the right passphrase, or run the command in a terminal to be asked for it.", ("the identity ", "wrong passphrase", "VOUCH_KEY_PASSPHRASE is not", "no passphrase was entered", "read the passphrase for ", ), ("is locked with a passphrase", ), ()),
     ("identity-choice", "It is not clear which saved identity to use. Set VOUCH_DID to one that vouch whoami lists, or pass --did.", ("several identities", "VOUCH_DID is ", "--did is required", ), ("choose one with --did", "is the did:key of a different key", ), ()),
     ("revoked-list", "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.", (), ("the revoked list cannot be used", "the revoked list is not there", "the revoked list is not UTF-8 text", "cannot read the revoked list", "revoked list is larger than 1 MiB", "cannot read the revocation file", ), ()),
@@ -872,6 +883,12 @@ REFUSAL_CODES = (
     "job_store_unavailable",
     "job_stopped",
     "job_already_used",
+    "job_pass_missing",
+    "job_pass_wrong_vitals",
+    "job_pass_stale",
+    "job_session_proof_missing",
+    "job_session_proof_invalid",
+    "job_held",
 )
 
 CODES = {
@@ -982,6 +999,12 @@ CODES = {
     "job_card_misplaced": "job_card_misplaced",
     "arguments do not match the credential": "job_arguments_mismatch",
     "call already counted": "job_already_used",
+    "no job pass": "job_pass_missing",
+    "job pass from the wrong vitals": "job_pass_wrong_vitals",
+    "job pass out of date": "job_pass_stale",
+    "no session proof": "job_session_proof_missing",
+    "session proof does not hold": "job_session_proof_invalid",
+    "job on hold": "job_held",
 }
 
 DETAIL_CODES = {

@@ -1,8 +1,9 @@
 """
 Reputation disputes (reputation Phase 5).
 
-A `DisputeCredential` challenges a specific receipt by id and content digest
-(the receipt without its proof), signed by the challenger. A `DisputeResolution` signed by an arbiter upholds or
+A `DisputeCredential` challenges a specific receipt by id, content digest
+(the receipt without its proof) and claim (what it says, whatever its id or
+dates), signed by the challenger. A `DisputeResolution` signed by an arbiter upholds or
 dismisses it. When a resolution is upheld and applied to a `ReputationLedger`,
 the disputed receipt is excluded from scoring and from the evidence Merkle root.
 """
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from vouch.crypto import data_integrity
-from vouch.profiles.reputation.receipts import receipt_subject
+from vouch.profiles.reputation.receipts import _claim_digest, receipt_subject
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -78,7 +79,11 @@ def build_dispute(
     reason: str,
     valid_from: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    """Challenge a specific receipt, binding to its id and content digest."""
+    """
+    Challenge a specific receipt, binding to its id, content digest and claim:
+    what it says, the same for a copy its issuer signs again under a new id or
+    date.
+    """
     if not receipt.get("id"):
         raise DisputeError("the disputed receipt needs an id")
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -90,7 +95,11 @@ def build_dispute(
         "validFrom": _iso(issued),
         "credentialSubject": {
             "id": receipt_subject(receipt),
-            "receipt": {"id": receipt.get("id"), "digest": _digest(receipt)},
+            "receipt": {
+                "id": receipt.get("id"),
+                "digest": _digest(receipt),
+                "claim": _claim_digest(receipt),
+            },
             "challenger": challenger_signer.get_did(),
             "reason": reason,
         },

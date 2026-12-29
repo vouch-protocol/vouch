@@ -47,6 +47,17 @@ public struct VouchAgent {
         }
     }
 
+    /// The 64-byte Ed25519 signature of `input`: the bytes a heartbeat rule or a
+    /// limit record hands back to sign.
+    public func signBytes(_ input: Data) throws -> Data {
+        if let refusal = refusal { throw refusal }
+        guard let backend = backend else { return try Vouch.sign(seed: seedData, message: input) }
+        guard let signature = try? backend(input), signature.count == 64 else {
+            throw CoreError.Core(message: "the signing backend did not sign")
+        }
+        return signature
+    }
+
     private init(did: String, seed: Data, publicKey: Data, defaultExpirySeconds: Int64) {
         self.did = did
         self.seed = seed
@@ -368,9 +379,22 @@ public struct VouchAgent {
         return agent
     }
 
+    /// This identity's Ed25519 seed as hex, for the core to sign the owner's
+    /// yes or stop of a job card.
+    func ownerSeedHex() throws -> String {
+        if let refusal = refusal { throw refusal }
+        if backend != nil {
+            throw CoreError.Core(
+                message: "the key of \(did) is held elsewhere, so this identity cannot sign the owner's yes or stop here")
+        }
+        return seed.map { String(format: "%02x", $0) }.joined()
+    }
+
     /// Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked
-    /// with `passphrase`. With none the private key is written in the clear.
-    /// Returns where.
+    /// with `passphrase`. With none a random lock is made and kept in the OS
+    /// vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret
+    /// Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither,
+    /// nothing is saved and the error says what to do. Returns where.
     @discardableResult
     public func save(passphrase: String? = nil, keyDir: String? = nil) throws -> String {
         if let refusal = refusal { throw refusal }
@@ -560,6 +584,44 @@ public struct VouchAgent {
         ])
         guard let made = answer["credential"] else { throw CoreError.Core(message: "nothing was signed") }
         return try VouchAgent.jsonValue(made)
+    }
+
+    // Sign `intent` as a root grant: with this identity's key alone, never under
+    // a grant, not even the one VOUCH_GRANT names. A job card is made so.
+    func signRoot(intent: Json, now: String, validFrom: String, validSeconds: Json) throws -> String {
+        if let refusal = refusal { throw refusal }
+        var request = [
+            Json.Member("issuer", .string(did)), Json.Member("intent", intent), Json.Member("now", .string(now)),
+            Json.Member("validFrom", .string(validFrom)), Json.Member("validSeconds", validSeconds),
+        ]
+        guard let backend = backend else {
+            request.append(Json.Member("ed25519Seed", .string(seed.base64EncodedString())))
+            return try VouchCore.issueCredential(requestJson: Json.object(request).text)
+        }
+        request.append(Json.Member("prepare", .bool(true)))
+        let prepared = try JsonReader.read(try VouchCore.issueCredential(requestJson: Json.object(request).text))
+        guard let unsigned = prepared["credential"], let proof = prepared["proof"],
+            let input = prepared["signingInput"]?.string.flatMap({ Data(base64Encoded: $0) })
+        else { throw CoreError.Core(message: "the core gave nothing to sign") }
+        let signature: Data
+        do {
+            signature = try backend(input)
+        } catch {
+            throw CoreError.Core(message: "the signing backend did not sign")
+        }
+        let attached = try JsonReader.read(
+            try identityRules(
+                requestJson: Json.object([
+                    Json.Member("fn", .string("attach")),
+                    Json.Member("prepared", .object([Json.Member("credential", unsigned), Json.Member("proof", proof)])),
+                    Json.Member("publicKey", .string(publicKey.base64EncodedString())),
+                    Json.Member("signature", .string(signature.base64EncodedString())),
+                ]).text))
+        if let refused = attached["refusal"]?.string { throw CoreError.Core(message: refused) }
+        guard let credential = attached["credential"], credential.members != nil else {
+            throw CoreError.Core(message: "the signing backend did not sign")
+        }
+        return credential.text
     }
 
     /// Call `tool` on a guarded MCP server: sign exactly what the server
@@ -754,6 +816,9 @@ public struct AgentVerifyOptions {
 /// `VouchAgent` keeps working unchanged. The Python, TypeScript, C++, Swift,
 /// .NET and Java SDKs all use this name.
 public typealias AgentIdentity = VouchAgent
+
+/// An agent signs the records a limit makes.
+extension VouchAgent: RecordSigner {}
 
 /// Builds the unsigned Vouch Protocol credential body in-language and reads it back. The
 /// shape matches the Rust core and the Python/TypeScript/Go SDKs; only the crypto

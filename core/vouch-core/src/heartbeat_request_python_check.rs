@@ -108,19 +108,15 @@ def observe(case):
             "broken": v.broken}
 
 def collect(case):
-    scorer = {"mean": None, "max": hb.max_drift_scorer}.get(case["scorer"])
-    if case["scorer"] == "ewma":
-        scorer = hb.ewma_drift_scorer(case["alpha"])
-    c = hb.BehavioralCollector(intent_drift_scorer=scorer)
+    hb._now_ns = lambda: case["nowS"] * 1_000_000_000
+    c = hb.BehavioralCollector()
     for kind, *event in case["events"]:
         if kind == "call":
-            c.record_api_call("e", tokens=event[0], resource=event[1], drift=event[2])
+            c.record_api_call("e", tokens=event[0], resource=event[1])
         elif kind == "tokens":
             c.record_tokens(event[0])
-        elif kind == "resource":
-            c.record_resource_access(event[0])
         else:
-            c.record_drift_sample(event[0])
+            c.record_resource_access(event[0])
     return text(c.digest())
 
 def problem(check):
@@ -290,7 +286,7 @@ fn body(d: &mut Dice, subject: &str) -> Map<String, Value> {
             "apiCalls": d.below(5),
             "tokensConsumed": d.below(1000),
             "resourcesAccessed": [],
-            "intentDriftScore": 0.0,
+            "lastCallAt": "2026-01-01T00:00:00Z",
         },
     });
     let m = b.as_object_mut().unwrap();
@@ -385,7 +381,7 @@ fn damage(d: &mut Dice, m: &mut Map<String, Value>) {
             m.insert(d.pick(&NAMES).into(), j);
         }
         2 => {
-            let name = d.pick(&["apiCalls", "tokensConsumed", "intentDriftScore", "x"]);
+            let name = d.pick(&["apiCalls", "tokensConsumed", "lastCallAt", "intentDriftScore", "x"]);
             let options = [junk(d), json!(-0.5), json!(2), json!(1)];
             let j = d.pick(&options);
             if let Some(Value::Object(digest)) = m.get_mut("behavioralDigest") {
@@ -569,10 +565,10 @@ fn request_case(d: &mut Dice) -> (String, Option<usize>) {
             text.pop();
             text.push_str(",\"interval_index\":3}");
         }
-        3 => text = text.replacen("\"intentDriftScore\":0.0", "\"intentDriftScore\":NaN", 1),
+        3 => text = text.replacen("\"apiCalls\":0", "\"apiCalls\":NaN", 1),
         4 => text.push_str(" x"),
         5 => text = d.pick(&["[]", "5", "\"x\"", "", "{"]).to_string(),
-        6 => text = text.replacen("\"intentDriftScore\":0.0", "\"intentDriftScore\":1e400", 1),
+        6 => text = text.replacen("\"tokensConsumed\":0", "\"tokensConsumed\":1e400", 1),
         _ => {}
     }
     (text, resolver)
@@ -819,6 +815,7 @@ fn ours_live_pass(case: &Value) -> core::result::Result<Value, String> {
         live_pass_id: case["id"].as_str(),
         authority: authority.as_ref(),
         session_id: case.get("session").and_then(Value::as_str),
+        job: None,
     };
     live_pass_build::build_live_pass(&parts)
         .map(|v| json!(String::from_utf8(crate::jcs::canonicalize(&Value::Object(v))).unwrap()))
@@ -853,42 +850,29 @@ fn time_case(d: &mut Dice) -> Value {
 fn collect_case(d: &mut Dice) -> Value {
     let resources: Vec<String> = (0..70).map(|i| format!("r{i}")).collect();
     let events: Vec<Value> = (0..d.below(120))
-        .map(|_| match d.below(4) {
+        .map(|_| match d.below(3) {
             0 => {
                 let r = if d.chance(2) {
                     json!(d.pick(&resources))
                 } else {
                     json!(null)
                 };
-                let drift = if d.chance(2) {
-                    json!(d.below(1001) as f64 / 1000.0)
-                } else {
-                    json!(null)
-                };
-                json!(["call", d.below(50), r, drift])
+                json!(["call", d.below(50), r])
             }
             1 => json!(["tokens", d.below(1000)]),
-            2 => json!(["resource", d.pick(&resources)]),
-            _ => {
-                let any = json!(d.below(1001) as f64 / 1000.0);
-                json!([
-                    "drift",
-                    d.pick(&[json!(0.1), json!(0.0), json!(1.0), any, json!(1.5)])
-                ])
-            }
+            _ => json!(["resource", d.pick(&resources)]),
         })
         .collect();
     json!({
         "op": "collect",
         "events": events,
-        "scorer": d.pick(&["mean", "max", "ewma"]),
-        "alpha": d.pick(&[0.3, 1.0, 0.05, 0.0, 1.5]),
+        "nowS": 1_767_225_600 + d.below(100_000),
     })
 }
 
 fn ours_collect(case: &Value) -> core::result::Result<Value, String> {
     let (mut calls, mut tokens) = (0u64, 0u64);
-    let (mut named, mut seen, mut samples) = (Vec::new(), HashSet::new(), Vec::new());
+    let (mut named, mut seen, mut last) = (Vec::new(), HashSet::new(), None);
     let mut touch = |r: &str, named: &mut Vec<String>| {
         if seen.insert(r.to_string()) && named.len() < behavioral::DEFAULT_MAX_RESOURCES {
             named.push(r.to_string());
@@ -902,20 +886,14 @@ fn ours_collect(case: &Value) -> core::result::Result<Value, String> {
                 if let Some(r) = event[2].as_str() {
                     touch(r, &mut named);
                 }
-                if let Some(x) = event[3].as_f64() {
-                    samples.push(x);
-                }
+                last = Some(crate::time::epoch_seconds_to_iso(
+                    case["nowS"].as_i64().unwrap(),
+                ));
             }
             "tokens" => tokens += event[1].as_u64().unwrap(),
-            "resource" => touch(event[1].as_str().unwrap(), &mut named),
-            _ => samples.push(event[1].as_f64().unwrap()),
+            _ => touch(event[1].as_str().unwrap(), &mut named),
         }
     }
-    let scorer = match case["scorer"].as_str().unwrap() {
-        "mean" => behavioral::Scorer::Mean,
-        "max" => behavioral::Scorer::Max,
-        _ => behavioral::Scorer::Ewma(case["alpha"].as_f64().unwrap()),
-    };
     let fail = |e: crate::error::CoreError| e.to_string();
     let total = Some(seen_len(&case["events"]));
     let activity = behavioral::Activity {
@@ -923,7 +901,7 @@ fn ours_collect(case: &Value) -> core::result::Result<Value, String> {
         tokens_consumed: tokens,
         resources: named,
         resources_total: total,
-        drift: behavioral::score(&samples, scorer).map_err(fail)?,
+        last_call_at: last,
     };
     let digest = behavioral::build(&activity).map_err(fail)?;
     Ok(json!(String::from_utf8(crate::jcs::canonicalize(
@@ -953,9 +931,15 @@ fn digest_case(d: &mut Dice) -> Value {
         "apiCalls": d.below(9),
         "tokensConsumed": d.below(900),
         "resourcesAccessed": (0..d.below(4)).map(|i| format!("r{i}")).collect::<Vec<_>>(),
-        "intentDriftScore": d.pick(&[json!(0.0), json!(0.5), json!(1), json!(1.5), json!(-0.25), json!(1e300), json!(2)]),
     });
     let m = digest.as_object_mut().unwrap();
+    if d.chance(2) {
+        let options = [json!("2026-01-01T00:00:00Z"), json!("2026-01-01 00:00:00"), json!(1), junk(d)];
+        m.insert("lastCallAt".into(), d.pick(&options));
+    }
+    if d.chance(5) {
+        m.insert("intentDriftScore".into(), json!(0.0));
+    }
     if d.chance(2) {
         let options = [json!(0), json!(2), json!(3), json!(99), junk(d)];
         m.insert("resourcesTotal".into(), d.pick(&options));
@@ -969,7 +953,7 @@ fn digest_case(d: &mut Dice) -> Value {
             "apiCalls",
             "tokensConsumed",
             "resourcesAccessed",
-            "intentDriftScore",
+            "lastCallAt",
             "resourcesTotal",
         ]);
         if d.chance(3) {

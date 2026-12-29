@@ -16,6 +16,7 @@ import {
   CREDENTIAL_ARG,
   CREDENTIAL_META_KEY,
   LIVE_PASS_META_KEY,
+  SESSION_PROOF_META_KEY,
   Guard,
   PolicyError,
   argsDigest,
@@ -35,6 +36,7 @@ import {
   type Amount,
   type AuditSetting,
   type Decision,
+  type JobStore,
   type Policy,
   type Resource,
   type TlsSocketLike,
@@ -104,6 +106,16 @@ export interface VouchServerOptions {
    * written. With `guard`, set it on the Guard you built instead.
    */
   audit?: AuditSetting;
+  /**
+   * Where calls under a job card are counted, for the guard built from
+   * `policy`. By default the folder store the card names on this computer
+   * (`$VOUCH_DIR/jobs/<store id>`, the one `vouch job` makes), which every
+   * guard here shares, whatever language it is written in. A call the card
+   * does not allow, or that is over a limit, is refused with the core's
+   * words and never runs; a refused call uses no slot and no yes. With
+   * `guard`, set it on the Guard you built instead.
+   */
+  jobStore?: JobStore;
 }
 
 // -- the connection a call came over -------------------------------------------
@@ -230,9 +242,15 @@ function buildGuard(options: VouchServerOptions): Guard {
     if (options.audit !== undefined) {
       throw new PolicyError('pass audit to the Guard you built: new Guard(policy, { audit })');
     }
+    if (options.jobStore !== undefined) {
+      throw new PolicyError('pass jobStore to the Guard you built: new Guard(policy, { jobStore })');
+    }
     return options.guard;
   }
-  return new Guard(resolvePolicy(options.policy), options.audit === undefined ? {} : { audit: options.audit });
+  return new Guard(resolvePolicy(options.policy), {
+    ...(options.audit === undefined ? {} : { audit: options.audit }),
+    ...(options.jobStore === undefined ? {} : { jobStore: options.jobStore }),
+  });
 }
 
 type Obj = Record<string, unknown>;
@@ -619,6 +637,9 @@ async function decide(
   for (const name of settings.unread ?? []) delete counted[name];
   const credential = pickCredential(meta, args[CREDENTIAL_ARG]);
   const payload = withoutCredential(args);
+  // Under a job card the call signs the hash of its arguments: the ones the
+  // tool runs with (its defaults filled in), or the ones the client sent.
+  const runsWith = withoutCredential({ ...settings.defaults, ...args });
   let resource = '';
   let resourceAsSent: string | undefined;
   let resourceError: string | undefined;
@@ -652,9 +673,12 @@ async function decide(
     target,
     transport: 'mcp',
     livePass: asObj(meta)?.[LIVE_PASS_META_KEY],
+    sessionProof: asObj(meta)?.[SESSION_PROOF_META_KEY],
     logResource: shown,
     logArgs: argsDigest(payload),
     resourceError,
+    arguments: runsWith,
+    argumentsAsSent: asSent ?? payload,
     amount: callSpend(counted, settings.amount),
     peerSpiffeId,
   });

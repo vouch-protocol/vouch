@@ -62,7 +62,9 @@ Lead with the one-line path:
   `sign_tools([...], parent=grant)`. A sub-agent is handed the full grant chain
   from `vouch.grant_chain(...)`, root first. Or no code: `VOUCH_GRANT=grant.json`.
 - `VOUCH_KEY` is the one setting that names a signing key (a key file,
-  `keyring:<did>`, `kms:aws:<key>`, or `ephemeral`).
+  `kms:aws:<key>`, or `ephemeral`). `vouch init` keeps the key's lock in the OS
+  vault (Keychain, DPAPI, TPM or desktop keyring), so no passphrase is needed;
+  export a backup with `vouch keys convert --from-keystore <did> --out <file>`.
 
 Receiving side:
 - One guard engine, `Guard(policy).check(credential, Call(...))`, behind every
@@ -116,19 +118,21 @@ and `signAiSdkTools` in TypeScript. They don't run a tool unsigned
 Robotics: `vouch.profiles.robotics` (identity, physical scope, black box,
 passport and more) on the Rust core in every language; the ROS 2 action gate
 `vouch_ros2`; ready-made aarch64 and armv7 wheels for Raspberry Pi; and
-a `vouch-core` build for the Pico and ESP32-C3.
+a `vouch-core` build for the Pico and ESP32-C3. Gemini Robotics-ER 2 tool calls are checked before the robot moves by `guard_robot_tools` (Python) or `guardRobotTools` (TypeScript), new in the next release.
 
 One line each:
 - SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). MCP and HTTP guards can read it from the TLS client certificate.
 - Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.
+- Heartbeats: `agent.heartbeat(to=vitals.did)` and `Vitals(identity).check(...)`, with `agent.start_heartbeats(...)` on a timer, in all eight SDK languages (named in each language's style).
 - Session lineage: each heartbeat session names the one before it; two sessions
   with the same key naming the same earlier one prove a copied key, and the agent
   is frozen everywhere.
-- Swarms (new in 5.0.0): `vouch job "<prompt>" --tools FILE -- <command>` turns a
-  prompt into a job card the owner signs once: free to do, limited, ask me first.
-  The agent and every helper it makes share its limits, at one server. `vouch job
+- Swarms (in the next release): `vouch job "<prompt>" --tools FILE -- <command>`
+  turns a prompt into a job card the owner signs once: free to do, limited, ask me
+  first. The agent and every helper it makes share its limits, on one server or
+  many (`vouch vitals --counter`), and one stop reaches them all. `vouch job
   approve N` says yes to one call. A heartbeat shows an agent is alive and still
   allowed, never that it behaves. See the Swarms of Agents and Job Cards section.
 - Copies of one agent: each gets its own DID and a replica grant

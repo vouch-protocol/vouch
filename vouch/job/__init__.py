@@ -114,8 +114,11 @@ def job_card(
       target: the guard's target.
       ends_in: seconds the card lasts (60 to 86400), instead of the prompt's.
       workspace: the folder file tools stay inside.
-      store: the counter. Default: a new one on this computer, which keeps
-        the signed card beside its counts, so ``vouch job`` can show it.
+      store: the counter. Give the guard the same one as ``job_store``.
+        Default: a new folder under ``$VOUCH_DIR/jobs`` (``~/.vouch/jobs``),
+        which keeps the signed card beside its counts, so ``vouch job`` can
+        show it. Tests and samples pass a ``MemoryJobStore`` or a
+        ``FileJobStore`` with an explicit ``folder``.
       key_locked: True only when the owner's key is locked with a passphrase.
         Otherwise the card's screen says the key is not locked.
 
@@ -149,18 +152,67 @@ def job_card(
     return card
 
 
+def _owner_seed(owner: Any) -> str:
+    signer = getattr(owner, "_signer", owner)
+    key = getattr(signer, "_raw_priv", None)
+    if key is None:
+        raise ValueError("this identity holds no Ed25519 key it can sign with")
+    return key.private_bytes_raw().hex()
+
+
+def sign_approval(
+    owner: Any,
+    card: Mapping[str, Any],
+    request: Mapping[str, Any],
+    *,
+    seconds: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Sign the owner's yes to one filed request, to keep at a counter or to
+    carry to a device as a file.
+
+    A yes to a request a device filed on its own (it names its ``store``)
+    names that store, so only that device may spend it, and it lasts until the
+    card ends by default. Any other yes lasts 300 seconds by default and at
+    most 900.
+
+    Raises:
+      ValueError: the key is not the card owner's, or the request is not one
+        the core takes.
+    """
+    extra: Dict[str, Any] = {} if seconds is None else {"seconds": seconds}
+    return _rule(
+        "approval.build",
+        card=dict(card),
+        request=dict(request),
+        now=_now_text(),
+        seed=_owner_seed(owner),
+        **extra,
+    )["approval"]
+
+
+def sign_stop(owner: Any, card: Mapping[str, Any]) -> Dict[str, Any]:
+    """Sign the owner's stop of a card: a file every device that counts the
+    card honours (``store.stop(stop, card)``), for the card's whole window.
+
+    Raises:
+      ValueError: the key is not the card owner's.
+    """
+    return _rule("job.stopBuild", card=dict(card), seed=_owner_seed(owner))["stop"]
+
+
 def approve_request(
     owner: Any,
     store: JobStore,
     n: int,
     card: Mapping[str, Any],
     *,
-    seconds: int = 300,
+    seconds: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Say yes to request ``n`` of ``store`` as the card's owner: sign the
     approval of that one exact call with ``owner`` (an ``AgentIdentity`` or a
     ``Signer`` holding the owner key) and keep it at the counter. The next
-    take of that call uses it, once. It lasts ``seconds`` (at most 900).
+    take of that call uses it, once. It lasts ``seconds`` (by default 300, at
+    most 900; for a device on its own, until the card ends).
 
     Raises:
       ValueError: there is no such request, the job was stopped, the key is
@@ -169,19 +221,7 @@ def approve_request(
     request = next((r for r in store.read()["requests"] if r.get("n") == n), None)
     if request is None:
         raise ValueError(f"there is no request {n}")
-    signer = getattr(owner, "_signer", owner)
-    key = getattr(signer, "_raw_priv", None)
-    if key is None:
-        raise ValueError("this identity holds no Ed25519 key it can sign an approval with")
-    seed = key.private_bytes_raw()
-    approval = _rule(
-        "approval.build",
-        card=dict(card),
-        request=request,
-        now=_now_text(),
-        seconds=seconds,
-        seed=seed.hex(),
-    )["approval"]
+    approval = sign_approval(owner, card, request, seconds=seconds)
     store.approve(n, approval, card)
     return approval
 
@@ -192,4 +232,6 @@ __all__ = [
     "MemoryJobStore",
     "approve_request",
     "job_card",
+    "sign_approval",
+    "sign_stop",
 ]

@@ -111,6 +111,13 @@ EXAMPLES: Dict[str, List[Example]] = {
             True,
         ),
     ],
+    "audit export": [
+        Example(
+            "vouch audit export robot-audit.jsonl --format bigquery --out robot-actions",
+            "Check a robot's audit trail, then write robot-actions.ndjson and "
+            "robot-actions.schema.json, ready for 'bq load'.",
+        ),
+    ],
     "verify": [
         Example(
             "vouch verify credential.json",
@@ -163,6 +170,11 @@ EXAMPLES: Dict[str, List[Example]] = {
         Example(
             "vouch revoke grant.json",
             "Take back one grant, and every grant made from it.",
+        ),
+        Example(
+            "vouch revoke robot-card.stop.json",
+            "On a device that counts a job on its own: stop the job there with the owner's "
+            "signed stop file.",
         ),
         Example("vouch revoke", "List what is stopped."),
         Example(

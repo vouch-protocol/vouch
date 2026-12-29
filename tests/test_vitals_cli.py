@@ -131,7 +131,7 @@ def test_did_key_agent_gets_a_live_pass_signed_by_the_vitals(keystore):
     agent = did_key_agent()
     body = client.post("/heartbeat", json=beat(agent)).json()
     assert body["ok"] is True, body
-    assert body["live_pass"]["credentialSubject"]["id"] == agent.did
+    assert body["livePass"]["credentialSubject"]["id"] == agent.did
     assert app.state.coordinator.vitals_did == VITALS_DID
     assert app.state.accepts == "any did:key agent"
 
@@ -185,7 +185,7 @@ def test_live_pass_verifies_with_the_vitals_key(keystore):
     app, did = vitals_server.build_vitals(parse())
     assert did == vitals.did
     body = TestClient(app).post("/heartbeat", json=beat(did_key_agent())).json()
-    ok, reason = verify_live_pass(body["live_pass"], vitals.public_key_jwk)
+    ok, reason = verify_live_pass(body["livePass"], vitals.public_key_jwk)
     assert ok, reason
 
 
@@ -329,7 +329,7 @@ def test_an_epoch_the_agent_reports_is_never_recorded(keystore):
     request.authority_epoch = 4
     answer = client.post("/heartbeat", json=request.to_dict(resign=agent)).json()
     assert answer["ok"]
-    assert "authorityEpoch" not in answer["live_pass"]["credentialSubject"]
+    assert "authorityEpoch" not in answer["livePass"]["credentialSubject"]
     assert app.state.coordinator.highest_authority_epoch(agent.did) is None
 
 
@@ -474,6 +474,31 @@ def test_create_identity_locks_the_new_key_with_the_passphrase(keystore, monkeyp
         vitals_server.build_vitals(parse("--create-identity"))
     assert "VOUCH_KEY_PASSPHRASE" in str(refused.value)
     assert "never asks" in str(refused.value) and "sidecar" not in str(refused.value)
+
+
+def test_create_identity_with_no_vault_refuses_and_names_the_flag(keystore, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    with pytest.raises(vitals_server.VitalsSetupError) as refused:
+        vitals_server.build_vitals(parse("--create-identity"))
+    said = str(refused.value)
+    assert "--no-passphrase" in said and "VOUCH_KEY_PASSPHRASE" in said and "--key" in said
+    assert str(keystore) in said
+    assert list(keystore.glob("*.json")) == []
+
+
+def test_no_passphrase_keeps_the_new_key_with_no_lock(keystore, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    _, did = vitals_server.build_vitals(parse("--create-identity", "--no-passphrase"))
+    assert not KeyManager().is_locked(did)
+    # A restart finds the same identity.
+    assert vitals_server.build_vitals(parse("--create-identity", "--no-passphrase"))[1] == did
+
+
+def test_no_passphrase_still_locks_with_a_passphrase_that_is_set(keystore, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse battery staple")
+    _, did = vitals_server.build_vitals(parse("--create-identity", "--no-passphrase"))
+    assert KeyManager().is_locked(did)
 
 
 def test_a_damaged_identity_file_is_refused_not_replaced(keystore):

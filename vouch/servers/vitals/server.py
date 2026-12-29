@@ -26,7 +26,7 @@ Endpoints:
   GET  /healthz                       liveness: the vitals service's DID, its
                                       quorum members and max_missed
 
-POST /heartbeat answers 200 with {"ok": true, "live_pass": {...},
+POST /heartbeat answers 200 with {"ok": true, "livePass": {...},
 "reasons": []} when a live pass is issued, and a 4xx with the reasons in the same
 shape when it is not: 400 for a request it cannot read, 403 for a revoked
 agent (or a Host it does not serve), 413 for a body too large, 415 for a body
@@ -245,7 +245,7 @@ def _bounded(reasons: Any) -> List[str]:
 
 def _normalize(result: Any) -> Dict[str, Any]:
     """Flatten a HeartbeatValidationResult or QuorumResult into a dict."""
-    out: Dict[str, Any] = {"ok": bool(result.ok), "live_pass": result.live_pass}
+    out: Dict[str, Any] = {"ok": bool(result.ok), "livePass": result.live_pass}
     # Single-vitals result carries reasons; quorum result carries the tally.
     if hasattr(result, "reasons"):
         out["reasons"] = _bounded(result.reasons)
@@ -262,7 +262,7 @@ def _normalize(result: Any) -> Dict[str, Any]:
     if isinstance(head, dict):
         # The agent's chain head here, with its signed opening, so the agent
         # can tell its own head from another key holder's.
-        out["lineage_head"] = head
+        out["lineageHead"] = head
     warnings = getattr(result, "warnings", None)
     if isinstance(warnings, list) and warnings:
         # Session lineage in report mode: what enforce mode would refuse.
@@ -670,11 +670,11 @@ def create_vitals_app(
     def _sign_and_store(
         result: Dict[str, Any], did: str, session_id: str
     ) -> Optional[Dict[str, Any]]:
-        live_pass = _sign_live_pass(result["live_pass"])
+        live_pass = _sign_live_pass(result["livePass"])
         if live_pass is None:
             return None
         live_pass_store.put(did, session_id, live_pass, now=_coordinator_now(coordinator))
-        result["live_pass"] = live_pass
+        result["livePass"] = live_pass
         return result
 
     @app.get("/healthz")
@@ -760,12 +760,12 @@ def create_vitals_app(
             return _refused("revocation_unavailable", 503)
         if revoked:
             return JSONResponse({"ok": False, "revoked": True}, status_code=403)
-        if _authority_revoked(result["live_pass"]):
+        if _authority_revoked(result["livePass"]):
             return _refused("authority_revoked", 422)
 
         signed = await run_in_threadpool(_sign_and_store, result, did, session_id)
         if signed is None:
-            refusal = dict(result, ok=False, live_pass=None)
+            refusal = dict(result, ok=False, livePass=None)
             refusal["reasons"] = ["this_vitals_did_not_approve"]
             return JSONResponse(refusal, status_code=422)
         return JSONResponse(signed, status_code=200)
@@ -1838,17 +1838,34 @@ def _keystore_files(key_dir: str) -> List[str]:
     return files
 
 
-def _create_if_empty(km: Any, passphrase: Optional[str]) -> Optional[str]:
+def _create_if_empty(km: Any, passphrase: Optional[str], plain: bool = False) -> Optional[str]:
     """Make a did:key identity when the keystore holds no identity file at
-    all. Returns the new DID, or None when the keystore was not empty."""
+    all. Returns the new DID, or None when the keystore was not empty.
+
+    The lock: ``passphrase`` when one is given; none at all with ``plain``
+    (--no-passphrase); else the OS vault. With no vault either, nothing is
+    saved and the refusal names the flag and the variable to set."""
+    from vouch.keys.vault import NoVaultError
+
     if _keystore_files(km.key_dir) or km.file_problem():
         return None
     with _keystore_lock(km.key_dir):
         if _keystore_files(km.key_dir):
             return None
         identity = _new_did_key_identity()
-        km.create_identity(identity, passphrase)
+        try:
+            km.create_identity(identity, passphrase, plain=plain and not passphrase)
+        except NoVaultError:
+            raise VitalsSetupError(_NO_VAULT_MESSAGE.format(key_dir=km.key_dir)) from None
         return identity.did
+
+
+_NO_VAULT_MESSAGE = (
+    "no identity was made: this computer has no OS vault for the key's lock, and "
+    "VOUCH_KEY_PASSPHRASE is not set. Start it with --create-identity --no-passphrase to keep "
+    "the key in {key_dir} with no lock (keep that folder on a volume only this service can "
+    "read), set VOUCH_KEY_PASSPHRASE to lock it with a passphrase, or pass --key <file>"
+)
 
 
 def _check_keystore_files(key_dir: str) -> None:
@@ -1897,7 +1914,7 @@ def _vitals_identity(args: Any) -> Tuple[str, str, Optional[str]]:
         km = KeyManager()
         chosen = args.did or os.environ.get(DID_ENV) or None
         if args.create_identity and not chosen:
-            created = _create_if_empty(km, passphrase)
+            created = _create_if_empty(km, passphrase, bool(getattr(args, "no_passphrase", False)))
         if not chosen:
             _check_keystore_files(km.key_dir)
             stored = sorted({entry["did"] for entry in km.list_identities()})

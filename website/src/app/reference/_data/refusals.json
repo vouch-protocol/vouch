@@ -2522,6 +2522,36 @@
       "code": "job_already_used",
       "meaning": "This signed call was counted once already.",
       "newIn": "4.5.0"
+    },
+    {
+      "code": "job_pass_missing",
+      "meaning": "The call came with no job pass from the card's vitals service, or with a pass that is not for this card.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_pass_wrong_vitals",
+      "meaning": "The job pass is not signed by the vitals service the job card names.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_pass_stale",
+      "meaning": "The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_session_proof_missing",
+      "meaning": "The call came without a proof by the session key its job pass names.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_session_proof_invalid",
+      "meaning": "The session proof is not by the pass's session key, is for another call, or is too old.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_held",
+      "meaning": "The vitals service put this member's work under the card on hold until the owner decides.",
+      "newIn": "4.5.0"
     }
   ],
   "released": {
