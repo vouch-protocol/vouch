@@ -336,6 +336,23 @@ export default function RoboticsPage() {
                         </div>
                         <div className="border-t-2 border-ink pt-5">
                             <h3 className="font-serif font-semibold text-[1.3rem] tracking-tight mb-3">
+                                Gemini Robotics-ER 2
+                            </h3>
+                            <p className="text-ink-soft leading-relaxed mb-4">
+                                Every tool call the model asks for is checked before the robot moves:
+                                the tool must be in the robot&apos;s signed grant, the point inside its
+                                work area, and the force and speed inside its limits. A risky step waits
+                                for a person&apos;s signed approval. A refused call comes back to the
+                                model in plain words, so it can plan another step. This is the
+                                permission and record layer, alongside the robot&apos;s own safety
+                                controller. Python and TypeScript, new in the next release.
+                            </p>
+                            <span className="font-mono text-burgundy text-[0.72rem] tracking-wider">
+                                examples/robotics/gemini_er2_mujoco
+                            </span>
+                        </div>
+                        <div className="border-t-2 border-ink pt-5">
+                            <h3 className="font-serif font-semibold text-[1.3rem] tracking-tight mb-3">
                                 ROS 2 action gate
                             </h3>
                             <p className="text-ink-soft leading-relaxed mb-4">

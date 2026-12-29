@@ -227,6 +227,17 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when several identities are saved, to say which agent runs in the workspace."
         ),
     },
+    "audit export": {
+        "--format {bigquery}": (
+            "Use it when you want to look at a robot's or agent's decisions in BigQuery. It writes"
+            " one JSON row per decision and a table schema, ready for 'bq load'. The trail's hash"
+            " chain is checked first, and a broken trail is not exported."
+        ),
+        "--out NAME": (
+            "Use it when you want the two files somewhere other than vouch-actions.ndjson and "
+            "vouch-actions.schema.json, for example robot-actions to match the table name."
+        ),
+    },
     "verify": {
         "--key KEY": (
             "Use it when you already have the signer's public key and want to check against that "

@@ -217,6 +217,7 @@ const GROUPS: Group[] = [
             { name: 'LangChain', blurb: 'A LangChain tool that signs each tool call before it leaves the agent.', start: 'pip install "vouch-protocol[langchain]"' },
             { name: 'LangGraph', blurb: 'Signs LangGraph tool calls and graph nodes, so a signed trail runs across the whole graph.', start: 'pip install "vouch-protocol[langgraph]"' },
             { name: 'CrewAI', blurb: 'A CrewAI tool, with supervisor-to-worker delegation that can only narrow authority, never widen it.', start: 'pip install "vouch-protocol[crewai]"' },
+            { name: 'Gemini Robotics-ER 2', blurb: "Checks every robot tool call against the robot's signed grant before it moves, with a person's approval for risky steps and a record of each decision. Python and TypeScript.", start: 'pip install "vouch-protocol[gemini-robotics]"' },
             { name: 'A2A', blurb: 'Binds an A2A (Agent2Agent) Agent Card to a Vouch identity, so two agents can verify each other before they collaborate.', start: 'pip install "vouch-protocol[a2a]"' },
             { name: 'Goose', blurb: "Registers the Vouch MCP signer as an extension for Block's Goose agent, so a Goose session can sign and verify out of the box.", start: 'pip install "vouch-protocol[goose]"' },
             { name: 'OpenAI', blurb: 'Signs the tool calls an OpenAI agent makes, so each function call carries a verifiable identity. Works with the OpenAI SDK function calling (Chat Completions and the Responses API) and the OpenAI Agents SDK.', start: 'pip install "vouch-protocol[openai]"' },

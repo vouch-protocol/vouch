@@ -166,6 +166,12 @@ def test_only_profiles_and_the_command_line_import_a_profile():
         # profile tools (robotics, reasoning, reputation, attribution).
         if module.startswith(("vouch.servers.media", "vouch.servers.mcp_signer")):
             continue
+        # The Gemini Robotics integration guards robot tools, so it is built on
+        # the robotics profile, and on no other.
+        if module == "vouch.integrations.gemini_robotics" and target.startswith(
+            "vouch.profiles.robotics"
+        ):
+            continue
         if (module, target) in ALLOWED_CORE_IMPORTS:
             continue
         problems.append(f"{module} imports {target}")
