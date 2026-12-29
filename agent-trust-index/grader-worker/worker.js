@@ -6,9 +6,9 @@
  * the DID server-side and returns a grade. It is a faithful port of the Python
  * `vouch grade` scoring: 60 points for a resolvable did:web, 40 for a usable
  * verification method, with post-quantum, revocation, and agent-card identity
- * reported as extra signals that do not change the score. The extra signals
- * come from evidence.js, the same evidence checks as vouch/grade.py, and every
- * fetch goes through its guarded fetcher.
+ * reported as extra signals that do not change the score. Every signal comes
+ * from evidence.js, the same identity and evidence checks as vouch/profiles/reputation/grade.py,
+ * and every fetch goes through its guarded fetcher.
  *
  * Endpoints:
  *   GET /grade?domain=example.com   -> JSON report
@@ -21,9 +21,11 @@ import {
   CARD_MAX_BYTES,
   CARD_PATHS,
   DID_DOCUMENT_MAX_BYTES,
+  NOT_JSON,
   STATUS_LIST_MAX_BYTES,
-  evidenceSignals,
+  didSignals,
   guardedFetchJson,
+  scoreSignals,
 } from "./evidence.js";
 
 const GRADE_COLORS = { A: "#22c55e", B: "#84cc16", C: "#eab308", D: "#f97316", F: "#ef4444" };
@@ -82,68 +84,21 @@ function normalizeDomain(raw) {
 }
 
 async function grade(domain) {
-  const signals = {
-    has_did: false,
-    has_verification_method: false,
-    did: null,
-    method: null,
-    pq_ready: false,
-    has_revocation: false,
-    has_card_identity: false,
-    card_identity: "no",
-    reasons: {},
-  };
   const did = `did:web:${domain}`;
-
+  // No redirects for the DID document, as in did:web resolution.
   const didDoc = await guardedFetchJson(`https://${domain}/.well-known/did.json`, {
     maxBytes: DID_DOCUMENT_MAX_BYTES,
+    maxRedirects: 0,
+    notJson: NOT_JSON,
   });
-  if (didDoc && typeof didDoc === "object") {
-    signals.has_did = true;
-    signals.did = did;
-
-    const vms = []
-      .concat(didDoc.verificationMethod || [])
-      .concat(didDoc.assertionMethod || [])
-      .filter((v) => v && typeof v === "object");
-    for (const vm of vms) {
-      if (vm.publicKeyJwk) {
-        signals.has_verification_method = true;
-        const k = vm.publicKeyJwk;
-        signals.method = `did:web, ${k.crv || k.kty || "key"} (JWK)`;
-        break;
-      }
-      if (vm.publicKeyMultibase) {
-        signals.has_verification_method = true;
-        signals.method = "did:web, Multikey";
-        break;
-      }
-    }
-  }
-
   const cards = [];
   for (const path of CARD_PATHS) {
     cards.push(await guardedFetchJson(`https://${domain}${path}`, { maxBytes: CARD_MAX_BYTES }));
   }
-  const doc = signals.has_did && !Array.isArray(didDoc) ? didDoc : null;
   const fetchList = (u) => guardedFetchJson(u, { maxBytes: STATUS_LIST_MAX_BYTES });
-  Object.assign(signals, await evidenceSignals(did, doc, cards, fetchList, new Date()));
+  const signals = await didSignals(did, didDoc, cards, fetchList, new Date());
 
   return { domain, ...scoreSignals(signals), signals, fixes: fixIts(signals) };
-}
-
-function scoreSignals(signals) {
-  const breakdown = {
-    resolvable_did: signals.has_did ? 60 : 0,
-    valid_verification_method: signals.has_verification_method ? 40 : 0,
-  };
-  const score = breakdown.resolvable_did + breakdown.valid_verification_method;
-  let grade = "F";
-  if (score >= 90) grade = "A";
-  else if (score >= 75) grade = "B";
-  else if (score >= 60) grade = "C";
-  else if (score >= 40) grade = "D";
-  return { score, grade, breakdown };
 }
 
 function found(s, key) {
@@ -155,11 +110,13 @@ function fixIts(s) {
   const fixes = [];
   if (!s.has_did)
     fixes.push(
-      "Publish a did:web. Run `vouch init --domain yourdomain.com` and serve the DID document at https://yourdomain.com/.well-known/did.json."
+      "Publish a did:web. Run `vouch init --domain yourdomain.com`, then serve the DID document that `vouch did-document` prints at https://yourdomain.com/.well-known/did.json, with its `id` set to did:web:yourdomain.com." +
+        found(s, "has_did")
     );
   if (!s.has_verification_method)
     fixes.push(
-      "Add a verificationMethod with your public key to the DID document, so others can verify what you sign."
+      "Add a verificationMethod with your public key to the DID document, as a JWK or a Multikey of a type the grader reads (Ed25519, ML-DSA-44, SLH-DSA, P-256, P-384, secp256k1 or RSA), so others can verify what you sign." +
+        (s.has_did ? found(s, "has_verification_method") : "")
     );
   if (!s.pq_ready)
     fixes.push(

@@ -6212,14 +6212,17 @@ def _grade(args) -> int:
         return 0
 
     print(f"Agent Trust grade for {report.domain}: {report.grade}  ({report.score}/100)")
-    if report.signals.get("did"):
-        print(f"  identity   : {report.signals['did']}")
-    if report.signals.get("method"):
-        print(f"  key        : {report.signals['method']}")
     reasons = report.signals.get("reasons") or {}
 
     def _why(key: str) -> str:
         return f"  ({reasons[key]})" if reasons.get(key) else ""
+
+    if report.signals.get("did"):
+        print(f"  identity   : {report.signals['did']}")
+    else:
+        print(f"  identity   : no{_why('has_did')}")
+    if report.signals.get("method"):
+        print(f"  key        : {report.signals['method']}")
 
     print(f"  post-quantum: {'yes' if report.signals.get('pq_ready') else 'no'}{_why('pq_ready')}")
     print(

@@ -138,49 +138,43 @@ def _resolve_declared_did(did: str, sig: Dict[str, Any]) -> None:
     """Pick up a DID an agent declares in its card but does not serve at the bare
     domain: a path-based did:web (resolves at domain/path/did.json) or a did:key.
     The bare did:web:<domain> check never finds these, so they were undercounted.
+    A did:web is fetched and read the way `vouch grade` and the web grader read
+    one at the bare domain (`fetch_did_document`, `identity_signals`): it counts
+    only when its document is strict JSON and names that DID as its `id`.
     """
-    from vouch.did.web import resolve_did_web_sync
-    from vouch.crypto.multikey import algorithm_of
+    from vouch.profiles.reputation.grade import (
+        fetch_did_document,
+        identity_signals,
+        read_multikey,
+    )
 
     did = did.split("#", 1)[0]
+    reasons = sig.setdefault("reasons", {})
+    declared = f"agent card declares {did}"
     try:
         if did.startswith("did:key:"):
-            mb = did.split("did:key:", 1)[1]
-            try:
-                alg = algorithm_of(mb)
-            except Exception:
-                alg = "key"
+            alg, _ = read_multikey(did.split("did:key:", 1)[1])
+            if alg is None:
+                return  # a did:key whose key the grader cannot read is no DID
             sig["has_did"] = True
             sig["has_verification_method"] = True
             sig["did"] = did
             sig["method"] = f"did:key, {alg}"
+            reasons["has_did"] = reasons["has_verification_method"] = declared
             return
 
-        doc = resolve_did_web_sync(did, timeout=5)
+        found = identity_signals(did, fetch_did_document(did, timeout=5))
+        if not found["has_did"]:
+            return
         sig["has_did"] = True
         sig["did"] = did
-        jwk = None
-        multibase = None
-        try:
-            jwk = doc.get_public_key_jwk()
-        except Exception:
-            jwk = None
-        try:
-            multibase = doc.get_public_key_multibase()
-        except Exception:
-            multibase = None
-        if jwk:
-            sig["has_verification_method"] = True
-            sig["method"] = f"did:web (path), {jwk.get('crv') or jwk.get('kty') or 'key'} (JWK)"
+        reasons["has_did"] = declared
+        if not found["has_verification_method"]:
+            reasons["has_verification_method"] = found["reasons"]["has_verification_method"]
             return
-        if multibase:
-            sig["has_verification_method"] = True
-            try:
-                alg = algorithm_of(multibase)
-            except Exception:
-                alg = "key"
-            sig["method"] = f"did:web (path), {alg} (Multikey)"
-            return
+        sig["has_verification_method"] = True
+        sig["method"] = found["method"].replace("did:web,", "did:web (path),", 1)
+        reasons["has_verification_method"] = declared
     except Exception:
         return
 
@@ -272,15 +266,27 @@ def run(max_servers: Optional[int] = None, workers: int = 20) -> List[Dict[str, 
     results: List[Dict[str, Any]] = []
     for record in records:
         signals = empty_signals()
-        for domain in record.domains:
+        for index, domain in enumerate(record.domains):
             sig = domain_signals.get(domain, {})
+            reasons = sig.get("reasons") or {}
+            if index == 0:
+                # Start from the first domain's reasons, so an agent with no
+                # identity still says why.
+                for flag in ("has_did", "has_verification_method"):
+                    if flag in reasons:
+                        signals["reasons"][flag] = reasons[flag]
             if sig.get("has_did") and not signals["has_did"]:
                 signals["has_did"] = True
                 signals["did"] = sig.get("did") or f"did:web:{domain}"
                 signals["method"] = sig.get("method")
-            if sig.get("has_verification_method"):
+                signals["reasons"]["has_did"] = reasons.get("has_did", "")
+            if sig.get("has_verification_method") and not signals["has_verification_method"]:
                 signals["has_verification_method"] = True
-            reasons = sig.get("reasons") or {}
+                if not signals["method"]:
+                    signals["method"] = sig.get("method")
+                signals["reasons"]["has_verification_method"] = reasons.get(
+                    "has_verification_method", ""
+                )
             for flag in ("pq_ready", "has_revocation"):
                 if sig.get(flag) and not signals[flag]:
                     signals[flag] = True

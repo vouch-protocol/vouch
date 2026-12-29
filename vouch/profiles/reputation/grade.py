@@ -11,6 +11,11 @@ verification method. Post-quantum readiness, a revocation status list, and
 agent-card identity are reported as extra signals but do not change the score,
 exactly as the public Index measures it.
 
+A DID resolves when the document fetched for it names that DID as its `id`,
+as did:web resolution requires. A document published for another identifier
+is not this DID's document, so nothing in it counts for this DID: no points
+for its verification methods and no extra signals.
+
 The extra signals count only evidence that checks out:
 
 - post-quantum: a verification method that decodes to a well-formed ML-DSA-44
@@ -25,9 +30,9 @@ The extra signals count only evidence that checks out:
   DID document; "declared" when the card only names a DID; "no" otherwise.
 
 Every signal carries its reason. Every network fetch goes through
-`vouch.net.ssrf.fetch_json`. The evidence checks are pure functions of the fetched
-documents, so the shared vectors in test-vectors/grade/ run them offline, here
-and in the web grader.
+`vouch.net.ssrf.fetch_json`. The identity and evidence checks are pure functions of
+the fetched documents, so the shared vectors in test-vectors/grade/ run them
+offline, here and in the web grader.
 
 Open and hosting-free: grade from the command line, get an SVG badge to embed.
 """
@@ -69,6 +74,9 @@ STATUS_LIST_MAX_DECODED_BYTES = 16 * 1024 * 1024
 STATUS_LIST_MAX_SERVICES = 3
 
 _DID_RE = re.compile(r"did:[a-z0-9]+:[A-Za-z0-9._:%-]+")
+# A document's own `id` is quoted in a reason only when it is short, printable
+# ASCII with no spaces.
+_SHOWN_ID_RE = re.compile(r"[\x21-\x7e]{1,200}")
 _B64URL_RE = re.compile(r"[A-Za-z0-9_-]*")
 _TIME_RE = re.compile(
     r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})"
@@ -90,6 +98,8 @@ def empty_signals() -> Dict[str, Any]:
         "has_card_identity": False,
         "card_identity": "no",
         "reasons": {
+            "has_did": "no DID document",
+            "has_verification_method": "no DID document",
             "pq_ready": "no DID document",
             "has_revocation": "no DID document",
             "card_identity": "no agent card",
@@ -129,12 +139,15 @@ def fix_its(signals: Dict[str, Any]) -> List[str]:
         fixes.append(
             "Publish a did:web. Run `vouch init --domain yourdomain.com`, then serve the "
             "DID document that `vouch did-document` prints at "
-            "https://yourdomain.com/.well-known/did.json."
+            "https://yourdomain.com/.well-known/did.json, with its `id` set to "
+            "did:web:yourdomain.com." + _found(signals, "has_did")
         )
     if not signals.get("has_verification_method"):
         fixes.append(
-            "Add a verificationMethod with your public key to the DID document, so others "
-            "can verify what you sign."
+            "Add a verificationMethod with your public key to the DID document, as a JWK "
+            "or a Multikey of a type the grader reads (Ed25519, ML-DSA-44, SLH-DSA, "
+            "P-256, P-384, secp256k1 or RSA), so others can verify what you sign."
+            + (_found(signals, "has_verification_method") if signals.get("has_did") else "")
         )
     if not signals.get("pq_ready"):
         fixes.append(
@@ -248,6 +261,323 @@ def _assertion_ids(doc: Dict[str, Any], did: str) -> List[str]:
     return ids
 
 
+class NotJSON:
+    """Stands for a fetched DID document whose body is not strict JSON
+    (RFC 8259): text that is not UTF-8, that does not parse, or that holds
+    NaN, Infinity or -Infinity, which JSON has no words for."""
+
+    def __repr__(self) -> str:
+        return "NOT_JSON"
+
+
+NOT_JSON = NotJSON()
+NOT_JSON_REASON = "DID document is not valid JSON"
+
+
+def parse_json(body: bytes) -> Any:
+    """The JSON value of a fetched body, or NOT_JSON. Strict, as the web
+    grader's JSON.parse and the Rust core read JSON: UTF-8 (one leading byte
+    order mark is dropped), and NaN, Infinity and -Infinity are refused. A
+    body nested more than vouch.net.ssrf.MAX_JSON_DEPTH levels deep is refused
+    before it is parsed."""
+    from vouch.keys import _json_too_deep
+    from vouch.net.ssrf import MAX_JSON_DEPTH
+
+    def refuse(name: str) -> Any:
+        raise ValueError(f"{name} is not JSON")
+
+    if _json_too_deep(body, MAX_JSON_DEPTH):
+        return NOT_JSON
+    try:
+        return json.loads(body.decode("utf-8-sig"), parse_constant=refuse)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return NOT_JSON
+
+
+def resolve_document(document: Any, did: str) -> Tuple[Optional[Dict[str, Any]], str]:
+    """The DID document of `did`, or None, each with the reason.
+
+    A fetched document is the DID document of `did` only when its `id` equals
+    `did`, compared as exact strings. Another domain's document, a document
+    with no `id`, and an `id` that differs in case or carries a path all belong
+    to some other identifier. The verificationMethod member, when present, has
+    to be a list of objects.
+    """
+    if document is None:
+        return None, "no DID document"
+    if document is NOT_JSON:
+        return None, NOT_JSON_REASON
+    if not isinstance(document, dict):
+        return None, "DID document is not a JSON object"
+    doc_id = document.get("id")
+    if doc_id is None or doc_id == "":
+        return None, "DID document has no id"
+    if not isinstance(doc_id, str) or doc_id != did:
+        if isinstance(doc_id, str) and _SHOWN_ID_RE.fullmatch(doc_id):
+            return None, f"DID document id is {doc_id}, not {did}"
+        return None, f"DID document id is not {did}"
+    if "verificationMethod" in document:
+        listed = document["verificationMethod"]
+        if not isinstance(listed, list) or not all(isinstance(vm, dict) for vm in listed):
+            return None, "DID document has a malformed verificationMethod"
+    return document, f"DID document id is {did}"
+
+
+# The keys the grader can read: only these earn the verification-method
+# points. One table for `vouch grade` and the Agent Trust Index; the web grader
+# keeps the same table, and the shared vector (test-vectors/grade) carries this
+# one so its test can check the two match.
+RSA_MODULUS_BITS = (2048, 3072, 4096)
+KEY_FORMATS: Dict[str, Any] = {
+    # Multikey: the multibase letter, the public-key multicodec, and the key's
+    # length in bytes after the multicodec. "compressed" is an elliptic-curve
+    # point in compressed form (first byte 2 or 3). An RSA key is a DER
+    # RSAPublicKey whose modulus has one of RSA_MODULUS_BITS bits.
+    "multikey": [
+        {"name": "Ed25519", "base": "z", "codec": 0xED, "length": 32},
+        {"name": "P-256", "base": "z", "codec": 0x1200, "length": 33, "compressed": True},
+        {"name": "P-384", "base": "z", "codec": 0x1201, "length": 49, "compressed": True},
+        {"name": "secp256k1", "base": "z", "codec": 0xE7, "length": 33, "compressed": True},
+        {"name": "RSA", "base": "z", "codec": 0x1205, "rsa": True},
+        {"name": "ML-DSA-44", "base": "z", "codec": 0x1210, "length": 1312},
+        {"name": "SLH-DSA-SHA2-128s", "base": "u", "codec": 0x1220, "length": 32},
+    ],
+    # Private-key multicodecs: ed25519, secp256k1, rsa, p256, p384, mldsa-44
+    # and slhdsa-sha2-128s.
+    "privateCodecs": [0x1300, 0x1301, 0x1305, 0x1306, 0x1307, 0x1317, 0x131D],
+    # JWK: kty, and crv or alg where the type needs one, with the length in
+    # bytes of each base64url member. An RSA key's n has one of
+    # RSA_MODULUS_BITS bits and its e is present.
+    "jwk": [
+        {"name": "Ed25519", "kty": "OKP", "crv": "Ed25519", "members": {"x": 32}},
+        {"name": "P-256", "kty": "EC", "crv": "P-256", "members": {"x": 32, "y": 32}},
+        {"name": "P-384", "kty": "EC", "crv": "P-384", "members": {"x": 48, "y": 48}},
+        {"name": "secp256k1", "kty": "EC", "crv": "secp256k1", "members": {"x": 32, "y": 32}},
+        {"name": "RSA", "kty": "RSA", "rsa": True},
+        {"name": "ML-DSA-44", "kty": "AKP", "alg": "ML-DSA-44", "members": {"pub": 1312}},
+        {
+            "name": "SLH-DSA-SHA2-128s",
+            "kty": "AKP",
+            "alg": "SLH-DSA-SHA2-128s",
+            "members": {"pub": 32},
+        },
+    ],
+    # A JWK with one of these members carries its private key.
+    "jwkPrivateMembers": ["d", "priv"],
+    "rsaModulusBits": list(RSA_MODULUS_BITS),
+}
+
+UNREADABLE_KEY = "the grader can't read this key's format"
+
+
+def _varint(code: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = code & 0x7F
+        code >>= 7
+        if not code:
+            out.append(byte)
+            return bytes(out)
+        out.append(byte | 0x80)
+
+
+def _bit_length(raw: bytes) -> int:
+    return int.from_bytes(raw, "big").bit_length()
+
+
+def _der_integer(der: bytes, at: int) -> Optional[Tuple[bytes, int]]:
+    """A positive DER INTEGER at `at`, minimally encoded, as (value without
+    its sign byte, offset after it)."""
+    if at >= len(der) or der[at] != 0x02:
+        return None
+    read = _der_length(der, at + 1)
+    if read is None:
+        return None
+    length, at = read
+    value = der[at : at + length]
+    if length == 0 or len(value) != length or value[0] >= 0x80:
+        return None
+    if value[0] == 0:
+        if length == 1 or value[1] < 0x80:
+            return None
+        value = value[1:]
+    return value, at + length
+
+
+def _der_length(der: bytes, at: int) -> Optional[Tuple[int, int]]:
+    """A minimal DER length at `at`, as (length, offset after it)."""
+    if at >= len(der):
+        return None
+    first = der[at]
+    if first < 0x80:
+        return first, at + 1
+    count = first & 0x7F
+    if count not in (1, 2) or at + 1 + count > len(der) or der[at + 1] == 0:
+        return None
+    length = int.from_bytes(der[at + 1 : at + 1 + count], "big")
+    if length < 0x80:
+        return None
+    return length, at + 1 + count
+
+
+def _rsa_modulus_bits(der: bytes) -> Optional[int]:
+    """The modulus size of a DER RSAPublicKey (SEQUENCE of n and e), or None
+    when the bytes are not exactly one."""
+    if not der or der[0] != 0x30:
+        return None
+    read = _der_length(der, 1)
+    if read is None or read[0] + read[1] != len(der):
+        return None
+    modulus = _der_integer(der, read[1])
+    if modulus is None:
+        return None
+    exponent = _der_integer(der, modulus[1])
+    if exponent is None or exponent[1] != len(der):
+        return None
+    return _bit_length(modulus[0])
+
+
+def _on_curve(
+    name: str,
+    point: Optional[bytes] = None,
+    x: Optional[bytes] = None,
+    y: Optional[bytes] = None,
+) -> bool:
+    """Whether an elliptic-curve key is a real point on its curve (P-256,
+    P-384 or secp256k1): a compressed `point`, or the `x` and `y` of a JWK. A
+    made-up point earns nothing."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    curve = {"P-256": ec.SECP256R1, "P-384": ec.SECP384R1, "secp256k1": ec.SECP256K1}[name]()
+    try:
+        if point is not None:
+            ec.EllipticCurvePublicKey.from_encoded_point(curve, point)
+        else:
+            ec.EllipticCurvePublicNumbers(
+                int.from_bytes(x or b"", "big"), int.from_bytes(y or b"", "big"), curve
+            ).public_key()
+    except ValueError:
+        return False
+    return True
+
+
+def read_multikey(multibase: str) -> Tuple[Optional[str], str]:
+    """The name of the key a Multikey holds, or None with "private" or
+    "format"."""
+    raw: Optional[bytes] = None
+    if multibase.startswith("z"):
+        raw = _b58_decode(multibase[1:])
+    elif multibase.startswith("u"):
+        raw = _b64url_decode(multibase[1:])
+    if raw is None:
+        return None, "format"
+    if any(raw.startswith(_varint(code)) for code in KEY_FORMATS["privateCodecs"]):
+        return None, "private"
+    for form in KEY_FORMATS["multikey"]:
+        prefix = _varint(form["codec"])
+        if multibase[0] != form["base"] or not raw.startswith(prefix):
+            continue
+        key = raw[len(prefix) :]
+        if form.get("rsa"):
+            ok = _rsa_modulus_bits(key) in RSA_MODULUS_BITS
+        else:
+            ok = len(key) == form["length"] and (
+                not form.get("compressed")
+                or (key[:1] in (b"\x02", b"\x03") and _on_curve(form["name"], point=key))
+            )
+        return (form["name"], "") if ok else (None, "format")
+    return None, "format"
+
+
+def _read_jwk(jwk: Dict[str, Any]) -> Tuple[Optional[str], str]:
+    """The name of the key a JWK holds, or None with "private" or "format"."""
+    if any(member in jwk for member in KEY_FORMATS["jwkPrivateMembers"]):
+        return None, "private"
+    for form in KEY_FORMATS["jwk"]:
+        if jwk.get("kty") != form["kty"]:
+            continue
+        if any(key in form and jwk.get(key) != form[key] for key in ("crv", "alg")):
+            continue
+        if form.get("rsa"):
+            n, e = _b64url_decode(jwk.get("n")), _b64url_decode(jwk.get("e"))
+            ok = bool(n) and bool(e) and n[0] != 0 and e[0] != 0
+            ok = ok and _bit_length(n) in RSA_MODULUS_BITS
+        else:
+            parts = {member: _b64url_decode(jwk.get(member)) or b"" for member in form["members"]}
+            ok = all(len(parts[member]) == length for member, length in form["members"].items())
+            if ok and form["kty"] == "EC":
+                ok = _on_curve(form["name"], x=parts["x"], y=parts["y"])
+        return (form["name"], "") if ok else (None, "format")
+    return None, "format"
+
+
+def _read_method(vm: Dict[str, Any]) -> Tuple[Optional[str], str]:
+    """What one verification method holds: (key label, "") for a key the
+    grader reads, (None, "private" or "format") for one it refuses, and
+    (None, "") for a method that carries no key at all."""
+    jwk = vm.get("publicKeyJwk")
+    if isinstance(jwk, dict) and jwk:
+        name, problem = _read_jwk(jwk)
+        return (f"{name} (JWK)" if name else None), problem
+    multibase = vm.get("publicKeyMultibase")
+    if vm.get("type") == "Multikey" and isinstance(multibase, str) and multibase:
+        name, problem = read_multikey(multibase)
+        return (f"{name} (Multikey)" if name else None), problem
+    carries = any(
+        key.startswith("publicKey") and value not in (None, "", {}, []) for key, value in vm.items()
+    )
+    return None, "format" if carries else ""
+
+
+def _key_holder(doc: Dict[str, Any], did: str) -> Tuple[Optional[Tuple[str, str]], str]:
+    """The first verification method, in document order, that holds a key
+    the grader reads (see KEY_FORMATS), as (name, key label), with the reason
+    when there is none: the first method's problem, or that no method holds a
+    key. Post-quantum keys count the same as the others. A method that holds a
+    private key never counts."""
+    problem = "no JWK or Multikey verification method"
+    found_problem = False
+    for vm in _list(doc, "verificationMethod"):
+        if not isinstance(vm, dict):
+            continue
+        vm_id = _absolute(vm.get("id"), did)
+        name = _short(vm_id, did) if vm_id else "with no id"
+        label, why = _read_method(vm)
+        if label:
+            return (name, label), ""
+        if why and not found_problem:
+            found_problem = True
+            if why == "private":
+                problem = f"verification method {name} holds a private key"
+            else:
+                problem = f"{UNREADABLE_KEY} (verification method {name})"
+    return None, problem
+
+
+def identity_signals(did: str, document: Any) -> Dict[str, Any]:
+    """The two scored signals for one DID, from the document fetched for it:
+    whether the DID resolves, and whether its document holds a usable
+    verification method. A document that is not this DID's earns neither."""
+    doc, reason = resolve_document(document, did)
+    signals: Dict[str, Any] = {
+        "has_did": doc is not None,
+        "has_verification_method": False,
+        "did": did if doc is not None else None,
+        "method": None,
+        "reasons": {"has_did": reason, "has_verification_method": reason},
+    }
+    if doc is None:
+        return signals
+    holder, problem = _key_holder(doc, did)
+    if holder is None:
+        signals["reasons"]["has_verification_method"] = problem
+        return signals
+    signals["has_verification_method"] = True
+    signals["method"] = f"did:web, {holder[1]}"
+    signals["reasons"]["has_verification_method"] = f"verification method {holder[0]}"
+    return signals
+
+
 def _b64url_decode(value: Any) -> Optional[bytes]:
     if not isinstance(value, str) or not _B64URL_RE.fullmatch(value):
         return None
@@ -293,8 +623,9 @@ def _mldsa44_claim(vm: Dict[str, Any]) -> Optional[Tuple[bool, str]]:
 def post_quantum_signal(doc: Any, did: str) -> Tuple[bool, str]:
     """Yes only for a well-formed ML-DSA-44 public key that the DID controls and
     lists in assertionMethod. Text in ids or descriptions never counts."""
-    if not isinstance(doc, dict):
-        return False, "no DID document"
+    doc, missing = resolve_document(doc, did)
+    if doc is None:
+        return False, missing
     assertion = _assertion_ids(doc, did)
     problems: List[str] = []
     for vm_id, vm in _methods(doc, did).items():
@@ -493,8 +824,9 @@ def _status_list_problem(
 def revocation_signal(doc: Any, did: str, fetch: Fetcher, now: datetime) -> Tuple[bool, str]:
     """Yes only for a `BitstringStatusList` service whose https endpoint returns
     a valid BitstringStatusListCredential issued and signed under this DID."""
-    if not isinstance(doc, dict):
-        return False, "no DID document"
+    doc, missing = resolve_document(doc, did)
+    if doc is None:
+        return False, missing
     services = [s for s in _list(doc, "service") if isinstance(s, dict)]
     if not services:
         return False, "no service in the DID document"
@@ -532,10 +864,13 @@ def card_identity_signal(card: Any, doc: Any, did: str, now: datetime) -> Tuple[
     credential = card.get("vouchCredential")
     problem = "carries no vouchCredential"
     if isinstance(credential, dict):
-        if not isinstance(doc, dict):
+        resolved, missing = resolve_document(doc, did)
+        if doc is None:
             problem = "its vouchCredential cannot be checked without a DID document"
+        elif resolved is None:
+            problem = f"its vouchCredential cannot be checked: {missing}"
         else:
-            ok, why = _verify_assertion(credential, doc, did, now)
+            ok, why = _verify_assertion(credential, resolved, did, now)
             if ok:
                 url, name = card.get("url"), card.get("name")
                 if isinstance(url, str) and url:
@@ -597,22 +932,65 @@ def evidence_signals(
     }
 
 
+def did_signals(
+    did: str,
+    document: Any,
+    cards: List[Any],
+    fetch: Fetcher,
+    now: datetime,
+) -> Dict[str, Any]:
+    """Every signal for one DID: the scored identity signals and the extra
+    evidence signals, from the document fetched for the DID, its agent cards,
+    and a fetcher for status lists."""
+    signals = empty_signals()
+    for part in (
+        identity_signals(did, document),
+        evidence_signals(did, document, cards, fetch, now),
+    ):
+        signals["reasons"].update(part["reasons"])
+        signals.update({key: value for key, value in part.items() if key != "reasons"})
+    return signals
+
+
 # ---------------------------------------------------------------------------
 # Network resolution
 # ---------------------------------------------------------------------------
 
 
-def _fetch(url: str, timeout: float, max_bytes: int, max_redirects: int) -> Optional[Any]:
-    """Fetch JSON through the SSRF guard; None when the document is missing,
-    unsafe to fetch, too large, too slow, or not JSON."""
+def _fetch(
+    url: str, timeout: float, max_bytes: int, max_redirects: int, not_json: Any = None
+) -> Optional[Any]:
+    """Fetch JSON through the SSRF guard. None when the document is missing,
+    unsafe to fetch, too large or too slow; `not_json` when its body is not
+    strict JSON (see `parse_json`)."""
     from vouch.net import ssrf
 
     try:
-        return ssrf.fetch_json(
-            url, timeout=timeout, max_bytes=max_bytes, max_redirects=max_redirects
+        body = ssrf.fetch_bytes(
+            url,
+            timeout=timeout,
+            max_bytes=max_bytes,
+            max_redirects=max_redirects,
+            accept="application/json, application/did+json, application/ld+json",
         )
     except (ssrf.SSRFError, ssrf.FetchError):
         return None
+    value = parse_json(body)
+    return not_json if value is NOT_JSON else value
+
+
+def fetch_did_document(did: str, timeout: float = 5) -> Any:
+    """The document served for a did:web, fetched with no redirects, as in
+    did:web resolution: its JSON value, NOT_JSON when the body is not strict
+    JSON, or None when nothing could be fetched. `vouch grade` and the Agent
+    Trust Index read every did:web through this, as the web grader does."""
+    from vouch.did.web import did_web_to_url
+
+    try:
+        url = did_web_to_url(did)
+    except ValueError:
+        return None
+    return _fetch(url, timeout, DID_DOCUMENT_MAX_BYTES, 0, not_json=NOT_JSON)
 
 
 def inspect_domain(
@@ -627,18 +1005,20 @@ def inspect_domain(
     signals and the agent cards found, so the Index can look for DIDs a card
     declares. `fetch` replaces the network for every document (tests).
     """
-    from vouch.did.web import DIDDocument, did_web_to_url
-    from vouch.crypto.multikey import algorithm_of
+    from vouch.did.web import did_web_to_url
 
     from vouch.net import ssrf
 
     now = now or datetime.now(timezone.utc)
+    # Host names are case-insensitive, so the DID is built from the lowercase
+    # host; a percent-escape (a port's %3A) keeps its uppercase form.
+    domain = re.sub(r"%[0-9a-f]{2}", lambda m: m.group(0).upper(), domain.lower())
     did = f"did:web:{domain}"
     if fetch is None:
 
         def doc_fetch(url: str) -> Any:
             # No redirects, as in did:web resolution.
-            return _fetch(url, timeout, DID_DOCUMENT_MAX_BYTES, 0)
+            return _fetch(url, timeout, DID_DOCUMENT_MAX_BYTES, 0, not_json=NOT_JSON)
 
         def list_fetch(url: str) -> Any:
             return _fetch(url, timeout, STATUS_LIST_MAX_BYTES, ssrf.DEFAULT_MAX_REDIRECTS)
@@ -649,34 +1029,9 @@ def inspect_domain(
     else:
         doc_fetch = list_fetch = card_fetch = fetch
 
-    sig = empty_signals()
-    doc: Optional[Dict[str, Any]] = None
-    raw = doc_fetch(did_web_to_url(did))
-    if isinstance(raw, dict):
-        try:
-            parsed: Optional[DIDDocument] = DIDDocument.from_json(raw)
-        except (AttributeError, TypeError, ValueError):
-            parsed = None
-        if parsed is not None:
-            doc = raw
-            sig["has_did"] = True
-            sig["did"] = did
-            jwk = parsed.get_public_key_jwk()
-            multibase = parsed.get_public_key_multibase()
-            if isinstance(jwk, dict):
-                sig["has_verification_method"] = True
-                sig["method"] = f"did:web, {jwk.get('crv') or jwk.get('kty') or 'key'} (JWK)"
-            elif isinstance(multibase, str):
-                sig["has_verification_method"] = True
-                try:
-                    alg = algorithm_of(multibase)
-                except ValueError:
-                    alg = "key"
-                sig["method"] = f"did:web, {alg} (Multikey)"
-
+    document = doc_fetch(did_web_to_url(did))
     cards = [card_fetch(f"https://{domain}{path}") for path in CARD_PATHS]
-    sig.update(evidence_signals(did, doc, cards, list_fetch, now))
-    return sig, cards
+    return did_signals(did, document, cards, list_fetch, now), cards
 
 
 def resolve_signals(

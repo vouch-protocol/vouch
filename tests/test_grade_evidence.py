@@ -1,4 +1,4 @@
-"""Evidence checks of the grader and the guarded fetcher behind them."""
+"""Identity and evidence checks of the grader and the guarded fetcher behind them."""
 
 import base64
 import gzip
@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from vouch.profiles.reputation import grade as g
+from vouch.crypto.multikey import _b58encode as _b58
 from vouch.net import ssrf
 
 VECTOR = json.loads(
@@ -23,10 +24,12 @@ def _case(name):
 
 @pytest.mark.parametrize("case", VECTOR["cases"], ids=[c["name"] for c in VECTOR["cases"]])
 def test_shared_vector(case):
-    got = g.evidence_signals(
-        case["did"], case["didDocument"], case["cards"], case["documents"].get, NOW
-    )
+    document = case["didDocument"]
+    if "didDocumentBody" in case:
+        document = g.parse_json(case["didDocumentBody"].encode("utf-8"))
+    got = g.did_signals(case["did"], document, case["cards"], case["documents"].get, NOW)
     assert got == case["expected"]
+    assert g.score_signals(got) == case["scored"]
 
 
 def test_vector_now_matches():
@@ -142,11 +145,205 @@ def test_missing_did_document_explains_every_signal():
     report = g.grade_domain("grade.example", fetch={}.get, now=NOW)
     assert report.score == 0
     assert report.signals["reasons"] == {
+        "has_did": "no DID document",
+        "has_verification_method": "no DID document",
         "pq_ready": "no DID document",
         "has_revocation": "no DID document",
         "card_identity": "no agent card",
     }
     assert any("Found: no DID document." in f for f in report.fixes)
+
+
+# ---------------------------------------------------------------------------
+# The document has to be the DID's own
+# ---------------------------------------------------------------------------
+
+DID_URL = "https://grade.example/.well-known/did.json"
+CARD_URL = "https://grade.example/.well-known/agent-card.json"
+
+
+def _served(doc, case_name="real-mldsa44-key"):
+    """What grade.example serves: `doc` as its did.json, plus the status list
+    and signed card of a vector case."""
+    case = _case(case_name)
+    return {DID_URL: doc, CARD_URL: case["cards"][0], **case["documents"]}
+
+
+def _recording(docs):
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return docs.get(url)
+
+    return fetch, asked
+
+
+def test_document_of_another_domain_earns_nothing():
+    case = _case("document-of-another-domain")
+    docs = {DID_URL: case["didDocument"], CARD_URL: case["cards"][0], **case["documents"]}
+    fetch, asked = _recording(docs)
+    report = g.grade_domain("grade.example", fetch=fetch, now=NOW)
+    why = "DID document id is did:web:other.example, not did:web:grade.example"
+    assert (report.score, report.grade) == (0, "F")
+    assert report.breakdown == {"resolvable_did": 0, "valid_verification_method": 0}
+    assert report.signals["has_did"] is False
+    assert report.signals["has_verification_method"] is False
+    assert report.signals["did"] is None and report.signals["method"] is None
+    assert not report.signals["pq_ready"] and not report.signals["has_revocation"]
+    assert report.signals["card_identity"] == "declared"
+    assert report.signals["reasons"]["has_did"] == why
+    assert report.signals["reasons"]["has_verification_method"] == why
+    assert f"Found: {why}." in report.fixes[0]
+    # Nothing the foreign document names is fetched.
+    assert not any(url in case["documents"] for url in asked)
+
+
+def test_own_keys_under_another_id_earn_nothing():
+    # Keys, status list and card are all valid for the DID; only the id is not.
+    good = _case("real-mldsa44-key")
+    doc = dict(good["didDocument"], id="did:web:other.example")
+    report = g.grade_domain("grade.example", fetch=_served(doc).get, now=NOW)
+    assert report.score == 0
+    assert not report.signals["pq_ready"] and not report.signals["has_revocation"]
+    assert report.signals["card_identity"] == "declared"
+    assert report.signals["has_card_identity"] is False
+
+
+@pytest.mark.parametrize(
+    "doc_id",
+    [
+        None,
+        "",
+        "did:web:Grade.Example",
+        "DID:WEB:grade.example",
+        "did:web:grade.example:agents:one",
+        "did:web:grade.example/agents/one",
+        "did:web:grade.example#key-1",
+        "did:web:grade.example?service=x",
+        "did:web:grade.example.",
+        "did:web:grade.example ",
+        " did:web:grade.example",
+        "did:web:grade.example\n",
+        "did:web:grade.example\u0000",
+        "did:web:grade.exampl\u0435",
+        "did:web:www.grade.example",
+        "did:web:example",
+        "did:key:grade.example",
+        "https://grade.example",
+        "grade.example",
+        ["did:web:grade.example"],
+        {"id": "did:web:grade.example"},
+        True,
+        0,
+    ],
+    ids=repr,
+)
+def test_any_other_id_is_not_this_did(doc_id):
+    good = _case("real-mldsa44-key")
+    doc = dict(good["didDocument"], id=doc_id)
+    report = g.grade_domain("grade.example", fetch=_served(doc).get, now=NOW)
+    assert report.score == 0 and report.grade == "F"
+    assert report.signals["has_did"] is False
+    assert report.signals["has_verification_method"] is False
+    assert report.signals["did"] is None
+    assert not report.signals["pq_ready"] and not report.signals["has_revocation"]
+    assert report.signals["has_card_identity"] is False
+    assert report.signals["reasons"]["has_did"].startswith("DID document ")
+
+
+def test_document_without_an_id_member():
+    good = _case("real-mldsa44-key")
+    doc = {k: v for k, v in good["didDocument"].items() if k != "id"}
+    report = g.grade_domain("grade.example", fetch=_served(doc).get, now=NOW)
+    assert report.score == 0
+    assert report.signals["reasons"]["has_did"] == "DID document has no id"
+
+
+def test_reason_quotes_only_a_short_printable_id():
+    did = "did:web:grade.example"
+    for doc_id in ("did:web:grade.example\x1b[2J", "did:web:" + "a" * 250, "did:web:gr\u00e4de"):
+        doc, why = g.resolve_document({"id": doc_id}, did)
+        assert doc is None
+        assert why == "DID document id is not did:web:grade.example"
+    doc, why = g.resolve_document({"id": "did:web:a.example"}, did)
+    assert doc is None
+    assert why == "DID document id is did:web:a.example, not did:web:grade.example"
+
+
+def test_each_check_refuses_another_did_document():
+    good = _case("real-mldsa44-key")
+    did = good["did"]
+    doc = dict(good["didDocument"], id="did:web:other.example")
+    why = "DID document id is did:web:other.example, not did:web:grade.example"
+    fetch, asked = _recording(good["documents"])
+    assert g.post_quantum_signal(doc, did) == (False, why)
+    assert g.revocation_signal(doc, did, fetch, NOW) == (False, why)
+    assert asked == []
+    state, card_why = g.card_identity_signal(good["cards"][0], doc, did, NOW)
+    assert state == "declared"
+    assert card_why.endswith(f"its vouchCredential cannot be checked: {why}")
+    identity = g.identity_signals(did, doc)
+    assert identity["has_did"] is False and identity["has_verification_method"] is False
+
+
+def test_resolved_document_without_a_key_keeps_only_the_did_points():
+    doc = {"id": "did:web:grade.example", "verificationMethod": []}
+    report = g.grade_domain("grade.example", fetch={DID_URL: doc}.get, now=NOW)
+    assert (report.score, report.grade) == (60, "C")
+    assert report.signals["did"] == "did:web:grade.example"
+    assert report.signals["reasons"]["has_verification_method"] == (
+        "no JWK or Multikey verification method"
+    )
+    assert report.fixes[0].endswith("Found: no JWK or Multikey verification method.")
+
+
+@pytest.mark.parametrize("listed", [None, {}, "", "#key-1", 7, ["#key-1"], [None], [[]]])
+def test_malformed_verification_method_is_not_a_did_document(listed):
+    doc = {"id": "did:web:grade.example", "verificationMethod": listed}
+    report = g.grade_domain("grade.example", fetch={DID_URL: doc}.get, now=NOW)
+    assert report.score == 0
+    assert report.signals["reasons"]["has_did"] == (
+        "DID document has a malformed verificationMethod"
+    )
+
+
+def test_domain_case_does_not_change_the_did():
+    good = _case("real-mldsa44-key")
+    report = g.grade_domain("Grade.EXAMPLE", fetch=_served(good["didDocument"]).get, now=NOW)
+    assert report.score == 100
+    assert report.signals["did"] == "did:web:grade.example"
+
+
+def test_port_escape_keeps_its_form():
+    doc = {"id": "did:web:grade.example%3A8443", "verificationMethod": []}
+    url = "https://grade.example:8443/.well-known/did.json"
+    for typed in ("grade.example%3A8443", "Grade.Example%3a8443"):
+        report = g.grade_domain(typed, fetch={url: doc}.get, now=NOW)
+        assert report.signals["did"] == "did:web:grade.example%3A8443"
+        assert report.score == 60
+
+
+def test_cli_prints_why_there_is_no_identity(monkeypatch, capsys):
+    import argparse
+
+    from vouch import cli
+
+    case = _case("document-of-another-domain")
+    docs = {DID_URL: case["didDocument"]}
+    real = g.grade_domain
+    monkeypatch.setattr(
+        g, "grade_domain", lambda domain, timeout=5: real(domain, fetch=docs.get, now=NOW)
+    )
+    args = argparse.Namespace(domain="grade.example", timeout=5, badge=None, json=False)
+    assert cli.cmd_grade(args) == 0
+    out = capsys.readouterr().out
+    assert "Agent Trust grade for grade.example: F  (0/100)" in out
+    assert (
+        "identity   : no  (DID document id is did:web:other.example, not did:web:grade.example)"
+        in out
+    )
+    assert "key        :" not in out
 
 
 # ---------------------------------------------------------------------------
@@ -325,3 +522,54 @@ def test_only_the_first_status_list_services_are_fetched():
     ok, _ = g.revocation_signal(doc, case["did"], fetch, NOW)
     assert not ok
     assert len(asked) == g.STATUS_LIST_MAX_SERVICES
+
+
+def _b64u(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+@pytest.mark.parametrize(
+    "vm",
+    [
+        {
+            "type": "JsonWebKey2020",
+            "publicKeyJwk": {"kty": "OKP", "crv": "Ed25519", "x": "AA", "d": "AA"},
+        },
+        {"type": "Multikey", "publicKeyMultibase": "z" + _b58(bytes([0x80, 0x26]) + bytes(32))},
+        {"type": "Multikey", "publicKeyMultibase": "z" + _b58(bytes([0x97, 0x26]) + bytes(2560))},
+        {"type": "Multikey", "publicKeyMultibase": "u" + _b64u(bytes([0x9D, 0x26]) + bytes(64))},
+    ],
+    ids=["jwk-with-d", "ed25519-priv", "mldsa44-priv", "slhdsa128-priv"],
+)
+def test_a_verification_method_holding_a_private_key_never_counts(vm):
+    did = "did:web:grade.example"
+    doc = {"id": did, "verificationMethod": [dict(vm, id=f"{did}#key-1", controller=did)]}
+    signals = g.identity_signals(did, doc)
+    assert signals["has_did"] is True
+    assert signals["has_verification_method"] is False
+    assert signals["reasons"]["has_verification_method"] == (
+        "verification method #key-1 holds a private key"
+    )
+    assert g.score_signals(signals)["score"] == 60
+
+
+def test_a_post_quantum_key_alone_earns_the_key_points():
+    for name, mb in (
+        ("ML-DSA-44", "z" + _b58(bytes([0x90, 0x24]) + bytes(1312))),
+        ("SLH-DSA-SHA2-128s", "u" + _b64u(bytes([0xA0, 0x24]) + bytes(32))),
+    ):
+        did = "did:web:grade.example"
+        doc = {
+            "id": did,
+            "verificationMethod": [
+                {
+                    "id": f"{did}#key-2",
+                    "type": "Multikey",
+                    "controller": did,
+                    "publicKeyMultibase": mb,
+                }
+            ],
+        }
+        signals = g.identity_signals(did, doc)
+        assert g.score_signals(signals)["score"] == 100
+        assert signals["method"] == f"did:web, {name} (Multikey)"

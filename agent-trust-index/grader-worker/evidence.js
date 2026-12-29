@@ -1,5 +1,9 @@
 /**
- * Evidence checks of the grader, ported from vouch/grade.py.
+ * Identity and evidence checks of the grader, ported from vouch/profiles/reputation/grade.py.
+ *
+ * A DID resolves when the document fetched for it names that DID as its `id`,
+ * as did:web resolution requires. A document published for another identifier
+ * is not this DID's document, so nothing in it counts for this DID.
  *
  * The post-quantum, revocation and agent-card signals count only evidence that
  * checks out: a well-formed ML-DSA-44 key in assertionMethod, a signed
@@ -15,7 +19,8 @@
 
 export const MLDSA44_PUBLIC_KEY_LENGTH = 1312;
 const ED25519_PUBLIC_KEY_LENGTH = 32;
-// Multicodec codes as unsigned varints: mldsa-44-pub 0x1210, ed25519-pub 0xed.
+// Multicodec codes as unsigned varints: mldsa-44-pub 0x1210, ed25519-pub 0xed,
+// slhdsa-sha2-128s-pub 0x1220.
 function multicodecVarint(code) {
   const out = [];
   let n = code;
@@ -29,6 +34,35 @@ function multicodecVarint(code) {
 }
 const MLDSA44_PUB_PREFIX = multicodecVarint(0x1210);
 const ED25519_PUB_PREFIX = multicodecVarint(0xed);
+
+// The keys the grader can read: only these earn the verification-method
+// points. The same table as KEY_FORMATS in vouch/profiles/reputation/grade.py;
+// the shared vector carries the Python table and the test checks they match.
+const RSA_MODULUS_BITS = [2048, 3072, 4096];
+export const KEY_FORMATS = {
+  multikey: [
+    { name: "Ed25519", base: "z", codec: 0xed, length: 32 },
+    { name: "P-256", base: "z", codec: 0x1200, length: 33, compressed: true },
+    { name: "P-384", base: "z", codec: 0x1201, length: 49, compressed: true },
+    { name: "secp256k1", base: "z", codec: 0xe7, length: 33, compressed: true },
+    { name: "RSA", base: "z", codec: 0x1205, rsa: true },
+    { name: "ML-DSA-44", base: "z", codec: 0x1210, length: 1312 },
+    { name: "SLH-DSA-SHA2-128s", base: "u", codec: 0x1220, length: 32 },
+  ],
+  privateCodecs: [0x1300, 0x1301, 0x1305, 0x1306, 0x1307, 0x1317, 0x131d],
+  jwk: [
+    { name: "Ed25519", kty: "OKP", crv: "Ed25519", members: { x: 32 } },
+    { name: "P-256", kty: "EC", crv: "P-256", members: { x: 32, y: 32 } },
+    { name: "P-384", kty: "EC", crv: "P-384", members: { x: 48, y: 48 } },
+    { name: "secp256k1", kty: "EC", crv: "secp256k1", members: { x: 32, y: 32 } },
+    { name: "RSA", kty: "RSA", rsa: true },
+    { name: "ML-DSA-44", kty: "AKP", alg: "ML-DSA-44", members: { pub: 1312 } },
+    { name: "SLH-DSA-SHA2-128s", kty: "AKP", alg: "SLH-DSA-SHA2-128s", members: { pub: 32 } },
+  ],
+  jwkPrivateMembers: ["d", "priv"],
+  rsaModulusBits: RSA_MODULUS_BITS,
+};
+const UNREADABLE_KEY = "the grader can't read this key's format";
 const STATUS_LIST_SERVICE_TYPES = ["BitstringStatusList"];
 export const CARD_PATHS = ["/.well-known/agent.json", "/.well-known/agent-card.json"];
 const CARD_STATES = ["no", "declared", "verified"];
@@ -42,6 +76,9 @@ const STATUS_LIST_MAX_DECODED_BYTES = 16 * 1024 * 1024;
 const STATUS_LIST_MAX_SERVICES = 3;
 
 const DID_RE = /did:[a-z0-9]+:[A-Za-z0-9._:%-]+/;
+// A document's own `id` is quoted in a reason only when it is short, printable
+// ASCII with no spaces.
+const SHOWN_ID_RE = /^[\x21-\x7e]{1,200}$/;
 const B64URL_RE = /^[A-Za-z0-9_-]*$/;
 const TIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/;
 const B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -67,7 +104,12 @@ function absolute(ref, did) {
 
 const short = (vmId, did) => (vmId.startsWith(did + "#") ? vmId.slice(did.length) : vmId);
 
+// The longest base58btc text the Rust core reads (multikey::MAX_BASE58_LEN), so
+// both graders refuse the same text.
+const MAX_BASE58_LEN = 8192;
+
 function b58decode(s) {
+  if (s.length > MAX_BASE58_LEN) return null;
   let zeros = 0;
   while (zeros < s.length && s[zeros] === "1") zeros++;
   let num = 0n;
@@ -145,6 +187,272 @@ function assertionIds(doc, did) {
   return ids;
 }
 
+/** Stands for a fetched DID document whose body is not strict JSON: not
+ * UTF-8, or not parseable by JSON.parse, which has no NaN or Infinity. */
+export const NOT_JSON = Symbol("NOT_JSON");
+const NOT_JSON_REASON = "DID document is not valid JSON";
+
+/** The JSON value of a fetched body (bytes), or NOT_JSON. */
+export function parseJson(body) {
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+  } catch {
+    return NOT_JSON;
+  }
+}
+
+/**
+ * The DID document of `did`, or null, each with the reason. A fetched document
+ * is the DID document of `did` only when its `id` equals `did`, compared as
+ * exact strings. The verificationMethod member, when present, has to be a list
+ * of objects.
+ */
+export function resolveDocument(document, did) {
+  if (document === null || document === undefined) return [null, "no DID document"];
+  if (document === NOT_JSON) return [null, NOT_JSON_REASON];
+  if (!isObject(document)) return [null, "DID document is not a JSON object"];
+  const docId = document.id;
+  if (docId === undefined || docId === null || docId === "") return [null, "DID document has no id"];
+  if (docId !== did) {
+    if (typeof docId === "string" && SHOWN_ID_RE.test(docId)) {
+      return [null, `DID document id is ${docId}, not ${did}`];
+    }
+    return [null, `DID document id is not ${did}`];
+  }
+  if (Object.prototype.hasOwnProperty.call(document, "verificationMethod")) {
+    const listed = document.verificationMethod;
+    if (!Array.isArray(listed) || !listed.every(isObject)) {
+      return [null, "DID document has a malformed verificationMethod"];
+    }
+  }
+  return [document, `DID document id is ${did}`];
+}
+
+function bitLength(raw) {
+  let i = 0;
+  while (i < raw.length && raw[i] === 0) i++;
+  if (i === raw.length) return 0;
+  return (raw.length - i - 1) * 8 + (32 - Math.clz32(raw[i]));
+}
+
+/** A minimal DER length at `at`, as [length, offset after it], or null. */
+function derLength(der, at) {
+  if (at >= der.length) return null;
+  const first = der[at];
+  if (first < 0x80) return [first, at + 1];
+  const count = first & 0x7f;
+  if ((count !== 1 && count !== 2) || at + 1 + count > der.length || der[at + 1] === 0) return null;
+  let length = 0;
+  for (let i = 0; i < count; i++) length = length * 256 + der[at + 1 + i];
+  if (length < 0x80) return null;
+  return [length, at + 1 + count];
+}
+
+/** A positive, minimally encoded DER INTEGER at `at`, as [value, offset after]. */
+function derInteger(der, at) {
+  if (at >= der.length || der[at] !== 0x02) return null;
+  const read = derLength(der, at + 1);
+  if (!read) return null;
+  const [length, start] = read;
+  let value = der.slice(start, start + length);
+  if (length === 0 || value.length !== length || value[0] >= 0x80) return null;
+  if (value[0] === 0) {
+    if (length === 1 || value[1] < 0x80) return null;
+    value = value.slice(1);
+  }
+  return [value, start + length];
+}
+
+/** The modulus size of a DER RSAPublicKey, or null when the bytes are not one. */
+function rsaModulusBits(der) {
+  if (!der.length || der[0] !== 0x30) return null;
+  const read = derLength(der, 1);
+  if (!read || read[0] + read[1] !== der.length) return null;
+  const modulus = derInteger(der, read[1]);
+  if (!modulus) return null;
+  const exponent = derInteger(der, modulus[1]);
+  if (!exponent || exponent[1] !== der.length) return null;
+  return bitLength(modulus[0]);
+}
+
+// The curves of the elliptic-curve keys the grader reads, as y^2 = x^3 + ax + b
+// over the prime p. The same check as the Python grader, which asks the
+// cryptography package. WebCrypto is not used: its raw import only promises
+// uncompressed points, and a Multikey holds a compressed one.
+const CURVES = {
+  "P-256": {
+    p: 2n ** 256n - 2n ** 224n + 2n ** 192n + 2n ** 96n - 1n,
+    a: -3n,
+    b: 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn,
+  },
+  "P-384": {
+    p: 2n ** 384n - 2n ** 128n - 2n ** 96n + 2n ** 32n - 1n,
+    a: -3n,
+    b: 0xb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aefn,
+  },
+  secp256k1: { p: 2n ** 256n - 2n ** 32n - 977n, a: 0n, b: 7n },
+};
+
+function toBigInt(bytes) {
+  let n = 0n;
+  for (const byte of bytes) n = (n << 8n) | BigInt(byte);
+  return n;
+}
+
+function modPow(base, exp, mod) {
+  let result = 1n;
+  base %= mod;
+  while (exp > 0n) {
+    if (exp & 1n) result = (result * base) % mod;
+    base = (base * base) % mod;
+    exp >>= 1n;
+  }
+  return result;
+}
+
+/**
+ * Whether an elliptic-curve key is a real point on its curve: `x` alone (a
+ * compressed point, which has a y when x^3 + ax + b is a square), or `x` and
+ * `y` (a JWK). A made-up point earns nothing.
+ */
+function onCurve(name, x, y) {
+  const { p, a, b } = CURVES[name];
+  const X = toBigInt(x);
+  if (X >= p) return false;
+  const rhs = (((X * X * X + a * X + b) % p) + p) % p;
+  if (y === undefined) return rhs === 0n || modPow(rhs, (p - 1n) / 2n, p) === 1n;
+  const Y = toBigInt(y);
+  return Y < p && (Y * Y) % p === rhs;
+}
+
+/** The name of the key a Multikey holds, or [null, "private" or "format"]. */
+function readMultikey(multibase) {
+  let raw = null;
+  if (multibase.startsWith("z")) raw = b58decode(multibase.slice(1));
+  else if (multibase.startsWith("u")) raw = b64urlDecode(multibase.slice(1));
+  if (!raw) return [null, "format"];
+  if (KEY_FORMATS.privateCodecs.some((code) => startsWith(raw, multicodecVarint(code)))) {
+    return [null, "private"];
+  }
+  for (const form of KEY_FORMATS.multikey) {
+    const prefix = multicodecVarint(form.codec);
+    if (multibase[0] !== form.base || !startsWith(raw, prefix)) continue;
+    const key = raw.slice(prefix.length);
+    const ok = form.rsa
+      ? RSA_MODULUS_BITS.includes(rsaModulusBits(key))
+      : key.length === form.length &&
+        (!form.compressed || ((key[0] === 2 || key[0] === 3) && onCurve(form.name, key.slice(1))));
+    return ok ? [form.name, ""] : [null, "format"];
+  }
+  return [null, "format"];
+}
+
+/** The name of the key a JWK holds, or [null, "private" or "format"]. */
+function readJwk(jwk) {
+  if (KEY_FORMATS.jwkPrivateMembers.some((m) => Object.prototype.hasOwnProperty.call(jwk, m))) {
+    return [null, "private"];
+  }
+  for (const form of KEY_FORMATS.jwk) {
+    if (jwk.kty !== form.kty) continue;
+    if (["crv", "alg"].some((key) => key in form && jwk[key] !== form[key])) continue;
+    let ok;
+    if (form.rsa) {
+      const n = b64urlDecode(jwk.n);
+      const e = b64urlDecode(jwk.e);
+      ok = !!n && !!e && n.length > 0 && e.length > 0 && n[0] !== 0 && e[0] !== 0;
+      ok = ok && RSA_MODULUS_BITS.includes(bitLength(n));
+    } else {
+      const parts = Object.fromEntries(
+        Object.keys(form.members).map((member) => [member, b64urlDecode(jwk[member]) || []])
+      );
+      ok = Object.entries(form.members).every(([member, length]) => parts[member].length === length);
+      if (ok && form.kty === "EC") ok = onCurve(form.name, parts.x, parts.y);
+    }
+    return ok ? [form.name, ""] : [null, "format"];
+  }
+  return [null, "format"];
+}
+
+function isEmptyValue(value) {
+  return (
+    value === null ||
+    value === "" ||
+    (Array.isArray(value) && value.length === 0) ||
+    (isObject(value) && Object.keys(value).length === 0)
+  );
+}
+
+/** What one verification method holds: [key label, ""] for a key the grader
+ * reads, [null, "private" or "format"] for one it refuses, and [null, ""] for a
+ * method that carries no key at all. */
+function readMethod(vm) {
+  const jwk = vm.publicKeyJwk;
+  if (isObject(jwk) && Object.keys(jwk).length) {
+    const [name, problem] = readJwk(jwk);
+    return [name ? `${name} (JWK)` : null, problem];
+  }
+  const mb = vm.publicKeyMultibase;
+  if (vm.type === "Multikey" && typeof mb === "string" && mb) {
+    const [name, problem] = readMultikey(mb);
+    return [name ? `${name} (Multikey)` : null, problem];
+  }
+  const carries = Object.entries(vm).some(
+    ([key, value]) => key.startsWith("publicKey") && !isEmptyValue(value)
+  );
+  return [null, carries ? "format" : ""];
+}
+
+/**
+ * The first verification method, in document order, that holds a key the
+ * grader reads (see KEY_FORMATS), as [[name, key label], reason when there is
+ * none]: the first method's problem, or that no method holds a key.
+ */
+function keyHolder(doc, did) {
+  let problem = "no JWK or Multikey verification method";
+  let foundProblem = false;
+  for (const vm of list(doc, "verificationMethod")) {
+    if (!isObject(vm)) continue;
+    const id = absolute(vm.id, did);
+    const name = id ? short(id, did) : "with no id";
+    const [label, why] = readMethod(vm);
+    if (label) return [[name, label], ""];
+    if (why && !foundProblem) {
+      foundProblem = true;
+      problem =
+        why === "private"
+          ? `verification method ${name} holds a private key`
+          : `${UNREADABLE_KEY} (verification method ${name})`;
+    }
+  }
+  return [null, problem];
+}
+
+/**
+ * The two scored signals for one DID, from the document fetched for it: whether
+ * the DID resolves, and whether its document holds a usable verification
+ * method. A document that is not this DID's earns neither.
+ */
+export function identitySignals(did, document) {
+  const [doc, reason] = resolveDocument(document, did);
+  const signals = {
+    has_did: doc !== null,
+    has_verification_method: false,
+    did: doc !== null ? did : null,
+    method: null,
+    reasons: { has_did: reason, has_verification_method: reason },
+  };
+  if (doc === null) return signals;
+  const [holder, problem] = keyHolder(doc, did);
+  if (!holder) {
+    signals.reasons.has_verification_method = problem;
+    return signals;
+  }
+  signals.has_verification_method = true;
+  signals.method = `did:web, ${holder[1]}`;
+  signals.reasons.has_verification_method = `verification method ${holder[0]}`;
+  return signals;
+}
+
 function mldsa44Claim(vm) {
   const mb = vm.publicKeyMultibase;
   if (vm.type === "Multikey" && typeof mb === "string" && mb.startsWith("z")) {
@@ -166,8 +474,9 @@ function mldsa44Claim(vm) {
   return null;
 }
 
-export function postQuantumSignal(doc, did) {
-  if (!isObject(doc)) return [false, "no DID document"];
+export function postQuantumSignal(document, did) {
+  const [doc, missing] = resolveDocument(document, did);
+  if (doc === null) return [false, missing];
   const assertion = assertionIds(doc, did);
   const problems = [];
   for (const [vmId, vm] of methods(doc, did)) {
@@ -360,8 +669,9 @@ async function statusListProblem(lst, doc, did, now) {
   return [true, typeof end === "string" ? `${why}, valid until ${end}` : why];
 }
 
-export async function revocationSignal(doc, did, fetchJson, now) {
-  if (!isObject(doc)) return [false, "no DID document"];
+export async function revocationSignal(document, did, fetchJson, now) {
+  const [doc, missing] = resolveDocument(document, did);
+  if (doc === null) return [false, missing];
   const services = list(doc, "service").filter(isObject);
   if (!services.length) return [false, "no service in the DID document"];
   const listed = services.filter((s) => types(s.type).some((t) => STATUS_LIST_SERVICE_TYPES.includes(t)));
@@ -394,10 +704,13 @@ export async function cardIdentitySignal(card, doc, did, now) {
   const credential = card.vouchCredential;
   let problem = "carries no vouchCredential";
   if (isObject(credential)) {
-    if (!isObject(doc)) {
+    const [resolved, missing] = resolveDocument(doc, did);
+    if (doc === null || doc === undefined) {
       problem = "its vouchCredential cannot be checked without a DID document";
+    } else if (resolved === null) {
+      problem = `its vouchCredential cannot be checked: ${missing}`;
     } else {
-      let [ok, why] = await verifyAssertion(credential, doc, did, now);
+      let [ok, why] = await verifyAssertion(credential, resolved, did, now);
       if (ok) {
         let expected = "a2a:agent";
         if (typeof card.url === "string" && card.url) expected = card.url;
@@ -435,6 +748,32 @@ export async function evidenceSignals(did, doc, cards, fetchJson, now) {
     card_identity: state,
     reasons: { pq_ready: pqReason, has_revocation: revocationReason, card_identity: cardReason },
   };
+}
+
+/**
+ * Every signal for one DID: the scored identity signals and the extra evidence
+ * signals, from the document fetched for the DID, its agent cards, and a
+ * fetcher for status lists.
+ */
+export async function didSignals(did, document, cards, fetchJson, now) {
+  const identity = identitySignals(did, document);
+  const evidence = await evidenceSignals(did, document, cards, fetchJson, now);
+  return { ...identity, ...evidence, reasons: { ...identity.reasons, ...evidence.reasons } };
+}
+
+/** Turn signals into a 0-100 score and a letter grade. */
+export function scoreSignals(signals) {
+  const breakdown = {
+    resolvable_did: signals.has_did ? 60 : 0,
+    valid_verification_method: signals.has_verification_method ? 40 : 0,
+  };
+  const score = breakdown.resolvable_did + breakdown.valid_verification_method;
+  let grade = "F";
+  if (score >= 90) grade = "A";
+  else if (score >= 75) grade = "B";
+  else if (score >= 60) grade = "C";
+  else if (score >= 40) grade = "D";
+  return { score, grade, breakdown };
 }
 
 // ---------------------------------------------------------------------------
@@ -529,9 +868,13 @@ async function readCapped(body, maxBytes, deadline) {
  * GET a JSON document with the same limits as vouch.ssrf.fetch_json: https
  * only, public hosts only, each redirect re-checked (up to maxRedirects), the
  * body capped at maxBytes, and the whole fetch bounded in time. Returns null
- * when the document is missing or unsafe to fetch.
+ * when the document is missing or unsafe to fetch, and `notJson` (null unless
+ * given) when its body is not strict JSON.
  */
-export async function guardedFetchJson(url, { maxBytes, maxRedirects = 3, timeoutMs = 5000 }) {
+export async function guardedFetchJson(
+  url,
+  { maxBytes, maxRedirects = 3, timeoutMs = 5000, notJson = null }
+) {
   const deadline = Date.now() + 3 * timeoutMs;
   let current = url;
   for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -566,11 +909,8 @@ export async function guardedFetchJson(url, { maxBytes, maxRedirects = 3, timeou
     if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) return null;
     const body = await readCapped(resp.body, maxBytes, deadline);
     if (!body) return null;
-    try {
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-    } catch {
-      return null;
-    }
+    const value = parseJson(body);
+    return value === NOT_JSON ? notJson : value;
   }
   return null;
 }

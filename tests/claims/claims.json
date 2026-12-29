@@ -1813,6 +1813,17 @@
       ]
     },
     {
+      "id": "cl-grade-private-key-never-counts",
+      "source": "CHANGELOG.md",
+      "text": "A key that is really a private key never counts.",
+      "tests": [
+        "tests/test_grade_evidence.py::test_a_verification_method_holding_a_private_key_never_counts"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-82-a-key-typed-on-the-command-line-a-jwk-a-private",
       "source": "CHANGELOG.md",
       "text": "A key typed on the command line (a JWK, a private Multikey or raw key material) is refused, since it would be kept in shell history and shown in the process list; the refusal never repeats it.",
