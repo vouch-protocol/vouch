@@ -509,6 +509,12 @@ class Guard:
         for a DID asked with no live pass). Otherwise it runs only when
         ``epochs`` is given, so a guard that verifies offline with nothing
         live needs nothing.
+      identity: this guard's own ``AgentIdentity`` (a did:key). A job card
+        whose ``watchedBy`` names it gets a report of each call this guard
+        refuses as outside the card, sent to the card's vitals service on a
+        thread of its own (``job_store`` must be a ``VitalsJobStore``). The
+        vitals service checks each reported call again, and pauses an agent
+        after three real tries. A report never holds up or changes an answer.
       audit: where the guard records each decision (new in 4.5.0). By
         default it writes one entry for each decision, allowed or refused,
         to ``vouch-audit.jsonl`` next to the policy file (or in the current
@@ -558,10 +564,24 @@ class Guard:
         epochs: Optional[Any] = None,
         audit: Any = None,
         job_store: Optional[Any] = None,
+        identity: Optional[Any] = None,
     ) -> None:
         if job_store is not None and not callable(getattr(job_store, "take", None)):
             raise PolicyError("job_store must be a vouch.job.JobStore, such as MemoryJobStore")
         self._job_store = job_store
+        self._reporter: Optional[Any] = None
+        if identity is not None:
+            if not callable(getattr(job_store, "report", None)):
+                raise PolicyError(
+                    "a guard with an identity reports tries to a vitals service: give it "
+                    "job_store=VitalsJobStore.of(url, card)"
+                )
+            from vouch.guard._reports import TryReporter
+
+            try:
+                self._reporter = TryReporter(identity, job_store)
+            except ValueError as e:
+                raise PolicyError(str(e)) from None
         self._escrow_key = escrow_key
         self._last_pulse = last_pulse
         if spiffe is not None and not callable(getattr(spiffe, "refusal", None)):
@@ -825,6 +845,8 @@ class Guard:
             decision = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__)
         if not decision.allowed and decision.code in _PASS_GONE:
             decision = self._stopped_instead(credential, decision)
+        if self._reporter is not None and not decision.allowed:
+            self._report_try(credential, call, decision)
         recorded = self._recorded(decision, call)
         if decision.allowed and not recorded.allowed and (call.consume or single_use):
             # Refused because its entry could not be written: the call never
@@ -833,6 +855,15 @@ class Guard:
         decision = recorded
         self._log(decision, call)
         return decision
+
+    def _report_try(self, credential: Any, call: Call, decision: Decision) -> None:
+        """Hand a refused call to the reporter (``identity``). It reports
+        only tries outside a card that names this guard, on its own thread."""
+        parsed = credential
+        if isinstance(credential, (str, bytes)):
+            parsed = _peek(credential, self._policy.credential.max_bytes)
+        if isinstance(parsed, Mapping) and self._reporter is not None:
+            self._reporter.note(parsed, call, decision.code)
 
     def _refused_early(self, decision: Decision, call: Call) -> Decision:
         """A refusal an adapter gives before it asks this guard (a request or
@@ -1270,6 +1301,12 @@ class Guard:
         from vouch.job import _rules as job_rules
 
         store = self._job_store
+        # credential.requirePostQuantumJobCards: the owners pinned with an
+        # ML-DSA-44 key, each with that key.
+        pinned = None
+        if self._policy.credential.require_post_quantum_job_cards:
+            keys = self._policy.trust.keys
+            pinned = {did: k.mldsa44 for did, k in keys.items() if k.mldsa44}
         try:
             return job_rules.guard_step(
                 credential,
@@ -1280,6 +1317,7 @@ class Guard:
                 store_id=None if store is None else store.store_id,
                 consume=spend,
                 done=done,
+                pinned_owners=pinned,
             )
         except ValueError as e:
             refused = {

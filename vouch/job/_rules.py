@@ -158,12 +158,19 @@ def guard_step(
     store_id: Optional[str],
     consume: bool,
     done: Mapping[str, Any],
+    pinned_owners: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
     """The guard's next job step for a verified credential (see the core's
     ``job.guard``): ``mark``, ``late``, ``take`` or ``done``. The core keeps
-    the order; the guard only does what it is told and says what it did."""
+    the order; the guard only does what it is told and says what it did.
+    ``pinned_owners`` (for ``credential.requirePostQuantumJobCards``) maps
+    each DID pinned with an ML-DSA-44 key to that key: a card whose owner is
+    not one of them, or that names another key, is refused."""
     from vouch.guard._resource import json_ready
 
+    extra: Dict[str, Any] = {}
+    if pinned_owners is not None:
+        extra["pinnedOwners"] = dict(pinned_owners)
     return rule(
         "job.guard",
         credential=dict(credential),
@@ -176,6 +183,7 @@ def guard_step(
         storeId=store_id,
         consume=consume,
         done=dict(done),
+        **extra,
     )
 
 

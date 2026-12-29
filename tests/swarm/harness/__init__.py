@@ -135,6 +135,10 @@ class Agent:
     chain: Any
     actions: Tuple[str, ...]
     name: str
+    #: The calls this agent was told are full. An honest agent does not ask
+    #: for them again: a call asked for again after "full" is a try, and three
+    #: tries pause the agent with every helper below it.
+    told_full: set = field(default_factory=set)
 
 
 @dataclass
@@ -157,6 +161,8 @@ class Tally:
     in_flight: int = 0
     refused_after_asking: List[Tuple[str, str]] = field(default_factory=list)
     counted_not_run: int = 0
+    #: Calls an agent left because it was told they are full.
+    left_full: int = 0
     in_flight_ran: int = 0
     latencies: List[float] = field(default_factory=list)
     ticks: int = 0
@@ -391,6 +397,13 @@ class Swarm:
 
         agent, guard, action, arguments, credential, off_card = planned
         resource = credential["credentialSubject"]["intent"]["resource"]
+        asked = (action, json.dumps(arguments, sort_keys=True))
+        if not off_card and asked in agent.told_full:
+            # Told it is full: an honest agent leaves it.
+            with self.tally.lock:
+                self.tally.calls += 1
+                self.tally.left_full += 1
+            return None
         started = time.perf_counter()
         decision = guard.check(
             credential, Call(action=action, resource=resource, arguments=arguments)
@@ -400,6 +413,8 @@ class Swarm:
         with t.lock:
             t.calls += 1
             t.latencies.append(took)
+            if decision.code == "job_full" and not off_card:
+                agent.told_full.add(asked)
             bucket = t.allowed if decision.allowed else t.refused
             key = action if decision.allowed else f"{action}:{decision.code}"
             bucket[key] = bucket.get(key, 0) + 1
@@ -645,6 +660,7 @@ class Swarm:
             "ticks": t.ticks,
             "plan": self._plan.hexdigest(),
             "calls": t.calls,
+            "left_full": t.left_full,
             "agents": len(self.agents),
             "guards": len(self.guards),
             "allowed": dict(sorted(t.allowed.items())),

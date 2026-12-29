@@ -63,13 +63,25 @@ func (g *Guard) jobStep(text []byte, call GuardCall, target string, spend bool, 
 	if arguments == nil {
 		arguments = map[string]any{}
 	}
-	step, err := jobRule("job.guard", map[string]any{
+	request := map[string]any{
 		"credential": json.RawMessage(text),
 		"call":       map[string]any{"action": call.Action, "target": target, "resource": call.Resource, "arguments": arguments},
 		"storeId":    storeID,
 		"consume":    spend,
 		"done":       done,
-	})
+	}
+	// credential.requirePostQuantumJobCards: the owners pinned with an
+	// ML-DSA-44 key, each with that key.
+	if g.policy.RequirePostQuantumJobCards {
+		pinned := map[string]any{}
+		for did, key := range g.policy.Keys {
+			if key.MLDSA44 != "" {
+				pinned[did] = key.MLDSA44
+			}
+		}
+		request["pinnedOwners"] = pinned
+	}
+	step, err := jobRule("job.guard", request)
 	if err != nil {
 		return map[string]any{"next": "done", "job": true, "decision": map[string]any{
 			"allowed": false, "code": "job_outside", "detail": "the job card could not be checked: " + err.Error(),

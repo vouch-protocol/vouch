@@ -451,3 +451,38 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return out
 }
+
+// After the owner's stop, a call with no job pass says the job was stopped,
+// the same refusal every guard gives: the guard asks the counter's signed
+// look first. Before the stop it is the missing pass.
+func TestAfterAStopACallWithNoJobPassSaysTheJobWasStopped(t *testing.T) {
+	f := newVitalsFamily(t)
+	made := f.vitals.send(t, map[string]any{"op": "vitalsCard", "agent": f.agent.DID()})
+	card, _ := made["card"].(map[string]any)
+	if card == nil {
+		t.Fatalf("no vitals card: %v", made)
+	}
+	url, _ := made["url"].(string)
+	vitals, _ := made["vitals"].(string)
+	owner, _ := made["owner"].(string)
+	doc := map[string]any{
+		"target": vitalsTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
+		"trust": map[string]any{"roots": []any{owner}},
+	}
+	guard, err := loadPolicy(t, doc).Guard(
+		signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+		signer.WithGuardClock(time.Now),
+		signer.WithGuardLog(nil),
+		signer.WithGuardJobStore(vitalsStore(t, url, vitals, vitals)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := card["credentialSubject"].(map[string]any)["intent"].(map[string]any)["resource"].(string)
+	stopped := vitalsFamily{owner: f.owner, agent: f.agent, vitals: f.vitals, card: card, cardID: strings.TrimPrefix(resource, "job:")}
+	expectCode(t, stopped.call(t, guard, "run_tests", nil), "job_pass_missing")
+	if said := f.vitals.send(t, map[string]any{"op": "stopVitalsCard"}); said["ok"] != true {
+		t.Fatalf("the stop was not taken: %v", said)
+	}
+	expectCode(t, stopped.call(t, guard, "run_tests", nil), "job_stopped")
+}

@@ -1931,6 +1931,41 @@ class Guard {
   // which call: credential and call, or card and singleUse.
   Decision ask(const Json& input, bool consume, const Amount& amount = nullptr,
                const LastCheck* last = nullptr, const Json& arguments = Json()) const {
+    Decision out = ask_rounds(input, consume, amount, last, arguments);
+    return out.allowed_ ? out : stopped_instead(input, std::move(out));
+  }
+
+  // A call refused for a job pass that is gone, or out of date, when the job
+  // was stopped or the caller paused: that is the reason, so the guard says
+  // so, the same way every time. The vitals counter's signed look decides;
+  // nothing is counted, and any other answer keeps the refusal as it was.
+  Decision stopped_instead(const Json& input, Decision out) const {
+    const std::string& code = out.code_;
+    if (code != "job_pass_missing" && code != "job_pass_stale" && code != "job_session_proof_missing") return out;
+    auto* counter = dynamic_cast<job::SignedCallCounter*>(options_.job_store.get());
+    const Json* credential = input.find("credential");
+    if (counter == nullptr || credential == nullptr || !credential->is_text()) return out;
+    try {
+      const std::string said = counter->last_look(credential->as_text(), job::detail::protocol_time(now()));
+      if (said != "stopped" && said != "paused") return out;
+      Json taken = Json::object();
+      taken.set("answer", Json::text(said));
+      Json asked = Json::object();
+      asked.set("check", Json::object());
+      asked.set("taken", std::move(taken));
+      const Json answer = job::detail::ask("job.answer", std::move(asked));
+      Decision instead = Decision::denied(answer.at("reason").as_text_or_empty(),
+                                          answer.at("detail").as_text_or_empty(), "job pass gone after " + said);
+      instead.code_ = answer.at("code").as_text_or_empty();
+      instead.issuer_ = out.issuer_;
+      return instead;
+    } catch (...) {
+      return out;
+    }
+  }
+
+  Decision ask_rounds(const Json& input, bool consume, const Amount& amount, const LastCheck* last,
+                      const Json& arguments) const {
     auto moment = now();
     const Clock::time_point deadline = Clock::now() + fetch_budget_;
     Json request = Json::object();

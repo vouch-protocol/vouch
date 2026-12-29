@@ -11,6 +11,12 @@ storeId}``, then answers one JSON command per line on stdin:
   sent to ``POST /pause`` or ``POST /resume``: ``{ok, pause}`` or ``{ok:
   false, error}``;
 - ``{"op": "counts"}``: the store's lines: ``{lines}``;
+- ``{"op": "vitalsCard", "agent"}``: a second vitals service, whose counter
+  counts cards that name it (``countedAt.vitals``), and a card for
+  ``agent`` counted there, signed by an owner of its own: ``{card, url,
+  vitals, storeId, owner}``. Calls under it need a job pass;
+- ``{"op": "stopVitalsCard"}``: that owner's signed stop of that card, sent
+  to the second service: ``{ok}``;
 - ``{"op": "down"}`` and ``{"op": "up"}``: stop the service, or start it
   again on the same port.
 
@@ -28,7 +34,7 @@ ACTIONS = ("run_tests", "crm_lookup", "send_email", "deploy", "read_file")
 
 
 class Service:
-    def __init__(self, owner: str) -> None:
+    def __init__(self, owner: str, identity: Any = None) -> None:
         from vouch import AgentIdentity
         from vouch.heartbeat.vitals import HeartbeatVitals
         from vouch.job import MemoryJobStore
@@ -36,8 +42,9 @@ class Service:
         from vouch.servers.vitals.server import create_vitals_app
 
         self.owner = owner
-        self.identity = AgentIdentity(persist=False)
-        self.store = MemoryJobStore()
+        self.identity = identity or AgentIdentity(persist=False)
+        # A service made for cards that name it counts under its own DID.
+        self.store = MemoryJobStore(store_id=self.identity.did) if identity else MemoryJobStore()
         counter = VitalsCounter(self.store, signer=self.identity._signer, owners=[owner])
         self.app = create_vitals_app(
             coordinator=HeartbeatVitals(
@@ -50,6 +57,7 @@ class Service:
         self._server: Any = None
         self._thread: Optional[threading.Thread] = None
         self._guard: Any = None
+        self._second: Any = None
 
     @property
     def url(self) -> str:
@@ -123,8 +131,44 @@ class Service:
         except ValueError as e:
             return {"ok": False, "error": str(e)}
 
+    def vitals_card(self, command: Dict[str, Any]) -> Dict[str, Any]:
+        from vouch import AgentIdentity
+        from vouch.job._rules import issue_card, new_ids
+
+        owner = AgentIdentity(persist=False)
+        other = Service(owner.did, identity=AgentIdentity(persist=False))
+        other.up()
+        body = {
+            "title": "Fix the login bug",
+            "endsIn": 3600,
+            "vitals": other.identity.did,
+            "lines": [{"action": "run_tests"}],
+        }
+        card = issue_card(
+            owner, command["agent"], body, store_id=new_ids()["storeId"], target=TARGET
+        )
+        self._second = (other, owner, card)
+        return {
+            "card": card,
+            "url": other.url,
+            "vitals": other.identity.did,
+            "storeId": other.store.store_id,
+            "owner": owner.did,
+        }
+
+    def stop_vitals_card(self) -> Dict[str, Any]:
+        from vouch.job import sign_stop
+
+        other, owner, card = self._second
+        other.store_at_vitals().stop(sign_stop(owner, card), card)
+        return {"ok": True}
+
     def answer(self, command: Dict[str, Any]) -> Dict[str, Any]:
         op = command.get("op")
+        if op == "vitalsCard":
+            return self.vitals_card(command)
+        if op == "stopVitalsCard":
+            return self.stop_vitals_card()
         if op in ("pause", "resume"):
             return self.word(command)
         if op == "check":
@@ -160,6 +204,8 @@ def main() -> int:
             reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         print(json.dumps(reply), flush=True)
     service.down()
+    if service._second is not None:
+        service._second[0].down()
     return 0
 
 

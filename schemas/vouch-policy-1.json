@@ -164,6 +164,13 @@
             true
           ]
         },
+        "requirePostQuantumJobCards": {
+          "type": "boolean",
+          "description": "A call under a job card is refused unless the card's owner has an ML-DSA-44 key pinned in trust.keys and the card names that key. The card, its yeses and its stop then carry both signatures under the pinned key. The agent's own calls may stay Ed25519.",
+          "examples": [
+            true
+          ]
+        },
         "requireSuites": {
           "description": "The cryptosuites that every credential, and every grant in its delegation chain, must carry a proof for. A credential or grant without one of them is refused. Not set: no such rule.",
           "type": "array",

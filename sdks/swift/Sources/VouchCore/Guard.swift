@@ -820,6 +820,39 @@ public final class Guard: @unchecked Sendable {
         input: [Json.Member], consume usedOnce: Bool, livePass: String?, amount: (() -> Double?)?,
         last: LastCheck? = nil, arguments: Json? = nil
     ) throws -> (Decision, line: String) {
+        let decided = try rounds(
+            input: input, consume: usedOnce, livePass: livePass, amount: amount, last: last, arguments: arguments)
+        if decided.0.allowed { return decided }
+        return stoppedInstead(input: input, decided)
+    }
+
+    /// A call refused for a job pass that is gone, or out of date, when the job
+    /// was stopped or the caller paused: that is the reason, so the guard says
+    /// so, the same way every time. The vitals counter's signed look decides;
+    /// nothing is counted, and any other answer keeps the refusal as it was.
+    private func stoppedInstead(input: [Json.Member], _ decided: (Decision, line: String)) -> (Decision, line: String) {
+        let gone: Set<String> = ["job_pass_missing", "job_pass_stale", "job_session_proof_missing"]
+        guard let code = decided.0.code, gone.contains(code), let counter = jobStore as? SignedCallCounter,
+            let credential = Json.object(input)["credential"]?.string
+        else { return decided }
+        do {
+            let said = counter.lastLook(credential: credential, now: Guard.protocolTime(try time()))
+            guard said == "stopped" || said == "paused" else { return decided }
+            let asked = "{\"check\":{},\"taken\":{\"answer\":\"\(said)\"}}"
+            let answer = try JsonReader.read(try Job.rule("job.answer", asked))
+            let issuer = decided.0.issuer
+            let refused = try Decision.refused(answer, issuer: issuer)
+            let line = "DENY   \(issuer ?? "-")  -  -  \(refused.reason ?? "job stopped") [job pass gone after \(said)]"
+            return (refused, line)
+        } catch {
+            return decided
+        }
+    }
+
+    private func rounds(
+        input: [Json.Member], consume usedOnce: Bool, livePass: String?, amount: (() -> Double?)?,
+        last: LastCheck?, arguments: Json?
+    ) throws -> (Decision, line: String) {
         let list = try revokedText()
         let fetchUntil = ProcessInfo.processInfo.systemUptime + policy.fetchBudget
         var answers = sources.map { (kind: $0.kind, held: [Json.Member]()) }

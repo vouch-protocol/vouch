@@ -2501,6 +2501,20 @@
       ]
     },
     {
+      "id": "cl-job-report-3",
+      "source": "CHANGELOG.md",
+      "text": "A report that cannot be sent never slows or changes the guard's answer.",
+      "tests": [
+        "tests/test_job_reports.py::test_a_guard_whose_report_cannot_be_sent_still_answers_at_once",
+        "packages/sdk-ts/tests/job-reports.test.ts::a guard whose report cannot be sent still answers at once",
+        "packages/sdk-ts/tests/job-reports.test.ts::keeps a report it could not send, and sends it with the next try, each call once"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-s9-165-a-request-nested-more-than-128-levels-de",
       "source": "CHANGELOG.md",
       "text": "A request nested more than 128 levels deep is read on a thread with its own 8 MiB stack, so a deep credential is checked the same way on a thread with a small stack.",
@@ -3493,6 +3507,18 @@
       ]
     },
     {
+      "id": "cl-job-report-2",
+      "source": "CHANGELOG.md",
+      "text": "An agent's own code can report what it refused itself: `VitalsJobStore.self_report(agent, card, refused)`.",
+      "tests": [
+        "tests/test_job_reports.py::test_three_self_refusals_pause_the_member_and_only_it",
+        "tests/test_job_reports.py::test_a_self_report_can_hurt_only_its_signer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-1821-a-slash-or-boost-that-is-not-an-int-or-float-is-refused",
       "source": "CHANGELOG.md",
       "text": "An amount that is not an int or a float, such as `True` or a fraction object, is refused with a `TypeError`.",
@@ -3865,6 +3891,19 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "cl-job-report-1",
+      "source": "CHANGELOG.md",
+      "text": "Each call such a guard refuses as outside the card goes to the vitals service in the background.",
+      "tests": [
+        "tests/test_job_reports.py::test_three_real_off_card_tries_from_a_named_guard_pause_that_helper_and_its_helpers",
+        "packages/sdk-ts/tests/job-reports.test.ts::signs a report the vitals service can check, of tries only"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -5206,6 +5245,20 @@
       ]
     },
     {
+      "id": "cl-job-pause-1",
+      "source": "CHANGELOG.md",
+      "text": "Its calls are refused with the plain reason \"agent paused\", at every server that counts the card there.",
+      "tests": [
+        "tests/test_job_pause.py::test_a_paused_helper_and_its_helpers_are_refused_while_the_rest_work",
+        "tests/test_job_pause.py::test_a_pause_between_the_count_and_the_tool_refuses_the_call",
+        "packages/sdk-ts/tests/job-vitals.test.ts::refuses a paused agent at every guard, even after its count passed, until the owner lets it go on"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-170-json-nested-more-than-32-levels-deep-is-refused-in",
       "source": "CHANGELOG.md",
       "text": "JSON nested more than 32 levels deep is refused in that build before it is parsed, so a hostile input cannot run a small stack out.",
@@ -5993,15 +6046,18 @@
     {
       "id": "cl-50-pq-require-refuses-unpinned",
       "source": "CHANGELOG.md",
-      "text": "Set `credential.requirePostQuantum` and a card, yes or stop with no pinned key is refused.",
+      "text": "Set `credential.requirePostQuantumJobCards` in a guard's policy and it refuses a job card whose owner has no pinned key.",
       "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop",
-        "core/vouch-core/src/job_pq_tests.rs::a_plain_verify_of_a_card_uses_the_key_it_names",
-        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
       ],
       "languages": [
+        "go",
         "python",
-        "rust"
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -7377,6 +7433,20 @@
       "languages": [
         "go",
         "python"
+      ]
+    },
+    {
+      "id": "cl-job-pause-2",
+      "source": "CHANGELOG.md",
+      "text": "The new refusal code is `job_paused`.",
+      "tests": [
+        "tests/test_refusal_codes.py::test_the_list_is_the_same_everywhere",
+        "tests/test_job_pause.py::test_a_paused_helper_and_its_helpers_are_refused_while_the_rest_work",
+        "packages/sdk-ts/tests/job-vitals.test.ts::refuses a paused agent at every guard, even after its count passed, until the owner lets it go on"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -9909,6 +9979,23 @@
       ]
     },
     {
+      "id": "spec-815-pq-job-cards-guard-switch",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard's policy asks for this with `credential.requirePostQuantumJobCards`: it refuses a call under a card whose owner has no ML-DSA-44 key pinned in `trust.keys`, or whose card names another key, and it asks nothing more of the agent's own call.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "spec-787-a-heartbeat-older-than-the-last-one-the-validato",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A heartbeat older than the last one the validator accepted is refused as out of order, and its canary values are not checked, unless it is dated after the newest heartbeat the validator accepted (11.7).",
@@ -10676,17 +10763,18 @@
     {
       "id": "spec-1553-pq-pin-for-broken-ed25519",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A verifier that needs protection against a broken Ed25519 MUST pin the owner's ML-DSA-44 key, and SHOULD set `requirePostQuantum` so a card with no pinned key is refused.",
+      "text": "A verifier that needs protection against a broken Ed25519 MUST pin the owner's ML-DSA-44 key, and SHOULD refuse a card whose owner has no pinned key: a guard does so with `credential.requirePostQuantumJobCards`, which asks nothing of the agent's own calls.",
       "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
-        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
-        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
-        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector",
-        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop"
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
       ],
       "languages": [
+        "go",
         "python",
-        "rust"
+        "rust",
+        "typescript"
       ]
     },
     {

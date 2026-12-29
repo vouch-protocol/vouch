@@ -534,7 +534,11 @@ def job_pass(agent: Any, now: Optional[datetime] = None) -> Optional[Dict[str, A
         import httpx
 
         try:
-            response = httpx.post(f"{urls[0]}/job-pass", json=request, timeout=SEND_TIMEOUT_SECONDS)
+            response = httpx.post(
+                f"{urls[0]}/job-pass",
+                json={"request": request, "jobCard": beats.card},
+                timeout=SEND_TIMEOUT_SECONDS,
+            )
         except httpx.HTTPError as e:
             log.warning("vouch: no job pass from the vitals service (%s)", type(e).__name__)
             return None

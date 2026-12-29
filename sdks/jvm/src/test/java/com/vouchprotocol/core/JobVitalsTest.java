@@ -235,6 +235,38 @@ class JobVitalsTest {
         assertFalse(f.store().stillAllowed(f.sign("run_tests", "{}")));
     }
 
+    /**
+     * After the owner's stop, a call with no job pass says the job was
+     * stopped, the refusal every guard gives: the guard asks the counter's
+     * signed look first. Before the stop it is the missing pass.
+     */
+    @Test
+    void afterAStopACallWithNoJobPassSaysTheJobWasStopped() throws Exception {
+        needPython();
+        Family f = new Family();
+        Map<String, Object> made = vitals.send(command("op", "vitalsCard", "agent", f.agent.did()));
+        String card = json(made.get("card"));
+        String did = (String) made.get("vitals");
+        Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
+                + made.get("owner") + "\"]},\"checks\":{\"revocation\":false},"
+                + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+        Guard guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
+                .log((line, d) -> { }).jobStore(new VitalsJobStore((String) made.get("url"), did, did)));
+        String resource = (String) map(map(map(made.get("card")).get("credentialSubject")).get("intent")).get("resource");
+        String cardId = resource.substring("job:".length());
+        java.util.function.Supplier<String> runTests = () -> {
+            String credential = f.agent.sign("run_tests", "acme-dev", Job.callResource(cardId, "{}"),
+                    new VouchAgent.SignOptions().parentCredential(card));
+            Map<String, Object> arguments = new LinkedHashMap<>();
+            arguments.put("credential", credential);
+            Decision d = guard.checkToolCall(json(command("name", "run_tests", "arguments", arguments)));
+            return d.allowed() ? "allowed" : d.code();
+        };
+        assertEquals("job_pass_missing", runTests.get());
+        assertTrue(Boolean.TRUE.equals(vitals.send(command("op", "stopVitalsCard")).get("ok")));
+        assertEquals("job_stopped", runTests.get());
+    }
+
     @Test
     void refusesEveryCallWhileTheCounterIsDownAndCountsNothing() throws Exception {
         needPython();

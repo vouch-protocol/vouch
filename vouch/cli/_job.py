@@ -318,7 +318,7 @@ def cmd_job_start(args: Any) -> int:
             _say(
                 "vouch job: the card names your ML-DSA-44 key itself, so on its own it is only as "
                 "strong as Ed25519. Give each guard this pin, under trust.keys in its policy, "
-                "and set credential.requirePostQuantum there to refuse cards with no pin:"
+                "and set credential.requirePostQuantumJobCards there to refuse cards with no pin:"
             )
             _say(f"  {pin}")
     _say(f"vouch job: to stop it: vouch revoke {shlex.quote(card_path)}")

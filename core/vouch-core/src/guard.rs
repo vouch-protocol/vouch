@@ -1397,9 +1397,28 @@ impl<'a> Check<'a> {
                 "resource": resource,
                 "arguments": job.arguments,
             });
-            let checked =
-                crate::job_guard::checked(&verified.credential, None, &call, job.store_id)
-                    .map_err(|e| Refusal::failed(Some(&e.to_string())))?;
+            // `credential.requirePostQuantumJobCards`: the owners pinned with
+            // an ML-DSA-44 key, each with that key.
+            let pins: Option<Map<String, Value>> = self
+                .policy
+                .credential
+                .require_post_quantum_job_cards
+                .then(|| {
+                    let trust = &self.policy.trust;
+                    trust
+                        .keys
+                        .iter()
+                        .filter_map(|(did, k)| Some((did.clone(), json!(k.mldsa44.as_ref()?))))
+                        .collect()
+                });
+            let checked = crate::job_guard::checked(
+                &verified.credential,
+                None,
+                &call,
+                job.store_id,
+                pins.as_ref(),
+            )
+            .map_err(|e| Refusal::failed(Some(&e.to_string())))?;
             let consume = self.call.consume;
             let done = crate::job_guard::Done {
                 marked: job.marked,

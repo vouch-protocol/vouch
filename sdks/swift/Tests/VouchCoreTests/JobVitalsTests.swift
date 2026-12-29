@@ -234,6 +234,30 @@ final class JobVitalsTests: XCTestCase {
         XCTAssertFalse(try f.store().stillAllowed(credential: try f.sign("run_tests", "{}")))
     }
 
+    /// After the owner's stop, a call with no job pass says the job was
+    /// stopped, the refusal every guard gives: the guard asks the counter's
+    /// signed look first. Before the stop it is the missing pass.
+    func testAfterAStopACallWithNoJobPassSaysTheJobWasStopped() throws {
+        let f = try family()
+        let made = try f.vitals.send(
+            .object([Json.Member("op", .string("vitalsCard")), Json.Member("agent", .string(f.agent.did))]))
+        let card = try XCTUnwrap(made["card"]).text
+        let did = try XCTUnwrap(made["vitals"]?.string)
+        let owner = try XCTUnwrap(made["owner"]?.string)
+        let policy = """
+            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner)"]},"checks":{"revocation":false},
+             "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
+            """
+        let store = try VitalsJobStore(url: try XCTUnwrap(made["url"]?.string), vitals: did, storeId: did)
+        let gate = try Guard(Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: store)
+        let resource = try XCTUnwrap(made["card"]?["credentialSubject"]?["intent"]?["resource"]?.string)
+        let stopped = Family(owner: f.owner, agent: f.agent, vitals: f.vitals, card: card, cardId: String(resource.dropFirst(4)))
+        XCTAssertEqual(try stopped.run(gate, "run_tests"), "job_pass_missing")
+        let said = try f.vitals.send(.object([Json.Member("op", .string("stopVitalsCard"))]))
+        guard case .bool(true)? = said["ok"] else { return XCTFail("the stop was not taken: \(said.text)") }
+        XCTAssertEqual(try stopped.run(gate, "run_tests"), "job_stopped")
+    }
+
     func testRefusesEveryCallWhileTheCounterIsDownAndCountsNothing() throws {
         let f = try family()
         let a = try f.server(try f.store())

@@ -198,6 +198,35 @@ public sealed class JobVitalsTests : IDisposable
     }
 
     [Fact]
+    public void AfterAStopACallWithNoJobPassSaysTheJobWasStopped()
+    {
+        // The guard asks the counter's signed look first, so the refusal says the job was stopped,
+        // the same at every guard. Before the stop it is the missing pass.
+        if (!CanRun()) return;
+        Family f = NewFamily();
+        JsonObject made = f.Vitals.Send(new JsonObject { ["op"] = "vitalsCard", ["agent"] = f.Agent.Did });
+        string card = made["card"]!.ToJsonString();
+        string vitals = made["vitals"]!.GetValue<string>();
+        Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + made["owner"]!.GetValue<string>() + "\"]},"
+            + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+        var guard = new Guard(policy, new GuardOptions
+        {
+            ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { },
+            JobStore = new VitalsJobStore(made["url"]!.GetValue<string>(), vitals, vitals),
+        });
+        string cardId = made["card"]!["credentialSubject"]!["intent"]!["resource"]!.GetValue<string>()["job:".Length..];
+        string RunTests()
+        {
+            string credential = f.Agent.Sign("run_tests", "acme-dev", Job.CallResource(cardId, "{}"), new SignOptions { ParentCredential = card });
+            Decision d = guard.Check(credential, new Call("run_tests", Job.CallResource(cardId, "{}")) { Arguments = "{}" });
+            return d.Allowed ? "allowed" : d.Code ?? d.Reason!;
+        }
+        Assert.Equal("job_pass_missing", RunTests());
+        Assert.True(f.Vitals.Send(new JsonObject { ["op"] = "stopVitalsCard" })["ok"]!.GetValue<bool>());
+        Assert.Equal("job_stopped", RunTests());
+    }
+
+    [Fact]
     public void RefusesEveryCallWhileTheCounterIsDownAndCountsNothing()
     {
         if (!CanRun()) return;

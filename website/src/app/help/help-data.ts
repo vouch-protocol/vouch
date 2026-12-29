@@ -1620,7 +1620,7 @@ When your key has an ML-DSA-44 part, \`vouch job\` signs the job card with both 
 
 The guard checks both proofs, the second under the key the card names. A card is refused with \`job_no_card\` when its ML-DSA-44 proof is missing, made with another key, copied from another card, or comes first. A yes or a stop like that counts for nothing.
 
-The card names your ML-DSA-44 key itself, under its Ed25519 signature. So without a pin, that key adds nothing beyond Ed25519: someone who could forge Ed25519 could name a key of their own. To be safe even then, pin your ML-DSA-44 key in each guard's policy (\`trust.keys\`, \`mldsa44\`). \`vouch job\` prints the exact pin line to copy. Then the pin is the key: a card that names another key is refused, and so is a card that lost both its ML-DSA-44 proof and the key name. Set \`credential.requirePostQuantum\` too, and a card, yes or stop whose owner has no pinned key is refused.
+The card names your ML-DSA-44 key itself, under its Ed25519 signature. So without a pin, that key adds nothing beyond Ed25519: someone who could forge Ed25519 could name a key of their own. To be safe even then, pin your ML-DSA-44 key in each guard's policy (\`trust.keys\`, \`mldsa44\`). \`vouch job\` prints the exact pin line to copy. Then the pin is the key: a card that names another key is refused, and so is a card that lost both its ML-DSA-44 proof and the key name. Set \`credential.requirePostQuantumJobCards\` too, and a guard refuses a job card whose owner has no pinned key, so the yeses and stops it counts are checked under your pinned key. It asks nothing of your agents' own calls, which can stay Ed25519. (\`credential.requirePostQuantum\` is a different switch: it asks every call for two signatures, the agent's included.)
 
 ## Each proof names the issuer
 
@@ -2613,7 +2613,7 @@ Python and TypeScript also read \`.yaml\` and \`.yml\` (Python needs \`pip insta
 | \`version\` | Always \`1\` |
 | \`target\` | The name of the service. A credential must carry this target |
 | \`trust\` | \`issuers\` (DIDs you accept), \`keys\` (a DID and the Multikey it is checked against), \`roots\` (where a delegation chain may start), \`acceptDelegates\`, \`allowAnyIssuer\` |
-| \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requireSuites\`, \`maxBytes\`, \`maxGrantLifetime\` (new in 4.5.0; not in 4.4.1) |
+| \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requirePostQuantumJobCards\`, \`requireSuites\`, \`maxBytes\`, \`maxGrantLifetime\` (new in 4.5.0; not in 4.4.1) |
 | \`checks\` | \`revocation\`, \`chain\` (\`"auto"\` or \`"required"\`), \`requireResource\`, \`revokedList\` (the file \`vouch revoke\` keeps) |
 | \`rules\` | A list of \`{did, allow: [{id, action, target, resource, tier, except}]}\`. \`"*"\` matches any DID. In a resource, \`*\` is one path segment and \`**\` is any number. \`except\` lists the parts an entry leaves out |
 | \`freshness\` | \`defaultTier\`, \`authorityEpochMaxStep\`, and the tiers \`routine\`, \`sensitive\` and \`critical\` |
@@ -2940,6 +2940,10 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`job_paused\` | The owner, or a rule the owner set, paused this agent and any helper it made. The rest of the job keeps working. |
 
 **When the vitals service stops giving an agent job passes.** It does this when it sees two copies of one agent's key at work, such as two sessions running at once. The counter then refuses every job pass that agent holds, old ones too. An agent that crashed and came back while its old session still looked live is stopped the same way. The vitals service prints the command for it, and only the job's owner can run it: \`vouch job unfreeze <agent DID> --vitals <URL> --card <card file>\`. An agent that stops with \`stop_heartbeats()\` and starts again keeps getting job passes.
+
+**When one helper drifts, pause it, and the rest keep working.** Run \`vouch job pause <helper DID> --vitals <URL> --card <card file>\`. Its calls, and the calls of every helper it made, are refused as \`job_paused\` at every guard, and it gets no job pass. A restart or a new session does not lift it. The command prints the line that lets it go on, and only your key can sign it: \`vouch job resume <helper DID> <pause id> --vitals <URL> --card <card file>\`.
+
+The vitals service also pauses a helper on its own after three tries the card does not allow. A try is a call outside the card that a guard you named in the card's \`watchedBy\` reported, or one more call on a line that is full after the helper was told so. The vitals service checks each reported call again itself, so a guard cannot report a good agent into a pause. It logs why, in plain words, with the command to let the helper go on.
 
 Where you find the code:
 

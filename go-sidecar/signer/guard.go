@@ -232,8 +232,12 @@ type GuardPolicy struct {
 	MaxGrantLifetime        int64  // seconds, the longest any grant in a chain may last (1m to 400d); 0 is no limit
 	ClockSkew               *int64 // seconds; nil is the 30 second default, Seconds(0) is exactly zero
 	RequirePostQuantum      bool
-	RequireSuites           []string // credential.requireSuites
-	MaxBytes                int64    // default 256 KiB
+	// RequirePostQuantumJobCards is credential.requirePostQuantumJobCards: a
+	// call under a job card is refused unless the card's owner is in Keys
+	// with an ML-DSA-44 key and the card names that key.
+	RequirePostQuantumJobCards bool
+	RequireSuites              []string // credential.requireSuites
+	MaxBytes                   int64    // default 256 KiB
 	// FetchHosts is network.fetchHosts: when it lists any host, a DID
 	// document is looked up, and a status list fetched, only from a listed
 	// host (lower case, with its port when it has one; a name with no port
@@ -702,7 +706,54 @@ func guardDeny(reason, detail string) GuardDecision {
 	return GuardDecision{Reason: reason, Detail: detail}
 }
 
+// passGone are the refusals for a job pass that is gone or out of date:
+// after a stop the vitals service gives no new pass, so a helper's call
+// ends up here.
+var passGone = map[string]bool{"job_pass_missing": true, "job_pass_stale": true, "job_session_proof_missing": true}
+
 func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
+	d := g.decideCall(raw, call)
+	if d.Allowed {
+		return d
+	}
+	code := d.Code
+	if code == "" {
+		code, _ = help.CodeFor(d.Reason, d.Detail)
+	}
+	if passGone[code] {
+		return g.stoppedInstead(raw, d)
+	}
+	return d
+}
+
+// stoppedInstead: a call refused for a job pass that is gone, or out of
+// date, when the job was stopped or the caller paused. That is the reason,
+// so the guard says so, the same way every time. The vitals counter's
+// signed look decides; nothing is counted, and any other answer keeps the
+// refusal as it was.
+func (g *Guard) stoppedInstead(raw any, d GuardDecision) GuardDecision {
+	counter, ok := g.jobs.(signedCallCounter)
+	if !ok {
+		return d
+	}
+	credential, text, _ := g.parse(raw)
+	if credential == nil || text == nil {
+		return d
+	}
+	said := counter.lastLook(json.RawMessage(text), jobTime(g.now()))
+	if said != "stopped" && said != "paused" {
+		return d
+	}
+	answer, err := jobRule("job.answer", map[string]any{"check": map[string]any{}, "taken": map[string]any{"answer": said}})
+	if err != nil {
+		return d
+	}
+	out := jobRefusal(map[string]any{"decision": answer})
+	out.Issuer = d.Issuer
+	return out
+}
+
+func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 	p := g.policy
 	target := call.Target
 	if target == "" {

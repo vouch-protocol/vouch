@@ -445,8 +445,9 @@ export class Vitals {
 
 /**
  * Where the heartbeat timer sends: a vitals service in this program, or your
- * own sender. `askJobPass`, when given, sends a job pass request to the
- * vitals service (`POST /job-pass`) and gives back its answer; `vitalsAt`
+ * own sender. `askJobPass`, when given, sends a job pass request and the
+ * card it is for to the vitals service (`POST /job-pass`) and gives back its
+ * answer; `vitalsAt`
  * makes a sender with both.
  */
 export type HeartbeatTarget =
@@ -454,7 +455,7 @@ export type HeartbeatTarget =
   | {
       did: string;
       send: (heartbeat: Json) => Promise<Json>;
-      askJobPass?: (request: Json) => Promise<Json>;
+      askJobPass?: (request: Json, card: Json) => Promise<Json>;
     };
 
 interface Beats {
@@ -696,7 +697,7 @@ export async function jobPassOf(identity: HeartbeatIdentity): Promise<Json | nul
   });
   let answer: Json;
   try {
-    answer = await target.askJobPass(request);
+    answer = await target.askJobPass(request, beats.card);
   } catch {
     return null;
   }
@@ -748,7 +749,11 @@ export function vitalsAt(
   url: string,
   did: string,
   opts: { timeoutMs?: number } = {},
-): { did: string; send: (heartbeat: Json) => Promise<Json>; askJobPass: (request: Json) => Promise<Json> } {
+): {
+  did: string;
+  send: (heartbeat: Json) => Promise<Json>;
+  askJobPass: (request: Json, card: Json) => Promise<Json>;
+} {
   if (!/^https?:\/\//.test(url)) throw new Error("the vitals service's address must start with http:// or https://");
   if (!did.startsWith('did:key:')) throw new Error('the vitals service must be a did:key');
   const base = url.replace(/\/+$/, '').replace(/\/heartbeat$/, '');
@@ -777,6 +782,6 @@ export function vitalsAt(
   return {
     did,
     send: (heartbeat) => post('/heartbeat', heartbeat, true),
-    askJobPass: (request) => post('/job-pass', request, false),
+    askJobPass: (request, card) => post('/job-pass', { request, jobCard: card }, false),
   };
 }

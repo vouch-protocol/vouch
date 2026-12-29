@@ -767,8 +767,46 @@ public final class Guard {
         return decide(input, consume, livePass, arguments, arguments, amount, null);
     }
 
-    @SuppressWarnings("unchecked")
     private Decision decide(Map<String, Object> input, boolean consume, String livePass, Map<String, Object> arguments,
+            Map<String, Object> jobArguments, Supplier<Double> amount, LastCheck last) throws Exception {
+        Decision decision = rounds(input, consume, livePass, arguments, jobArguments, amount, last);
+        return decision.allowed() ? decision : stoppedInstead(input, decision);
+    }
+
+    /**
+     * A call refused for a job pass that is gone, or out of date, when the job
+     * was stopped or the caller paused: that is the reason, so the guard says
+     * so, the same way every time. The vitals counter's signed look decides;
+     * nothing is counted, and any other answer keeps the refusal as it was.
+     */
+    private Decision stoppedInstead(Map<String, Object> input, Decision decision) {
+        String code = decision.code();
+        if (!"job_pass_missing".equals(code) && !"job_pass_stale".equals(code)
+                && !"job_session_proof_missing".equals(code)) {
+            return decision;
+        }
+        Object credential = input.get("credential");
+        if (!(jobStore instanceof SignedCallCounter) || !(credential instanceof String)) return decision;
+        try {
+            String said = ((SignedCallCounter) jobStore).lastLook((String) credential, Job.time(now()));
+            if (!"stopped".equals(said) && !"paused".equals(said)) return decision;
+            Map<String, Object> taken = new LinkedHashMap<>();
+            taken.put("answer", said);
+            Map<String, Object> asked = new LinkedHashMap<>();
+            asked.put("check", new LinkedHashMap<String, Object>());
+            asked.put("taken", taken);
+            Map<String, Object> answer = JsonReader.objectStrict(Job.rule("job.answer", GuardNative.write(asked)));
+            Object reason = answer.get("reason");
+            Object detail = answer.get("detail");
+            return Decision.refused(reason instanceof String ? (String) reason : decision.reason(),
+                    detail instanceof String ? (String) detail : null, "job pass gone after " + said, null, decision);
+        } catch (RuntimeException e) {
+            return decision;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Decision rounds(Map<String, Object> input, boolean consume, String livePass, Map<String, Object> arguments,
             Map<String, Object> jobArguments, Supplier<Double> amount, LastCheck last) throws Exception {
         Map<String, Object> request = request("step");
         request.putAll(input);

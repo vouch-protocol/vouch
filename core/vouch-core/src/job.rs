@@ -2079,6 +2079,9 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
     // Pausing one agent of the family, at the vitals service.
     #[cfg(feature = "std")]
     table.extend_from_slice(crate::job_pause::RULES);
+    // Reports of tries, from a named guard or the agent itself.
+    #[cfg(feature = "std")]
+    table.extend_from_slice(crate::job_report::RULES);
     #[cfg(feature = "std")]
     table.push((
         "job.passBuild",

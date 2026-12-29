@@ -471,6 +471,28 @@
       ]
     },
     {
+      "key": "credential.requirePostQuantumJobCards",
+      "pointer": "/credential/requirePostQuantumJobCards",
+      "section": "credential",
+      "description": "A call under a job card is refused unless the card's owner has an ML-DSA-44 key pinned in trust.keys and the card names that key. The card, its yeses and its stop then carry both signatures under the pinned key. The agent's own calls may stay Ed25519.",
+      "type": "boolean",
+      "allowed": "true or false",
+      "example": true,
+      "snippet": {
+        "version": 1,
+        "credential": {
+          "requirePostQuantumJobCards": true
+        }
+      },
+      "refusals": [
+        {
+          "value": "yes",
+          "message": "must be a boolean"
+        }
+      ],
+      "newIn": "4.5.0"
+    },
+    {
       "key": "credential.requireSuites",
       "pointer": "/credential/requireSuites",
       "section": "credential",

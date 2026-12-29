@@ -28,7 +28,10 @@ const BODY = {
   ],
 };
 
-async function family(withStore = true, audit?: unknown) {
+/** Policy sections that replace the fixture's own, made from the owner. */
+type More = (owner: Agent) => Promise<Record<string, unknown>>;
+
+async function family(withStore = true, audit?: unknown, more?: More) {
   const owner = await Agent.create(undefined, { persist: false });
   const agent = await Agent.create(undefined, { persist: false });
   const store = new MemoryJobStore();
@@ -41,6 +44,7 @@ async function family(withStore = true, audit?: unknown) {
       trust: { roots: [owner.did] },
       checks: { revocation: false },
       rules: [{ did: '*', allow: [{ action: '*', resource: '**' }] }],
+      ...(more ? await more(owner) : {}),
     },
     { env: {} },
   );
@@ -180,6 +184,40 @@ describe('an owner with an ML-DSA-44 key', () => {
     // The same re-signing with the card left whole passes, so the missing proof is what was refused.
     const whole = await resigned((card) => card);
     expect(await code(tool('run_tests')({ credential: whole }))).toBe('allowed');
+  });
+
+  it('with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent', async () => {
+    const credential = { requirePostQuantumJobCards: true };
+    const pinned: More = async (owner) => ({
+      credential,
+      trust: {
+        roots: [owner.did],
+        keys: { [owner.did]: { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa44: owner.signer.publicKeyMLDSA44Multikey() } },
+      },
+    });
+    const { store, sign, tool, owner, card } = await family(true, undefined, pinned);
+    const args = { customer_id: 'C1' };
+    const call = await sign('crm_lookup', args);
+    // The agent's own call carries the Ed25519 proof alone.
+    expect((call as { proof: { cryptosuite: string } }).proof.cryptosuite).toBe('eddsa-jcs-2022');
+    expect(await code(tool('crm_lookup')({ ...args, credential: call }))).toBe('allowed');
+    const prod = { env: 'prod' };
+    const deploy = async () => code(tool('deploy')({ ...prod, credential: await sign('deploy', prod) }));
+    expect(await deploy()).toBe('job_ask');
+    const request = store.read().requests[0];
+    store.approve(request.n, await owner.signJobApproval(card, request), card);
+    expect(await deploy()).toBe('allowed');
+
+    // No pin, or a pin with Ed25519 alone: the card is refused, nothing counted.
+    const unpinned: More[] = [
+      async (o) => ({ credential, trust: { roots: [o.did] } }),
+      async (o) => ({ credential, trust: { roots: [o.did], keys: { [o.did]: { ed25519: await o.signer.getPublicKeyMultikey() } } } }),
+    ];
+    for (const more of unpinned) {
+      const other = await family(true, undefined, more);
+      expect(await code(other.tool('crm_lookup')({ ...args, credential: await other.sign('crm_lookup', args) }))).toBe('job_no_card');
+      expect(other.store.read().lines).toEqual([]);
+    }
   });
 
   it('needs that key for the yes and the stop', async () => {

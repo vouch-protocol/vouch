@@ -27,6 +27,7 @@ Endpoints:
   POST /approve                       the owner's signed yes to one request
   POST /pause                         the owner's signed word pausing one agent
   POST /resume                        the owner's signed word letting it go on
+  POST /report                        tries outside a card, from a named guard
   POST /reset                         clear one session, a lapse or a broken chain
                                       included (requires the same credential);
                                       {"unlisted_lapsed": true} clears every lapsed
@@ -569,8 +570,8 @@ def create_vitals_app(
         name, for example the public name a TLS proxy passes on.
       counter: a ``vouch.servers.vitals.count.VitalsCounter``. With it, POST
         /count counts job card calls for guards on other servers, in its one
-        store, with /still-allowed, /stop, /requests, /approve, /pause and
-        /resume. Without it, those routes answer 404.
+        store, with /still-allowed, /stop, /requests, /approve, /pause,
+        /resume and /report. Without it, those routes answer 404.
       count_token: a shared secret; every counter route then requires
         ``Authorization: Bearer <count_token>``. ``vouch vitals`` requires it
         when it listens beyond this machine.
@@ -895,6 +896,12 @@ def create_vitals_app(
         # The owner's signed word letting one paused agent go on, once.
         return await _counter_answer(request, "resume")
 
+    @app.post("/report")
+    async def report(request: Request) -> JSONResponse:
+        # A report of tries outside a job card, from a guard the card names
+        # or from the agent itself. Every reported call is checked again.
+        return await _counter_answer(request, "report")
+
     @app.get("/sessions/{did}/{session_id}")
     async def session_status(did: str, session_id: str) -> Dict[str, Any]:
         # Needs no credential, by design: it tells anyone who can reach the
@@ -981,12 +988,22 @@ def create_vitals_app(
             return _refused("body_not_json")
         from vouch.job._rules import now_text, rule
 
+        # {request, jobCard}: the agent's signed request, and the card it
+        # works under, which must be one this vitals service counts, from an
+        # owner it trusts. Another vitals service gives no job pass for it.
+        if not isinstance(body, dict) or set(body) != {"request", "jobCard"}:
+            return _refused("job_pass_request_invalid")
         now = _coordinator_now(coordinator)
         try:
-            read = rule("job.passRequestVerify", request=body, now=now_text(now))
+            read = rule("job.passRequestVerify", request=body["request"], now=now_text(now))
         except ValueError:
             return _refused("job_pass_request_invalid")
         if not read.get("ok"):
+            return _refused("job_pass_request_invalid")
+        digest, elsewhere = await run_in_threadpool(counter._card_here, body["jobCard"])
+        if elsewhere is not None:
+            return JSONResponse(elsewhere[1], status_code=elsewhere[0])
+        if digest != read["card"]:
             return _refused("job_pass_request_invalid")
         did, session_id = read["agent"], read["sessionId"]
         latch = _session_latch(coordinator, did, session_id)

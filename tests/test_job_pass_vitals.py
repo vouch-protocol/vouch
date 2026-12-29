@@ -34,6 +34,7 @@ from vouch.job._rules import (  # noqa: E402
     new_ids,
     now_text,
     pass_context,
+    rule,
     session_proof,
 )
 from vouch.job.vitals import VitalsJobStore  # noqa: E402
@@ -292,11 +293,11 @@ def test_a_job_pass_request_is_the_agents_own(job: Any) -> None:
         created=now_text(),
     )["request"]
     request["agent"] = job.lead.did
-    answer = httpx.post(f"{job.url}/job-pass", json=request)
+    answer = httpx.post(f"{job.url}/job-pass", json={"request": request, "jobCard": job.card})
     assert answer.status_code == 400
     # The stranger's own request, with no live session at this vitals: none.
     request["agent"] = stranger.did
-    answer = httpx.post(f"{job.url}/job-pass", json=request)
+    answer = httpx.post(f"{job.url}/job-pass", json={"request": request, "jobCard": job.card})
     assert answer.status_code == 403
     assert answer.json()["reasons"] == ["no_live_pass_for_session"]
 
@@ -320,7 +321,7 @@ def test_a_session_key_other_than_the_one_the_session_opened_with_gets_no_pass(j
         card=pass_context(job.card)["cardDigest"],
         created=now_text(),
     )["request"]
-    answer = httpx.post(f"{job.url}/job-pass", json=request)
+    answer = httpx.post(f"{job.url}/job-pass", json={"request": request, "jobCard": job.card})
     assert answer.status_code == 403
     assert answer.json()["reasons"] == ["job_session_key_not_opened"]
     assert job.lead.job_pass is not None
@@ -393,7 +394,7 @@ def _ask(job: Any, session: Any) -> Any:
         card=pass_context(job.card)["cardDigest"],
         created=now_text(),
     )["request"]
-    return httpx.post(f"{job.url}/job-pass", json=request)
+    return httpx.post(f"{job.url}/job-pass", json={"request": request, "jobCard": job.card})
 
 
 def _session_of(agent: Any) -> Any:
@@ -542,7 +543,7 @@ def test_an_honest_restart_gets_a_job_pass_at_once(job: Any) -> None:
             card=pass_context(job.card)["cardDigest"],
             created=now_text(),
         )["request"]
-        answer = httpx.post(f"{job.url}/job-pass", json=request)
+        answer = httpx.post(f"{job.url}/job-pass", json={"request": request, "jobCard": job.card})
         assert answer.status_code == 403, answer.json()
 
 
@@ -885,3 +886,59 @@ def test_after_a_stop_every_refusal_says_the_job_was_stopped(job: Any) -> None:
             held.reason,
             held.detail,
         ), decision
+
+
+def test_a_job_pass_is_only_for_a_card_this_vitals_counts_from_a_trusted_owner(job: Any) -> None:
+    """The agent sends the card with its request: a card from an owner this
+    vitals service does not trust, a card counted at another vitals service,
+    a card other than the one the request names, or no card, gets no pass."""
+    import httpx
+
+    from vouch.heartbeat._beats import _agent_seed
+    from vouch.job._rules import pass_context
+
+    job.beat(job.lead)
+    session = _session_of(job.lead)
+    sid, _, key = session.job_session()
+
+    def ask(card: Any, named: Any = None) -> Any:
+        digest = named or pass_context(job.card)["cardDigest"]
+        request = rule(
+            "job.passRequestBuild",
+            agent=job.lead.did,
+            agentSeed=_agent_seed(job.lead).hex(),
+            sessionId=sid,
+            sessionKey=key,
+            card=digest,
+            created=now_text(),
+        )["request"]
+        body: Dict[str, Any] = {"request": request}
+        if card is not None:
+            body["jobCard"] = card
+        return httpx.post(f"{job.url}/job-pass", json=body)
+
+    assert ask(job.card).status_code == 200
+    stranger = AgentIdentity(persist=False)
+    theirs = issue_card(
+        stranger, job.lead.did, _body(job.vitals.did), store_id=new_ids()["storeId"], target=TARGET
+    )
+    other_vitals = AgentIdentity(persist=False)
+    elsewhere = issue_card(
+        job.owner,
+        job.lead.did,
+        _body(other_vitals.did),
+        store_id=new_ids()["storeId"],
+        target=TARGET,
+    )
+    answers = {
+        "untrusted owner": ask(theirs, pass_context(theirs)["cardDigest"]),
+        "another vitals": ask(elsewhere, pass_context(elsewhere)["cardDigest"]),
+        "another card named": ask(job.card, pass_context(elsewhere)["cardDigest"]),
+        "no card": ask(None),
+    }
+    assert {k: (a.status_code, a.json()["reasons"][0]) for k, a in answers.items()} == {
+        "untrusted owner": (403, "owner_not_trusted"),
+        "another vitals": (422, "job_counted_elsewhere"),
+        "another card named": (400, "job_pass_request_invalid"),
+        "no card": (400, "job_pass_request_invalid"),
+    }
