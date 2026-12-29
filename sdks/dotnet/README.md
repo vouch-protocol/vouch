@@ -706,3 +706,5 @@ New in the next release. Give an agent a spending budget, keep its total across 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `Governor.CompileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
 `FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.
+
+Also new in the next release: a signed list of an operator's devices. Start with `Pacing.EnrollCensusDevice` and `Pacing.BuildCensus`.

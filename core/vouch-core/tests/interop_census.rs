@@ -664,8 +664,8 @@ fn the_next_census_follows_the_signed_changes() {
     let next = chain(
         &prior,
         &prior_enrollments,
-        &[gone.clone()],
-        &[d.clone()],
+        std::slice::from_ref(&gone),
+        std::slice::from_ref(&d),
         &op,
     );
     assert_eq!(reasons(&next), Vec::<String>::new());
@@ -674,7 +674,13 @@ fn the_next_census_follows_the_signed_changes() {
     // A decommission that names no census counts too.
     let unbound = decommission(&op, "did:web:b.example.com", PERIOD, None);
     assert_eq!(
-        chain(&prior, &prior_enrollments, &[unbound], &[d.clone()], &op),
+        chain(
+            &prior,
+            &prior_enrollments,
+            &[unbound],
+            std::slice::from_ref(&d),
+            &op
+        ),
         next
     );
     // Nothing changed: the same census again.
@@ -750,7 +756,7 @@ fn a_bad_change_gives_its_reason_and_no_census() {
     );
     // The last census's enrollments do not add up to it.
     check(
-        chain(&prior, &[a.clone()], &[], &[], &op),
+        chain(&prior, std::slice::from_ref(&a), &[], &[], &op),
         &["census_mismatch"],
     );
     check(
@@ -810,7 +816,7 @@ fn a_bad_change_gives_its_reason_and_no_census() {
 fn a_census_request_must_be_whole() {
     let op = operator(7);
     let a = enroll(&op, "did:web:a.example.com");
-    let prior = build(&op, &[a.clone()])["census"].clone();
+    let prior = build(&op, std::slice::from_ref(&a))["census"].clone();
     let base = json!({
         "fn": "pacing.census.chainCensus", "prior": prior, "period": PERIOD,
         "enrollments": [], "decommissions": [], "priorEnrollments": [a],

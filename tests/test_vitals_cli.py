@@ -131,7 +131,7 @@ def test_did_key_agent_gets_a_live_pass_signed_by_the_vitals(keystore):
     agent = did_key_agent()
     body = client.post("/heartbeat", json=beat(agent)).json()
     assert body["ok"] is True, body
-    assert body["live_pass"]["credentialSubject"]["id"] == agent.did
+    assert body["livePass"]["credentialSubject"]["id"] == agent.did
     assert app.state.coordinator.vitals_did == VITALS_DID
     assert app.state.accepts == "any did:key agent"
 
@@ -185,7 +185,7 @@ def test_live_pass_verifies_with_the_vitals_key(keystore):
     app, did = vitals_server.build_vitals(parse())
     assert did == vitals.did
     body = TestClient(app).post("/heartbeat", json=beat(did_key_agent())).json()
-    ok, reason = verify_live_pass(body["live_pass"], vitals.public_key_jwk)
+    ok, reason = verify_live_pass(body["livePass"], vitals.public_key_jwk)
     assert ok, reason
 
 
@@ -329,7 +329,7 @@ def test_an_epoch_the_agent_reports_is_never_recorded(keystore):
     request.authority_epoch = 4
     answer = client.post("/heartbeat", json=request.to_dict(resign=agent)).json()
     assert answer["ok"]
-    assert "authorityEpoch" not in answer["live_pass"]["credentialSubject"]
+    assert "authorityEpoch" not in answer["livePass"]["credentialSubject"]
     assert app.state.coordinator.highest_authority_epoch(agent.did) is None
 
 

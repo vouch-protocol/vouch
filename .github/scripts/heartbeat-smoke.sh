@@ -56,7 +56,7 @@ try:
 except urllib.error.HTTPError as refused:
     raise SystemExit(f"refused {refused.code}: {refused.read().decode()}")
 assert body["ok"] is True, body
-ok, reason = verify_live_pass(body["live_pass"], vitals[len("did:key:") :])
+ok, reason = verify_live_pass(body["livePass"], vitals[len("did:key:") :])
 assert ok, reason
 print("the live pass from", vitals, "verifies")
 EOF

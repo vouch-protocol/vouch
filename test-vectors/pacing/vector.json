@@ -1,0 +1,2181 @@
+{
+ "census": {
+  "publicKeys": {
+   "did:web:operator.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"-kg0FH9uaQw2k-_2EzYEZAPNiuKhTzGzxAc1hWkjlWU\"}",
+   "did:web:stranger.example": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"GX9rI-FshTLGq8g4-s1ep4m-DHaykgM0A5v6iz02jWE\"}"
+  },
+  "enrollment": {
+   "deviceDid": "did:web:gpu-a.example",
+   "deviceId": "serial-gpu-a",
+   "hardwareAttestation": {
+    "vendor": "example",
+    "quote": "quote-gpu-a"
+   },
+   "subject": {
+    "id": "did:web:gpu-a.example",
+    "deviceId": "serial-gpu-a",
+    "deviceClass": "accelerator",
+    "operator": "did:web:operator.example",
+    "hardwareAttestation": {
+     "vendor": "example",
+     "quote": "quote-gpu-a"
+    }
+   }
+  },
+  "decommission": {
+   "deviceDid": "did:web:gpu-a.example",
+   "period": "2026-02",
+   "reason": "retired",
+   "censusCommitment": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o",
+   "subject": {
+    "id": "did:web:gpu-a.example",
+    "operator": "did:web:operator.example",
+    "period": "2026-02",
+    "reason": "retired",
+    "censusCommitment": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+   }
+  },
+  "build": [
+   {
+    "name": "two devices, given in either order",
+    "operator": "did:web:operator.example",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-gpu-b",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     }
+    ],
+    "census": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "reasons": []
+   },
+   {
+    "name": "one device",
+    "operator": "did:web:operator.example",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     }
+    ],
+    "census": {
+     "operator": "did:web:operator.example",
+     "root": "ujjptckOLLE5cfnVBCS-vPmlwyknIbpRNw90V1AVCK3w",
+     "cardinality": 1,
+     "deviceDids": [
+      "did:web:gpu-a.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "ujjptckOLLE5cfnVBCS-vPmlwyknIbpRNw90V1AVCK3w",
+      "cardinality": 1
+     },
+     "commitmentDigest": "uv-cAluLtqH43bWnEOHI-BLyvfTHZz_Tlf7mokBG5V5k"
+    },
+    "reasons": []
+   },
+   {
+    "name": "no devices",
+    "operator": "did:web:operator.example",
+    "enrollments": [],
+    "census": {
+     "operator": "did:web:operator.example",
+     "root": "u47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
+     "cardinality": 0,
+     "deviceDids": [],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
+      "cardinality": 0
+     },
+     "commitmentDigest": "uUtNxdGbBUyAVZZ-fBNURL5ezsJaiyd14Nc-Kwc6M0Os"
+    },
+    "reasons": []
+   },
+   {
+    "name": "a device enrolled twice",
+    "operator": "did:web:operator.example",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "duplicate_device"
+    ]
+   },
+   {
+    "name": "a changed record",
+    "operator": "did:web:operator.example",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-changed",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "invalid_proof"
+    ]
+   },
+   {
+    "name": "a record another operator signed",
+    "operator": "did:web:operator.example",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000009",
+      "issuer": "did:web:stranger.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:stranger.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5XzC5GoEVGsSjV4JHqgXneaT9N31okbW4uPkA4ryxMTXPAMiJvMkQiKAgT4pAbPy7DPdKVQ2LKrhA28ywWT9RcVB"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "invalid_proof"
+    ]
+   },
+   {
+    "name": "a record that names another operator",
+    "operator": "did:web:operator.example",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-00000000000a",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-c.example",
+       "deviceId": "serial-gpu-c",
+       "deviceClass": "accelerator",
+       "operator": "did:web:stranger.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-c"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5a3TDDfD6gwm34NXL1fQ7z3TyYZSqY4dYMyVMM5tRudChzkCqW74n1PPd8p6C8t9ZVKgdQdQcrkZNGUeLJ3SWzkn"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "operator_mismatch"
+    ]
+   },
+   {
+    "name": "a record with no proof",
+    "operator": "did:web:operator.example",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "invalid_proof"
+    ]
+   },
+   {
+    "name": "a good record next to a changed one",
+    "operator": "did:web:operator.example",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-gpu-b",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-changed",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "invalid_proof"
+    ]
+   }
+  ],
+  "chain": [
+   {
+    "name": "one device leaves and one joins",
+    "prior": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "period": "2026-02",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000003",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-c.example",
+       "deviceId": "serial-gpu-c",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-c"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z342Mh6bgb8hKh98McUGdDtRTwsnNpnseAvsk4R3eb1R9H3sYnJXLbWBPgL4DvUgTaCb7o6urDB6oJ8NZtLEmLA8N"
+      }
+     }
+    ],
+    "decommissions": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceDecommissionCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000014",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "operator": "did:web:operator.example",
+       "period": "2026-02",
+       "reason": "retired",
+       "censusCommitment": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zg68s1JECE9RpPrfvarabyZpT1H1JkMJ8SsV6xJTHtdqLet2bnacHaP8AxVYNmqThZYLQXjCskw4Rsq6Jjf6SRpH"
+      }
+     }
+    ],
+    "priorEnrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-gpu-b",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": {
+     "operator": "did:web:operator.example",
+     "root": "u-EZy1LRSUIGTReHmiXfufK1EM8TU0yysVDqMdy15ATw",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-b.example",
+      "did:web:gpu-c.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u-EZy1LRSUIGTReHmiXfufK1EM8TU0yysVDqMdy15ATw",
+      "cardinality": 2
+     },
+     "commitmentDigest": "un7pYyyZTWotHaQMRKpyLTgmWrQkNNGoS8MVM6CO7lKE"
+    },
+    "reasons": [],
+    "deviceDids": [
+     "did:web:gpu-c.example"
+    ]
+   },
+   {
+    "name": "an old record cannot remove a device",
+    "prior": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "period": "2026-03",
+    "enrollments": [],
+    "decommissions": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceDecommissionCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000014",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "operator": "did:web:operator.example",
+       "period": "2026-02",
+       "reason": "retired",
+       "censusCommitment": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zg68s1JECE9RpPrfvarabyZpT1H1JkMJ8SsV6xJTHtdqLet2bnacHaP8AxVYNmqThZYLQXjCskw4Rsq6Jjf6SRpH"
+      }
+     }
+    ],
+    "priorEnrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-gpu-b",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "wrong_period"
+    ],
+    "deviceDids": []
+   },
+   {
+    "name": "a device not in the census",
+    "prior": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "period": "2026-02",
+    "enrollments": [],
+    "decommissions": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceDecommissionCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000015",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-z.example",
+       "operator": "did:web:operator.example",
+       "period": "2026-02",
+       "reason": "retired"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z4sfcSKurHc5NdGqo2Mza4Nac7pgummgZj7BPypiSH13UmpAii5HTv4MvgnbLL7Wx32b44s4cKFG2n9GpoAfziUQL"
+      }
+     }
+    ],
+    "priorEnrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-gpu-b",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "unknown_device"
+    ],
+    "deviceDids": []
+   },
+   {
+    "name": "a device enrolled again",
+    "prior": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "period": "2026-02",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     }
+    ],
+    "decommissions": [],
+    "priorEnrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-gpu-b",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "duplicate_device"
+    ],
+    "deviceDids": [
+     "did:web:gpu-a.example"
+    ]
+   },
+   {
+    "name": "a shorter prior list",
+    "prior": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "period": "2026-02",
+    "enrollments": [],
+    "decommissions": [],
+    "priorEnrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "census_mismatch"
+    ],
+    "deviceDids": []
+   },
+   {
+    "name": "a changed prior record",
+    "prior": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "period": "2026-02",
+    "enrollments": [],
+    "decommissions": [],
+    "priorEnrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-changed",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "invalid_proof",
+     "census_mismatch"
+    ],
+    "deviceDids": []
+   },
+   {
+    "name": "a decommission tied to another census",
+    "prior": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "period": "2026-02",
+    "enrollments": [],
+    "decommissions": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceDecommissionCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000016",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "operator": "did:web:operator.example",
+       "period": "2026-02",
+       "reason": "retired",
+       "censusCommitment": "uv-cAluLtqH43bWnEOHI-BLyvfTHZz_Tlf7mokBG5V5k"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zuUXyaSMZDVcGAjxh6HrrGZDQ7TAWJif1uepTRbXDYBiqo6cNX4oSD1FkWrPWgAqLEH3PcxegHzUwM9WcF7YpPbu"
+      }
+     }
+    ],
+    "priorEnrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-gpu-b",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "census_mismatch"
+    ],
+    "deviceDids": []
+   },
+   {
+    "name": "a decommission another operator signed",
+    "prior": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "period": "2026-02",
+    "enrollments": [],
+    "decommissions": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceDecommissionCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000017",
+      "issuer": "did:web:stranger.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "operator": "did:web:stranger.example",
+       "period": "2026-02",
+       "reason": "retired"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:stranger.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5SZtSZME7RB4Rjbx39nETStg8Z8eoE39cNEcPVX8SCEUvVTyqg151p2wGE4Ly3jfMCzzAHpUy8AfkDZGf9iWA7wc"
+      }
+     }
+    ],
+    "priorEnrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-gpu-b",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "invalid_proof"
+    ],
+    "deviceDids": []
+   },
+   {
+    "name": "a device decommissioned twice",
+    "prior": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "period": "2026-02",
+    "enrollments": [],
+    "decommissions": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceDecommissionCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000014",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "operator": "did:web:operator.example",
+       "period": "2026-02",
+       "reason": "retired",
+       "censusCommitment": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zg68s1JECE9RpPrfvarabyZpT1H1JkMJ8SsV6xJTHtdqLet2bnacHaP8AxVYNmqThZYLQXjCskw4Rsq6Jjf6SRpH"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceDecommissionCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000014",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "operator": "did:web:operator.example",
+       "period": "2026-02",
+       "reason": "retired",
+       "censusCommitment": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zg68s1JECE9RpPrfvarabyZpT1H1JkMJ8SsV6xJTHtdqLet2bnacHaP8AxVYNmqThZYLQXjCskw4Rsq6Jjf6SRpH"
+      }
+     }
+    ],
+    "priorEnrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-gpu-b",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "unknown_device"
+    ],
+    "deviceDids": []
+   },
+   {
+    "name": "a new record another operator signed",
+    "prior": {
+     "operator": "did:web:operator.example",
+     "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+     "cardinality": 2,
+     "deviceDids": [
+      "did:web:gpu-a.example",
+      "did:web:gpu-b.example"
+     ],
+     "commitment": {
+      "operator": "did:web:operator.example",
+      "root": "u68BSdycIjgRgjlIoLCT1YoqFNVpUQhig1Xgk7xGxE7A",
+      "cardinality": 2
+     },
+     "commitmentDigest": "uEshC5nDnK_yflHUmQK8P9UABgis7GqJ3hNI39FxJz6o"
+    },
+    "period": "2026-02",
+    "enrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000009",
+      "issuer": "did:web:stranger.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:stranger.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5XzC5GoEVGsSjV4JHqgXneaT9N31okbW4uPkA4ryxMTXPAMiJvMkQiKAgT4pAbPy7DPdKVQ2LKrhA28ywWT9RcVB"
+      }
+     }
+    ],
+    "decommissions": [],
+    "priorEnrollments": [
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-a.example",
+       "deviceId": "serial-gpu-a",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-a"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2QurRymFvxYmEnxt7vKLrtJHa1spyXm54aC3tUriMCXxKhigFguDnW5QvgTv6cKiAQSxA4VnWj8HVg7kLq34QjRh"
+      }
+     },
+     {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "VouchDeviceEnrollmentCredential"
+      ],
+      "id": "urn:uuid:00000000-0000-0000-0000-000000000002",
+      "issuer": "did:web:operator.example",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:gpu-b.example",
+       "deviceId": "serial-gpu-b",
+       "deviceClass": "accelerator",
+       "operator": "did:web:operator.example",
+       "hardwareAttestation": {
+        "vendor": "example",
+        "quote": "quote-gpu-b"
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1",
+        "https://vouch-protocol.com/pacing/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:operator.example#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5bidTmuS2gRMBvpqdvUn14Ubjs95x1qTLCYwTEk7rt9o9HyCFnPn1KaXUenRS5TV8oqwCE3Yoc7DwT42veMS7K4H"
+      }
+     }
+    ],
+    "census": null,
+    "reasons": [
+     "invalid_proof"
+    ],
+    "deviceDids": [
+     "did:web:gpu-a.example"
+    ]
+   }
+  ]
+ },
+ "commit": {
+  "commit": [
+   {
+    "magnitude": 0,
+    "blinding": "uE2eXa7zIpb35XUngcfSxJEa5rjH_PH1MEKwnHbA5J-TSEOi0teQvWc6-bGatw4QK40HWWwaSCqeGotOtSHUhnzDl4ajp9uxzybYgOojaPGLpP13PTct2FbbrOdc2k1iQAwkwPmaJ9gwSodiHj96Zvbm_Ws2wGWl4gK0VYjxPajytDJezCD14VBga_bC3PfqGHHaQaRFCMRqQuO5K7qB3wwmOBfEmaoFHdv-hTULAKaJtsbG1R50DPzQIvETww9QaPqa-gQHCYVkSkfcaE0UcSks3D3N9PTYGYRSO9uPxdJ4svAQRhjQlDH8yNkJswEKSwbdSfktE4lLna6srLbtnDw",
+    "commitment": "u99dt2g2TUHwhUAhEaZWAwozWQQBueQpt9aaOangyAkTQWCe0cuj6Q23UIVL6FnXxrZPw8roFHpEdRJYwSkyRu-Ar50L6g6WWEUDtrjOzP2VByL9UEUFRlZw3QPM0qJG5fApXd_uDhvq8H4NmLza3d3QQMDQR27pyCbLLoNaju1pYWlsqjdtJc1CF_7QyTMt4ln04JxauTQ79tCkdOClGLrL9JSpRlKW6OQniIGdvJjg7fvMNdpHp6eq2Yq-eim1VEUFuJFO5fRD8ozV4bDEFphFiuMUhpt2avWOGHf1ZbSqmO5GNj0Ja3pIBEnBUq0o-Vrgc3UgSaVSh0-L2jE_bqw"
+   },
+   {
+    "magnitude": 1,
+    "blinding": "uUqHhDpg-m9_iMNdrFZCXgl1Znb6CokaO9mAiveX175jUGb-B0z2vhtzRKoRZfHZ9qhJRxkmW2wpuzS0TNis2J5RnFMimVJpIyPOdvhbNq6ERReY8in_ySs2JuFxSDwT-fnJSSOz0CKnxv4lV7B5wvyKNe5ZbLF-nAzGCmETYM6Y8A2v8gx89Z-xkUrS-WJGXvPWnie1wQcVf7l4hddPI_15HCqzMzougN5jHT2i1_okkBO5e5Tx_kqbwOqpbV6lUaYAsdSq419K5J7RVQ5-W1EqZ0n6lnCXMe_KDFUyvZdST7AR_k-GIFBP3pgQHpakyVsPLuebBwFz82SmSP0GfAQ",
+    "commitment": "uQp85gdfa0F6uVlL5vUqDB9ozvjZfoF_j-Cyh6enROZsez5vE7bNEN-1xvDo4fAWGXu9sug8dyiSB1fenLvywOFKcjUTSnJ8nBmH8sFKNU0IkdqJQgUbhiHGRhLOZo61FmHTm192Qa9A_LlhA2tV4omyiByBhb2W92Efol7NH2I4IMSwkRNPAT8c9yN7tuvmm5qH9zukZ7icNv34RdlcdmANvYXi0l2mkq4FYUioPSSAno0yiDl34d_mZ7d9FHzS1pxFj_lmiHwxar2AFA1BvYijNchbzbUxeSYgEQVa1nlLjok9jmULAYRUjdIiYBH5UEfkCrosHBaIvAWQEIUTTvQ"
+   },
+   {
+    "magnitude": 1000,
+    "blinding": "uf__________kh-1RELRhGmJjMUXAbg5olIEnBEUz5joBBd9THYnNkSilBDzHGgJu98qM2eadIY2YFYU2-S-KG6fwmra2qOEi8kLauzEvP2N6JiF00xv2tYX_rlt6A1v29xw1_a1Ez9LXT5IIviWP8ySUMyj2ci2e4QA-XFCx34LMbSQbDirpzTSLH9R-kmevwbKuke5R1ssOMXmrEEKpXc9qlIO4S0s2s4YapyVeTAJ4ujYEZQwQvhlILyMXG2cd8c87lgwHQwHNk8HRdgPRR9rirvg3pilk7xXl-0qsC4wcyqS-dUq1corpEwxMfQKICrlHLUVWVTR__________g",
+    "commitment": "uJvPJ7mLDWLWtVrngpDHESrUPeTn3J3aelJg_tpO3z9A9_zrs2g0VY8CnMWp3bxAxlHAGhpEbg7EJHMqXTzt8kBh92KOBCvbAIIboE1reTwYmjNh7L25ab8QNIUmRxDPOwg29ekOe4RlENMcb25s3rSPCSrGrhaeTbpG73_t-bM0vtNlpiinUw6DLPmc4jAEKxMqIPyYHXeAO5pc9h6VvzQky6IFB6TTnyK_qPbmCucPJZp1-b5va0A4LXsRiTmsgj2FBUAeYR8yFCHbiEbPOrmD1QSVknb0bHHeonq5hbp4Zd9rKDfEwAldaZ0u_PbGCvGC8O6a7lhz4aa-CcrJmeA"
+   },
+   {
+    "magnitude": 9007199254740991,
+    "blinding": "uXC5y8h-js6zqjdGQxaJOdEFTZRB-G1A8x2928B0IXzhPU3Q5p6zeGNNOXvPCXZP6Gkjw-dUVyY_5oxA8QBZ7_bRcJ8c448Ix7WcaE2h03BCQLYNAE7U9_ldrZWUeUHRHSicImUZTtP1bmfzrmJOLJ7ixomTRYvmW53ZR0kAf5bbT0xlDwF2wYmzc3PsUQgQGVFTpZe4w-MCqi5Pt7rISxlsfRSpw2EjDlRbLg1VZKH0FKAYIOukT3hDWlDilPi-rvTWCBi0mpUSMSmUcUd6RXNuK9ui1-j4DSZmD8GA_3A-yqimKU8AtYJW-hgBUbHfZbKqQogYC4mmWpG0GG5BN-A",
+    "commitment": "uGlpsUUiJD2kTFEi2tJ8JQdkeUEQ1EkH5A8UFeF3Gcs4vR5XK6MK4Ztr9Ls7DwguaghxVThJ8fedAwfvCuUV1Saa57Ub_BkM-Ws4x0KnjdB85tdoO_ozECDItJCio4vQBLnhHmjIaChxd_6w2vhyzyq0FppMhGa6upukWKOAgGKrEvZfC6JoW7sQI0bKavSvi8K0jvQF-lrtcSWX9mKfjmsdEF2Togp62qKM6RqF7895DPaxrvqjkPjnWJVSPq7sxIxi6dOrobprGm8LfOkEpUpXXELqvhBM8nONii5SqkscIISXn_TyyATicsDTBy2a5QP5_iT62Q0F3IZvTrqNI-A"
+   }
+  ],
+  "refused": [
+   {
+    "name": "too large",
+    "magnitude": 9007199254740992,
+    "blinding": "uE2eXa7zIpb35XUngcfSxJEa5rjH_PH1MEKwnHbA5J-TSEOi0teQvWc6-bGatw4QK40HWWwaSCqeGotOtSHUhnzDl4ajp9uxzybYgOojaPGLpP13PTct2FbbrOdc2k1iQAwkwPmaJ9gwSodiHj96Zvbm_Ws2wGWl4gK0VYjxPajytDJezCD14VBga_bC3PfqGHHaQaRFCMRqQuO5K7qB3wwmOBfEmaoFHdv-hTULAKaJtsbG1R50DPzQIvETww9QaPqa-gQHCYVkSkfcaE0UcSks3D3N9PTYGYRSO9uPxdJ4svAQRhjQlDH8yNkJswEKSwbdSfktE4lLna6srLbtnDw"
+   },
+   {
+    "name": "a negative number",
+    "magnitude": -1,
+    "blinding": "uE2eXa7zIpb35XUngcfSxJEa5rjH_PH1MEKwnHbA5J-TSEOi0teQvWc6-bGatw4QK40HWWwaSCqeGotOtSHUhnzDl4ajp9uxzybYgOojaPGLpP13PTct2FbbrOdc2k1iQAwkwPmaJ9gwSodiHj96Zvbm_Ws2wGWl4gK0VYjxPajytDJezCD14VBga_bC3PfqGHHaQaRFCMRqQuO5K7qB3wwmOBfEmaoFHdv-hTULAKaJtsbG1R50DPzQIvETww9QaPqa-gQHCYVkSkfcaE0UcSks3D3N9PTYGYRSO9uPxdJ4svAQRhjQlDH8yNkJswEKSwbdSfktE4lLna6srLbtnDw"
+   },
+   {
+    "name": "blinding of zero",
+    "magnitude": 1,
+    "blinding": "uAA"
+   },
+   {
+    "name": "blinding of q",
+    "magnitude": 1,
+    "blinding": "uf__________kh-1RELRhGmJjMUXAbg5olIEnBEUz5joBBd9THYnNkSilBDzHGgJu98qM2eadIY2YFYU2-S-KG6fwmra2qOEi8kLauzEvP2N6JiF00xv2tYX_rlt6A1v29xw1_a1Ez9LXT5IIviWP8ySUMyj2ci2e4QA-XFCx34LMbSQbDirpzTSLH9R-kmevwbKuke5R1ssOMXmrEEKpXc9qlIO4S0s2s4YapyVeTAJ4ujYEZQwQvhlILyMXG2cd8c87lgwHQwHNk8HRdgPRR9rirvg3pilk7xXl-0qsC4wcyqS-dUq1corpEwxMfQKICrlHLUVWVTR__________w"
+   },
+   {
+    "name": "a blinding with a leading zero byte",
+    "magnitude": 1,
+    "blinding": "uAFKh4Q6YPpvf4jDXaxWQl4JdWZ2-gqJGjvZgIr3l9e-Y1Bm_gdM9r4bc0SqEWXx2faoSUcZJltsKbs0tEzYrNieUZxTIplSaSMjznb4WzauhEUXmPIp_8krNibhcUg8E_n5yUkjs9Aip8b-JVewecL8ijXuWWyxfpwMxgphE2DOmPANr_IMfPWfsZFK0vliRl7z1p4ntcEHFX-5eIXXTyP9eRwqszM6LoDeYx09otf6JJATuXuU8f5Km8DqqW1epVGmALHUquNfSuSe0VUOfltRKmdJ-pZwlzHvygxVMr2XUk-wEf5PhiBQT96YEB6WpMlbDy7nmwcBc_Nkpkj9BnwE"
+   }
+  ],
+  "aggregate": {
+   "commitments": [
+    "u99dt2g2TUHwhUAhEaZWAwozWQQBueQpt9aaOangyAkTQWCe0cuj6Q23UIVL6FnXxrZPw8roFHpEdRJYwSkyRu-Ar50L6g6WWEUDtrjOzP2VByL9UEUFRlZw3QPM0qJG5fApXd_uDhvq8H4NmLza3d3QQMDQR27pyCbLLoNaju1pYWlsqjdtJc1CF_7QyTMt4ln04JxauTQ79tCkdOClGLrL9JSpRlKW6OQniIGdvJjg7fvMNdpHp6eq2Yq-eim1VEUFuJFO5fRD8ozV4bDEFphFiuMUhpt2avWOGHf1ZbSqmO5GNj0Ja3pIBEnBUq0o-Vrgc3UgSaVSh0-L2jE_bqw",
+    "uQp85gdfa0F6uVlL5vUqDB9ozvjZfoF_j-Cyh6enROZsez5vE7bNEN-1xvDo4fAWGXu9sug8dyiSB1fenLvywOFKcjUTSnJ8nBmH8sFKNU0IkdqJQgUbhiHGRhLOZo61FmHTm192Qa9A_LlhA2tV4omyiByBhb2W92Efol7NH2I4IMSwkRNPAT8c9yN7tuvmm5qH9zukZ7icNv34RdlcdmANvYXi0l2mkq4FYUioPSSAno0yiDl34d_mZ7d9FHzS1pxFj_lmiHwxar2AFA1BvYijNchbzbUxeSYgEQVa1nlLjok9jmULAYRUjdIiYBH5UEfkCrosHBaIvAWQEIUTTvQ",
+    "uJvPJ7mLDWLWtVrngpDHESrUPeTn3J3aelJg_tpO3z9A9_zrs2g0VY8CnMWp3bxAxlHAGhpEbg7EJHMqXTzt8kBh92KOBCvbAIIboE1reTwYmjNh7L25ab8QNIUmRxDPOwg29ekOe4RlENMcb25s3rSPCSrGrhaeTbpG73_t-bM0vtNlpiinUw6DLPmc4jAEKxMqIPyYHXeAO5pc9h6VvzQky6IFB6TTnyK_qPbmCucPJZp1-b5va0A4LXsRiTmsgj2FBUAeYR8yFCHbiEbPOrmD1QSVknb0bHHeonq5hbp4Zd9rKDfEwAldaZ0u_PbGCvGC8O6a7lhz4aa-CcrJmeA",
+    "uGlpsUUiJD2kTFEi2tJ8JQdkeUEQ1EkH5A8UFeF3Gcs4vR5XK6MK4Ztr9Ls7DwguaghxVThJ8fedAwfvCuUV1Saa57Ub_BkM-Ws4x0KnjdB85tdoO_ozECDItJCio4vQBLnhHmjIaChxd_6w2vhyzyq0FppMhGa6upukWKOAgGKrEvZfC6JoW7sQI0bKavSvi8K0jvQF-lrtcSWX9mKfjmsdEF2Togp62qKM6RqF7895DPaxrvqjkPjnWJVSPq7sxIxi6dOrobprGm8LfOkEpUpXXELqvhBM8nONii5SqkscIISXn_TyyATicsDTBy2a5QP5_iT62Q0F3IZvTrqNI-A"
+   ],
+   "commitment": "u2MZzH-PjAeUPWepzK4vW4XGrEB7ASmVxrIugMqPUuIGzBDumOgkTGDDAzVjyQVky8vOxeh9VNSuDksfZDWGATk1qb9SssMznNhnHkFkm6F2cwrs9ncCg8Rg0K_3_kJX20ry4KAhE-H79MHhIevRt7RTtVJ9jy10U3qTuAoL20L8XWO6GbUIZUQv3jy6LcX3KkjnpsjtoJ1uXkTDrpiUmamqXer9YKc_vkptt2rHUrfiKYHhhdKhS5uRJ4QARZw1jYHLEiq6nBpWYAvI1dnxWsgfe44ygYkm-gcKM-nhzGUQtRKfnPdnGBA9nUudgNQzezsgD98IvzRFvhRUMqyGCiw",
+   "blindings": [
+    "uE2eXa7zIpb35XUngcfSxJEa5rjH_PH1MEKwnHbA5J-TSEOi0teQvWc6-bGatw4QK40HWWwaSCqeGotOtSHUhnzDl4ajp9uxzybYgOojaPGLpP13PTct2FbbrOdc2k1iQAwkwPmaJ9gwSodiHj96Zvbm_Ws2wGWl4gK0VYjxPajytDJezCD14VBga_bC3PfqGHHaQaRFCMRqQuO5K7qB3wwmOBfEmaoFHdv-hTULAKaJtsbG1R50DPzQIvETww9QaPqa-gQHCYVkSkfcaE0UcSks3D3N9PTYGYRSO9uPxdJ4svAQRhjQlDH8yNkJswEKSwbdSfktE4lLna6srLbtnDw",
+    "uUqHhDpg-m9_iMNdrFZCXgl1Znb6CokaO9mAiveX175jUGb-B0z2vhtzRKoRZfHZ9qhJRxkmW2wpuzS0TNis2J5RnFMimVJpIyPOdvhbNq6ERReY8in_ySs2JuFxSDwT-fnJSSOz0CKnxv4lV7B5wvyKNe5ZbLF-nAzGCmETYM6Y8A2v8gx89Z-xkUrS-WJGXvPWnie1wQcVf7l4hddPI_15HCqzMzougN5jHT2i1_okkBO5e5Tx_kqbwOqpbV6lUaYAsdSq419K5J7RVQ5-W1EqZ0n6lnCXMe_KDFUyvZdST7AR_k-GIFBP3pgQHpakyVsPLuebBwFz82SmSP0GfAQ",
+    "uf__________kh-1RELRhGmJjMUXAbg5olIEnBEUz5joBBd9THYnNkSilBDzHGgJu98qM2eadIY2YFYU2-S-KG6fwmra2qOEi8kLauzEvP2N6JiF00xv2tYX_rlt6A1v29xw1_a1Ez9LXT5IIviWP8ySUMyj2ci2e4QA-XFCx34LMbSQbDirpzTSLH9R-kmevwbKuke5R1ssOMXmrEEKpXc9qlIO4S0s2s4YapyVeTAJ4ujYEZQwQvhlILyMXG2cd8c87lgwHQwHNk8HRdgPRR9rirvg3pilk7xXl-0qsC4wcyqS-dUq1corpEwxMfQKICrlHLUVWVTR__________g",
+    "uXC5y8h-js6zqjdGQxaJOdEFTZRB-G1A8x2928B0IXzhPU3Q5p6zeGNNOXvPCXZP6Gkjw-dUVyY_5oxA8QBZ7_bRcJ8c448Ix7WcaE2h03BCQLYNAE7U9_ldrZWUeUHRHSicImUZTtP1bmfzrmJOLJ7ixomTRYvmW53ZR0kAf5bbT0xlDwF2wYmzc3PsUQgQGVFTpZe4w-MCqi5Pt7rISxlsfRSpw2EjDlRbLg1VZKH0FKAYIOukT3hDWlDilPi-rvTWCBi0mpUSMSmUcUd6RXNuK9ui1-j4DSZmD8GA_3A-yqimKU8AtYJW-hgBUbHfZbKqQogYC4mmWpG0GG5BN-A"
+   ],
+   "blinding": "uQjfrbHSq9UrhlAWLPHM2AIMDf7s_jAWvOfqZx24DkHv0eD0dE0TvaFY48aICg4wTr9KMQT6hjbRW_YvFxYdJqNG4g4IShmfLjc39UNbthLEQjKXXGOSvqVXgqT0s73Xe1IZVIuyM4-CIq8zAVmsFsXBqRZ_mNpUXilSrcHCVpBbwdfjYPY98UTzRDYwLRih0bA5yxv6RlNWNAWavQuOqKvOJwUSrxgp0kCkZeNtxBKYeJHAYAraF8dKHXATaPkX8c40xZk2am26KcE66Mr9zM5Z5KeKhLXBxN4qwAUY0qvZWh41c-IslDp3_Tzp8VWEWemxnrPKzL-T66UHDiI1UCA"
+  },
+  "emptyAggregate": {
+   "commitments": [],
+   "commitment": "uAQ"
+  },
+  "unsummed": [
+   {
+    "name": "a commitment of zero",
+    "commitments": [
+     "u99dt2g2TUHwhUAhEaZWAwozWQQBueQpt9aaOangyAkTQWCe0cuj6Q23UIVL6FnXxrZPw8roFHpEdRJYwSkyRu-Ar50L6g6WWEUDtrjOzP2VByL9UEUFRlZw3QPM0qJG5fApXd_uDhvq8H4NmLza3d3QQMDQR27pyCbLLoNaju1pYWlsqjdtJc1CF_7QyTMt4ln04JxauTQ79tCkdOClGLrL9JSpRlKW6OQniIGdvJjg7fvMNdpHp6eq2Yq-eim1VEUFuJFO5fRD8ozV4bDEFphFiuMUhpt2avWOGHf1ZbSqmO5GNj0Ja3pIBEnBUq0o-Vrgc3UgSaVSh0-L2jE_bqw",
+     "uAA"
+    ]
+   },
+   {
+    "name": "a commitment of p",
+    "commitments": [
+     "u___________JD9qiIWjCNMTGYouA3BzRKQJOCIpnzHQCC76mOxObIlFKCHmONATd75UZs806QxswKwpt8l8UN0_hNW1tUcJF5IW1dmJefsb0TELppjftawv_XLb0Brft7jhr-1qJn6WunyQRfEsf5kkoZlHs5Fs9wgB8uKFjvwWY2kg2HFXTmmkWP6j9JM9fg2VdI9yjrZYcYvNWIIVSu57VKQdwlpZtZww1Tkq8mATxdGwIyhghfDKQXkYuNs474553LBgOhgObJ4Oi7Aeij7XFXfBvTFLJ3ivL9pVYFxg5lUl86pVq5RXSJhiY-gUQFXKOWoqsqmj__________w"
+    ]
+   },
+   {
+    "name": "a commitment with a leading zero byte",
+    "commitments": [
+     "uAEKfOYHX2tBerlZS-b1KgwfaM742X6Bf4_gsoenp0TmbHs-bxO2zRDftcbw6OHwFhl7vbLoPHcokgdX3py78sDhSnI1E0pyfJwZh_LBSjVNCJHaiUIFG4YhxkYSzmaOtRZh05tfdkGvQPy5YQNrVeKJsogcgYW9lvdhH6JezR9iOCDEsJETTwE_HPcje7br5puah_c7pGe4nDb9-EXZXHZgDb2F4tJdppKuBWFIqD0kgJ6NMog5d-Hf5me3fRR80tacRY_5Zoh8MWq9gBQNQb2IozXIW821MXkmIBEFWtZ5S46JPY5lCwGEVI3SImAR-VBH5Aq6LBwWiLwFkBCFE070"
+    ]
+   },
+   {
+    "name": "a commitment with padding",
+    "commitments": [
+     "uQp85gdfa0F6uVlL5vUqDB9ozvjZfoF_j-Cyh6enROZsez5vE7bNEN-1xvDo4fAWGXu9sug8dyiSB1fenLvywOFKcjUTSnJ8nBmH8sFKNU0IkdqJQgUbhiHGRhLOZo61FmHTm192Qa9A_LlhA2tV4omyiByBhb2W92Efol7NH2I4IMSwkRNPAT8c9yN7tuvmm5qH9zukZ7icNv34RdlcdmANvYXi0l2mkq4FYUioPSSAno0yiDl34d_mZ7d9FHzS1pxFj_lmiHwxar2AFA1BvYijNchbzbUxeSYgEQVa1nlLjok9jmULAYRUjdIiYBH5UEfkCrosHBaIvAWQEIUTTvQ="
+    ]
+   }
+  ],
+  "openings": [
+   {
+    "name": "the right number",
+    "commitment": "uJvPJ7mLDWLWtVrngpDHESrUPeTn3J3aelJg_tpO3z9A9_zrs2g0VY8CnMWp3bxAxlHAGhpEbg7EJHMqXTzt8kBh92KOBCvbAIIboE1reTwYmjNh7L25ab8QNIUmRxDPOwg29ekOe4RlENMcb25s3rSPCSrGrhaeTbpG73_t-bM0vtNlpiinUw6DLPmc4jAEKxMqIPyYHXeAO5pc9h6VvzQky6IFB6TTnyK_qPbmCucPJZp1-b5va0A4LXsRiTmsgj2FBUAeYR8yFCHbiEbPOrmD1QSVknb0bHHeonq5hbp4Zd9rKDfEwAldaZ0u_PbGCvGC8O6a7lhz4aa-CcrJmeA",
+    "magnitude": 1000,
+    "blinding": "uf__________kh-1RELRhGmJjMUXAbg5olIEnBEUz5joBBd9THYnNkSilBDzHGgJu98qM2eadIY2YFYU2-S-KG6fwmra2qOEi8kLauzEvP2N6JiF00xv2tYX_rlt6A1v29xw1_a1Ez9LXT5IIviWP8ySUMyj2ci2e4QA-XFCx34LMbSQbDirpzTSLH9R-kmevwbKuke5R1ssOMXmrEEKpXc9qlIO4S0s2s4YapyVeTAJ4ujYEZQwQvhlILyMXG2cd8c87lgwHQwHNk8HRdgPRR9rirvg3pilk7xXl-0qsC4wcyqS-dUq1corpEwxMfQKICrlHLUVWVTR__________g",
+    "recordCount": 1,
+    "valid": true
+   },
+   {
+    "name": "another number",
+    "commitment": "uJvPJ7mLDWLWtVrngpDHESrUPeTn3J3aelJg_tpO3z9A9_zrs2g0VY8CnMWp3bxAxlHAGhpEbg7EJHMqXTzt8kBh92KOBCvbAIIboE1reTwYmjNh7L25ab8QNIUmRxDPOwg29ekOe4RlENMcb25s3rSPCSrGrhaeTbpG73_t-bM0vtNlpiinUw6DLPmc4jAEKxMqIPyYHXeAO5pc9h6VvzQky6IFB6TTnyK_qPbmCucPJZp1-b5va0A4LXsRiTmsgj2FBUAeYR8yFCHbiEbPOrmD1QSVknb0bHHeonq5hbp4Zd9rKDfEwAldaZ0u_PbGCvGC8O6a7lhz4aa-CcrJmeA",
+    "magnitude": 1001,
+    "blinding": "uf__________kh-1RELRhGmJjMUXAbg5olIEnBEUz5joBBd9THYnNkSilBDzHGgJu98qM2eadIY2YFYU2-S-KG6fwmra2qOEi8kLauzEvP2N6JiF00xv2tYX_rlt6A1v29xw1_a1Ez9LXT5IIviWP8ySUMyj2ci2e4QA-XFCx34LMbSQbDirpzTSLH9R-kmevwbKuke5R1ssOMXmrEEKpXc9qlIO4S0s2s4YapyVeTAJ4ujYEZQwQvhlILyMXG2cd8c87lgwHQwHNk8HRdgPRR9rirvg3pilk7xXl-0qsC4wcyqS-dUq1corpEwxMfQKICrlHLUVWVTR__________g",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "another blinding",
+    "commitment": "uJvPJ7mLDWLWtVrngpDHESrUPeTn3J3aelJg_tpO3z9A9_zrs2g0VY8CnMWp3bxAxlHAGhpEbg7EJHMqXTzt8kBh92KOBCvbAIIboE1reTwYmjNh7L25ab8QNIUmRxDPOwg29ekOe4RlENMcb25s3rSPCSrGrhaeTbpG73_t-bM0vtNlpiinUw6DLPmc4jAEKxMqIPyYHXeAO5pc9h6VvzQky6IFB6TTnyK_qPbmCucPJZp1-b5va0A4LXsRiTmsgj2FBUAeYR8yFCHbiEbPOrmD1QSVknb0bHHeonq5hbp4Zd9rKDfEwAldaZ0u_PbGCvGC8O6a7lhz4aa-CcrJmeA",
+    "magnitude": 1000,
+    "blinding": "uUqHhDpg-m9_iMNdrFZCXgl1Znb6CokaO9mAiveX175jUGb-B0z2vhtzRKoRZfHZ9qhJRxkmW2wpuzS0TNis2J5RnFMimVJpIyPOdvhbNq6ERReY8in_ySs2JuFxSDwT-fnJSSOz0CKnxv4lV7B5wvyKNe5ZbLF-nAzGCmETYM6Y8A2v8gx89Z-xkUrS-WJGXvPWnie1wQcVf7l4hddPI_15HCqzMzougN5jHT2i1_okkBO5e5Tx_kqbwOqpbV6lUaYAsdSq419K5J7RVQ5-W1EqZ0n6lnCXMe_KDFUyvZdST7AR_k-GIFBP3pgQHpakyVsPLuebBwFz82SmSP0GfAQ",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "a blinding of zero",
+    "commitment": "uJvPJ7mLDWLWtVrngpDHESrUPeTn3J3aelJg_tpO3z9A9_zrs2g0VY8CnMWp3bxAxlHAGhpEbg7EJHMqXTzt8kBh92KOBCvbAIIboE1reTwYmjNh7L25ab8QNIUmRxDPOwg29ekOe4RlENMcb25s3rSPCSrGrhaeTbpG73_t-bM0vtNlpiinUw6DLPmc4jAEKxMqIPyYHXeAO5pc9h6VvzQky6IFB6TTnyK_qPbmCucPJZp1-b5va0A4LXsRiTmsgj2FBUAeYR8yFCHbiEbPOrmD1QSVknb0bHHeonq5hbp4Zd9rKDfEwAldaZ0u_PbGCvGC8O6a7lhz4aa-CcrJmeA",
+    "magnitude": 1000,
+    "blinding": "uAA",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "a blinding of q",
+    "commitment": "uQp85gdfa0F6uVlL5vUqDB9ozvjZfoF_j-Cyh6enROZsez5vE7bNEN-1xvDo4fAWGXu9sug8dyiSB1fenLvywOFKcjUTSnJ8nBmH8sFKNU0IkdqJQgUbhiHGRhLOZo61FmHTm192Qa9A_LlhA2tV4omyiByBhb2W92Efol7NH2I4IMSwkRNPAT8c9yN7tuvmm5qH9zukZ7icNv34RdlcdmANvYXi0l2mkq4FYUioPSSAno0yiDl34d_mZ7d9FHzS1pxFj_lmiHwxar2AFA1BvYijNchbzbUxeSYgEQVa1nlLjok9jmULAYRUjdIiYBH5UEfkCrosHBaIvAWQEIUTTvQ",
+    "magnitude": 1,
+    "blinding": "uf__________kh-1RELRhGmJjMUXAbg5olIEnBEUz5joBBd9THYnNkSilBDzHGgJu98qM2eadIY2YFYU2-S-KG6fwmra2qOEi8kLauzEvP2N6JiF00xv2tYX_rlt6A1v29xw1_a1Ez9LXT5IIviWP8ySUMyj2ci2e4QA-XFCx34LMbSQbDirpzTSLH9R-kmevwbKuke5R1ssOMXmrEEKpXc9qlIO4S0s2s4YapyVeTAJ4ujYEZQwQvhlILyMXG2cd8c87lgwHQwHNk8HRdgPRR9rirvg3pilk7xXl-0qsC4wcyqS-dUq1corpEwxMfQKICrlHLUVWVTR__________w",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "a total of four records",
+    "commitment": "u2MZzH-PjAeUPWepzK4vW4XGrEB7ASmVxrIugMqPUuIGzBDumOgkTGDDAzVjyQVky8vOxeh9VNSuDksfZDWGATk1qb9SssMznNhnHkFkm6F2cwrs9ncCg8Rg0K_3_kJX20ry4KAhE-H79MHhIevRt7RTtVJ9jy10U3qTuAoL20L8XWO6GbUIZUQv3jy6LcX3KkjnpsjtoJ1uXkTDrpiUmamqXer9YKc_vkptt2rHUrfiKYHhhdKhS5uRJ4QARZw1jYHLEiq6nBpWYAvI1dnxWsgfe44ygYkm-gcKM-nhzGUQtRKfnPdnGBA9nUudgNQzezsgD98IvzRFvhRUMqyGCiw",
+    "magnitude": 9007199254741992,
+    "blinding": "uQjfrbHSq9UrhlAWLPHM2AIMDf7s_jAWvOfqZx24DkHv0eD0dE0TvaFY48aICg4wTr9KMQT6hjbRW_YvFxYdJqNG4g4IShmfLjc39UNbthLEQjKXXGOSvqVXgqT0s73Xe1IZVIuyM4-CIq8zAVmsFsXBqRZ_mNpUXilSrcHCVpBbwdfjYPY98UTzRDYwLRih0bA5yxv6RlNWNAWavQuOqKvOJwUSrxgp0kCkZeNtxBKYeJHAYAraF8dKHXATaPkX8c40xZk2am26KcE66Mr9zM5Z5KeKhLXBxN4qwAUY0qvZWh41c-IslDp3_Tzp8VWEWemxnrPKzL-T66UHDiI1UCA",
+    "recordCount": 4,
+    "valid": true
+   },
+   {
+    "name": "a total too large for one record",
+    "commitment": "u2MZzH-PjAeUPWepzK4vW4XGrEB7ASmVxrIugMqPUuIGzBDumOgkTGDDAzVjyQVky8vOxeh9VNSuDksfZDWGATk1qb9SssMznNhnHkFkm6F2cwrs9ncCg8Rg0K_3_kJX20ry4KAhE-H79MHhIevRt7RTtVJ9jy10U3qTuAoL20L8XWO6GbUIZUQv3jy6LcX3KkjnpsjtoJ1uXkTDrpiUmamqXer9YKc_vkptt2rHUrfiKYHhhdKhS5uRJ4QARZw1jYHLEiq6nBpWYAvI1dnxWsgfe44ygYkm-gcKM-nhzGUQtRKfnPdnGBA9nUudgNQzezsgD98IvzRFvhRUMqyGCiw",
+    "magnitude": 9007199254741992,
+    "blinding": "uQjfrbHSq9UrhlAWLPHM2AIMDf7s_jAWvOfqZx24DkHv0eD0dE0TvaFY48aICg4wTr9KMQT6hjbRW_YvFxYdJqNG4g4IShmfLjc39UNbthLEQjKXXGOSvqVXgqT0s73Xe1IZVIuyM4-CIq8zAVmsFsXBqRZ_mNpUXilSrcHCVpBbwdfjYPY98UTzRDYwLRih0bA5yxv6RlNWNAWavQuOqKvOJwUSrxgp0kCkZeNtxBKYeJHAYAraF8dKHXATaPkX8c40xZk2am26KcE66Mr9zM5Z5KeKhLXBxN4qwAUY0qvZWh41c-IslDp3_Tzp8VWEWemxnrPKzL-T66UHDiI1UCA",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "no records",
+    "commitment": "u99dt2g2TUHwhUAhEaZWAwozWQQBueQpt9aaOangyAkTQWCe0cuj6Q23UIVL6FnXxrZPw8roFHpEdRJYwSkyRu-Ar50L6g6WWEUDtrjOzP2VByL9UEUFRlZw3QPM0qJG5fApXd_uDhvq8H4NmLza3d3QQMDQR27pyCbLLoNaju1pYWlsqjdtJc1CF_7QyTMt4ln04JxauTQ79tCkdOClGLrL9JSpRlKW6OQniIGdvJjg7fvMNdpHp6eq2Yq-eim1VEUFuJFO5fRD8ozV4bDEFphFiuMUhpt2avWOGHf1ZbSqmO5GNj0Ja3pIBEnBUq0o-Vrgc3UgSaVSh0-L2jE_bqw",
+    "magnitude": 0,
+    "blinding": "uE2eXa7zIpb35XUngcfSxJEa5rjH_PH1MEKwnHbA5J-TSEOi0teQvWc6-bGatw4QK40HWWwaSCqeGotOtSHUhnzDl4ajp9uxzybYgOojaPGLpP13PTct2FbbrOdc2k1iQAwkwPmaJ9gwSodiHj96Zvbm_Ws2wGWl4gK0VYjxPajytDJezCD14VBga_bC3PfqGHHaQaRFCMRqQuO5K7qB3wwmOBfEmaoFHdv-hTULAKaJtsbG1R50DPzQIvETww9QaPqa-gQHCYVkSkfcaE0UcSks3D3N9PTYGYRSO9uPxdJ4svAQRhjQlDH8yNkJswEKSwbdSfktE4lLna6srLbtnDw",
+    "recordCount": 0,
+    "valid": false
+   },
+   {
+    "name": "a negative number",
+    "commitment": "uQp85gdfa0F6uVlL5vUqDB9ozvjZfoF_j-Cyh6enROZsez5vE7bNEN-1xvDo4fAWGXu9sug8dyiSB1fenLvywOFKcjUTSnJ8nBmH8sFKNU0IkdqJQgUbhiHGRhLOZo61FmHTm192Qa9A_LlhA2tV4omyiByBhb2W92Efol7NH2I4IMSwkRNPAT8c9yN7tuvmm5qH9zukZ7icNv34RdlcdmANvYXi0l2mkq4FYUioPSSAno0yiDl34d_mZ7d9FHzS1pxFj_lmiHwxar2AFA1BvYijNchbzbUxeSYgEQVa1nlLjok9jmULAYRUjdIiYBH5UEfkCrosHBaIvAWQEIUTTvQ",
+    "magnitude": -1,
+    "blinding": "uUqHhDpg-m9_iMNdrFZCXgl1Znb6CokaO9mAiveX175jUGb-B0z2vhtzRKoRZfHZ9qhJRxkmW2wpuzS0TNis2J5RnFMimVJpIyPOdvhbNq6ERReY8in_ySs2JuFxSDwT-fnJSSOz0CKnxv4lV7B5wvyKNe5ZbLF-nAzGCmETYM6Y8A2v8gx89Z-xkUrS-WJGXvPWnie1wQcVf7l4hddPI_15HCqzMzougN5jHT2i1_okkBO5e5Tx_kqbwOqpbV6lUaYAsdSq419K5J7RVQ5-W1EqZ0n6lnCXMe_KDFUyvZdST7AR_k-GIFBP3pgQHpakyVsPLuebBwFz82SmSP0GfAQ",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "the number one as a commitment",
+    "commitment": "uAQ",
+    "magnitude": 0,
+    "blinding": "uE2eXa7zIpb35XUngcfSxJEa5rjH_PH1MEKwnHbA5J-TSEOi0teQvWc6-bGatw4QK40HWWwaSCqeGotOtSHUhnzDl4ajp9uxzybYgOojaPGLpP13PTct2FbbrOdc2k1iQAwkwPmaJ9gwSodiHj96Zvbm_Ws2wGWl4gK0VYjxPajytDJezCD14VBga_bC3PfqGHHaQaRFCMRqQuO5K7qB3wwmOBfEmaoFHdv-hTULAKaJtsbG1R50DPzQIvETww9QaPqa-gQHCYVkSkfcaE0UcSks3D3N9PTYGYRSO9uPxdJ4svAQRhjQlDH8yNkJswEKSwbdSfktE4lLna6srLbtnDw",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "a commitment of zero",
+    "commitment": "uAA",
+    "magnitude": 0,
+    "blinding": "uE2eXa7zIpb35XUngcfSxJEa5rjH_PH1MEKwnHbA5J-TSEOi0teQvWc6-bGatw4QK40HWWwaSCqeGotOtSHUhnzDl4ajp9uxzybYgOojaPGLpP13PTct2FbbrOdc2k1iQAwkwPmaJ9gwSodiHj96Zvbm_Ws2wGWl4gK0VYjxPajytDJezCD14VBga_bC3PfqGHHaQaRFCMRqQuO5K7qB3wwmOBfEmaoFHdv-hTULAKaJtsbG1R50DPzQIvETww9QaPqa-gQHCYVkSkfcaE0UcSks3D3N9PTYGYRSO9uPxdJ4svAQRhjQlDH8yNkJswEKSwbdSfktE4lLna6srLbtnDw",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "a commitment of p",
+    "commitment": "u___________JD9qiIWjCNMTGYouA3BzRKQJOCIpnzHQCC76mOxObIlFKCHmONATd75UZs806QxswKwpt8l8UN0_hNW1tUcJF5IW1dmJefsb0TELppjftawv_XLb0Brft7jhr-1qJn6WunyQRfEsf5kkoZlHs5Fs9wgB8uKFjvwWY2kg2HFXTmmkWP6j9JM9fg2VdI9yjrZYcYvNWIIVSu57VKQdwlpZtZww1Tkq8mATxdGwIyhghfDKQXkYuNs474553LBgOhgObJ4Oi7Aeij7XFXfBvTFLJ3ivL9pVYFxg5lUl86pVq5RXSJhiY-gUQFXKOWoqsqmj__________w",
+    "magnitude": 0,
+    "blinding": "uE2eXa7zIpb35XUngcfSxJEa5rjH_PH1MEKwnHbA5J-TSEOi0teQvWc6-bGatw4QK40HWWwaSCqeGotOtSHUhnzDl4ajp9uxzybYgOojaPGLpP13PTct2FbbrOdc2k1iQAwkwPmaJ9gwSodiHj96Zvbm_Ws2wGWl4gK0VYjxPajytDJezCD14VBga_bC3PfqGHHaQaRFCMRqQuO5K7qB3wwmOBfEmaoFHdv-hTULAKaJtsbG1R50DPzQIvETww9QaPqa-gQHCYVkSkfcaE0UcSks3D3N9PTYGYRSO9uPxdJ4svAQRhjQlDH8yNkJswEKSwbdSfktE4lLna6srLbtnDw",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "a commitment under another generator",
+    "commitment": "u_Zb3xlestf8Toj4mqmg-oD4vLfonHBFcX2pZNnsMVElRqWzzw9CRB320vfGs_AILcCiIUAM9mozAn9LsJT8VH8GTl7tX0TdkOIuK8eYengLaImQi7hReCYgo_St4E2sJ1pXdx8FNmTZchcYdflvYZ62ahjwFlK0BKkrWXoBTXVHDnhEFTWqiexIL-k92iIQNXOqjalcENt_pKUIzUAzNzuz0FAjZU5wLFqOlqOMH3jQ7muWaAJZ0aXpBDnLV09dBor-ojJ28extMAKEYglt92c4QpJn45BgFNy0Pxhi9mCd94gyJp5D8Uc20_x1ykgIUz9gMReSlEVJLRJDli4nEGA",
+    "magnitude": 1000,
+    "blinding": "uUqHhDpg-m9_iMNdrFZCXgl1Znb6CokaO9mAiveX175jUGb-B0z2vhtzRKoRZfHZ9qhJRxkmW2wpuzS0TNis2J5RnFMimVJpIyPOdvhbNq6ERReY8in_ySs2JuFxSDwT-fnJSSOz0CKnxv4lV7B5wvyKNe5ZbLF-nAzGCmETYM6Y8A2v8gx89Z-xkUrS-WJGXvPWnie1wQcVf7l4hddPI_15HCqzMzougN5jHT2i1_okkBO5e5Tx_kqbwOqpbV6lUaYAsdSq419K5J7RVQ5-W1EqZ0n6lnCXMe_KDFUyvZdST7AR_k-GIFBP3pgQHpakyVsPLuebBwFz82SmSP0GfAQ",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "a commitment with a leading zero byte",
+    "commitment": "uACbzye5iw1i1rVa54KQxxEq1D3k59yd2npSYP7aTt8_QPf867NoNFWPApzFqd28QMZRwBoaRG4OxCRzKl087fJAYfdijgQr2wCCG6BNa3k8GJozYey9uWm_EDSFJkcQzzsINvXpDnuEZRDTHG9ubN60jwkqxq4Wnk26Ru9_7fmzNL7TZaYop1MOgyz5nOIwBCsTKiD8mB13gDuaXPYelb80JMuiBQek058iv6j25grnDyWadfm-b2tAOC17EYk5rII9hQVAHmEfMhQh24hGzzq5g9UElZJ29Gxx3qJ6uYW6eGXfayg3xMAJXWmdLvz2xgrxgvDumu5Yc-GmvgnKyZng",
+    "magnitude": 1000,
+    "blinding": "uf__________kh-1RELRhGmJjMUXAbg5olIEnBEUz5joBBd9THYnNkSilBDzHGgJu98qM2eadIY2YFYU2-S-KG6fwmra2qOEi8kLauzEvP2N6JiF00xv2tYX_rlt6A1v29xw1_a1Ez9LXT5IIviWP8ySUMyj2ci2e4QA-XFCx34LMbSQbDirpzTSLH9R-kmevwbKuke5R1ssOMXmrEEKpXc9qlIO4S0s2s4YapyVeTAJ4ujYEZQwQvhlILyMXG2cd8c87lgwHQwHNk8HRdgPRR9rirvg3pilk7xXl-0qsC4wcyqS-dUq1corpEwxMfQKICrlHLUVWVTR__________g",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "a blinding with a leading zero byte",
+    "commitment": "uJvPJ7mLDWLWtVrngpDHESrUPeTn3J3aelJg_tpO3z9A9_zrs2g0VY8CnMWp3bxAxlHAGhpEbg7EJHMqXTzt8kBh92KOBCvbAIIboE1reTwYmjNh7L25ab8QNIUmRxDPOwg29ekOe4RlENMcb25s3rSPCSrGrhaeTbpG73_t-bM0vtNlpiinUw6DLPmc4jAEKxMqIPyYHXeAO5pc9h6VvzQky6IFB6TTnyK_qPbmCucPJZp1-b5va0A4LXsRiTmsgj2FBUAeYR8yFCHbiEbPOrmD1QSVknb0bHHeonq5hbp4Zd9rKDfEwAldaZ0u_PbGCvGC8O6a7lhz4aa-CcrJmeA",
+    "magnitude": 1000,
+    "blinding": "uAH__________5IftURC0YRpiYzFFwG4OaJSBJwRFM-Y6AQXfUx2JzZEopQQ8xxoCbvfKjNnmnSGNmBWFNvkvihun8Jq2tqjhIvJC2rsxLz9jeiYhdNMb9rWF_65begNb9vccNf2tRM_S10-SCL4lj_MklDMo9nItnuEAPlxQsd-CzG0kGw4q6c00ix_UfpJnr8GyrpHuUdbLDjF5qxBCqV3PapSDuEtLNrOGGqclXkwCeLo2BGUMEL4ZSC8jFxtnHfHPO5YMB0MBzZPB0XYD0Ufa4q74N6YpZO8V5ftKrAuMHMqkvnVKtXKK6RMMTH0CiAq5Ry1FVlU0f_________4",
+    "recordCount": 1,
+    "valid": false
+   },
+   {
+    "name": "a commitment with padding",
+    "commitment": "uJvPJ7mLDWLWtVrngpDHESrUPeTn3J3aelJg_tpO3z9A9_zrs2g0VY8CnMWp3bxAxlHAGhpEbg7EJHMqXTzt8kBh92KOBCvbAIIboE1reTwYmjNh7L25ab8QNIUmRxDPOwg29ekOe4RlENMcb25s3rSPCSrGrhaeTbpG73_t-bM0vtNlpiinUw6DLPmc4jAEKxMqIPyYHXeAO5pc9h6VvzQky6IFB6TTnyK_qPbmCucPJZp1-b5va0A4LXsRiTmsgj2FBUAeYR8yFCHbiEbPOrmD1QSVknb0bHHeonq5hbp4Zd9rKDfEwAldaZ0u_PbGCvGC8O6a7lhz4aa-CcrJmeA=",
+    "magnitude": 1000,
+    "blinding": "uf__________kh-1RELRhGmJjMUXAbg5olIEnBEUz5joBBd9THYnNkSilBDzHGgJu98qM2eadIY2YFYU2-S-KG6fwmra2qOEi8kLauzEvP2N6JiF00xv2tYX_rlt6A1v29xw1_a1Ez9LXT5IIviWP8ySUMyj2ci2e4QA-XFCx34LMbSQbDirpzTSLH9R-kmevwbKuke5R1ssOMXmrEEKpXc9qlIO4S0s2s4YapyVeTAJ4ujYEZQwQvhlILyMXG2cd8c87lgwHQwHNk8HRdgPRR9rirvg3pilk7xXl-0qsC4wcyqS-dUq1corpEwxMfQKICrlHLUVWVTR__________g",
+    "recordCount": 1,
+    "valid": false
+   }
+  ]
+ }
+}

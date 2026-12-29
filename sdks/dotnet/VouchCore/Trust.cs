@@ -51,12 +51,11 @@ internal static class TrustNative
     internal static string Trust(string r) => Take(vouch_evaluate_trust(r, out IntPtr e), e);
     internal static string Decision(string r) => Take(vouch_verify_decision(r, out IntPtr e), e);
 
-    // A core refusal without its "json error: " or "crypto error: " prefix.
+    // A core refusal without its "crypto error: " prefix.
     internal static string Words(string message)
     {
-        foreach (string prefix in new[] { "json error: ", "crypto error: " })
-            if (message.StartsWith(prefix, StringComparison.Ordinal)) return message[prefix.Length..];
-        return message;
+        const string prefix = "crypto error: ";
+        return message.StartsWith(prefix, StringComparison.Ordinal) ? message[prefix.Length..] : message;
     }
 
     // Ask one rule of the core. A refusal throws what `refused` makes of its words.

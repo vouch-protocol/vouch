@@ -1177,10 +1177,14 @@ impl<'s> Reader<'s> {
             Some(Json::Bool(on)) => audit.on = *on,
             Some(Json::Object(_)) => {
                 let s = self.obj(value, at, &["file", "required"]);
-                audit.file = member(s, "file").and_then(|value| self.file_name(value, "/audit/file"));
+                audit.file =
+                    member(s, "file").and_then(|value| self.file_name(value, "/audit/file"));
                 audit.required = self.boolean(s, "required", at, false);
             }
-            Some(_) => self.err(at, "must be false, true, or an object with \"file\" and \"required\""),
+            Some(_) => self.err(
+                at,
+                "must be false, true, or an object with \"file\" and \"required\"",
+            ),
         }
         audit
     }
@@ -1193,7 +1197,10 @@ impl<'s> Reader<'s> {
                 if text.chars().count() <= 4096 && !text.chars().any(|c| c < ' ' || c == '\u{7f}') {
                     return Some(text.clone());
                 }
-                self.err(pointer, "must be at most 4096 characters, with no control characters");
+                self.err(
+                    pointer,
+                    "must be at most 4096 characters, with no control characters",
+                );
             }
             _ => self.err(pointer, "must be a non-empty string"),
         }
