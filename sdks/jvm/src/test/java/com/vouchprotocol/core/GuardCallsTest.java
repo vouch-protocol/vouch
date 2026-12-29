@@ -64,6 +64,60 @@ class GuardCallsTest {
         }
     }
 
+    // A client can name a new signature type on every call: the log says the
+    // reason once, with the first detail.
+    @Test
+    void eachReasonIsToldOnceWhateverItsDetail() throws IOException {
+        String file = "spiffe/svid-certificates.json";
+        PeerCertificate reader = new PeerCertificate(bundles(file));
+        byte[] leaf = null;
+        for (Map<String, Object> one : list(vectors(file).get("cases"))) {
+            if ("a SHA-1 signature".equals(one.get("name"))) leaf = der(one.get("chain")).get(0);
+        }
+        // sha1WithRSAEncryption, 1.2.840.113549.1.1.5, in the certificate and in its signature.
+        byte[] oid = {0x06, 0x09, 0x2a, (byte) 0x86, 0x48, (byte) 0x86, (byte) 0xf7, 0x0d, 0x01, 0x01, 0x05};
+        List<Integer> at = new ArrayList<>();
+        for (int i = 0; i + oid.length <= leaf.length; i++) {
+            if (Arrays.equals(Arrays.copyOfRange(leaf, i, i + oid.length), oid)) at.add(i);
+        }
+        assertEquals(2, at.size());
+        List<String> told = Collections.synchronizedList(new ArrayList<>());
+        java.util.logging.Handler handler = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                if (record.getMessage().contains("1.2.840.113549.1.1.")) told.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        java.util.logging.Logger logger = java.util.logging.Logger.getLogger("vouch.guard");
+        logger.addHandler(handler);
+        java.util.Set<String> details = new java.util.HashSet<>();
+        try {
+            // 100 certificates, each with a signature type of its own.
+            for (int last = 0x10; last < 0x74; last++) {
+                byte[] patched = leaf.clone();
+                for (int i : at) patched[i + oid.length - 1] = (byte) last;
+                List<byte[]> chain = Collections.singletonList(patched);
+                PeerCertificateException refused =
+                        assertThrows(PeerCertificateException.class, () -> reader.read(chain, VECTOR_NOW));
+                assertEquals("svid_untrusted", refused.reason());
+                assertTrue(refused.detail().contains("1.2.840.113549.1.1." + last), refused.detail());
+                details.add(refused.detail());
+                assertNull(reader.readOrNull(chain, VECTOR_NOW));
+            }
+        } finally {
+            logger.removeHandler(handler);
+        }
+        assertEquals(100, details.size());
+        assertEquals(1, told.size(), told.toString());
+        assertTrue(told.get(0).contains("1.2.840.113549.1.1.16"), told.get(0));
+    }
+
     @Test
     void callResourceAsTheVectorSays() throws IOException {
         for (Map<String, Object> one : list(vectors("call-resource/vector.json").get("cases"))) {

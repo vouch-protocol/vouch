@@ -995,6 +995,20 @@
       ]
     },
     {
+      "id": "cl-50-a-left-out-ruled-argument-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A call that leaves out an argument a line of the card rules on is refused, so a tool's own default never slips past a line.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_argument_left_out_never_drops_a_call_to_a_looser_line",
+        "core/vouch-core/src/job_tests.rs::argument_names_alike_but_for_letter_case_are_refused",
+        "tests/test_job_vectors.py::test_the_wire_values_are_the_ones_in_the_vector"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "cl-er2-a-call-that-waited-is-checked-again",
       "source": "CHANGELOG.md",
       "text": "A call that waited for a person is checked again right before the robot moves, so a stop that came in the meantime still refuses it.",
@@ -3637,6 +3651,17 @@
       ]
     },
     {
+      "id": "cl-50-old-approvals-refused",
+      "source": "CHANGELOG.md",
+      "text": "Approvals signed before this release are refused.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_old_approval_type_or_an_extra_subject_member_is_no_yes"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-16-arguments-nested-too-deeply-are-refused",
       "source": "CHANGELOG.md",
       "text": "Arguments that are not JSON, and arguments that nest lists and objects more than 64 levels deep, are refused the same way.",
@@ -3907,6 +3932,27 @@
       ]
     },
     {
+      "id": "cl-50-every-guard-counts-job-calls",
+      "source": "CHANGELOG.md",
+      "text": "Every guard, in all eight languages, counts calls under a card, and a call that anything else refuses uses no slot.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_refusal_after_the_other_checks_leaves_the_owners_yes_unused",
+        "packages/sdk-ts/tests/job-guard.test.ts::marks a signed call used before it counts, so a replay takes no slot",
+        "packages/sdk-ts/tests/job-guard.test.ts::lets two different customers through, the same one again, and stops the third",
+        "go-sidecar/signer::TestJobGuardLastCheckRefusalUsesNoSlotAndNoRequest",
+        "go-sidecar/signer::TestJobGuardCountsDifferentCustomersAndStopsTheThird",
+        "sdks/dotnet/VouchCore.Tests/JobGuardTests.cs::ACallTheRuleBesideTheGuardRefusesUsesNoSlot",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobGuardTest.java::aCallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-611-go-pinned-did-scope-says-what-to-pass",
       "source": "CHANGELOG.md",
       "text": "Every language refuses this.",
@@ -4106,6 +4152,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-50-shares-split-never-past-limit",
+      "source": "CHANGELOG.md",
+      "text": "For example, 20 customer lookups split 7, 7 and 6: each device counts its part, and the total never goes past 20.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::twenty_split_seven_seven_six_never_lets_more_than_twenty_through",
+        "tests/test_job_vectors.py::test_devices_on_their_own_play_the_edge_vector_on_memory_counters",
+        "packages/sdk-ts/tests/job-vectors.test.ts::plays the edge vector on memory counters: shares, a yes as a file and a signed stop"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -5890,6 +5951,23 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-50-pq-require-refuses-unpinned",
+      "source": "CHANGELOG.md",
+      "text": "Set `credential.requirePostQuantumJobCards` in a guard's policy and it refuses a job card whose owner has no pinned key.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -8337,6 +8415,21 @@
       ]
     },
     {
+      "id": "cl-50-pq-pin-refuses-other-key",
+      "source": "CHANGELOG.md",
+      "text": "With the pin, a card that names another key is refused.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
+        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-110-with-trusted-roots-named-a-credential-that-names",
       "source": "CHANGELOG.md",
       "text": "With trusted roots named, a credential that names a parent grant by digest and carries no chain is accepted only from a root.",
@@ -9132,6 +9225,30 @@
       ]
     },
     {
+      "id": "spec-job-left-out-ruled-argument",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A call that leaves out an argument that a line's `where` rules on is refused with `job_outside`: it is never matched against a looser line, so a default the tool fills in later never passes a rule.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_argument_left_out_never_drops_a_call_to_a_looser_line",
+        "tests/test_job_vectors.py::test_the_wire_values_are_the_ones_in_the_vector"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
+      "id": "spec-job-look-alike-argument-names",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A call whose argument names differ only in letter case is refused with `job_arguments_mismatch`, because a tool may read either one.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::argument_names_alike_but_for_letter_case_are_refused"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "spec-44-a-call-whose-named-argument-is-missing-or-nu",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A call whose named argument is missing or null, or is a list or an object, is refused.",
@@ -9146,6 +9263,31 @@
       ]
     },
     {
+      "id": "spec-job-793-1",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card is read strictly: an unknown member, a line in two groups, a count of calls or values past 100,000, a total past 2^53 - 1, or a `within` path with a `.` or `..` segment, or a `?`, `#`, `%`, backslash or control character anywhere, is refused.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::a_card_that_is_not_well_formed_is_refused",
+        "core/vouch-core/src/job_tests.rs::total_lines_add_up_exactly"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-815-pq-bad-card-is-job-no-card",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card is refused with `job_no_card`.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_with_both_proofs_is_checked_with_both",
+        "tests/test_job_post_quantum.py::test_a_card_that_lost_or_changed_its_mldsa44_proof_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-agent-card-another-host",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A card signed by `did:web:agents.example.com` speaks for addresses on `agents.example.com`, and an address on another host is refused unless the relying party's policy lists the signer in `trust.issuers`, `trust.keys` or `trust.roots`, or the card is signed under a grant from one of `trust.roots` whose `target` names that address.",
@@ -9156,6 +9298,17 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-job-bad-shares-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card that breaks one of these rules is refused.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_card_reads_its_shares_strictly"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -9207,6 +9360,17 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-job-799-5",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A counter that cannot answer refuses the call, and nothing is spent on a guess.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_job_call_with_no_store_anywhere_is_refused"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -9365,6 +9529,19 @@
       ]
     },
     {
+      "id": "spec-job-793-9",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A file tool reads every character of a path as it is, so nothing in a path ends at `?` or `#` as it would in a URL: a call's value for a `within` rule is refused by the same test before it is compared.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::off_card_calls_are_refused_naming_the_part_that_failed",
+        "tests/test_job_guard.py::test_a_path_cannot_leave_its_folder_with_a_url_trick"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-44-a-filled-in-template-stays-under-the-text-it",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A filled-in template stays under the text its author wrote: after a `/`, a value that begins with a slash, a backslash, a drive letter or a URL scheme is refused, and so is a value that would leave an empty part before the next `/`.",
@@ -9458,6 +9635,20 @@
       ]
     },
     {
+      "id": "spec-job-device-counts-its-share",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard that counts at a listed store counts only that store's share of each line, and at a store the card does not name, a call to a limited or ask line is refused with `job_wrong_store`.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_device_counts_only_its_share_and_a_stranger_counts_nothing",
+        "tests/test_job_vectors.py::test_devices_on_their_own_play_the_edge_vector_on_file_counters",
+        "core/vouch-core/tests/no_std_path.rs::a_device_plays_the_edge_vector_with_no_os"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "sp-12-guard-without-bindings-refuses-a-named-peer",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A guard that has no bindings refuses a call that comes with a peer's SPIFFE ID, so a server that reads the peer and compares it with nothing does not pass unnoticed.",
@@ -9470,6 +9661,19 @@
         "python",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-799-6",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard that has no counter for the card refuses every call under it (`job_store_unavailable`).",
+      "tests": [
+        "tests/test_job_guard.py::test_a_job_call_with_no_store_anywhere_is_refused",
+        "core/vouch-core/src/job_tests.rs::the_core_guard_loop_refuses_a_call_under_a_card_it_cannot_count"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -9530,6 +9734,23 @@
       ],
       "languages": [
         "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-815-pq-job-cards-guard-switch",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard's policy asks for this with `credential.requirePostQuantumJobCards`: it refuses a call under a card whose owner has no ML-DSA-44 key pinned in `trust.keys`, or whose card names another key, and it asks nothing more of the agent's own call.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
         "typescript"
       ]
     },
@@ -9841,6 +10062,20 @@
       ]
     },
     {
+      "id": "spec-job-795-2",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A signer MUST NOT sign a grant below the first that adds a `job` member or carries a different one, and a verifier MUST refuse such a chain with `job_card_misplaced`.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::a_job_added_at_link_three_is_refused_by_the_signer",
+        "core/vouch-core/src/job_tests.rs::a_hand_built_chain_with_a_job_below_the_root_is_refused_by_the_verifier",
+        "tests/test_job_guard.py::test_a_self_made_card_under_an_ordinary_grant_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-727-a-signer-must-not-sign-anything-under-a",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A signer MUST NOT sign anything under a parent chain, or attach a `delegationChain`, that already names one principal twice.",
@@ -9918,6 +10153,32 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-stop-file-checked",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A store MUST stop on a stop file only when it checks out and the card is counted at that store.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::the_owners_signed_stop_ends_every_call_on_the_device",
+        "tests/test_job_vectors.py::test_a_stop_file_from_anyone_but_the_owner_stops_nothing",
+        "packages/sdk-ts/tests/job-vectors.test.ts::refuses a stop file that is not the owner's, or is for a card not counted here"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-job-one-way-per-device",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A store with a share MUST be listed in `alone`, and the hub MUST NOT be listed there or get a share, so each device counts in one way only.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_card_reads_its_shares_strictly"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -10048,6 +10309,21 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-809-pq-verifier-checks-both-proofs",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier MUST check both proofs of a card, an approval or a stop that has them, and MUST refuse:",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_with_both_proofs_is_checked_with_both",
+        "core/vouch-core/src/job_pq_tests.rs::the_post_quantum_cases_play_on_the_core",
+        "tests/test_job_post_quantum.py::test_a_card_that_lost_or_changed_its_mldsa44_proof_is_refused",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -10244,6 +10520,26 @@
       ]
     },
     {
+      "id": "spec-1553-pq-pin-for-broken-ed25519",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier that needs protection against a broken Ed25519 MUST pin the owner's ML-DSA-44 key, and SHOULD refuse a card whose owner has no pinned key: a guard does so with `credential.requirePostQuantumJobCards`, which asks nothing of the agent's own calls.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents",
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
+        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "spec-785-a-verifier-that-refuses-reports-the-code",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A verifier that refuses a credential for a condition in this table MUST report the code, spelled exactly as above, to its relying party.",
@@ -10279,6 +10575,20 @@
       ],
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::two_names_for_one_key_in_a_chain_are_a_loop"
+      ]
+    },
+    {
+      "id": "spec-815-pq-require-refuses-unpinned",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier that sets `requirePostQuantum` MUST refuse a card, approval or stop whose owner has no pinned or published ML-DSA-44 key, even when both proofs check out under the key the card names.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop",
+        "core/vouch-core/src/job_pq_tests.rs::a_plain_verify_of_a_card_uses_the_key_it_names",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -10767,6 +11077,17 @@
       ]
     },
     {
+      "id": "spec-job-801-10",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Before an approval is signed, the call digest MUST be worked out again from the action, target and arguments the request shows, and a request whose shown values do not give its digest is refused.",
+      "tests": [
+        "core/vouch-core/src/job_store_tests.rs::the_values_shown_to_the_owner_are_the_call_that_runs"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "spec-711-before-any-signature-is-checked-refuses-a-chain",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB; Section 9.4 says which of them apply it to fleet chains), requires the relying party's trusted starting points (trusted roots; with none, the chain is refused with \"the chain's starting point is not trusted\", code `untrusted_principal`), and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation`.",
@@ -10906,6 +11227,49 @@
       ]
     },
     {
+      "id": "spec-job-801-11",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Each time a counter would use an approval, it MUST check it again at that time: signed by the card's issuer, for this card, request, call and caller, and valid now.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::take_step_uses_only_an_approval_that_checks_out_now",
+        "core/vouch-core/src/job_tests.rs::a_helper_cannot_use_the_yes_its_lead_was_given",
+        "core/vouch-core/src/job_store_tests.rs::a_file_that_only_looks_like_an_approval_is_no_yes",
+        "core/vouch-core/src/job_store_tests.rs::an_approval_runs_out_and_a_helper_cannot_use_the_leads",
+        "packages/sdk-ts/tests/job-vectors.test.ts::is no yes once it ran out, and is no yes when it is only a stored file"
+      ],
+      "languages": [
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-job-1537-8",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Elsewhere it refuses an owner key that is not locked with a passphrase unless the owner says otherwise, and marks such a card.",
+      "tests": [
+        "tests/test_job_cli.py::test_without_the_fence_a_plain_owner_key_needs_the_flag_and_no_signs_nothing",
+        "tests/test_job_cli.py::test_under_the_fence_the_agent_works_and_cannot_reach_your_key"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-809-pq-yes-and-stop-carry-both-proofs",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Every approval and every stop for such a card MUST carry both proofs in that order, the second made with the key the card names.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_yes_for_a_card_with_both_proofs_carries_both",
+        "core/vouch-core/src/job_pq_tests.rs::a_stop_for_a_card_with_both_proofs_carries_both",
+        "tests/test_job_post_quantum.py::test_a_yes_or_stop_without_a_good_mldsa44_proof_counts_for_nothing",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "report-for-a-grant-revoked-by-its-status-the-ve",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "For a grant revoked by its status, the verifier MUST report `delegation_revoked`.",
@@ -10956,6 +11320,20 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-1537-7",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Guards on other computers cannot share it, so a card counted there is refused by them unless the card gives them a share of their own (Section 9.2.1), and a family spread over several servers that draw on one limit as they go needs a counting service that this revision does not define.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_guard_counting_in_another_store_refuses_limited_and_ask_lines",
+        "core/vouch-core/src/job_tests.rs::a_guard_that_counts_elsewhere_refuses_limited_and_ask_lines",
+        "core/vouch-core/src/job_counter_tests.rs::a_device_counts_only_its_share_and_a_stranger_counts_nothing"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -11057,6 +11435,20 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-mcp-sign-under-a-job-card-checks-the-card-first",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Issue | `sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state` | `sign` issues one short-lived credential for one intent (`action`, `target`, `resource`, and `amount` when the action spends), on the signer's own authority or under the grant in `parent`. The default lifetime is `signing.defaultValidity` (5 minutes) and a caller may ask for up to `signing.maxValidity` (default 1 hour). With `post_quantum` set, the credential carries the dual-proof profile of Section 13. `delegate` issues a narrowed grant to a worker agent, and with `parent` it passes authority on and returns the grant chain (Section 9). `create_session` issues a session voucher whose trust decays (Section 11.5). `disclose_ai_origin` signs a statement that this agent produced content with a given hash. `create_authority_state` publishes an AuthorityState (Section 11.11). Under a job card (Section 9.2.1), `sign` takes the call's `arguments` in place of `resource` and signs `job:<card id>/sha256:<hex>` of their JCS form; when the card is at hand, the job check runs first and a call the card does not allow is refused with the job reason, detail and code, before anything is signed.",
+      "tests": [
+        "tests/test_mcp_signer_job.py::test_the_wire_checks_decide_before_anything_is_signed",
+        "tests/test_mcp_signer_job.py::test_a_call_off_the_card_is_never_signed",
+        "tests/test_mcp_signer_job.py::test_a_call_under_the_card_signs_the_job_resource_and_runs_once_counted",
+        "tests/test_mcp_signer_job.py::test_under_a_card_the_arguments_are_needed_and_the_resource_is_not_taken"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -11164,6 +11556,20 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-797-3",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "It then finds the lines the call matches: an ask line makes it ask; else every limited line it matches is counted; else a free line allows it; else it is refused, naming the part that did not match.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::free_limited_and_ask_lines",
+        "tests/test_job_guard.py::test_limited_lines_count_and_ask_lines_wait_for_the_owner",
+        "tests/test_job_guard.py::test_off_card_calls_are_refused_naming_the_part"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -11608,6 +12014,17 @@
       ]
     },
     {
+      "id": "spec-approval-says-exactly",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The caller then checks that the subject says exactly what it expects, member for member, and refuses anything else.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_old_approval_type_or_an_extra_subject_member_is_no_yes"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "spec-1236-the-comparison-is-equality-a-grant-behind-the-kn",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "The comparison is equality: a grant behind the known epoch has ended, and a grant ahead of it is refused until the guard learns the newer state.",
@@ -11672,6 +12089,17 @@
       "tests": [
         "tests/test_grant_lifetime.py::test_a_tampered_grant_end_fails_its_signature_first",
         "tests/test_grant_lifetime.py::test_a_long_grant_is_refused_and_the_call_is_not_used_up"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-job-797-4",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The guard's own rules stay the ceiling: a card never allows what the guard's policy refuses.",
+      "tests": [
+        "tests/test_job_guard.py::test_the_guards_own_rules_stay_the_ceiling"
       ],
       "languages": [
         "python"
@@ -11878,6 +12306,18 @@
       ],
       "languages": [
         "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-job-shares-add-up",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The shares of a line MUST add up to no more than the line's limit, and the card's own store (the hub) counts what is left.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_card_reads_its_shares_strictly",
+        "core/vouch-core/src/job_counter_tests.rs::twenty_split_seven_seven_six_never_lets_more_than_twenty_through"
+      ],
+      "languages": [
         "rust"
       ]
     },
@@ -12135,6 +12575,18 @@
       ]
     },
     {
+      "id": "spec-job-655-0",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When a chain of grants is the problem, a credential was already used, or a job card refuses the call, it can also give a `code`: one fixed word, spelled the same in every implementation, so a program can match on it.",
+      "tests": [
+        "tests/test_job_guard.py::test_off_card_calls_are_refused_naming_the_part",
+        "tests/test_report_codes_and_action_tree.py::test_the_table_is_the_list_every_language_uses"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-724-when-a-credential-carries-credentialstatus-a-ver",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "When a credential carries `credentialStatus`, a verifier MUST check it unless the relying party explicitly turns status checking off.",
@@ -12185,6 +12637,23 @@
       ]
     },
     {
+      "id": "spec-job-audit-before-take",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the guard's policy requires an audit entry for every decision, the guard MUST check that the entry can be written before it takes a count, so a call refused for want of one takes no count and no approval.",
+      "tests": [
+        "packages/sdk-ts/tests/job-guard.test.ts::takes no slot when the audit entry the policy requires cannot be written",
+        "go-sidecar/signer::TestJobGuardTakesNoSlotWhenTheRequiredAuditEntryCannotBeWritten",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobGuardTest.java::aCallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot",
+        "sdks/dotnet/VouchCore.Tests/JobGuardTests.cs::ACallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot"
+      ],
+      "languages": [
+        "typescript",
+        "go",
+        "java",
+        "dotnet"
+      ]
+    },
+    {
       "id": "spec-929-when-the-head-is-live-it-is-superseded-the-valid",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "When the head is live, it is superseded: the validator refuses it from then on (`session_superseded`).",
@@ -12193,6 +12662,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-815-pq-pin-is-the-key",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the verifier's policy pins the owner's ML-DSA-44 key, the pin is the key: a card made with another key is refused, and so is a card with the ML-DSA-44 proof and the key name both removed, which leaves the Ed25519 proof alone.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
+        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {

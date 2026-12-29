@@ -6430,6 +6430,21 @@ pub extern "C" fn vouch_limits_rules(
     secret_json_entry(request_json, err_out, vouch_core::limits::rules_json_text)
 }
 
+/// The job card rules (vouch_core::job::rules_json), one JSON request with
+/// the rule's name in "fn": "job.validate", "job.issue", "job.callResource",
+/// "job.check", "job.takeStep", "job.answer", the counter on disk
+/// ("job.storeOpen", "job.storeTake", "job.storeFree", "job.storeStop",
+/// "job.storeRead", "job.storeApprove") and the owner's approval
+/// ("approval.build", "approval.verify"). Returns the answer as JSON text;
+/// free it with vouch_string_free.
+#[no_mangle]
+pub extern "C" fn vouch_job_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(request_json, err_out, vouch_core::job::rules_json_text)
+}
+
 /// The media rules (vouch_core::media_rules::rules_json), one JSON request
 /// with the rule's name in "fn":
 ///

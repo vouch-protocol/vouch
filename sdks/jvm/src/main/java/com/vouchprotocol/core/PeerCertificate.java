@@ -128,23 +128,28 @@ public final class PeerCertificate {
     }
 
     /**
-     * {@link #read(List)}, but null on any refusal, said once to the log.
+     * {@link #read(List)}, but null on any refusal, said once to the log for
+     * each reason. Only the first one of a reason says its detail too: a detail
+     * can quote what the client sent, so it is never what counts as the same thing.
      *
      * @param chain the certificates, in DER, leaf first
      * @param at the time
      * @return the SPIFFE ID, or null
      */
     public String readOrNull(List<byte[]> chain, Instant at) {
+        String reason;
         String why;
         try {
             return read(chain, at);
         } catch (PeerCertificateException e) {
+            reason = e.reason();
             why = e.getMessage();
         } catch (RuntimeException e) {
-            why = "svid_malformed";
+            reason = "svid_malformed";
+            why = reason;
         }
         synchronized (told) {
-            if (told.add(why)) {
+            if (told.add(reason)) {
                 LOGGER.warning("Vouch Protocol: a call's client certificate names no workload this server accepts ("
                         + why + ")");
             }

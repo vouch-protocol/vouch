@@ -423,6 +423,10 @@
     "meaning": "A link's binding to its grant does not match the grant: the grant was changed or swapped.",
     "fix": "Rebuild the chain from the grants as issued."
   },
+  "job_card_misplaced": {
+    "meaning": "A grant after the first in the chain carries a job card, or changes the one the owner signed. A job card may only be the first grant of a chain.",
+    "fix": "Delegate under the job card the owner signed, exactly as it was given, and leave the card part out of each grant below it."
+  },
   "delegation_no_delegatee": {
     "meaning": "A grant in the chain names no delegatee, so it hands authority to no one.",
     "fix": "Issue grants with a delegatee (vouch delegate --to)."

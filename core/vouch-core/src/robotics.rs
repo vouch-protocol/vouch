@@ -3970,13 +3970,17 @@ pub fn lease_permits(
 // Physical quorum (Phase 5.12)
 // ---------------------------------------------------------------------------
 
-pub const ACTION_APPROVAL_TYPE: &str = "PhysicalActionApprovalCredential";
-pub const APPROVE: &str = "approve";
-pub const REJECT: &str = "reject";
-/// How long an approval lasts when its builder gives no end.
-pub const DEFAULT_APPROVAL_SECONDS: i64 = 300;
-/// The longest approval lifetime a verifier accepts.
-pub const MAX_APPROVAL_SECONDS: i64 = 900;
+// A physical action is approved with the one approval type every Vouch
+// Protocol approval uses (see crate::approval): it `approves`
+// `action:<action id>` for one robot.
+pub use crate::approval::{
+    APPROVAL_TYPE, APPROVE, DEFAULT_APPROVAL_SECONDS, MAX_APPROVAL_SECONDS, REJECT,
+};
+
+/// What a physical action's approval says it approves.
+pub fn approves_action(action_id: &str) -> String {
+    format!("action:{action_id}")
+}
 
 /// Parameters for [`build_action_approval`]. The approver is the signer; the
 /// approval is over a specific physical action `action_id` that `robot_did`
@@ -3991,8 +3995,8 @@ pub struct BuildActionApproval {
     pub valid_until: Option<String>,
 }
 
-/// Build a signed `PhysicalActionApprovalCredential` by one approver for a
-/// specific physical action.
+/// Build a signed approval (a `VouchApproval`) by one approver for a specific
+/// physical action.
 pub fn build_action_approval(approver_seed: &[u8], params: &BuildActionApproval) -> Result<Value> {
     if params.decision != APPROVE && params.decision != REJECT {
         return Err(CoreError::Json(format!(
@@ -4006,7 +4010,7 @@ pub fn build_action_approval(approver_seed: &[u8], params: &BuildActionApproval)
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.approver_did));
-    subject.insert("actionId".into(), json!(params.action_id));
+    subject.insert("approves".into(), json!(approves_action(&params.action_id)));
     subject.insert("robotDid".into(), json!(params.robot_did));
     subject.insert("decision".into(), json!(params.decision));
 
@@ -4014,7 +4018,7 @@ pub fn build_action_approval(approver_seed: &[u8], params: &BuildActionApproval)
     cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
     cred.insert(
         "type".into(),
-        json!(["VerifiableCredential", ACTION_APPROVAL_TYPE]),
+        json!(["VerifiableCredential", APPROVAL_TYPE]),
     );
     cred.insert("issuer".into(), json!(params.approver_did));
     cred.insert("validFrom".into(), json!(params.valid_from));
@@ -4106,53 +4110,41 @@ pub fn verify_action_authorization_with(
 
     // The approver set is a named member set: with no key on file, its
     // did:key members verify under their own keys. A freshly minted did:key
-    // is never an approver by itself.
-    let opts = VerifyOptions {
-        trusted_issuers: approver_set,
-        ..VerifyOptions::window(Window::Required)
+    // is never an approver by itself. Each approval goes through the one
+    // approval check (crate::approval::verify).
+    let check = |approval: &Value, at: i128| {
+        crate::approval::verify(approval, keys, approver_set, max_approval_seconds, at)
+            .ok()
+            .filter(|v| v.text("id") == Some(v.issuer.as_str()))
     };
+    let wanted = approves_action(action_id);
     let mut latest: alloc::collections::BTreeMap<String, (i128, bool)> =
         alloc::collections::BTreeMap::new();
     for approval in approvals {
         let mut early = false;
-        let v = match rv::verify_robotics_credential(
-            approval,
-            keys,
-            Some(ACTION_APPROVAL_TYPE),
-            now,
-            opts,
-        ) {
-            Ok(v) if issuer_is_subject(&v) => v,
-            Err(why) if why == "credential window: not_yet_valid" => {
+        let v = match check(approval, now) {
+            Some(v) => v,
+            None => {
                 // A rejection dated slightly ahead of the verifier's clock
                 // still vetoes: re-check everything else at its own start. An
                 // early approval never counts.
                 let at = match rv::time_ns(approval.get("validFrom")) {
-                    Some(t) => t,
-                    None => continue,
+                    Some(t) if t > now => t,
+                    _ => continue,
                 };
-                match rv::verify_robotics_credential(
-                    approval,
-                    keys,
-                    Some(ACTION_APPROVAL_TYPE),
-                    at,
-                    opts,
-                ) {
-                    Ok(v) if issuer_is_subject(&v) => {
+                match check(approval, at) {
+                    Some(v) => {
                         early = true;
                         v
                     }
-                    _ => continue,
+                    None => continue,
                 }
             }
-            _ => continue,
         };
-        if v.subject.get("actionId").and_then(|x| x.as_str()) != Some(action_id)
-            || v.subject.get("robotDid").and_then(|x| x.as_str()) != Some(robot_did)
-        {
+        if v.text("approves") != Some(wanted.as_str()) || v.text("robotDid") != Some(robot_did) {
             continue;
         }
-        let reject = match v.subject.get("decision").and_then(|x| x.as_str()) {
+        let reject = match v.text("decision") {
             Some(APPROVE) => false,
             Some(REJECT) => true,
             _ => continue,
@@ -4160,21 +4152,7 @@ pub fn verify_action_authorization_with(
         if early && !reject {
             continue;
         }
-        if let Some(set) = approver_set {
-            if !set.contains(&v.issuer) {
-                continue;
-            }
-        }
-        let (start, end) = match (
-            rv::time_ns(approval.get("validFrom")),
-            rv::time_ns(approval.get("validUntil")),
-        ) {
-            (Some(a), Some(b)) => (a, b),
-            _ => continue,
-        };
-        if end - start > i128::from(max_approval_seconds) * 1_000_000_000 {
-            continue;
-        }
+        let start = v.from_ns;
         let newer = match latest.get(&v.issuer) {
             None => true,
             Some((t, _)) => start > *t || (start == *t && reject),

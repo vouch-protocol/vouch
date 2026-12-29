@@ -21,7 +21,7 @@ import { RoboticsError } from './identity';
 import { defined, isoSeconds, nowArg, plainKeyMap, rcall, signedBuild, wrapAs } from './core-bridge';
 import { issuerSet } from './verify';
 
-export const ACTION_APPROVAL_TYPE = 'PhysicalActionApprovalCredential';
+export const APPROVAL_TYPE = 'VouchApproval';
 export const APPROVE = 'approve';
 export const REJECT = 'reject';
 /** An approval's life when the builder is given none: approvals are short-lived. */

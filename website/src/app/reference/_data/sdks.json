@@ -785,6 +785,10 @@
             {
               "signature": "public IReadOnlyList<byte[]>? PeerCertificate",
               "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates (`GuardOptions.PeerCertificate`), the workload comes from it alone and `PeerSpiffeId` is ignored."
+            },
+            {
+              "signature": "public string? Arguments",
+              "summary": "The call's arguments, as the text of a JSON object, for a call under a job card: the card's lines read them, and the counter counts them. Such a call signs `Job.CallResource` of these arguments, so give that as `Resource`."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Guard.cs",
@@ -928,6 +932,10 @@
             {
               "signature": "public Func<DateTimeOffset>? Clock",
               "summary": "The time now. Leave it out for the computer's clock."
+            },
+            {
+              "signature": "public IJobStore? JobStore",
+              "summary": "Where calls under a job card are counted, such as a `MemoryJobStore`: give it the same store the card was signed for. Left out, a call under a card is counted in the `FileJobStore` the card names, in its default folder, and is refused when that folder is not there."
             },
             {
               "signature": "public Action<string>? Log",
@@ -1280,6 +1288,181 @@
           ],
           "file": "sdks/dotnet/VouchCore/GuardReason.cs",
           "newIn": "4.5.0"
+        },
+        {
+          "name": "Job",
+          "kind": "class",
+          "summary": "Job cards: one owner-signed grant for a whole job.\n\nYou give your agent one prompt. A job card says what the agent, and every helper it makes, is free to do, may do only so many times, and must ask you about first. You sign it once, with `VouchAgent.JobCard`. Every call goes through a guard (`GuardOptions.JobStore`), which checks it against the card and counts it in one place (`IJobStore`), so the whole family shares one set of limits. Every rule is the core's, so .NET decides exactly as Python, TypeScript and the other SDKs do. This class only hands JSON text to the core.\n\n<example>\n\nvar store = new MemoryJobStore(); string card = owner.JobCard(\"Look up 20 customers\", new JobCardOptions { To = agent.Did, Tools = \"\"\"[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]\"\"\", Target = \"acme-dev\", Store = store, Approve = (screen, body) => ShowAndAsk(screen), }); string resource = Job.CallResource(cardId, \"\"\"{\"customer_id\":\"C1\"}\"\"\");\n\n</example>",
+          "members": [
+            {
+              "signature": "public static string Rule(string fn, string? requestJson = null)",
+              "summary": "Run the core's job rule fn (such as job.check) on a request."
+            },
+            {
+              "signature": "public static string CallResource(string cardId, string argumentsJson)",
+              "summary": "The resource a call under a card signs: job:&lt;card id&gt;/sha256:&lt;hex&gt;, the hex being SHA-256 of the JCS of the call's arguments."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Job.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "IJobStore",
+          "kind": "interface",
+          "summary": "What a guard needs from a job counter: `MemoryJobStore` for one process, `FileJobStore` for every guard on this computer. Everything goes in and out as JSON text.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/Job.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MemoryJobStore",
+          "kind": "class",
+          "summary": "The job counter in this process. Each call is one locked step around the core's job.takeStep, which makes every decision (the counts, which request a call waits on, and whether an owner's approval still checks out), so it decides exactly as every other language's counter does. This class only keeps what the core says to keep. One store can be used from every thread.\n\n<example>\n\nvar store = new MemoryJobStore(); var guard = new Guard(policy, new GuardOptions { JobStore = store });\n\n</example>",
+          "members": [
+            {
+              "signature": "public MemoryJobStore(string? storeId = null, string? boot = null)",
+              "summary": "A store with this id, or with a new one.\n\nA store in memory forgets everything when the process ends (its counts, its stops and the yeses it used), so each start gets its own boot text, and it goes into the id of every request filed at a device on its own: a yes signed before a restart names an id that no longer exists, and is no yes. Apply the owner's stop files again when the process starts."
+            },
+            {
+              "signature": "public string StoreId",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public string Take(string checkJson, string? argumentsJson, string? now = null)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public string Free(string checkJson)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public void Stop(string? stopJson = null, string? cardJson = null, string? now = null)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public string Read()",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public void Approve(long n, string approvalJson, string cardJson, string? now = null)",
+              "summary": "<inheritdoc/>"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Job.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "FileJobStore",
+          "kind": "class",
+          "summary": "The job counter in one folder on this computer, shared by every guard on it (Linux, macOS and Windows). The core does each take in one locked step on the folder, so two guards never count the same slot twice.\n\n<example>\n\nvar store = new FileJobStore(storeId, \"/srv/jobs/\" + storeId, create: true);\n\n</example>",
+          "members": [
+            {
+              "signature": "public FileJobStore(string storeId, string? folder = null, bool create = false)",
+              "summary": "The store in a folder: folder, or by default $VOUCH_DIR/jobs/&lt;storeId&gt; (~/.vouch/jobs/&lt;storeId&gt;). It is made only when create is true: a store that is not there refuses every job call."
+            },
+            {
+              "signature": "public string StoreId",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public string Folder",
+              "summary": "The store's folder, its whole path."
+            },
+            {
+              "signature": "public string Take(string checkJson, string? argumentsJson, string? now = null)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public string Free(string checkJson)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public void Stop(string? stopJson = null, string? cardJson = null, string? now = null)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public string Read()",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public void Approve(long n, string approvalJson, string cardJson, string? now = null)",
+              "summary": "<inheritdoc/>"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Job.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "JobCardOptions",
+          "kind": "class",
+          "summary": "What `VouchAgent.JobCard` needs: who the card is for, the agent's tools, the guard's target, and who says yes. The rest can be left out.",
+          "members": [
+            {
+              "signature": "public string? To",
+              "summary": "The DID of the agent the card is for."
+            },
+            {
+              "signature": "public string? Tools",
+              "summary": "The agent's tools, as a JSON list such as [{\"name\": \"crm_lookup\", \"label\": \"Look up a customer\", \"arguments\": [\"customer_id\"]}]."
+            },
+            {
+              "signature": "public string? Target",
+              "summary": "The name the guard's policy checks calls against."
+            },
+            {
+              "signature": "public IJobStore? Store",
+              "summary": "Where the calls are counted. Give the guard the same store. Left out, the counts go in a new `FileJobStore` under $VOUCH_DIR/jobs (~/.vouch/jobs), with the signed card kept beside them."
+            },
+            {
+              "signature": "public Func<string, string, bool>? Approve",
+              "summary": "Who says yes: it gets the card's screen (plain text) and its body (JSON text), shows them, and returns true on yes. Without it nothing is signed."
+            },
+            {
+              "signature": "public Func<string, string>? Suggest",
+              "summary": "Your own model, to propose the card's body: it gets the request (JSON text: prompt, tools, contacts) and returns a body {\"title\", \"endsIn\", \"lines\"} as JSON text. The core then puts back anything it loosens."
+            },
+            {
+              "signature": "public string? Contacts",
+              "summary": "Your contacts, as a JSON list of {\"name\", \"values\"}, whose values a card may pin."
+            },
+            {
+              "signature": "public int? EndsIn",
+              "summary": "Seconds the card lasts (60 to 86400), in place of what the prompt says."
+            },
+            {
+              "signature": "public string? Workspace",
+              "summary": "The folder file tools stay inside."
+            },
+            {
+              "signature": "public bool KeyLocked",
+              "summary": "True only when the owner's key is locked with a passphrase. Otherwise the screen says it is not."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Job.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public string JobCard(string prompt, JobCardOptions options)",
+              "summary": "Sign a job card for the agent `JobCardOptions.To`, with this identity as the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted at the store. For owners who run a service; from a terminal, vouch job does this.\n\nThe prompt and the tools become the card with no model (the core's suggester). With `JobCardOptions.Suggest`, your own model proposes the body instead, and the core puts it through the same floor. The card's screen goes to `JobCardOptions.Approve`, and only true signs. Without it nothing is signed: a library never waits for someone to type. The card is a root grant, never signed under a grant this identity holds. An identity that keeps an ML-DSA-44 key names it in the card and signs with both proofs.\n\n<example>\n\nvar store = new MemoryJobStore(); string card = owner.JobCard(\"Look up 20 customers\", new JobCardOptions { To = agent.Did, Tools = \"\"\"[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]\"\"\", Target = \"acme-dev\", Store = store, Approve = (screen, body) => { Console.WriteLine(screen); return true; }, });\n\n</example>",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public string SignJobApproval(string cardJson, string requestJson, int? seconds = null)",
+              "summary": "The owner's yes to one request a job counter filed (one of Read()'s \"requests\", as JSON), signed by this identity, the card's owner: a VouchApproval for that one call, for the agent that asked. Hand it to the counter's Approve. A yes to a request a device filed on its own lasts until the card ends; any other lasts seconds (null: 300, at most 900).",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public string SignJobStop(string cardJson)",
+              "summary": "The owner's signed stop of a card, as this identity: a file every device that counts the card on its own honours (a counter's Stop with it and the card), for the card's whole window. It stops that one card.",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Job.cs"
         },
         {
           "name": "ILimitStore",
@@ -2388,7 +2571,7 @@
             },
             {
               "signature": "public string? ReadOrNull(IReadOnlyList<byte[]> chain, DateTimeOffset? at = null)",
-              "summary": "`Read`, but null on any refusal, said once on standard error."
+              "summary": "`Read`, but null on any refusal, said once on standard error for each reason. Only the first one of a reason says its detail too: a detail can quote what the client sent, so it is never what counts as the same thing."
             }
           ],
           "file": "sdks/dotnet/VouchCore/PeerCertificate.cs",
@@ -5736,7 +5919,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1103,
+      "memberCount": 1135,
       "undocumented": 206
     },
     {
@@ -6135,6 +6318,10 @@
               "summary": "A `VouchSpiffeBinding` that came with the call."
             },
             {
+              "signature": "public Call arguments(String argumentsJson)",
+              "summary": "The call's arguments, for a call under a job card: the card's lines read them, and the counter counts them. Such a call signs `Job#callResource` of these arguments, so give that as the call's resource."
+            },
+            {
               "signature": "public Call peerCertificate(List<byte[]> chain)",
               "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates (`Guard.Options#peerCertificate`), the workload comes from it alone and `#peerSpiffeId` is ignored."
             }
@@ -6318,6 +6505,55 @@
           "summary": "A worker's epoch is not stored and confirmed by every tool (new in the next release). Do not issue grants for the worker, and do not take its tasks as ended.",
           "members": [],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/EpochNotConfirmedException.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "FileJobStore",
+          "kind": "class",
+          "summary": "The job counter in one folder on this computer, shared by every guard on it (Linux, macOS and Windows). The core does each take in one locked step on the folder, so two guards never count the same slot twice.",
+          "members": [
+            {
+              "signature": "public FileJobStore(String storeId)",
+              "summary": "The store in its default folder, `$VOUCH_DIR/jobs/<storeId>` (default `~/.vouch/jobs/<storeId>`). It is not made: a store that is not there refuses every job call."
+            },
+            {
+              "signature": "public FileJobStore(String storeId, String folder)",
+              "summary": "The store in a folder. It is not made."
+            },
+            {
+              "signature": "public FileJobStore(String storeId, String folder, boolean create)",
+              "summary": "The store in a folder, made when `create` is true."
+            },
+            {
+              "signature": "public String storeId()",
+              "summary": ""
+            },
+            {
+              "signature": "public String folder()",
+              "summary": "The store's folder."
+            },
+            {
+              "signature": "public String take(String checkJson, String argumentsJson, String now)",
+              "summary": ""
+            },
+            {
+              "signature": "public String free(String checkJson)",
+              "summary": ""
+            },
+            {
+              "signature": "public void stop(String stopJson, String cardJson, String now)",
+              "summary": ""
+            },
+            {
+              "signature": "public String read()",
+              "summary": ""
+            },
+            {
+              "signature": "public void approve(long n, String approvalJson, String cardJson, String now)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/FileJobStore.java",
           "newIn": "4.5.0"
         },
         {
@@ -6748,6 +6984,31 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "Job",
+          "kind": "class",
+          "summary": "Job cards: one owner-signed grant for a whole job.\n\n<p>You give your agent one prompt. A job card says what the agent, and every helper it makes, is free to do, may do only so many times, and must ask you about first. You sign it once, with `VouchAgent#jobCard(String, VouchAgent.JobCardOptions)`. Every call goes through a guard (`Guard.Options#jobStore`), which checks it against the card and counts it in one place (`JobStore`), so the whole family shares one set of limits.\n\n<p>Every rule is the core's, so Java decides exactly as Python, TypeScript and the other SDKs do. This class only hands JSON text to the core.",
+          "members": [
+            {
+              "signature": "public static String rule(String fn, String requestJson)",
+              "summary": "Run the core's job rule `fn` (such as `job.check`) on a request."
+            },
+            {
+              "signature": "public static String callResource(String cardId, String argumentsJson)",
+              "summary": "The resource a call under a card signs: `job:<card id>/sha256:<hex>`, the hex being SHA-256 of the JCS of the call's arguments.\n\n`credential`, or a number JSON cannot carry exactly"
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Job.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "JobStore",
+          "kind": "interface",
+          "summary": "What a guard needs from a job counter: `MemoryJobStore` for one process, `FileJobStore` for every guard on this computer. Everything goes in and out as JSON text.",
+          "members": [],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/JobStore.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "LimitRefusedException",
           "kind": "class",
           "summary": "A limit refused a change or could not answer (new in the next release).",
@@ -6926,6 +7187,51 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/McpSession.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MemoryJobStore",
+          "kind": "class",
+          "summary": "The job counter in this process. Each call is one locked step around the core's `job.takeStep`, which makes every decision (the counts, which request a call waits on, and whether an owner's approval still checks out), so it decides exactly as every other language's counter does. This class only keeps what the core says to keep. One store can be used from every thread.",
+          "members": [
+            {
+              "signature": "public MemoryJobStore()",
+              "summary": "A store with a new id."
+            },
+            {
+              "signature": "public MemoryJobStore(String storeId)",
+              "summary": "A store with this id."
+            },
+            {
+              "signature": "public MemoryJobStore(String storeId, String boot)",
+              "summary": "A store with this id, and this start's own boot text.\n\n<p>A store in memory forgets everything when the process ends (its counts, its stops and the yeses it used), so each start gets its own boot text, and it goes into the id of every request filed at a device on its own: a yes signed before a restart names an id that no longer exists, and is no yes. Apply the owner's stop files again when the process starts.\n\nwhat the store holds is kept across restarts some other way"
+            },
+            {
+              "signature": "public String storeId()",
+              "summary": ""
+            },
+            {
+              "signature": "public String take(String checkJson, String argumentsJson, String now)",
+              "summary": ""
+            },
+            {
+              "signature": "public String free(String checkJson)",
+              "summary": ""
+            },
+            {
+              "signature": "public void stop(String stopJson, String cardJson, String now)",
+              "summary": ""
+            },
+            {
+              "signature": "public String read()",
+              "summary": ""
+            },
+            {
+              "signature": "public void approve(long n, String approvalJson, String cardJson, String now)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/MemoryJobStore.java",
           "newIn": "4.5.0"
         },
         {
@@ -8254,7 +8560,7 @@
             },
             {
               "signature": "public String readOrNull(List<byte[]> chain, Instant at)",
-              "summary": "`#read(List)`, but null on any refusal, said once to the log."
+              "summary": "`#read(List)`, but null on any refusal, said once to the log for each reason. Only the first one of a reason says its detail too: a detail can quote what the client sent, so it is never what counts as the same thing."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PeerCertificate.java",
@@ -9977,6 +10283,11 @@
               "newIn": "4.5.0"
             },
             {
+              "signature": "public static final class JobCardOptions",
+              "summary": "What `#jobCard(String, JobCardOptions)` needs: who the card is for, the agent's tools, the guard's target, and who says yes. The rest can be left out.",
+              "newIn": "4.5.0"
+            },
+            {
               "signature": "public static final class AgentVerifyOptions",
               "summary": "How `#verifyWithOptions` judges a credential.",
               "newIn": "4.5.0"
@@ -10029,6 +10340,26 @@
             {
               "signature": "public final String delegate(String to, String action, String target, String resource, DelegateOptions options)",
               "summary": "`#delegate(String, String, String, String)`, and more about it.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String jobCard(String prompt, JobCardOptions options)",
+              "summary": "Sign a job card for the agent `options.to`, with this identity as the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted at the store. For owners who run a service; from a terminal, `vouch job` does this.\n\n<p>The prompt and the tools become the card with no model (the core's suggester). With `suggest`, your own model proposes the body instead, and the core puts it through the same floor. The card's screen goes to `approve`, and only true signs. Without `approve` nothing is signed: a library never waits for someone to type. The card is a root grant, never signed under a grant this identity holds. An identity that keeps an ML-DSA-44 key names it in the card and signs with both proofs.\n\nsaid no, or the card is not one the core takes",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String signJobApproval(String cardJson, String requestJson, int seconds)",
+              "summary": "The owner's yes to one request a job counter filed (one of `read()`'s \"requests\", as JSON), signed by this identity, the card's owner: a VouchApproval for that one call, for the agent that asked. Hand it to the counter's `approve`. A yes to a request a device filed on its own lasts until the card ends; any other lasts `seconds` (0: 300, at most 900).",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String signJobApproval(String cardJson, String requestJson)",
+              "summary": "The owner's yes to one request, lasting the default time. See `#signJobApproval(String, String, int)`.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String signJobStop(String cardJson)",
+              "summary": "The owner's signed stop of a card, as this identity: a file every device that counts the card on its own honours (a counter's `stop` with it and the card), for the card's whole window. It stops that one card.",
               "newIn": "4.5.0"
             },
             {
@@ -11506,8 +11837,8 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 1203,
-      "undocumented": 110
+      "memberCount": 1230,
+      "undocumented": 122
     },
     {
       "id": "swift",
@@ -12080,7 +12411,11 @@
               "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates, the workload comes from it alone and `peerSpiffeId` is ignored."
             },
             {
-              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil)",
+              "signature": "public var arguments: String?",
+              "summary": "The call's arguments, as one JSON object. A call under a job card needs them: the card's lines are checked against them, and its credential signs their hash as the resource (`Job/callResource(cardId:arguments:)`). Give that resource as the call's resource."
+            },
+            {
+              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil, arguments: String? = nil)",
               "summary": ""
             }
           ],
@@ -12477,6 +12812,186 @@
           ],
           "file": "sdks/swift/Sources/VouchCore/GuardExtras.swift",
           "newIn": "4.5.0"
+        },
+        {
+          "name": "Job",
+          "kind": "enum",
+          "summary": "The job card rules of the Rust core, and the resource a call under a card signs.",
+          "members": [
+            {
+              "signature": "public static func rule(_ fn: String, _ requestJson: String = \"{}\") throws -> String",
+              "summary": "Run the core's job rule `fn` (such as `\"job.check\"`) on `requestJson`, a JSON object of the rule's members. Gives the core's answer as JSON.\n\n- Throws: `CoreError` when the core refused the request; the message says why."
+            },
+            {
+              "signature": "public static func callResource(cardId: String, arguments: String) throws -> String",
+              "summary": "The resource a call under a card signs: `job:<card id>/sha256:<hex>`, the hex being SHA-256 of the JCS of the call's arguments (a JSON object).\n\n- Throws: `CoreError` when the arguments hold the reserved name `credential`, or a number JSON cannot carry exactly."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Job.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "JobStore",
+          "kind": "protocol",
+          "summary": "What a guard needs from a job counter. Every value goes in and out as JSON text. `storeId` is the id a card's `countedAt.store` names.",
+          "members": [
+            {
+              "signature": "public func take(_ check: String, arguments: String) throws -> String",
+              "summary": "`take(_:arguments:now:)` at the clock's time."
+            },
+            {
+              "signature": "public func stop() throws",
+              "summary": "`stop(_:card:now:)` with no stop file: the owner stops this counter."
+            },
+            {
+              "signature": "public func approve(_ n: Int, approval: String, card: String) throws",
+              "summary": "`approve(_:approval:card:now:)` at the clock's time."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Job.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "MemoryJobStore",
+          "kind": "class",
+          "summary": "The job counter in this process, safe to use from many threads. Each call is one locked step around the core's `job.takeStep`, which makes every decision (the counts, which request a call waits on, and whether an owner's approval still checks out), so it decides exactly as every other language's counter does. This class only keeps what the core says to keep.",
+          "members": [
+            {
+              "signature": "public let storeId: String",
+              "summary": ""
+            },
+            {
+              "signature": "public init(storeId: String? = nil, boot: String? = nil) throws",
+              "summary": "A store in memory forgets everything when the process ends (its counts, its stops and the yeses it used), so each start gets its own boot text, and it goes into the id of every request filed at a device on its own: a yes signed before a restart names an id that no longer exists, and is no yes. Apply the owner's stop files again when the process starts.\n\n- Parameters: - storeId: the id a card's `countedAt.store` names, or one of its `countedAt.alone`. Nil: a new one. - boot: this start's own text. Nil: a new random one. Give \"\" only when what the store holds is kept across restarts some other way."
+            },
+            {
+              "signature": "public func take(_ check: String, arguments: String, now: String?) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func free(_ check: String) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func stop(_ stop: String?, card: String?, now: String?) throws",
+              "summary": ""
+            },
+            {
+              "signature": "public func read() throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func approve(_ n: Int, approval: String, card: String, now: String?) throws",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Job.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "FileJobStore",
+          "kind": "class",
+          "summary": "The job counter in one folder on this computer, shared by every guard here. The core keeps the folder and takes each count in one locked step.",
+          "members": [
+            {
+              "signature": "public let storeId: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let folder: String",
+              "summary": "The store's folder, a full path."
+            },
+            {
+              "signature": "public init(storeId: String, folder: String? = nil, create: Bool = false) throws",
+              "summary": "- Parameters: - storeId: the store's id (`st_...`), as the card's `countedAt.store`. - folder: the store's folder. Nil: `$VOUCH_DIR/jobs/<storeId>` (default `~/.vouch/jobs/<storeId>`). - create: make the store. Without it, a store that is not there refuses every job call. - Throws: `CoreError` when the store cannot be made."
+            },
+            {
+              "signature": "public func take(_ check: String, arguments: String, now: String?) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func free(_ check: String) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func stop(_ stop: String?, card: String?, now: String?) throws",
+              "summary": ""
+            },
+            {
+              "signature": "public func read() throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func approve(_ n: Int, approval: String, card: String, now: String?) throws",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Job.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "JobCardOptions",
+          "kind": "struct",
+          "summary": "What `VouchAgent/jobCard(_:to:tools:target:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var store: JobStore?",
+              "summary": "Where the card's calls are counted. Give the guard the same one as `jobStore`. Nil: a new `FileJobStore` under `$VOUCH_DIR/jobs` (`~/.vouch/jobs`), which keeps the signed card beside its counts."
+            },
+            {
+              "signature": "public var approve: ((_ screen: String, _ body: String) throws -> Bool)?",
+              "summary": "Shows the card's screen and its body (JSON) to the owner, and gives true only on a yes. Required: with none, nothing is signed."
+            },
+            {
+              "signature": "public var suggest: ((_ requestJson: String) throws -> String)?",
+              "summary": "Your own model's proposal: gets the suggester's request (JSON) and gives a card body (JSON). The core then puts back anything it loosens."
+            },
+            {
+              "signature": "public var contacts: String?",
+              "summary": "The owner's contacts, as a JSON list of `{name, values}`."
+            },
+            {
+              "signature": "public var endsIn: Int?",
+              "summary": "Seconds the card lasts (60 to 86400), in place of the suggester's."
+            },
+            {
+              "signature": "public var workspace: String?",
+              "summary": "The folder file tools stay inside."
+            },
+            {
+              "signature": "public var keyLocked: Bool",
+              "summary": "True only when the owner's key is locked with a passphrase. Otherwise the screen says the key is not locked."
+            },
+            {
+              "signature": "public init(store: JobStore? = nil, approve: ((_ screen: String, _ body: String) throws -> Bool)? = nil, suggest: ((_ requestJson: String) throws -> String)? = nil, contacts: String? = nil, endsIn: Int? = nil, workspace: String? = nil, keyLocked: Bool = false)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Job.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "extension",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public func jobCard(_ prompt: String, to: String, tools: String, target: String, options: JobCardOptions = JobCardOptions()) throws -> String",
+              "summary": "Sign a job card for the agent `to`, with this identity as the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted in one place. For owners who run a service; from a terminal, `vouch job` does this.\n\nThe prompt and the tools (a JSON list of `{name, label?, group?, arguments?, hints?}`) become the card with no model. The card's screen goes to `JobCardOptions/approve`, and only true signs. With no `approve` nothing is signed: a library never waits for someone to type. Returns the signed card, as JSON. An identity that keeps an ML-DSA-44 key names it in the card and signs with both proofs.\n\n- Throws: `CoreError` when there is no `approve`, the owner said no, or the card is not one the core takes.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public func signJobApproval(card: String, request: String, seconds: Int? = nil) throws -> String",
+              "summary": "The owner's yes to one request a job counter filed (one of `read()`'s \"requests\", as JSON), signed by this identity, the card's owner: a VouchApproval for that one call, for the agent that asked. Hand it to the counter's `approve`. A yes to a request a device filed on its own lasts until the card ends; any other lasts `seconds` (nil: 300, at most 900). Returns the approval, as JSON.\n\n- Throws: `CoreError` when this identity is not the card's owner, or its key is held elsewhere.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public func signJobStop(card: String) throws -> String",
+              "summary": "The owner's signed stop of a card, as this identity: a file every device that counts the card on its own honours (a counter's `stop` with it and the card), for the card's whole window. It stops that one card. Returns the stop, as JSON.\n\n- Throws: `CoreError` when this identity is not the card's owner, or its key is held elsewhere.",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Job.swift"
         },
         {
           "name": "LimitStore",
@@ -13550,7 +14065,7 @@
             },
             {
               "signature": "public func readOrNil(_ chain: [Data], at: Date = Date()) -> String?",
-              "summary": "`read(_:at:)`, but nil on any refusal, said once on standard error."
+              "summary": "`read(_:at:)`, but nil on any refusal, said once on standard error for each reason. Only the first one of a reason says its detail too: a detail can quote what the client sent, so it is never what counts as the same thing."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/PeerCertificate.swift",
@@ -16844,8 +17359,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1015,
-      "undocumented": 269
+      "memberCount": 1047,
+      "undocumented": 282
     }
   ],
   "released": {

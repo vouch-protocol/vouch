@@ -801,6 +801,14 @@ func LimitsRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_limits_rules), request)
 }
 
+// JobRules runs one job card rule (vouch_job_rules): {"fn": "job.check" |
+// "job.guard" | "job.takeStep" | "job.storeTake" | "approval.verify" | ...}.
+// A request can hold the owner's seed, so its text is wiped after the call
+// (see callWiped). An error means no.
+func JobRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_job_rules), request)
+}
+
 // MediaRules runs one media rule (vouch_media_rules): {"fn": "recordSign" |
 // "c2paStep" | "covenantCheck" | ...}. The request text is wiped after the
 // call (see callWiped). An error means no.

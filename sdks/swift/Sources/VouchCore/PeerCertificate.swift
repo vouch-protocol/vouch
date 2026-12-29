@@ -54,7 +54,8 @@ public final class PeerCertificate: @unchecked Sendable {
     private let core = GuardCore()
     private let lock = NSLock()
     private var kept: [String: [String]] = [:]
-    private var told: Set<String> = []
+    /// The reasons already said on standard error (read under `lock`).
+    private(set) var told: Set<String> = []
 
     /// - Parameters:
     ///   - bundles: for each trust domain you accept, the PEM text of its certificate
@@ -110,18 +111,23 @@ public final class PeerCertificate: @unchecked Sendable {
         throw PeerCertificateError(reason: "svid_untrusted")
     }
 
-    /// ``read(_:at:)``, but nil on any refusal, said once on standard error.
+    /// ``read(_:at:)``, but nil on any refusal, said once on standard error for each
+    /// reason. Only the first one of a reason says its detail too: a detail can quote
+    /// what the client sent, so it is never what counts as the same thing.
     public func readOrNil(_ chain: [Data], at: Date = Date()) -> String? {
+        let reason: String
         let why: String
         do {
             return try read(chain, at: at)
         } catch let refused as PeerCertificateError {
+            reason = refused.reason
             why = refused.detail.map { "\(refused.reason): \($0)" } ?? refused.reason
         } catch {
-            why = "svid_malformed"
+            reason = "svid_malformed"
+            why = reason
         }
         lock.lock()
-        let news = told.insert(why).inserted
+        let news = told.insert(reason).inserted
         lock.unlock()
         if news {
             Guard.toStandardError(

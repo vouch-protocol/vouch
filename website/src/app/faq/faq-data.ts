@@ -1521,6 +1521,21 @@ You can also pin an issuer's post-quantum keys in \`trust.keys\` (\`mldsa44\`, \
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
+        q: 'Are job cards post-quantum too?',
+        a: `Yes, when your key has an ML-DSA-44 part. A new identity has one from the start.
+
+Then \`vouch job\` signs the card twice: once with Ed25519 and once with ML-DSA-44. They are two separate signatures, not one combined one. The card also names your ML-DSA-44 key. Your yes to a waiting call and your stop file get the same two signatures.
+
+A guard checks both. If one is missing, made with another key, or copied from another card, the card is refused. A yes or a stop like that does nothing.
+
+Now, the card names your ML-DSA-44 key under its own Ed25519 signature. So on its own, that key is only as strong as Ed25519. Someone who could forge Ed25519 could name a key of their own.
+
+So pin your key. \`vouch job\` prints the line to give each guard, under \`trust.keys\`. Then a card made with any other key is refused, and so is a card that has lost its ML-DSA-44 signature. Set \`credential.requirePostQuantumJobCards\` too, and a guard refuses any job card whose owner has no pinned key, so every yes and stop it counts is checked under your pinned key. Your agents' own calls can stay Ed25519.
+
+A key with Ed25519 alone works as before: one signature on the card, the yes and the stop.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
         q: 'How do I turn it on?',
         a: `In Python, call \`sign_post_quantum\` instead of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`). There's nothing extra to install.
 

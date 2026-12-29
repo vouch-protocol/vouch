@@ -1757,6 +1757,13 @@ public func issueCredential(requestJson: String)throws  -> String {
     )
 })
 }
+public func jobRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_job_rules(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func limitsRules(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_limits_rules(
@@ -4000,6 +4007,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_issue_credential() != 18025) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_job_rules() != 52223) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_limits_rules() != 64197) {

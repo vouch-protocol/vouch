@@ -763,6 +763,12 @@ namespace vouch_core {
     [Throws=CoreError]
     string limits_rules(string request_json);
 
+    // Job cards: reading a card, the call resource, the guard's job step,
+    // the shared counter and the owner's approval, one JSON rule entry
+    // ({"fn": ...}).
+    [Throws=CoreError]
+    string job_rules(string request_json);
+
     // Media, transport and tools, each one JSON rule entry ({"fn": ...}).
     // media_bytes takes a file or a sound beside its request, and gives a marked
     // sound back in `data`.

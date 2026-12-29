@@ -868,15 +868,16 @@ class PeerCertificate:
             return self.read(scope, now=now)
         except Exception as exc:  # noqa: BLE001 - any failure means no peer identity
             why = _why_no_peer(scope, getattr(exc, "reason", REASON_SVID_MALFORMED))
-            detail = getattr(exc, "detail", None)
-            self._tell(why if detail is None else f"{why}: {detail}")
+            self._tell(why, getattr(exc, "detail", None))
             return None
 
-    def _tell(self, line: str) -> None:
-        """Tell the server's owner each thing once."""
-        if line not in self._told:
-            self._told.add(line)
-            logger.warning("Vouch Protocol: %s", line)
+    def _tell(self, why: str, detail: Optional[str]) -> None:
+        """Tell the server's owner each reason once. Only the first one says its
+        detail too: a detail can quote what the client sent, so it is never what
+        counts as the same thing."""
+        if why not in self._told:
+            self._told.add(why)
+            logger.warning("Vouch Protocol: %s", why if detail is None else f"{why}: {detail}")
 
 
 #: What to add to a uvicorn command so that it says who the client is.

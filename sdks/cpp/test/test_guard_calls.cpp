@@ -6,6 +6,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -245,6 +246,49 @@ static void guard_reads_certificates(const fs::path& vectors) {
   check(!tool("read_customer", "\"../admin\"", "customers/7").allowed(), "outside the template");
 }
 
+// A client can name a new signature type on every call: the log says the
+// reason once, with the first detail.
+static void each_reason_told_once(const fs::path& vectors) {
+  const Json cases = read_json(vectors / "spiffe/svid-certificates.json");
+  const auto now = std::chrono::system_clock::from_time_t(1796126400);
+  const vouch::PeerCertificate reader(bundles_of(cases));
+  const std::string pem = chain_of(cases, "a SHA-1 signature").at(0);
+  std::string body;
+  std::istringstream lines(pem);
+  for (std::string line; std::getline(lines, line);) {
+    if (line.rfind("-----", 0) != 0) body += line;
+  }
+  const std::string leaf = vouch::guard_detail::from_base64(body);
+  // sha1WithRSAEncryption, 1.2.840.113549.1.1.5, in the certificate and in its signature.
+  const std::string oid("\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x05", 11);
+  std::vector<size_t> at;
+  for (size_t i = leaf.find(oid); i != std::string::npos; i = leaf.find(oid, i + 1)) at.push_back(i);
+  check(at.size() == 2, "the signature type is in two places");
+  std::ostringstream said;
+  std::streambuf* before = std::clog.rdbuf(said.rdbuf());
+  std::set<std::string> details;
+  // 100 certificates, each with a signature type of its own.
+  for (int last = 0x10; last < 0x74; ++last) {
+    std::string patched = leaf;
+    for (size_t i : at) patched[i + oid.size() - 1] = static_cast<char>(last);
+    try {
+      (void)reader.read({patched}, now);
+      check(false, "a signature type of its own is refused");
+    } catch (const vouch::PeerCertificateError& e) {
+      check(e.reason() == "svid_untrusted", "the reason stays fixed");
+      details.insert(e.what());
+    }
+    check(!reader.read_or_none({patched}, now).has_value(), "read_or_none refuses it");
+  }
+  std::clog.rdbuf(before);
+  check(details.size() == 100, "each refusal says its own detail");
+  const std::string log = said.str();
+  size_t told = 0;
+  for (size_t i = log.find("Vouch Protocol:"); i != std::string::npos; i = log.find("Vouch Protocol:", i + 1)) ++told;
+  check(told == 1, "the reason is told once");
+  check(log.find("1.2.840.113549.1.1.16") != std::string::npos, "with the first detail");
+}
+
 int main(int argc, char** argv) {
   const fs::path vectors =
       argc > 1 ? fs::path(argv[1])
@@ -252,6 +296,7 @@ int main(int argc, char** argv) {
   call_resource_vectors(vectors);
   certificate_vectors(vectors);
   guard_reads_certificates(vectors);
+  each_reason_told_once(vectors);
   if (failures == 0) std::printf("guard calls: all checks passed\n");
   return failures == 0 ? 0 : 1;
 }

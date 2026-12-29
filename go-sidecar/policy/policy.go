@@ -180,7 +180,12 @@ type Policy struct {
 	ClockSkew               int64
 	MaxPresentationLifetime int64
 	RequirePostQuantum      bool
-	MaxBytes                int64
+	// RequirePostQuantumJobCards is credential.requirePostQuantumJobCards: a
+	// call under a job card is refused unless the card's owner has an
+	// ML-DSA-44 key pinned in trust.keys and the card names that key. The
+	// agent's own call is left as it is.
+	RequirePostQuantumJobCards bool
+	MaxBytes                   int64
 	// DefaultTier and Tiers are the freshness section.
 	DefaultTier string
 	Tiers       map[string]Tier
@@ -1022,12 +1027,13 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.AllowAnyIssuer = r.boolean(t, "allowAnyIssuer", "/trust", false)
 
 	// credential
-	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes", "maxGrantLifetime")
+	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requirePostQuantumJobCards", "requireSuites", "maxBytes", "maxGrantLifetime")
 	p.MaxLifetime = r.seconds(c, "maxLifetime", "/credential", defaultMaxLT, "maxLifetime")
 	p.MaxPresentationLifetime = r.seconds(c, "maxPresentationLifetime", "/credential", 30*day, "maxPresentationLifetime")
 	p.MaxGrantLifetime = r.seconds(c, "maxGrantLifetime", "/credential", 0, "maxGrantLifetime")
 	p.ClockSkew = r.seconds(c, "clockSkew", "/credential", 30, "clockSkew")
 	p.RequirePostQuantum = r.boolean(c, "requirePostQuantum", "/credential", false)
+	p.RequirePostQuantumJobCards = r.boolean(c, "requirePostQuantumJobCards", "/credential", false)
 	p.RequireSuites = r.suites(c, "requireSuites", "/credential")
 	p.MaxBytes = r.integer(c, "maxBytes", "/credential", 262144, 1024, 4194304)
 

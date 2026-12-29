@@ -1614,6 +1614,14 @@ The verifier also stops downgrades, where someone strips the post-quantum proof 
 
 **Servers in Go** need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves.
 
+## Job cards, yeses and stops
+
+When your key has an ML-DSA-44 part, \`vouch job\` signs the job card with both proofs, Ed25519 first and then ML-DSA-44. The card names your ML-DSA-44 key in \`policy.job.mldsa44PublicKey\`. Your yes to a waiting call (\`vouch job approve\`) and your stop (\`vouch revoke <card file>\`) carry both proofs too. In code, \`job_card\`, \`sign_job_approval\` and \`sign_job_stop\` do this for you.
+
+The guard checks both proofs, the second under the key the card names. A card is refused with \`job_no_card\` when its ML-DSA-44 proof is missing, made with another key, copied from another card, or comes first. A yes or a stop like that counts for nothing.
+
+The card names your ML-DSA-44 key itself, under its Ed25519 signature. So without a pin, that key adds nothing beyond Ed25519: someone who could forge Ed25519 could name a key of their own. To be safe even then, pin your ML-DSA-44 key in each guard's policy (\`trust.keys\`, \`mldsa44\`). \`vouch job\` prints the exact pin line to copy. Then the pin is the key: a card that names another key is refused, and so is a card that lost both its ML-DSA-44 proof and the key name. Set \`credential.requirePostQuantumJobCards\` too, and a guard refuses a job card whose owner has no pinned key, so the yeses and stops it counts are checked under your pinned key. It asks nothing of your agents' own calls, which can stay Ed25519. (\`credential.requirePostQuantum\` is a different switch: it asks every call for two signatures, the agent's included.)
+
 ## Each proof names the issuer
 
 In a set of proofs, every proof must name the credential's issuer. This holds in the two checks for a set of proofs too: \`verify_proof_set\` and \`verify_dual\` in Python, \`verifyProofSet\` and \`verifyDualProof\` in TypeScript, and \`VerifyProofSet\` and \`VerifyDualProof\` in Go.
@@ -2605,7 +2613,7 @@ Python and TypeScript also read \`.yaml\` and \`.yml\` (Python needs \`pip insta
 | \`version\` | Always \`1\` |
 | \`target\` | The name of the service. A credential must carry this target |
 | \`trust\` | \`issuers\` (DIDs you accept), \`keys\` (a DID and the Multikey it is checked against), \`roots\` (where a delegation chain may start), \`acceptDelegates\`, \`allowAnyIssuer\` |
-| \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requireSuites\`, \`maxBytes\`, \`maxGrantLifetime\` (new in 4.5.0; not in 4.4.1) |
+| \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requirePostQuantumJobCards\`, \`requireSuites\`, \`maxBytes\`, \`maxGrantLifetime\` (new in 4.5.0; not in 4.4.1) |
 | \`checks\` | \`revocation\`, \`chain\` (\`"auto"\` or \`"required"\`), \`requireResource\`, \`revokedList\` (the file \`vouch revoke\` keeps) |
 | \`rules\` | A list of \`{did, allow: [{id, action, target, resource, tier, except}]}\`. \`"*"\` matches any DID. In a resource, \`*\` is one path segment and \`**\` is any number. \`except\` lists the parts an entry leaves out |
 | \`freshness\` | \`defaultTier\`, \`authorityEpochMaxStep\`, and the tiers \`routine\`, \`sensitive\` and \`critical\` |
@@ -2914,6 +2922,16 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`malformed_delegation\` | The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for. |
 | \`delegation_chain_required\` | The server needs a chain of grants, and the call came without one. |
 | \`nonce_replay\` | The credential was already accepted once, and each credential works only once. |
+| \`job_outside\` | The call is not on the job card the owner approved. |
+| \`job_full\` | A limited line of the job card has used up its number, for the whole family of agents. |
+| \`job_ask\` | The job card says this action needs the owner's yes first. |
+| \`job_arguments_mismatch\` | The call's arguments are not the ones its credential signed. |
+| \`job_no_card\` | The call names a job, and no job card is in its chain. |
+| \`job_card_misplaced\` | A job card sits somewhere other than the first grant of the chain. |
+| \`job_wrong_store\` | The server counts the job in another place than the one the card names. |
+| \`job_store_unavailable\` | The job's counter could not be read or written. |
+| \`job_stopped\` | The owner stopped the job. |
+| \`job_already_used\` | This signed call was counted once already. |
 
 Where you find the code:
 
@@ -9373,7 +9391,7 @@ The kill switch stops one robot on the spot. To take away a credential for every
 
 Some actions are serious enough that no single person should order them alone: large force near a person, or a move that cannot be undone. A physical quorum asks for several approvals first.
 
-Think of a bank vault that needs two keyholders. Each approver signs a \`PhysicalActionApprovalCredential\` for the same action and robot. \`verify_action_authorization\` counts the different approvers from the approved set, and says yes only when enough of them agreed.
+Think of a bank vault that needs two keyholders. Each approver signs a \`VouchApproval\` for the same action and robot. \`verify_action_authorization\` counts the different approvers from the approved set, and says yes only when enough of them agreed.
 
 \`\`\`python
 from vouch.keys import generate_identity

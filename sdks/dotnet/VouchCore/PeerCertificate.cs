@@ -114,9 +114,14 @@ public sealed class PeerCertificate
         throw new PeerCertificateException("svid_untrusted");
     }
 
-    /// <summary><see cref="Read"/>, but null on any refusal, said once on standard error.</summary>
+    /// <summary>
+    /// <see cref="Read"/>, but null on any refusal, said once on standard error for each
+    /// reason. Only the first one of a reason says its detail too: a detail can quote what
+    /// the client sent, so it is never what counts as the same thing.
+    /// </summary>
     public string? ReadOrNull(IReadOnlyList<byte[]> chain, DateTimeOffset? at = null)
     {
+        string reason;
         string why;
         try
         {
@@ -124,15 +129,16 @@ public sealed class PeerCertificate
         }
         catch (PeerCertificateException e)
         {
+            reason = e.Reason;
             why = e.Message;
         }
         catch (Exception)
         {
-            why = "svid_malformed";
+            reason = why = "svid_malformed";
         }
         lock (_lock)
         {
-            if (_told.Add(why))
+            if (_told.Add(reason))
                 Console.Error.WriteLine($"Vouch Protocol: a call's client certificate names no workload this server accepts ({why})");
         }
         return null;

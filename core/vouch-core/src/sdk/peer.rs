@@ -178,7 +178,10 @@ impl PeerCertificate {
         Err(failed("svid_untrusted"))
     }
 
-    /// [`Self::read`], but `None` on any refusal, said once to standard error.
+    /// [`Self::read`], but `None` on any refusal, said once to standard error
+    /// for each reason. Only the first one of a reason says its detail too: a
+    /// detail can quote what the client sent, so it is never what counts as
+    /// the same thing.
     pub fn read_or_none(&self, chain: &[Vec<u8>]) -> Option<String> {
         self.read_or_none_at(chain, SystemTime::now())
     }
@@ -191,7 +194,7 @@ impl PeerCertificate {
                     .told
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .insert(why.to_string());
+                    .insert(why.reason().to_string());
                 if new {
                     eprintln!(
                         "Vouch Protocol: a call's client certificate names no workload this \
@@ -251,5 +254,74 @@ impl PeerCertificate {
         }
         let extra = list.len().saturating_sub(32);
         list.drain(..extra);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The leaf of a shared case, in DER, and the reader and time it is read with.
+    fn sha1_leaf() -> (PeerCertificate, Vec<u8>, SystemTime) {
+        let path = format!(
+            "{}/../../test-vectors/spiffe/svid-certificates.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let vector: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let roots: String = vector["bundles"]["example.org"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_str().unwrap())
+            .collect();
+        let case = vector["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "a SHA-1 signature")
+            .unwrap();
+        let body: String = case["chain"][0]
+            .as_str()
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with("-----"))
+            .collect();
+        let now = crate::time::iso_to_epoch_seconds(vector["now"].as_str().unwrap()).unwrap();
+        (
+            PeerCertificate::new(&[("example.org", &roots)]).unwrap(),
+            STANDARD.decode(body).unwrap(),
+            UNIX_EPOCH + std::time::Duration::from_secs(now as u64),
+        )
+    }
+
+    #[test]
+    fn each_reason_is_told_once_whatever_its_detail() {
+        let (reader, leaf, at) = sha1_leaf();
+        // sha1WithRSAEncryption, 1.2.840.113549.1.1.5, in the certificate and
+        // in its signature.
+        let oid = [
+            0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x05,
+        ];
+        let at_oid: Vec<usize> = (0..leaf.len() - oid.len())
+            .filter(|&i| leaf[i..i + oid.len()] == oid)
+            .collect();
+        assert_eq!(at_oid.len(), 2);
+        let mut details = BTreeSet::new();
+        // 100 certificates, each with a signature type of its own.
+        for last in 0x10u8..0x74 {
+            let mut patched = leaf.clone();
+            for &i in &at_oid {
+                patched[i + oid.len() - 1] = last;
+            }
+            let refused = reader.read_at(&[patched.clone()], at).unwrap_err();
+            assert_eq!(refused.reason(), "svid_untrusted");
+            let detail = refused.detail().unwrap().to_string();
+            assert!(detail.contains(&format!("1.2.840.113549.1.1.{last}")));
+            details.insert(detail);
+            assert_eq!(reader.read_or_none_at(&[patched], at), None);
+        }
+        assert_eq!(details.len(), 100);
+        let told = reader.told.lock().unwrap();
+        assert_eq!(*told, BTreeSet::from(["svid_untrusted".to_string()]));
     }
 }

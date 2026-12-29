@@ -66,6 +66,36 @@ final class GuardCallsTests: XCTestCase {
         }
     }
 
+    /// A client can name a new signature type on every call: the reason is said
+    /// once, and remembered without its detail.
+    func testEachReasonIsToldOnceWhateverItsDetail() throws {
+        let file = "spiffe/svid-certificates.json"
+        let reader = try PeerCertificate(bundles: try bundles(file))
+        let leaf = der(try vector(file)["cases"]!.array.first { $0["name"]?.string == "a SHA-1 signature" }?["chain"])[0]
+        // sha1WithRSAEncryption, 1.2.840.113549.1.1.5, in the certificate and in its signature.
+        let oid: [UInt8] = [0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x05]
+        let bytes = [UInt8](leaf)
+        let at = (0...(bytes.count - oid.count)).filter { Array(bytes[$0..<($0 + oid.count)]) == oid }
+        XCTAssertEqual(at.count, 2)
+        var details = Set<String>()
+        // 100 certificates, each with a signature type of its own.
+        for last in 0x10..<0x74 {
+            var patched = bytes
+            for i in at { patched[i + oid.count - 1] = UInt8(last) }
+            do {
+                _ = try reader.read([Data(patched)], at: Self.vectorNow)
+                XCTFail("a signature type of its own is refused")
+            } catch let refused as PeerCertificateError {
+                XCTAssertEqual(refused.reason, "svid_untrusted")
+                XCTAssertTrue(refused.detail?.contains("1.2.840.113549.1.1.\(last)") == true, refused.detail ?? "")
+                details.insert(refused.detail ?? "")
+            }
+            XCTAssertNil(reader.readOrNil([Data(patched)], at: Self.vectorNow))
+        }
+        XCTAssertEqual(details.count, 100)
+        XCTAssertEqual(reader.told, ["svid_untrusted"])
+    }
+
     func testTheSharedChainsAsPythonJudgesThem() throws {
         let file = try vector("spiffe/svid-chains.json")
         let domain = file["trustDomain"]!.string!

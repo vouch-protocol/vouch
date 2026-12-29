@@ -20,7 +20,7 @@ import {
   DELEGATION_LEASE_TYPE,
   buildActionApproval,
   verifyActionAuthorization,
-  ACTION_APPROVAL_TYPE,
+  APPROVAL_TYPE,
 } from '../src';
 import { kd } from './robotics-test-keys';
 
@@ -179,7 +179,7 @@ describe('physical quorum', () => {
       actionId: 'act-1',
       robotDid: 'did:web:robot.example.com',
     });
-    expect(ap1.type as string[]).toContain(ACTION_APPROVAL_TYPE);
+    expect(ap1.type as string[]).toContain(APPROVAL_TYPE);
     const [authorized, approvers] = verifyActionAuthorization([ap1, ap2], {
       actionId: 'act-1',
       robotDid: 'did:web:robot.example.com',
