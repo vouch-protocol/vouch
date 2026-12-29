@@ -29,7 +29,7 @@
     "job_pass_stale": "The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card.",
     "job_session_proof_missing": "The call came without a proof by the session key its job pass names.",
     "job_session_proof_invalid": "The session proof is not by the pass's session key, is for another call, or is too old.",
-    "job_held": "The vitals service put this member's work under the card on hold until the owner decides."
+    "job_paused": "The owner, or a rule the owner set, paused this agent and any helper it made. The rest of the job keeps working."
   },
   "reasons": {
     "justification_intent_mismatch": {
@@ -2277,10 +2277,10 @@
       "area": "guard",
       "code": "job_session_proof_invalid"
     },
-    "job on hold": {
-      "help": "The vitals service put this agent's work under the job card on hold after reports of calls the card does not allow. Ask the owner to look at the hold and decide.",
+    "agent paused": {
+      "help": "The owner paused this agent and any helper it made, or it kept trying things its job card does not allow, while the rest of the job keeps working. Ask the owner to look, and to run vouch job resume if it may go on.",
       "area": "guard",
-      "code": "job_held"
+      "code": "job_paused"
     }
   },
   "verifierCases": {

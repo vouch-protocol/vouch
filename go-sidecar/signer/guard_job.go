@@ -147,8 +147,9 @@ func jobReason(code string) string {
 }
 
 // jobLastLook asks a vitals counter, right before the guard allows a call it
-// counted there, whether the job was stopped after the count. A stop, or a
-// counter that cannot answer at this moment, refuses the call; the slot or
+// counted there, whether the job was stopped, or the caller paused, after
+// the count. A stop, a pause, or a counter that cannot answer at this moment,
+// refuses the call; the slot or
 // the yes the count took stays used, so a stopped job runs nothing more and
 // a limit is never passed. Nil when the call may run.
 func (g *Guard) jobLastLook(text []byte, checked map[string]any) *GuardDecision {
@@ -156,11 +157,12 @@ func (g *Guard) jobLastLook(text []byte, checked map[string]any) *GuardDecision 
 	if !ok {
 		return nil
 	}
-	switch counter.lastLook(json.RawMessage(text), jobTime(g.now())) {
+	said := counter.lastLook(json.RawMessage(text), jobTime(g.now()))
+	switch said {
 	case "allowed":
 		return nil
-	case "stopped":
-		answer, err := jobRule("job.answer", map[string]any{"check": checked, "taken": map[string]any{"answer": "stopped"}})
+	case "stopped", "paused":
+		answer, err := jobRule("job.answer", map[string]any{"check": checked, "taken": map[string]any{"answer": said}})
 		if err == nil {
 			d := jobRefusal(map[string]any{"decision": answer})
 			return &d

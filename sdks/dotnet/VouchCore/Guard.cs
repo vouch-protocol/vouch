@@ -497,7 +497,8 @@ public sealed class Guard
         => Answer("function", call?.Action, call?.Tier, () =>
         {
             ArgumentNullException.ThrowIfNull(call);
-            return Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, default, job: call.JobArguments());
+            return Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, default, job: call.JobArguments(),
+                signed: new(credential, call.LivePass, call.SessionProof));
         }, Plain(call));
 
     /// <summary>
@@ -511,7 +512,7 @@ public sealed class Guard
             ArgumentNullException.ThrowIfNull(call);
             ArgumentNullException.ThrowIfNull(amount);
             return Decide(Input(credential, w => call.Write(w, withAmount: false)), call.LivePass, call.Consume, default, amount,
-                job: call.JobArguments());
+                job: call.JobArguments(), signed: new(credential, call.LivePass, call.SessionProof));
         }, Plain(call));
 
     /// <summary>
@@ -581,7 +582,8 @@ public sealed class Guard
             // A call under a job card signs the hash of its arguments, under the card's resource.
             JsonObject? job = Arguments(arguments);
             if (job is not null && Job.ResourceOf(Job.ClaimedResource(credential), job) is string resource) call = call with { Resource = resource };
-            return Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, arguments, last: last, job: job);
+            return Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, arguments, last: last, job: job,
+                signed: new(credential, call.LivePass, call.SessionProof));
         }, Plain(call));
 
     /// <summary>Record and log a refusal made before the guard was asked.</summary>
@@ -895,7 +897,9 @@ public sealed class Guard
         JsonElement call = GuardNative.Parse(callJson);
         string? livePass = call.TryGetProperty("livePass", out JsonElement sent) ? sent.GetRawText() : null;
         bool consume = !call.TryGetProperty("consume", out JsonElement said) || said.ValueKind != JsonValueKind.False;
-        return Decide(Input(credential, w => w.WriteJson("call", callJson)), livePass, consume, arguments, job: job);
+        string? sessionProof = call.TryGetProperty("sessionProof", out JsonElement proof) ? proof.GetRawText() : null;
+        return Decide(Input(credential, w => w.WriteJson("call", callJson)), livePass, consume, arguments, job: job,
+            signed: new(credential, livePass, sessionProof));
     }
 
     /// <summary>Arguments the core read, as an object the job step can be given, or null when they are none.</summary>
@@ -950,14 +954,17 @@ public sealed class Guard
     /// </summary>
     /// <param name="input">Says which call: "credential" and "call", or "card" and "singleUse".</param>
     /// <param name="job">The call's arguments as the job step reads them. Left out, the arguments the core read, or none.</param>
+    /// <param name="signed">The signed call as it came, for a job store that counts it elsewhere (<see cref="ISignedCallCounter"/>).</param>
     private Decision Decide(Action<Utf8JsonWriter> input, string? livePass, bool consume, JsonElement arguments, Func<double?>? amount = null,
-        Func<Decision, Decision?>? last = null, JsonObject? job = null)
+        Func<Decision, Decision?>? last = null, JsonObject? job = null, SignedCall? signed = null)
     {
         // What this guard did so far for a call under a job card. The core says each step: mark, take, done.
         JsonObject jobArguments = job ?? Arguments(arguments) ?? new JsonObject();
         string? jobStore = _jobStore?.StoreId;
         bool marked = false;
         JsonObject? taken = null;
+        // Whether the last look at a counter elsewhere was taken.
+        bool looked = false;
         // Whether the rule beside the guard has run, at a job's mark.
         bool hooked = false;
         // Read once, so that the whole call is decided on one reading of it.
@@ -1002,7 +1009,7 @@ public sealed class Guard
                     // The entry the policy requires must be writable before a slot or a yes is taken.
                     if (!AuditReady()) return Decision.AuditNotWritten(null);
                     now = Later(now);
-                    taken = TakeJob(answer.GetProperty("take"), jobArguments, now);
+                    taken = TakeJob(answer.GetProperty("take"), jobArguments, now, signed);
                     break;
                 case "fetch":
                     Fetch(answer.GetProperty("fetch"), livePass, answers, spent, amount);
@@ -1029,6 +1036,19 @@ public sealed class Guard
                     marked = true;
                     break;
                 case "done":
+                    if (taken is not null && !looked && _jobStore is ISignedCallCounter counter
+                        && answer.GetProperty("decision").GetProperty("allowed").ValueKind == JsonValueKind.True)
+                    {
+                        // A call counted elsewhere gets a last look there, as the guard's last step. A stop since
+                        // the count, or no answer, is given to the core as what the store said, and the core
+                        // refuses the call; the slot stays used.
+                        looked = true;
+                        if (LastLook(counter, signed, now) is JsonObject said)
+                        {
+                            taken = said;
+                            break;
+                        }
+                    }
                     bool newest = KeepSeen(answer);
                     Decision decision = Decision.Read(answer.GetProperty("decision"), arguments);
                     // A call under a job card went through the replay store before it was counted.
@@ -1049,10 +1069,17 @@ public sealed class Guard
     /// store the card names in the default folder. A store that cannot answer is
     /// unavailable, and the core refuses the call.
     /// </summary>
-    private JsonObject TakeJob(JsonElement take, JsonObject arguments, DateTimeOffset now)
+    private JsonObject TakeJob(JsonElement take, JsonObject arguments, DateTimeOffset now, SignedCall? signed)
     {
         try
         {
+            if (_jobStore is ISignedCallCounter counter)
+            {
+                // A store on another server is handed the signed call, which it checks again before it counts.
+                if (signed?.Credential is not string credential) return new JsonObject { ["answer"] = "unavailable" };
+                return LimitRules.Object(counter.Count(credential, arguments.ToJsonString(TrustNative.Writing), signed.LivePass,
+                    signed.SessionProof, Job.Time(now)), "the store's answer");
+            }
             IJobStore store = _jobStore ?? new FileJobStore(take.GetProperty("storeId").GetString()!);
             JsonElement check = take.GetProperty("check");
             if (check.ValueKind != JsonValueKind.Object) throw new JsonException("a take without its check");
@@ -1066,6 +1093,33 @@ public sealed class Guard
             return new JsonObject { ["answer"] = "unavailable" };
         }
     }
+
+    /// <summary>
+    /// What a counter elsewhere says right before the guard allows a call it counted: null when the call
+    /// may run, else the store's answer the core refuses it for.
+    /// </summary>
+    private static JsonObject? LastLook(ISignedCallCounter counter, SignedCall? signed, DateTimeOffset now)
+    {
+        string said;
+        try
+        {
+            said = signed?.Credential is string credential ? counter.LastLook(credential, Job.Time(now)) : "unavailable";
+        }
+        catch (Exception)
+        {
+            said = "unavailable";
+        }
+        if (said == "allowed") return null;
+        if (said is "stopped" or "paused") return new JsonObject { ["answer"] = said };
+        return new JsonObject
+        {
+            ["answer"] = "unavailable",
+            ["why"] = "the job counter could not be reached right before the tool was to run, and the call was counted already",
+        };
+    }
+
+    /// <summary>A signed call as it came: its credential, live pass and session proof, each as JSON or null.</summary>
+    private sealed record SignedCall(string? Credential, string? LivePass, string? SessionProof);
 
     /// <summary>Get what the core asks for. What cannot be had is null, never left out, and the core refuses a call that needs it.</summary>
     private void Fetch(JsonElement wanted, string? livePass, JsonObject answers, Stopwatch spent, Func<double?>? amount)

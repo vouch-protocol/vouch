@@ -1,0 +1,232 @@
+import Foundation
+
+/// A job store that counts signed calls somewhere else, such as a vitals
+/// service (``VitalsJobStore``). A ``Guard`` given one hands it the signed call
+/// in place of ``JobStore/take(_:arguments:now:)`` and ``JobStore/free(_:)``,
+/// and takes a last look there right before it allows a call it counted.
+/// Every value goes in and out as JSON text.
+public protocol SignedCallCounter: AnyObject {
+    /// Count one signed call: `{answer, full?, request?}`, as a take (or a free
+    /// call) says it. `livePass` and `sessionProof` are what came with the call,
+    /// or nil; `now` is a protocol time, or nil for the clock.
+    func count(credential: String, arguments: String, livePass: String?, sessionProof: String?, now: String?) -> String
+
+    /// `"allowed"`, `"stopped"`, `"paused"` or `"unavailable"`: the counter's word on the
+    /// call's card right now. Nothing is counted.
+    func lastLook(credential: String, now: String?) -> String
+}
+
+/// Count a job card at a vitals service, for guards on many servers. A card's
+/// limits hold for the whole family of agents, so every guard counts in one
+/// place: the vitals service the card counts at (`vouch vitals --counter`).
+///
+/// ```swift
+/// let store = try VitalsJobStore(url: "http://127.0.0.1:8088", vitals: vitalsDid, storeId: storeId)
+/// let gate = try Guard(policy, jobStore: store)
+/// ```
+///
+/// For each call under the card, the guard sends the signed call to the vitals
+/// service (`POST /count`). The vitals service checks the call again itself,
+/// counts it in its own store, and signs its answer. The guard takes the answer
+/// only when it is that vitals service's answer to this very call and this very
+/// request (the core's `job.countVerify`). Once the count says yes, the guard
+/// takes a last look (`POST /still-allowed`) as its last step: a stop that
+/// landed after the count, or a counter that cannot answer then, refuses the
+/// call.
+///
+/// When no answer comes within the timeout (2 seconds by default), the guard
+/// sends the very same request once more: the vitals service keeps each answer
+/// for 30 seconds and gives a request sent again the same answer, counted
+/// once. When that try gets no answer either, or an answer does not check out,
+/// the call is refused as `job_store_unavailable`, free calls too.
+///
+/// A slot can be used by a call that never runs, and this is the only way the
+/// count and the calls that ran can differ: the counter counted the call, and
+/// then the guard refused it, because neither answer came back in time, or
+/// because the last look found the job stopped or got no answer. A call never
+/// runs without its slot, so a limit is never passed.
+///
+/// Plain http goes only to this machine; use https for any other. The rules are
+/// the core's, so this is the same store as Python's, TypeScript's, Go's,
+/// C++'s, .NET's and Java's.
+public final class VitalsJobStore: JobStore, SignedCallCounter {
+    public let storeId: String
+    private let url: String
+    private let vitals: String
+    private let token: String?
+    private let timeoutSeconds: Double
+    private let network: VouchNetwork
+
+    /// The counter at the vitals service at `url` (http to this machine, or
+    /// https), whose did:key is `vitals`: only its signed answers are believed.
+    /// `storeId` is the store it counts in: the card's `countedAt.store`, or
+    /// the vitals DID when the card names `countedAt.vitals`. `token` is the
+    /// count token (`VOUCH_VITALS_COUNT_TOKEN`), sent as Authorization: Bearer.
+    /// `timeoutSeconds` is how long one try may take, at most 30. Throws for an
+    /// address a count may not go to, or a vitals DID that is no did:key.
+    public init(
+        url: String, vitals: String, storeId: String, token: String? = nil, timeoutSeconds: Double = 2,
+        network: VouchNetwork = VouchNetwork()
+    ) throws {
+        guard vitals.hasPrefix("did:key:") else {
+            throw CoreError.Core(message: "vitals must be the vitals service's did:key")
+        }
+        guard !storeId.isEmpty else { throw CoreError.Core(message: "storeId must be the store the card counts at") }
+        guard timeoutSeconds > 0, timeoutSeconds <= 30 else {
+            throw CoreError.Core(message: "timeout must be more than 0 and at most 30 seconds")
+        }
+        self.url = url
+        self.vitals = vitals
+        self.storeId = storeId
+        let trimmed = token?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.token = trimmed.isEmpty ? nil : token
+        self.timeoutSeconds = timeoutSeconds
+        self.network = network
+        if let why = try request("/count", .object([]))["refusal"]?.string { throw CoreError.Core(message: why) }
+    }
+
+    public func count(credential: String, arguments: String, livePass: String?, sessionProof: String?, now: String?)
+        -> String
+    {
+        do {
+            let made = try Job.ask(
+                "job.countRequest",
+                [
+                    Json.Member("credential", try JsonReader.read(credential)),
+                    Json.Member("arguments", try JsonReader.read(arguments.isEmpty ? "{}" : arguments)),
+                    Json.Member("livePass", VitalsJobStore.objectOrNull(livePass)),
+                    Json.Member("sessionProof", VitalsJobStore.objectOrNull(sessionProof)),
+                ])
+            guard let body = made["request"] else { return VitalsJobStore.unavailable("the core gave no request") }
+            let reply = try postOnceMore("/count", body)
+            guard let signed = reply["answer"], signed.members != nil else {
+                let said = reply["reasons"]?.strings?.first ?? "no answer"
+                return VitalsJobStore.unavailable("the vitals service did not count the call: " + said)
+            }
+            return try verified("count", body, signed, now).text
+        } catch {
+            return VitalsJobStore.unavailable("\(error)")
+        }
+    }
+
+    public func lastLook(credential: String, now: String?) -> String {
+        do {
+            let made = try Job.ask(
+                "job.countRequest",
+                [Json.Member("credential", try JsonReader.read(credential)), Json.Member("arguments", .object([]))])
+            let look = Json.object([
+                Json.Member("credential", try JsonReader.read(credential)), Json.Member("nonce", made["nonce"] ?? .null),
+            ])
+            let reply = try postOnceMore("/still-allowed", look)
+            guard let signed = reply["answer"], signed.members != nil else { return "unavailable" }
+            let answer = try verified("look", look, signed, now)["answer"]?.string
+            return answer == "allowed" || answer == "stopped" || answer == "paused" ? answer! : "unavailable"
+        } catch {
+            return "unavailable"
+        }
+    }
+
+    /// True only when the counter says, signed for this call, that calls under
+    /// its card may still run.
+    public func stillAllowed(credential: String, now: String? = nil) -> Bool {
+        lastLook(credential: credential, now: now) == "allowed"
+    }
+
+    /// A vitals counter needs the signed call, which a ``Guard`` given this
+    /// store hands it.
+    public func take(_ check: String, arguments: String, now: String?) throws -> String {
+        VitalsJobStore.unavailable("a vitals counter needs the signed call: give this store to a Guard")
+    }
+
+    public func free(_ check: String) throws -> String {
+        try take(check, arguments: "{}", now: nil)
+    }
+
+    /// The owner stops the job at the vitals service, with the owner's key.
+    public func stop(_ stop: String?, card: String?, now: String?) throws {
+        throw CoreError.Core(
+            message: "stop the job at the vitals service with the owner's key: vouch revoke <card file> --vitals <url>")
+    }
+
+    /// The counts are at the vitals service.
+    public func read() throws -> String {
+        throw CoreError.Core(
+            message: "the counts are at the vitals service; the owner reads them there: "
+                + "vouch job approve <n> --vitals <url> --card <card file>")
+    }
+
+    /// The owner approves a request at the vitals service.
+    public func approve(_ n: Int, approval: String, card: String, now: String?) throws {
+        throw CoreError.Core(
+            message: "approve the request at the vitals service: vouch job approve <n> --vitals <url> --card <card file>")
+    }
+
+    private static func unavailable(_ why: String) -> String {
+        Json.object([Json.Member("answer", .string("unavailable")), Json.Member("why", .string(why))]).text
+    }
+
+    private static func objectOrNull(_ text: String?) -> Json {
+        guard let text = text, !text.isEmpty, let read = try? JsonReader.read(text), read.members != nil else {
+            return .null
+        }
+        return read
+    }
+
+    /// The vitals service's answer of `kind` to the very body sent, from this
+    /// store, fresh. Throws for anything else.
+    private func verified(_ kind: String, _ sent: Json, _ signed: Json, _ now: String?) throws -> Json {
+        let said = try Job.ask(
+            "job.countVerify",
+            [
+                Json.Member("answer", signed), Json.Member("vitals", .string(vitals)), Json.Member("kind", .string(kind)),
+                Json.Member("request", sent), Json.Member("store", .string(storeId)),
+                Json.Member("now", .string(now ?? Guard.protocolTime(Date()))),
+            ])["said"]
+        guard let said = said, said.members != nil else { throw CoreError.Core(message: "the core gave no answer") }
+        return said
+    }
+
+    private func request(_ path: String, _ body: Json) throws -> Json {
+        try coreRule([
+            Json.Member("fn", .string("vitalsRequest")), Json.Member("url", .string(url)),
+            Json.Member("path", .string(path)), Json.Member("body", body), Json.Member("token", .text(token)),
+        ])
+    }
+
+    /// Nothing came back in time: only such a request is sent once more.
+    private struct NoReply: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    private func postOnceMore(_ path: String, _ body: Json) throws -> Json {
+        do {
+            return try post(path, body)
+        } catch is NoReply {
+            return try post(path, body)
+        }
+    }
+
+    private func post(_ path: String, _ body: Json) throws -> Json {
+        let at = try request(path, body)
+        if let why = at["refusal"]?.string { throw CoreError.Core(message: why) }
+        guard let host = at["host"]?.string, case .number(let port)? = at["port"], let portNumber = Int(port),
+            let bytes = at["bytesB64"]?.string.flatMap({ Data(base64Encoded: $0) })
+        else { throw CoreError.Core(message: "the core gave an answer that cannot be read") }
+        var secure = false
+        if case .bool(let tls)? = at["tls"] { secure = tls }
+        let text: String
+        do {
+            let deadline = Date(timeIntervalSinceNow: timeoutSeconds)
+            let found = try at["addresses"]?.strings ?? network.resolve(host)
+            text = try network.exchange(found, portNumber, host, secure: secure, request: bytes, kind: "vitals",
+                                        deadline: deadline)
+        } catch let error as SafeFetchError where error.status != 0 {
+            throw CoreError.Core(message: error.message)  // an answer this client does not read, such as a redirect
+        } catch {
+            throw NoReply(description: "the vitals service could not be reached: \(error)")
+        }
+        let reply = try JsonReader.read(text)
+        guard reply.members != nil else { throw CoreError.Core(message: "the vitals service's answer is not a JSON object") }
+        return reply
+    }
+}

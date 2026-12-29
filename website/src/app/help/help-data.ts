@@ -2937,7 +2937,7 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`job_pass_stale\` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
 | \`job_session_proof_missing\` | The call came without a proof by the session key its job pass names. |
 | \`job_session_proof_invalid\` | The session proof is not by the pass's session key, is for another call, or is too old. |
-| \`job_held\` | The vitals service put this member's work under the card on hold until the owner decides. |
+| \`job_paused\` | The owner, or a rule the owner set, paused this agent and any helper it made. The rest of the job keeps working. |
 
 **When the vitals service stops giving an agent job passes.** It does this when it sees two copies of one agent's key at work, such as two sessions running at once. The counter then refuses every job pass that agent holds, old ones too. An agent that crashed and came back while its old session still looked live is stopped the same way. The vitals service prints the command for it, and only the job's owner can run it: \`vouch job unfreeze <agent DID> --vitals <URL> --card <card file>\`. An agent that stops with \`stop_heartbeats()\` and starts again keeps getting job passes.
 

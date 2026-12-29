@@ -1953,6 +1953,7 @@ class Guard {
     request.set("job", job);
     bool judged = false;  // the last check ran already
     bool taken = false;   // the job store took the call's slot
+    bool looked = false;  // the last look at a vitals counter was taken
     for (int round = 1; round <= kMaxRounds; round++) {
       // A fetch takes time, and time only goes on. After the take the answer
       // is given on the take's moment: a credential that ends in between has
@@ -1979,7 +1980,7 @@ class Guard {
         // A call under a job card, marked and checked again: count it, once
         // the trail can take the entry the policy requires.
         if (!audit_ready()) return audit_not_ready();
-        job.set("taken", job_take(step.at("take"), arguments, moment));
+        job.set("taken", job_take(step.at("take"), arguments, moment, input));
         taken = true;
         request.set("job", job);
         continue;
@@ -2017,6 +2018,25 @@ class Guard {
       }
       // A job call is allowed at "done", once it was marked and counted.
       const bool counted = job.find("taken") != nullptr && job.find("marked") != nullptr;
+      if (next == "done" && taken && !looked && step.at("decision").at("allowed").as_boolean()) {
+        // A call counted at a vitals service gets a last look there, as the
+        // guard's last step. A stop since the count, or no answer, is given to
+        // the core as what the store said, and the core refuses the call; the
+        // slot stays used.
+        looked = true;
+        const std::string said = job_last_look(input, moment);
+        if (!said.empty()) {
+          Json answer = Json::object();
+          answer.set("answer", Json::text(said));
+          if (said == "unavailable") {
+            answer.set("why", Json::text("the job counter could not be reached right before the tool was to run, "
+                                         "and the call was counted already"));
+          }
+          job.set("taken", std::move(answer));
+          request.set("job", job);
+          continue;
+        }
+      }
       return next == "mark" ? mark(step, moment) : Decision(step.at("decision"), !consume || counted);
     }
     throw VouchError("the decision took too many rounds");
@@ -2033,8 +2053,21 @@ class Guard {
   // A store that throws, or answers no JSON, is a store that cannot answer.
   // Without a store of its own, the folder store the card names; a folder
   // that is not there cannot answer.
-  Json job_take(const Json& take, const Json& arguments, std::chrono::system_clock::time_point moment) const {
+  Json job_take(const Json& take, const Json& arguments, std::chrono::system_clock::time_point moment,
+                const Json& input) const {
     try {
+      if (auto* counter = dynamic_cast<job::SignedCallCounter*>(options_.job_store.get())) {
+        // A store on another server (a vitals counter) is handed the signed
+        // call, which it checks again before it counts.
+        const Json& call = input.at("call");
+        const auto text_of = [&call](const char* name) {
+          const Json* found = call.find(name);
+          return found != nullptr && !found->is_null() ? found->dump() : std::string();
+        };
+        return Json::parse(counter->count(input.at("credential").as_text_or_empty(),
+                                          arguments.is_null() ? "{}" : arguments.dump(), text_of("livePass"),
+                                          text_of("sessionProof"), job::detail::protocol_time(moment)));
+      }
       std::shared_ptr<job::JobStore> store = options_.job_store;
       if (!store) store = std::make_shared<job::FileJobStore>(take.at("storeId").as_text());
       const std::string check = take.at("check").dump();
@@ -2048,6 +2081,22 @@ class Guard {
       out.set("answer", Json::text("unavailable"));
       return out;
     }
+  }
+
+  // What a vitals counter says, right before the guard allows a call it
+  // counted there: "" when the call may run, else "stopped", "paused" or
+  // "unavailable". "" too when the store is no vitals counter.
+  std::string job_last_look(const Json& input, std::chrono::system_clock::time_point moment) const {
+    auto* counter = dynamic_cast<job::SignedCallCounter*>(options_.job_store.get());
+    if (counter == nullptr) return std::string();
+    std::string said;
+    try {
+      said = counter->last_look(input.at("credential").as_text_or_empty(), job::detail::protocol_time(moment));
+    } catch (...) {
+      said = "unavailable";
+    }
+    if (said == "allowed") return std::string();
+    return said == "stopped" || said == "paused" ? said : "unavailable";
   }
 
   // The call, with the credential's claimed resource when it is the job call

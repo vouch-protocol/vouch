@@ -233,8 +233,9 @@ class VitalsJobStore(JobStore):
 
     def last_look(self, credential: Mapping[str, Any], now: Optional[str] = None) -> str:
         """The counter's word on the call's card right now: ``allowed``,
-        ``stopped``, or ``unavailable`` when it cannot be had or does not
-        check out. Nothing is counted."""
+        ``stopped``, ``paused`` (the caller, or an agent above it), or
+        ``unavailable`` when it cannot be had or does not check out. Nothing
+        is counted."""
         try:
             made = rule("job.countRequest", credential=dict(credential), arguments={})
             look = {"credential": dict(credential), "nonce": made["nonce"]}
@@ -249,7 +250,7 @@ class VitalsJobStore(JobStore):
         except (_NoAnswer, ValueError):
             return "unavailable"
         said = taken.get("answer")
-        return said if said in ("allowed", "stopped") else "unavailable"
+        return said if said in ("allowed", "stopped", "paused") else "unavailable"
 
     def look_card(self, card: Mapping[str, Any], now: Optional[str] = None) -> str:
         """The vitals service's signed word on ``card`` right now, for its
@@ -385,6 +386,45 @@ class VitalsJobStore(JobStore):
         said = self._owner_post("/approve", body, "approve", now)
         if said.get("answer") != "approved" or said.get("n") != n:
             raise NotConfirmed("the vitals service did not say it kept this yes")
+
+    def pause(
+        self, word: Mapping[str, Any], card: Mapping[str, Any], now: Optional[str] = None
+    ) -> str:
+        """Send the owner's signed word pausing one agent
+        (``vouch.job.sign_pause``). From the next count on, every guard
+        refuses its calls, and those of every helper it made, as
+        ``job_paused``, and the vitals service gives them no live pass. The
+        rest of the family keeps working. The pause id.
+
+        It returns only when the vitals service signed that it paused under
+        this very word.
+
+        Raises:
+          ValueError: the vitals service refused it (not the card owner's
+            word, out of time, a pause id used before), could not be reached,
+            or sent no signed answer to it (then the pause is not confirmed).
+        """
+        said = self._owner_post("/pause", {"word": dict(word), "card": dict(card)}, "pause", now)
+        if said.get("answer") != "paused" or not isinstance(said.get("pause"), str):
+            raise NotConfirmed("the vitals service did not say the agent is paused")
+        return str(said["pause"])
+
+    def resume(
+        self, word: Mapping[str, Any], card: Mapping[str, Any], now: Optional[str] = None
+    ) -> str:
+        """Send the owner's signed word letting one paused agent go on
+        (``vouch.job.sign_pause(..., resume=True)``). The pause id it lifted.
+
+        Raises:
+          ValueError: the vitals service refused it (not the card owner's
+            word, for another agent, card or pause, lifted already), could not
+            be reached, or sent no signed answer to it (then the agent may
+            still be paused).
+        """
+        said = self._owner_post("/resume", {"word": dict(word), "card": dict(card)}, "resume", now)
+        if said.get("answer") != "resumed" or not isinstance(said.get("pause"), str):
+            raise NotConfirmed("the vitals service did not say the agent may go on")
+        return str(said["pause"])
 
     def frozen(self, did: str) -> Dict[str, Any]:
         """Whether the vitals service gives ``did`` no job pass:

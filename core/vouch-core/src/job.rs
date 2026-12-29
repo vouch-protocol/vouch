@@ -104,7 +104,7 @@ pub const CODE_PASS_WRONG_VITALS: &str = "job_pass_wrong_vitals";
 pub const CODE_PASS_STALE: &str = "job_pass_stale";
 pub const CODE_PROOF_MISSING: &str = "job_session_proof_missing";
 pub const CODE_PROOF_INVALID: &str = "job_session_proof_invalid";
-pub const CODE_HELD: &str = "job_held";
+pub const CODE_PAUSED: &str = "job_paused";
 
 /// Every code, sorted.
 pub const CODES: &[&str] = &[
@@ -113,12 +113,12 @@ pub const CODES: &[&str] = &[
     CODE_ASK,
     CODE_MISPLACED,
     CODE_FULL,
-    CODE_HELD,
     CODE_NO_CARD,
     CODE_OUTSIDE,
     CODE_PASS_MISSING,
     CODE_PASS_STALE,
     CODE_PASS_WRONG_VITALS,
+    CODE_PAUSED,
     CODE_PROOF_INVALID,
     CODE_PROOF_MISSING,
     CODE_STOPPED,
@@ -144,7 +144,7 @@ pub fn reason_for(code: &str) -> &'static str {
         CODE_PASS_STALE => "job pass out of date",
         CODE_PROOF_MISSING => "no session proof",
         CODE_PROOF_INVALID => "session proof does not hold",
-        CODE_HELD => "job on hold",
+        CODE_PAUSED => "agent paused",
         _ => "outside the job card",
     }
 }
@@ -393,7 +393,7 @@ fn whole(value: &Value, low: u64, high: u64) -> Option<u64> {
 }
 
 /// 16 random bytes in base58btc, the form of a card id.
-fn id16_ok(text: &str) -> bool {
+pub(crate) fn id16_ok(text: &str) -> bool {
     bs58::decode(text)
         .into_vec()
         .is_ok_and(|bytes| bytes.len() == 16 && bs58::encode(&bytes).into_string() == text)
@@ -1955,6 +1955,12 @@ pub fn answer(check: &Value, taken: &Value) -> Result<Value> {
             json!({"allowed": true})
         }
         "stopped" => refuse(CODE_STOPPED, "Stopped: the owner stopped this job.".into()),
+        "paused" => refuse(
+            CODE_PAUSED,
+            "Paused: this agent is paused under this job, with any helper it made. The rest \
+             of the job keeps working. Only the owner's signed word lets it go on."
+                .into(),
+        ),
         "wrong_store" => refuse(
             CODE_WRONG_STORE,
             "This guard counts in another store than the one the job card names.".into(),
@@ -2070,6 +2076,9 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
     // Counting at a vitals service, for guards on many servers.
     #[cfg(feature = "std")]
     table.extend_from_slice(crate::job_count::RULES);
+    // Pausing one agent of the family, at the vitals service.
+    #[cfg(feature = "std")]
+    table.extend_from_slice(crate::job_pause::RULES);
     #[cfg(feature = "std")]
     table.push((
         "job.passBuild",

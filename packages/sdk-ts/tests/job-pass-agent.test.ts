@@ -291,7 +291,22 @@ describe.skipIf(skipPythonVitals && !mustHavePythonVitals)('a TypeScript agent a
         body: JSON.stringify({ stop, card }),
       });
       expect(stopped.status).toBe(200);
-      for (let n = 0; n < agents.length; n++) expect((await call(n, 'run_tests', {})).allowed).toBe(false);
+      const held = await call(0, 'run_tests', {});
+      expect(held).toMatchObject({ allowed: false, code: 'job_stopped' });
+      // With no job pass at all, the refusal says the same.
+      const { agent, chain } = agents[0];
+      const resource = jobCallResource(cardId, {});
+      const credential = (await agent.sign({
+        intent: { action: 'run_tests', target: 'acme-dev', resource },
+        parentCredential: chain,
+      } as never)) as unknown as Json;
+      const refused = await guards[1].check(credential, {
+        action: 'run_tests',
+        resource,
+        arguments: {},
+        sessionProof: agent.sessionProof(credential),
+      } as never);
+      expect([refused.code, refused.reason, refused.detail]).toEqual([held.code, held.reason, held.detail]);
     } finally {
       vitals.close();
     }

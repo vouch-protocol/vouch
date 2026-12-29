@@ -734,6 +734,10 @@ function jobResourceOf(claimed: unknown, args: Record<string, unknown>): string 
   }
 }
 
+/** Refusals for a job pass that is gone: after a stop the vitals service
+ * gives no new pass, so a helper's call ends up here. */
+const PASS_GONE = new Set(['job_pass_missing', 'job_pass_stale', 'job_session_proof_missing']);
+
 /** The guard's refusal for the core's job answer, in its words. */
 function jobRefusal(decided: JobDecision | undefined): Decision {
   const code = typeof decided?.code === 'string' ? decided.code : 'job_outside';
@@ -994,6 +998,9 @@ export class Guard {
       });
     } finally {
       if (hosts !== undefined) this.giveBack(hosts);
+    }
+    if (!decision.allowed && PASS_GONE.has(String(decision.code ?? codeFor(decision.reason, decision.detail)))) {
+      decision = await this.stoppedInstead(credential, decision);
     }
     if (!decision.allowed) {
       const { reason, detail } = decision;
@@ -1452,8 +1459,8 @@ export class Guard {
 
   /**
    * Right before the tool runs, ask a vitals counter whether the job was
-   * stopped after this call was counted. A stop, or a counter that cannot
-   * answer at this moment, refuses the call. The slot or the yes the count
+   * stopped, or the caller paused, after this call was counted. A stop, a
+   * pause, or a counter that cannot answer at this moment, refuses the call. The slot or the yes the count
    * took stays used: a stopped job runs nothing more, and a limit is never
    * passed. Undefined when the call may run.
    */
@@ -1467,7 +1474,7 @@ export class Guard {
       said = 'unavailable';
     }
     if (said === 'allowed') return undefined;
-    if (said === 'stopped') return jobRefusal(jobAnswer(checked, { answer: 'stopped' }));
+    if (said === 'stopped' || said === 'paused') return jobRefusal(jobAnswer(checked, { answer: said }));
     return jobRefusal({
       allowed: false,
       code: 'job_store_unavailable',
@@ -1475,6 +1482,30 @@ export class Guard {
         'The job counter could not be reached right before the tool was to run, so the call was refused. ' +
         'It was counted already.',
     });
+  }
+
+  /**
+   * A call refused for a job pass that is gone, or out of date, when the job
+   * was stopped: the stop is the reason, so the guard says so, the same way
+   * every time. The vitals counter's signed look decides; nothing is
+   * counted, and an answer other than `stopped` keeps the refusal as it was.
+   */
+  private async stoppedInstead(credential: unknown, decision: Decision): Promise<Decision> {
+    const store = this.options.jobStore;
+    const signed = asObj(credential);
+    if (!countsSignedCalls(store) || signed === undefined) return decision;
+    let said: string;
+    try {
+      said = await store.lastLook(signed, jobTime(this.now()));
+    } catch {
+      return decision;
+    }
+    if (said !== 'stopped') return decision;
+    const stopped = jobRefusal(jobAnswer({} as JobCheck, { answer: 'stopped' }));
+    const out: Decision = { ...stopped };
+    if (decision.issuer !== undefined) out.issuer = decision.issuer;
+    if (decision.passport !== undefined) out.passport = decision.passport;
+    return out;
   }
 
   /**

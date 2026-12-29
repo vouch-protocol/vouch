@@ -315,6 +315,40 @@ export async function signJobStop(
   return signed;
 }
 
+/**
+ * Sign the owner's word pausing agent `did` under `card`, with every helper
+ * it made, or, with `resume: true`, letting pause `pause` go on. Send it to
+ * the vitals service the card counts at (`POST /pause` or `POST /resume`).
+ * A new pause gets a new random id (`pz_...`) unless `pause` names one. The
+ * word lasts `seconds` (default 300, at most 900), names one agent, one card
+ * and one pause id, and is checked before it comes back.
+ *
+ * @example
+ * const word = await signJobPause(owner, card, helperDid);
+ * const goOn = await signJobPause(owner, card, helperDid, { pause: 'pz_...', resume: true });
+ *
+ * @throws Error `owner` is not the card's owner, `resume` names no pause, or a value is not one the core takes.
+ */
+export async function signJobPause(
+  owner: Agent | Signer,
+  card: VouchCredential | Record<string, unknown>,
+  did: string,
+  opts: { pause?: string; resume?: boolean; seconds?: number } = {},
+): Promise<Record<string, unknown>> {
+  if (opts.resume && opts.pause === undefined) {
+    throw new Error('name the pause to let go on: signJobPause(owner, card, did, { pause, resume: true })');
+  }
+  const pause = opts.pause ?? jobRule<{ pause: string }>('job.pauseNew').pause;
+  const now = jobTime();
+  const asked: Record<string, unknown> = { card, did, pause, decision: opts.resume ? 'resume' : 'pause', now };
+  if (opts.seconds !== undefined) asked.seconds = opts.seconds;
+  const { word } = jobRule<{ word: Record<string, unknown> }>('job.pauseBuild', asked);
+  const signed = await ownerSigned(owner, card, word);
+  const counted = (jobOf(card)?.countedAt ?? {}) as { store?: string; vitals?: string };
+  jobRule('job.pauseVerify', { word: signed, card, storeId: counted.store ?? counted.vitals, now: String(word.validFrom) });
+  return signed;
+}
+
 /** `policy.job` of a grant, when it is a card, else null. */
 export function jobOf(grant: unknown): Record<string, unknown> | null {
   const subject = (grant as { credentialSubject?: { intent?: { policy?: { job?: unknown } } } } | null)
@@ -363,8 +397,10 @@ function seedHex(seed: Uint8Array): string {
  * @example
  * ```ts
  * import { randomBytes } from 'node:crypto';
- * import { sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
  *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * const signedCall = await agent.sign({ action: 'read_file', target: 'acme-dev', resource: 'notes.txt' });
  * const seed = new Uint8Array(randomBytes(32));
  * const meta = { [SESSION_PROOF_META_KEY]: sessionProof(signedCall, seed) };
  * ```
@@ -402,8 +438,12 @@ export function sessionKeyOf(seed: Uint8Array): string {
  *
  * @example
  * ```ts
- * import { sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
+ * import { randomBytes } from 'node:crypto';
+ * import { AgentIdentity, sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
  *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * const signedCall = await agent.sign({ action: 'read_file', target: 'acme-dev', resource: 'notes.txt' });
+ * const seed = new Uint8Array(randomBytes(32));
  * const proof = sessionProof(signedCall, seed);
  * console.log(sessionProofProblem(proof, signedCall, sessionKeyOf(seed))); // null
  * ```

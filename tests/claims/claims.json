@@ -5240,6 +5240,15 @@
       ]
     },
     {
+      "id": "cl-live-pass-clocks-within-five-seconds",
+      "source": "CHANGELOG.md",
+      "text": "Keep the clocks of your agents, guards and vitals service within 5 seconds of each other, or fresh passes are refused as not yet valid.",
+      "tests": [
+        "tests/test_wave2_r2_liveness_live_pass.py::test_a_live_pass_from_a_clock_more_than_five_seconds_ahead_is_not_yet_valid",
+        "tests/test_wave2_r2_liveness_live_pass.py::test_live_pass_verifiers_give_at_most_five_seconds_of_skew"
+      ]
+    },
+    {
       "id": "cl-live-pass-skew-1",
       "source": "CHANGELOG.md",
       "text": "Keep the clocks of your agents, guards and vitals service within 5 seconds of each other, or fresh passes are refused as not yet valid.",

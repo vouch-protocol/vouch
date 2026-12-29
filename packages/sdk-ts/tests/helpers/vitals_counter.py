@@ -7,6 +7,9 @@ storeId}``, then answers one JSON command per line on stdin:
   Python guard that counts at this vitals service: ``{allowed, code}``;
 - ``{"op": "stop", "stop", "card"}``: the owner's signed stop, sent to
   ``POST /stop``: ``{ok}`` or ``{ok: false, error}``;
+- ``{"op": "pause" | "resume", "word", "card"}``: the owner's signed word,
+  sent to ``POST /pause`` or ``POST /resume``: ``{ok, pause}`` or ``{ok:
+  false, error}``;
 - ``{"op": "counts"}``: the store's lines: ``{lines}``;
 - ``{"op": "down"}`` and ``{"op": "up"}``: stop the service, or start it
   again on the same port.
@@ -112,8 +115,18 @@ class Service:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
 
+    def word(self, command: Dict[str, Any]) -> Dict[str, Any]:
+        store = self.store_at_vitals()
+        send = store.pause if command["op"] == "pause" else store.resume
+        try:
+            return {"ok": True, "pause": send(command["word"], command["card"])}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+
     def answer(self, command: Dict[str, Any]) -> Dict[str, Any]:
         op = command.get("op")
+        if op in ("pause", "resume"):
+            return self.word(command)
         if op == "check":
             return self.check(command)
         if op == "stop":

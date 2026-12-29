@@ -1675,6 +1675,63 @@
           "file": "sdks/dotnet/VouchCore/Job.cs"
         },
         {
+          "name": "ISignedCallCounter",
+          "kind": "interface",
+          "summary": "A job store that counts signed calls somewhere else, such as a vitals service (`VitalsJobStore`). A guard given one hands it the signed call in place of `IJobStore.Take` and `IJobStore.Free`, and takes a last look there right before it allows a call it counted. Everything goes in and out as JSON text.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/JobVitals.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VitalsJobStore",
+          "kind": "class",
+          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (vouch vitals --counter).\n\nFor each call under the card, the guard sends the signed call to the vitals service (POST /count). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's job.countVerify). Once the count says yes, the guard takes a last look (POST /still-allowed) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\nWhen no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as job_store_unavailable, free calls too.\n\nA slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\nPlain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, Java's and Swift's.\n\n<example>\n\nvar guard = new Guard(policy, new GuardOptions { JobStore = new VitalsJobStore(\"http://127.0.0.1:8088\", vitalsDid, storeId) });\n\n</example>",
+          "members": [
+            {
+              "signature": "public VitalsJobStore(string url, string vitals, string storeId, string? token = null, TimeSpan? timeout = null, VouchNetwork? network = null)",
+              "summary": ""
+            },
+            {
+              "signature": "public string StoreId",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public string Count(string credentialJson, string argumentsJson, string? livePassJson, string? sessionProofJson, string? now)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public string LastLook(string credentialJson, string? now)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public bool StillAllowed(string credentialJson, string? now = null)",
+              "summary": "True only when the counter says, signed for this call, that calls under its card may still run."
+            },
+            {
+              "signature": "public string Take(string checkJson, string? argumentsJson, string? now = null)",
+              "summary": "A vitals counter needs the signed call, which a `Guard` given this store hands it."
+            },
+            {
+              "signature": "public string Free(string checkJson)",
+              "summary": "<inheritdoc cref=\"Take\"/>"
+            },
+            {
+              "signature": "public void Stop(string? stopJson = null, string? cardJson = null, string? now = null)",
+              "summary": "The owner stops the job at the vitals service, with the owner's key."
+            },
+            {
+              "signature": "public string Read()",
+              "summary": "The counts are at the vitals service."
+            },
+            {
+              "signature": "public void Approve(long n, string approvalJson, string cardJson, string? now = null)",
+              "summary": "The owner approves a request at the vitals service."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobVitals.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "ILimitStore",
           "kind": "interface",
           "summary": "Where a limit keeps its records (new in the next release). Write one over a database your servers already use, or use `MemoryLimitStore` or `FileLimitStore`. <list type=\"number\"> <item>Swap writes new only when the stored text is exactly old (old null: no record may exist). One step for every process that shares the store.</item> <item>It says true only once the write would survive a restart (the memory store cannot promise this).</item> <item>It throws when it cannot tell. It never guesses.</item> <item>It keeps a record until keepUntil, or for good. When full it throws. It never drops a live record.</item> <item>It never reads or changes the text.</item> </list>",
@@ -6083,8 +6140,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1170,
-      "undocumented": 208
+      "memberCount": 1180,
+      "undocumented": 209
     },
     {
       "id": "jvm",
@@ -9928,6 +9985,14 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "SignedCallCounter",
+          "kind": "interface",
+          "summary": "A job store that counts signed calls somewhere else, such as a vitals service (`VitalsJobStore`). A `Guard` given one hands it the signed call in place of `JobStore#take` and `JobStore#free`, and takes a last look there right before it allows a call it counted. Everything goes in and out as JSON text.",
+          "members": [],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SignedCallCounter.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "SigningRefusedException",
           "kind": "class",
           "summary": "A function that was not run, because its call could not be signed.",
@@ -10287,6 +10352,59 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Vitals.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VitalsJobStore",
+          "kind": "class",
+          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (`vouch vitals --counter`).\n\n<p>For each call under the card, the guard sends the signed call to the vitals service (`POST /count`). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's `job.countVerify`). Once the count says yes, the guard takes a last look (`POST /still-allowed`) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\n<p>When no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as `job_store_unavailable`, free calls too.\n\n<p>A slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\n<p>Plain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, .NET's and Swift's.",
+          "members": [
+            {
+              "signature": "public VitalsJobStore(String url, String vitals, String storeId)",
+              "summary": "The counter at the vitals service at `url`, with a 2 second timeout, no count token and this computer's network.\n\nvitals DID when the card names `countedAt.vitals`"
+            },
+            {
+              "signature": "public VitalsJobStore(String url, String vitals, String storeId, String token, long timeoutMillis, VouchFetch.VouchNetwork network)",
+              "summary": "The counter at the vitals service at `url`.\n\nAuthorization: Bearer, or null\n\nthat is no did:key"
+            },
+            {
+              "signature": "public String storeId()",
+              "summary": ""
+            },
+            {
+              "signature": "public String count(String credentialJson, String argumentsJson, String livePassJson, String sessionProofJson, String now)",
+              "summary": ""
+            },
+            {
+              "signature": "public String lastLook(String credentialJson, String now)",
+              "summary": ""
+            },
+            {
+              "signature": "public boolean stillAllowed(String credentialJson)",
+              "summary": "Whether calls under the credential's card may still run."
+            },
+            {
+              "signature": "public String take(String checkJson, String argumentsJson, String now)",
+              "summary": "A vitals counter needs the signed call, which a `Guard` given this store hands it."
+            },
+            {
+              "signature": "public String free(String checkJson)",
+              "summary": "As `#take(String, String, String)`."
+            },
+            {
+              "signature": "public void stop(String stopJson, String cardJson, String now)",
+              "summary": "The owner stops the job at the vitals service, with the owner's key."
+            },
+            {
+              "signature": "public String read()",
+              "summary": "The counts are at the vitals service."
+            },
+            {
+              "signature": "public void approve(long n, String approvalJson, String cardJson, String now)",
+              "summary": "The owner approves a request at the vitals service."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VitalsJobStore.java",
           "newIn": "4.5.0"
         },
         {
@@ -12184,8 +12302,8 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 1271,
-      "undocumented": 122
+      "memberCount": 1282,
+      "undocumented": 125
     },
     {
       "id": "swift",
@@ -13557,6 +13675,63 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Job.swift"
+        },
+        {
+          "name": "SignedCallCounter",
+          "kind": "protocol",
+          "summary": "A job store that counts signed calls somewhere else, such as a vitals service (`VitalsJobStore`). A `Guard` given one hands it the signed call in place of `JobStore/take(_:arguments:now:)` and `JobStore/free(_:)`, and takes a last look there right before it allows a call it counted. Every value goes in and out as JSON text.",
+          "members": [],
+          "file": "sdks/swift/Sources/VouchCore/JobVitals.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VitalsJobStore",
+          "kind": "class",
+          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (`vouch vitals --counter`).\n\nFor each call under the card, the guard sends the signed call to the vitals service (`POST /count`). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's `job.countVerify`). Once the count says yes, the guard takes a last look (`POST /still-allowed`) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\nWhen no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as `job_store_unavailable`, free calls too.\n\nA slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\nPlain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, .NET's and Java's.",
+          "members": [
+            {
+              "signature": "public let storeId: String",
+              "summary": ""
+            },
+            {
+              "signature": "public init(url: String, vitals: String, storeId: String, token: String? = nil, timeoutSeconds: Double = 2, network: VouchNetwork = VouchNetwork()) throws",
+              "summary": "The counter at the vitals service at `url` (http to this machine, or https), whose did:key is `vitals`: only its signed answers are believed. `storeId` is the store it counts in: the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. `token` is the count token (`VOUCH_VITALS_COUNT_TOKEN`), sent as Authorization: Bearer. `timeoutSeconds` is how long one try may take, at most 30. Throws for an address a count may not go to, or a vitals DID that is no did:key."
+            },
+            {
+              "signature": "public func count(credential: String, arguments: String, livePass: String?, sessionProof: String?, now: String?) -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func lastLook(credential: String, now: String?) -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func stillAllowed(credential: String, now: String? = nil) -> Bool",
+              "summary": "True only when the counter says, signed for this call, that calls under its card may still run."
+            },
+            {
+              "signature": "public func take(_ check: String, arguments: String, now: String?) throws -> String",
+              "summary": "A vitals counter needs the signed call, which a `Guard` given this store hands it."
+            },
+            {
+              "signature": "public func free(_ check: String) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func stop(_ stop: String?, card: String?, now: String?) throws",
+              "summary": "The owner stops the job at the vitals service, with the owner's key."
+            },
+            {
+              "signature": "public func read() throws -> String",
+              "summary": "The counts are at the vitals service."
+            },
+            {
+              "signature": "public func approve(_ n: Int, approval: String, card: String, now: String?) throws",
+              "summary": "The owner approves a request at the vitals service."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/JobVitals.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "LimitStore",
@@ -17861,8 +18036,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1080,
-      "undocumented": 287
+      "memberCount": 1090,
+      "undocumented": 291
     }
   ],
   "released": {

@@ -780,6 +780,8 @@ public final class Guard {
         request.put("job", job);
         // A job call asks this SDK's own last check at its mark, never again.
         boolean lastAsked = false;
+        // A call counted at a counter elsewhere gets one last look there.
+        boolean looked = false;
         request.put("revokedList", revokedNow());
         if (escrowKey != null) request.put("escrowKey", escrowKey);
         if (spiffe != null) request.put("workspace", spiffe.toJson());
@@ -811,10 +813,23 @@ public final class Guard {
                 // The entry the policy requires must be writable before a slot
                 // or a yes is taken.
                 if (!auditReady()) return Decision.auditNotWritten(null);
-                job.put("taken", take(GuardNative.object(answer.get("take")), jobArguments, now));
+                job.put("taken", take(GuardNative.object(answer.get("take")), jobArguments, now, input));
                 continue;
             }
             Decision decision;
+            if ("done".equals(next) && job.containsKey("taken") && !looked && jobStore instanceof SignedCallCounter
+                    && Boolean.TRUE.equals(GuardNative.object(answer.get("decision")).get("allowed"))) {
+                // A call counted elsewhere gets a last look there, as the
+                // guard's last step. A stop since the count, or no answer, is
+                // given to the core as what the store said, and the core
+                // refuses the call; the slot stays used.
+                looked = true;
+                Map<String, Object> said = lastLook((SignedCallCounter) jobStore, input, now);
+                if (said != null) {
+                    job.put("taken", said);
+                    continue;
+                }
+            }
             if ("done".equals(next)) {
                 decision = new Decision(noted(answer.get("decision"), trouble[0]), arguments);
                 // A call under a job card was marked before it was counted.
@@ -946,8 +961,22 @@ public final class Guard {
      * the folder store the card names in the default folder. A store that
      * cannot answer is unavailable, and the core refuses the call.
      */
-    private Map<String, Object> take(Map<String, Object> take, Map<String, Object> arguments, Instant now) {
+    private Map<String, Object> take(Map<String, Object> take, Map<String, Object> arguments, Instant now,
+            Map<String, Object> input) {
         try {
+            if (jobStore instanceof SignedCallCounter) {
+                // A store on another server is handed the signed call, which
+                // it checks again before it counts.
+                Map<String, Object> call = GuardNative.object(input.get("call"));
+                Object credential = input.get("credential");
+                if (!(credential instanceof String)) throw new BadAnswer("no credential to count");
+                String said = ((SignedCallCounter) jobStore).count((String) credential,
+                        GuardNative.write(arguments == null ? new LinkedHashMap<>() : arguments),
+                        call.get("livePass") == null ? null : GuardNative.write(call.get("livePass")),
+                        call.get("sessionProof") == null ? null : GuardNative.write(call.get("sessionProof")),
+                        Job.time(now));
+                return new LinkedHashMap<>(JsonReader.objectStrict(said));
+            }
             JobStore at = jobStore != null ? jobStore : new FileJobStore((String) take.get("storeId"));
             String check = GuardNative.write(take.get("check"));
             String said = "free".equals(take.get("store"))
@@ -961,6 +990,31 @@ public final class Guard {
             unavailable.put("answer", "unavailable");
             return unavailable;
         }
+    }
+
+    /**
+     * What a counter elsewhere says right before the guard allows a call it
+     * counted: null when the call may run, else the store's answer the core
+     * refuses it for.
+     */
+    private static Map<String, Object> lastLook(SignedCallCounter counter, Map<String, Object> input, Instant now) {
+        String said;
+        try {
+            Object credential = input.get("credential");
+            said = credential instanceof String ? counter.lastLook((String) credential, Job.time(now)) : "unavailable";
+        } catch (RuntimeException e) {
+            said = "unavailable";
+        }
+        if ("allowed".equals(said)) return null;
+        Map<String, Object> out = new LinkedHashMap<>();
+        if ("stopped".equals(said) || "paused".equals(said)) {
+            out.put("answer", said);
+            return out;
+        }
+        out.put("answer", "unavailable");
+        out.put("why", "the job counter could not be reached right before the tool was to run, "
+                + "and the call was counted already");
+        return out;
     }
 
     /** Reads the clock again, and refuses when the credential has ended by now. */

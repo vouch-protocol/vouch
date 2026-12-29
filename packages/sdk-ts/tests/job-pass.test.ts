@@ -101,7 +101,7 @@ describe('the guard', () => {
 
   it('lists the new reasons', () => {
     const codes = jobRule<{ reasons: Array<{ code: string }> }>('job.reasons').reasons.map((r) => r.code);
-    for (const c of ['job_pass_missing', 'job_pass_wrong_vitals', 'job_pass_stale', 'job_session_proof_missing', 'job_session_proof_invalid', 'job_held']) {
+    for (const c of ['job_pass_missing', 'job_pass_wrong_vitals', 'job_pass_stale', 'job_session_proof_missing', 'job_session_proof_invalid', 'job_paused']) {
       expect(codes).toContain(c);
     }
   });

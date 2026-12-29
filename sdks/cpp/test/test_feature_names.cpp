@@ -10,6 +10,7 @@
 #include "vouch_guard.hpp"
 #include "vouch_heartbeat.hpp"
 #include "vouch_job.hpp"
+#include "vouch_job_vitals.hpp"
 #include "vouch_json.hpp"
 #include "vouch_limits.hpp"
 #include "vouch_live_cosign.hpp"

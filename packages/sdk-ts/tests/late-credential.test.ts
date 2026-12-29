@@ -47,6 +47,8 @@ const LATE = 'the credential ended while it was being checked';
 const EXPIRED = 'the credential expired';
 const LIFE = 300;
 const SKEW = 30;
+// A live pass gets at most 5 seconds of the guard's clock allowance.
+const LIVE_PASS_SKEW = 5;
 /** Two seconds before and one second after the last moment the credential counts. */
 const BEFORE = LIFE + SKEW - 2;
 const AFTER = LIFE + SKEW + 1;
@@ -356,13 +358,13 @@ describe('the guard', () => {
       },
     );
     const call = { ...CALL, tier: 'sensitive', livePass: livePass };
-    vi.setSystemTime(at(60 + SKEW - 1));
-    mark.to = 60 + SKEW + 1;
+    vi.setSystemTime(at(60 + LIVE_PASS_SKEW - 1));
+    mark.to = 60 + LIVE_PASS_SKEW + 1;
     const d = await g.check(signed(agent), call);
     expect(mark.asked).toBe(1);
     expect([d.allowed, d.reason]).toEqual([false, 'no live session']);
     mark.to = undefined;
-    vi.setSystemTime(at(60 + SKEW - 1));
+    vi.setSystemTime(at(60 + LIVE_PASS_SKEW - 1));
     expect((await g.check(signed(agent), call)).allowed).toBe(true);
   });
 });

@@ -2950,7 +2950,7 @@
           "name": "prompt",
           "flags": [],
           "positional": true,
-          "help": "What the agent is to do, in your words; or: approve N; or: unfreeze DID",
+          "help": "What the agent is to do, in your words; or: approve N; unfreeze DID; pause DID; or: resume DID PAUSE_ID",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -3094,7 +3094,7 @@
             "--vitals"
           ],
           "positional": false,
-          "help": "With approve: the vitals service that counts the job for its servers (vouch vitals --counter); give --card too",
+          "help": "With approve, unfreeze, pause or resume: the vitals service that counts the job for its servers (vouch vitals --counter); give --card too",
           "required": false,
           "repeatable": false,
           "takesValue": true,
@@ -3106,7 +3106,7 @@
             "--card"
           ],
           "positional": false,
-          "help": "With approve --vitals: the job's card file",
+          "help": "With --vitals: the job's card file",
           "required": false,
           "repeatable": false,
           "takesValue": true,

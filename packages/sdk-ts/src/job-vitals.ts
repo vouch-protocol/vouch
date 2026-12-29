@@ -48,7 +48,7 @@ export const MAX_VITALS_ANSWER_BYTES = 64 * 1024;
 export const DEFAULT_VITALS_TIMEOUT_MS = 2000;
 
 /** What the last look says about a call's card right now. */
-export type LastLook = 'allowed' | 'stopped' | 'unavailable';
+export type LastLook = 'allowed' | 'stopped' | 'paused' | 'unavailable';
 
 /** The signed call a guard hands a store that counts at a vitals service. */
 export interface SignedCall {
@@ -233,8 +233,9 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
 
   /**
    * The counter's word on the call's card right now: `allowed`, `stopped`,
-   * or `unavailable` when it cannot be had or does not check out. Nothing is
-   * counted. The guard asks this itself right before the tool runs.
+   * `paused` (the caller, or an agent above it, was paused by the owner or a
+   * rule), or `unavailable` when it cannot be had or does not check out.
+   * Nothing is counted. The guard asks this itself right before the tool runs.
    */
   async lastLook(credential: Record<string, unknown>, now?: string): Promise<LastLook> {
     try {
@@ -247,7 +248,8 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
       const signed = reply.answer;
       if (signed === null || typeof signed !== 'object' || Array.isArray(signed)) return 'unavailable';
       const taken = this.verified('look', look, signed, now ?? jobTime());
-      return taken.answer === 'allowed' || taken.answer === 'stopped' ? taken.answer : 'unavailable';
+      const said = taken.answer;
+      return said === 'allowed' || said === 'stopped' || said === 'paused' ? said : 'unavailable';
     } catch {
       return 'unavailable';
     }

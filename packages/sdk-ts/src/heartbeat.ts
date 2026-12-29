@@ -735,7 +735,13 @@ export function sessionProofOf(identity: HeartbeatIdentity, credential: Json): J
  *
  * @example
  * ```ts
- * await agent.startHeartbeats(vitalsAt('http://127.0.0.1:8090', vitalsDid), { card });
+ * import { AgentIdentity, vitalsAt } from '@vouch-protocol-official/sdk';
+ *
+ * // The vitals service's did:key: the card's countedAt.vitals.
+ * const vitals = await AgentIdentity.create(undefined, { persist: false });
+ * const target = vitalsAt('http://127.0.0.1:8090', vitals.did);
+ * console.log(target.did === vitals.did); // true
+ * // Then: await agent.startHeartbeats(target, { card });
  * ```
  */
 export function vitalsAt(

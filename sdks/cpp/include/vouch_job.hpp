@@ -282,6 +282,22 @@ class JobStore {
                        const std::string& now = std::string()) = 0;
 };
 
+// A job store that counts signed calls somewhere else, such as a vitals
+// service (VitalsJobStore, in vouch_job_vitals.hpp). The guard hands it the
+// signed call in place of take and free, and takes a last look there right
+// before it allows a call it counted. Every argument and answer is JSON text;
+// an empty pass or proof is none.
+class SignedCallCounter {
+ public:
+  virtual ~SignedCallCounter() = default;
+  // {answer, full?, request?}, as take (or free) says it.
+  virtual std::string count(const std::string& credential_json, const std::string& arguments_json,
+                            const std::string& live_pass_json, const std::string& session_proof_json,
+                            const std::string& now) = 0;
+  // "allowed", "stopped", "paused" or "unavailable".
+  virtual std::string last_look(const std::string& credential_json, const std::string& now) = 0;
+};
+
 // The job counter in this process: one lock around the core's decision
 // (job.takeStep), which makes every decision: the counts, which request a call
 // waits on, and whether an owner's yes still checks out. It only keeps what

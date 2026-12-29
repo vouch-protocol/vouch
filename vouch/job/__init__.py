@@ -215,6 +215,46 @@ def sign_stop(owner: Any, card: Mapping[str, Any]) -> Dict[str, Any]:
     return _rule("job.stopBuild", card=dict(card), **_owner_keys(owner))["stop"]
 
 
+def sign_pause(
+    owner: Any,
+    card: Mapping[str, Any],
+    did: str,
+    *,
+    pause: Optional[str] = None,
+    resume: bool = False,
+    seconds: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Sign the owner's word pausing agent ``did`` under ``card``, or, with
+    ``resume=True``, letting pause ``pause`` go on. Send it to the vitals
+    service the card counts at (``VitalsJobStore.pause`` and ``.resume``).
+
+    A new pause gets a new random id (``pz_...``) unless ``pause`` names one.
+    The word lasts ``seconds`` (by default 300, at most 900), names one
+    agent, one card and one pause id, and is used once.
+
+    Raises:
+      ValueError: the key is not the card owner's, ``resume`` names no
+        pause, or a value is not one the core takes.
+    """
+    if resume and pause is None:
+        raise ValueError(
+            "name the pause to let go on: sign_pause(owner, card, did, pause=..., resume=True)"
+        )
+    if pause is None:
+        pause = _rule("job.pauseNew")["pause"]
+    extra: Dict[str, Any] = {} if seconds is None else {"seconds": seconds}
+    return _rule(
+        "job.pauseBuild",
+        card=dict(card),
+        did=did,
+        pause=pause,
+        decision="resume" if resume else "pause",
+        now=_now_text(),
+        **extra,
+        **_owner_keys(owner),
+    )["word"]
+
+
 def approve_request(
     owner: Any,
     store: JobStore,
@@ -251,5 +291,6 @@ __all__ = [
     "approve_request",
     "job_card",
     "sign_approval",
+    "sign_pause",
     "sign_stop",
 ]

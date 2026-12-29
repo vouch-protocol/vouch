@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { Agent, Guard, MemoryReplayStore, VitalsJobStore, policyFromObject, requireGuard } from '../src/index';
-import { issueJobCard, jobCallResource, signJobStop, type JobCheck, type JobTaken } from '../src/job';
+import { issueJobCard, jobCallResource, signJobPause, signJobStop, type JobCheck, type JobTaken } from '../src/job';
 import type { SignedCall } from '../src/job-vitals';
 import { mustHavePythonVitals, pythonVitalsMissing, skipPythonVitals, startPythonVitals, type PythonVitals } from './helpers/vitals-counter';
 
@@ -101,7 +101,13 @@ async function family() {
     const said = await vitals.send({ op: 'stop', stop: await signJobStop(owner, card), card });
     expect(said).toEqual({ ok: true });
   };
-  return { owner, card, vitals, server, sign, held, stop, ran };
+  const pause = async (resume?: string) => {
+    const word = await signJobPause(owner, card, agent.did, resume ? { pause: resume, resume: true } : {});
+    const said = (await vitals.send({ op: resume ? 'resume' : 'pause', word, card })) as { ok: boolean; pause: string };
+    expect(said.ok).toBe(true);
+    return said.pause;
+  };
+  return { owner, agent, card, vitals, server, sign, held, stop, pause, ran };
 }
 
 async function code(run: Promise<unknown>): Promise<string> {
@@ -245,6 +251,46 @@ describe.skipIf(skipPythonVitals)('two TypeScript guards count one card at a Pyt
     }
     const { lines } = (await vitals.send({ op: 'counts' })) as { lines: unknown[] };
     expect(lines).toEqual([]);
+  });
+
+  it('refuses a paused agent at every guard, even after its count passed, until the owner lets it go on', async () => {
+    const { owner, agent, card, vitals, server, sign, held, pause, ran } = await family();
+    const a = server(held());
+    const b = server();
+    let release!: () => void;
+    (a.store as HeldStore).release = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let counted!: () => void;
+    const passed = new Promise<void>((resolve) => {
+      counted = resolve;
+    });
+    (a.store as HeldStore).counted = counted;
+    const first = call(a.tool('crm_lookup'), sign, 'crm_lookup', { customer_id: 'C1' });
+    await passed; // its count passed
+    const id = await pause();
+    release();
+    expect(await first).toBe('job_paused');
+    expect(await call(b.tool('run_tests'), sign, 'run_tests')).toBe('job_paused');
+    expect(await call(b.tool('crm_lookup'), sign, 'crm_lookup', { customer_id: 'C2' })).toBe('job_paused');
+    expect(ran).toEqual([]);
+    expect(await b.store.lastLook((await sign('run_tests', {})) as Obj)).toBe('paused');
+    // The words the guard gives are the core's.
+    try {
+      await b.tool('run_tests')({ credential: await sign('run_tests', {}) });
+      expect.unreachable();
+    } catch (error) {
+      expect((error as { decision: { reason?: string } }).decision.reason).toBe('agent paused');
+    }
+    await pause(id);
+    expect(await call(b.tool('run_tests'), sign, 'run_tests')).toBe('allowed');
+    // Another go-on for the same pause: it was lifted already.
+    const word = await signJobPause(owner, card, agent.did, { pause: id, resume: true });
+    const said = (await vitals.send({ op: 'resume', word, card })) as { ok: boolean; error?: string };
+    expect(said.ok).toBe(false);
+    expect(said.error).toContain('resume_refused');
+    // Only the owner signs one.
+    await expect(signJobPause(agent, card, agent.did, { pause: id, resume: true })).rejects.toThrow();
   });
 
   it('refuses a call when the counter cannot answer at the last look', async () => {

@@ -296,6 +296,22 @@ def test_live_pass_verifiers_give_at_most_five_seconds_of_skew():
     ) == (False, "live_pass_expired")
 
 
+def test_a_live_pass_from_a_clock_more_than_five_seconds_ahead_is_not_yet_valid():
+    """Keep the clocks within 5 seconds: a pass made by a vitals service whose
+    clock runs 6 seconds ahead is refused as not yet valid, whatever the
+    guard's skew; 5 seconds ahead is taken."""
+    agent, val = did_key_signer(), did_key_signer()
+    v = sign_live_pass(live_pass(agent.did, [val.did]), val)
+    for skew in (5, 30, 120):
+        assert verify_live_pass(v, val.did, at_time=T0 - timedelta(seconds=5), clock_skew_seconds=skew)[0]
+        assert verify_live_pass(
+            v, val.did, at_time=T0 - timedelta(seconds=6), clock_skew_seconds=skew
+        ) == (False, "live_pass_not_yet_valid")
+        assert verify_live_pass_quorum(
+            v, [val.did], 1, at_time=T0 - timedelta(seconds=6), clock_skew_seconds=skew
+        )[1] == ("live_pass_not_yet_valid")
+
+
 # ---------------------------------------------------------------------------
 # N9: an out-of-range live pass epoch is a refusal
 # ---------------------------------------------------------------------------

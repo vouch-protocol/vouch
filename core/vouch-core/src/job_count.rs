@@ -13,8 +13,8 @@
 //!   the live pass and session proof that came with it, and a fresh nonce.
 //! - `job.countAnswer`: the vitals service's signed answer to one request,
 //!   good for 30 seconds. It names its `kind` (`count`, `look` for the last
-//!   look before a tool runs, and the owner's `stop`, `approve` and
-//!   `requests`), the store that answered, and `asked`: the digest of that
+//!   look before a tool runs, the owner's `stop`, `approve`, `requests`,
+//!   `pause` and `resume`, and a guard's `report`), the store that answered, and `asked`: the digest of that
 //!   kind and the very body that came. Then what it said: for a count, what
 //!   its store said (`{answer, full?, request?}`).
 //! - `job.countVerify`: the asker's check of the answer. It must be signed by
@@ -56,13 +56,16 @@ const ANSWERS: &[&str] = &[
     "already_used",
     "need_approval",
     "full",
+    "paused",
     "unavailable",
 ];
 /// What a last look may say.
-const LOOK_ANSWERS: &[&str] = &["allowed", "stopped", "unavailable"];
+const LOOK_ANSWERS: &[&str] = &["allowed", "stopped", "paused", "unavailable"];
 /// The kinds of answer a vitals service signs. Each answer names its kind,
 /// and is good only as an answer of that kind.
-pub const KINDS: &[&str] = &["count", "look", "stop", "approve", "requests"];
+pub const KINDS: &[&str] = &[
+    "count", "look", "stop", "approve", "requests", "pause", "resume", "report",
+];
 
 type CountRule = fn(&Value) -> Result<Value>;
 
@@ -208,6 +211,36 @@ fn said_of(kind: &str, said: &Value) -> Result<Value> {
                 _ => Err(bad("an approve answer says only \"approved\"")),
             }
         }
+        "pause" | "resume" => {
+            let pause = said
+                .get("pause")
+                .and_then(Value::as_str)
+                .filter(|p| crate::job_pause::pause_id_ok(p))
+                .ok_or_else(|| bad("a pause or resume answer names the pause id"))?;
+            let word = if kind == "pause" { "paused" } else { "resumed" };
+            match said.get("answer").and_then(Value::as_str) {
+                Some(a) if a == word => Ok(json!({"answer": word, "pause": pause})),
+                _ => Err(bad(format!("a {kind} answer says only \"{word}\""))),
+            }
+        }
+        "report" => {
+            let counted = said
+                .get("counted")
+                .filter(|n| n.as_u64().is_some())
+                .ok_or_else(|| bad("a report answer says how many tries it counted"))?;
+            let mut out = json!({"answer": "read", "counted": counted});
+            if said.get("answer").and_then(Value::as_str) != Some("read") {
+                return Err(bad("a report answer says only \"read\""));
+            }
+            match said.get("pause") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(p)) if crate::job_pause::pause_id_ok(p) => {
+                    out["pause"] = json!(p)
+                }
+                Some(_) => return Err(bad("\"said.pause\" must be a pause id")),
+            }
+            Ok(out)
+        }
         "requests" => {
             let requests = said
                 .get("requests")
@@ -231,6 +264,8 @@ fn said_names(kind: &str) -> &'static [&'static str] {
         "count" | "look" => &["answer", "full", "request"],
         "stop" => &["answer"],
         "approve" => &["answer", "n"],
+        "pause" | "resume" => &["answer", "pause"],
+        "report" => &["answer", "counted", "pause"],
         "requests" => &["requests", "open"],
         _ => &[],
     }

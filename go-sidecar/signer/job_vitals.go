@@ -190,7 +190,8 @@ func (s *VitalsJobStore) count(credential json.RawMessage, arguments map[string]
 }
 
 // LastLook is the counter's word on the call's card right now: allowed,
-// stopped, or unavailable when it cannot be had or does not check out.
+// stopped, paused (the caller, or an agent above it), or unavailable when it
+// cannot be had or does not check out.
 // Nothing is counted. The guard asks this itself before it allows a call.
 func (s *VitalsJobStore) LastLook(credential []byte, now string) string {
 	return s.lastLook(json.RawMessage(credential), now)
@@ -214,7 +215,7 @@ func (s *VitalsJobStore) lastLook(credential json.RawMessage, now string) string
 	if err != nil {
 		return "unavailable"
 	}
-	if answer, _ := taken["answer"].(string); answer == "allowed" || answer == "stopped" {
+	if answer, _ := taken["answer"].(string); answer == "allowed" || answer == "stopped" || answer == "paused" {
 		return answer
 	}
 	return "unavailable"

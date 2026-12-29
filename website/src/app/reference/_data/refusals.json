@@ -2549,8 +2549,8 @@
       "newIn": "4.5.0"
     },
     {
-      "code": "job_held",
-      "meaning": "The vitals service put this member's work under the card on hold until the owner decides.",
+      "code": "job_paused",
+      "meaning": "The owner, or a rule the owner set, paused this agent and any helper it made. The rest of the job keeps working.",
       "newIn": "4.5.0"
     }
   ],

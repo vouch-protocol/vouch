@@ -828,6 +828,8 @@ public final class Guard: @unchecked Sendable {
         if amount != nil { can.append(.string("amount")) }
         var now = Date.distantPast
         var job = JobRound(storeId: jobStore?.storeId, arguments: arguments ?? .object([]))
+        // A call counted at a counter elsewhere gets one last look there.
+        var looked = false
         for _ in 0..<Guard.mostRounds {
             // The time of each round, which never goes back within one check.
             // After the take the answer is given on the take's moment: a
@@ -848,6 +850,17 @@ public final class Guard: @unchecked Sendable {
             let next = answer["next"]?.string
             if next == "done" || next == "mark" { try keepVersions(answer["seen"]) }
             switch next {
+            case "done" where job.taken != nil && !looked && jobStore is SignedCallCounter && Guard.isYes(answer["decision"]):
+                // A call counted elsewhere gets a last look there, as the guard's
+                // last step. A stop since the count, or no answer, is given to the
+                // core as what the store said, and the core refuses the call; the
+                // slot stays used.
+                looked = true
+                if let said = lastLook(input: input, now: now) {
+                    job.taken = said
+                    continue
+                }
+                return try finished(answer["decision"], yesMayStand: !usedOnce || job.marked)
             case "done":
                 // A yes for a credential that works once comes through the store
                 // only: here, or at the mark before a job card's count.
@@ -887,7 +900,7 @@ public final class Guard: @unchecked Sendable {
                 // a yes is taken.
                 if !auditReady() { return Guard.auditNotReady() }
                 now = max(now, try time())
-                job.taken = takeJob(answer["take"], arguments: job.arguments, now: now)
+                job.taken = takeJob(answer["take"], arguments: job.arguments, now: now, input: input)
             case "fetch":
                 try fetch(answer["fetch"], livePass: livePass, amount: amount, into: &answers, until: fetchUntil)
             default:
@@ -954,8 +967,29 @@ public final class Guard: @unchecked Sendable {
     /// Ask the job store what the core said to ask: the guard's own store, else
     /// the folder store the card names. A store that cannot say is unavailable,
     /// which refuses the call.
-    private func takeJob(_ take: Json?, arguments: Json, now: Date) -> Json {
+    private func takeJob(_ take: Json?, arguments: Json, now: Date, input: [Json.Member]) -> Json {
         let unavailable = Json.object([Json.Member("answer", .string("unavailable"))])
+        if let counter = jobStore as? SignedCallCounter {
+            // A store on another server is handed the signed call, which it
+            // checks again before it counts.
+            let given = Json.object(input)
+            guard let credential = given["credential"]?.string, let call = given["call"] else { return unavailable }
+            let sent = { (name: String) -> String? in
+                guard let value = call[name], !value.isNull else { return nil }
+                return value.string ?? value.text
+            }
+            let at: String
+            do {
+                at = Guard.protocolTime(max(now, try time()))
+            } catch {
+                return unavailable
+            }
+            let answer = counter.count(
+                credential: credential, arguments: arguments.text, livePass: sent("livePass"),
+                sessionProof: sent("sessionProof"), now: at)
+            guard let read = try? JsonReader.read(answer), read.members != nil else { return unavailable }
+            return read
+        }
         do {
             guard let take = take, let check = take["check"], check.members != nil else { return unavailable }
             let store: JobStore
@@ -976,6 +1010,33 @@ public final class Guard: @unchecked Sendable {
         } catch {
             return unavailable
         }
+    }
+
+    /// Whether a decision of the core allows the call.
+    private static func isYes(_ decision: Json?) -> Bool {
+        if case .bool(true)? = decision?["allowed"] { return true }
+        return false
+    }
+
+    /// What a counter elsewhere says right before the guard allows a call it
+    /// counted: nil when the call may run, else the store's answer the core
+    /// refuses it for.
+    private func lastLook(input: [Json.Member], now: Date) -> Json? {
+        guard let counter = jobStore as? SignedCallCounter else { return nil }
+        var said = "unavailable"
+        if let credential = Json.object(input)["credential"]?.string {
+            said = counter.lastLook(credential: credential, now: Guard.protocolTime(now))
+        }
+        if said == "allowed" { return nil }
+        if said == "stopped" || said == "paused" { return .object([Json.Member("answer", .string(said))]) }
+        return .object([
+            Json.Member("answer", .string("unavailable")),
+            Json.Member(
+                "why",
+                .string(
+                    "the job counter could not be reached right before the tool was to run, "
+                        + "and the call was counted already")),
+        ])
     }
 
     /// Fetch what the core asks for. What cannot be fetched is null, never left
