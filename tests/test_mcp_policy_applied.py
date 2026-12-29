@@ -475,3 +475,22 @@ def test_a_capped_grant_needs_an_amount_and_says_so(own):
     assert "proof" in json.loads(notary.sign(**INTENT, parent=json.dumps(grant), amount=0))
     said = notary.sign(**INTENT, parent=json.dumps(grant), amount=11)
     assert "this spends 11" in said and "allows at most 10 (maxSpend)" in said
+
+
+def test_an_amount_under_a_grant_in_one_currency_is_signed_in_it(own):
+    did, _ = own
+    _, root = _identity()
+    tree = {**INTENT, "resource": INTENT["resource"] + "/**"}  # what a grant covers
+    helper = _identity()[1].did
+    rules = [{"did": d, "allow": [INTENT, tree]} for d in (did, helper)]
+    notary._use_policy({"version": 1, "signing": {"allowGrants": True}, "rules": rules})
+    inr = {"maxSpend": 10, "currency": "INR"}
+    grant = root.sign({**INTENT, "delegatee": did, "policy": inr}, valid_seconds=900)
+    one = {**INTENT, "resource": INTENT["resource"] + "/a"}
+    said = notary.sign(**one, parent=json.dumps(grant), amount=5)
+    assert said.startswith("{") and "proof" in said, said
+    assert json.loads(said)["credentialSubject"]["intent"]["currency"] == "INR"
+    said = notary.delegate(**INTENT, to=helper, parent=json.dumps(grant), max_spend=5)
+    assert said.startswith("["), said
+    sub = json.loads(said)[-1]  # under a grant, the whole chain
+    assert sub["credentialSubject"]["intent"]["policy"] == {"maxSpend": 5, "currency": "INR"}

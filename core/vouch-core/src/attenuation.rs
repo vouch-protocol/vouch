@@ -669,12 +669,14 @@ impl Broader {
 /// erase a bound with `null`, and nothing can be shown to sit inside a
 /// malformed parent bound.
 pub fn non_expansion(parent: &Value, child: &Value) -> core::result::Result<(), Dimension> {
+    crate::nesting::deep_guard!(Err(Dimension::Action); parent, child);
     first_broader(parent, child).map_err(|why| why.dimension())
 }
 
 /// [`non_expansion`] with the reason: the first check the child fails, so a
 /// currency refusal is named only when the currency is what failed first.
 pub fn first_broader(parent: &Value, child: &Value) -> core::result::Result<(), Broader> {
+    crate::nesting::deep_guard!(Err(Broader::Scope(Dimension::Action)); parent, child);
     within_before_currency(parent, child).map_err(Broader::Scope)?;
     // currency: an amount under a policy that names a currency is in that
     // currency, stated and spelled the same (Specification 9.3).

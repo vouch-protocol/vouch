@@ -498,8 +498,6 @@ fn clamp_to_parent(
     Ok((start, valid_seconds.min(remaining)))
 }
 
-/// The unsigned credential the reference builds for `req` (everything but
-/// the proof). Errors with the reference's refusal text.
 /// `intent` with the currency of the grants it is signed under, when their
 /// policy names a currency (text): an `amount` with no `currency` member at
 /// all is in that currency, and a `policy` object with no `currency` member
@@ -534,6 +532,8 @@ fn with_grant_currency(parent: &Value, intent: &Value) -> Option<Value> {
     Some(Value::Object(filled))
 }
 
+/// The unsigned credential the reference builds for `req` (everything but
+/// the proof). Errors with the reference's refusal text.
 pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     check_issuer(&req.issuer_did)?;

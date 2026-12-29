@@ -3535,6 +3535,25 @@
       ]
     },
     {
+      "id": "cl-a-refusal-names-the-limit-that-failed-first",
+      "source": "CHANGELOG.md",
+      "text": "And a call that breaks another limit first, such as an action the grant does not allow, is now refused for that limit, so the refusal names what really went wrong.",
+      "tests": [
+        "tests/test_amount_in_grant_currency.py::test_an_action_outside_the_grant_is_refused_for_that_not_its_currency",
+        "core/vouch-core/src/issuance.rs::a_spending_cap_says_what_an_action_under_it_must_state",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::an action outside the grant is refused for that, not for its currency",
+        "tests/test_delegation_attenuation.py::test_python_matches_delegation_vector",
+        "core/vouch-core/tests/interop_delegation.rs::core_matches_delegation_vectors",
+        "go-sidecar/attenuation::TestGoMatchesDelegationVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
       "id": "cl-limits-a-budget-not-from-its-issuer-is-refused",
       "source": "CHANGELOG.md",
       "text": "Any other budget is refused with `budget_issuer_mismatch`.",
@@ -8166,6 +8185,25 @@
       ]
     },
     {
+      "id": "cl-signer-adds-the-grant-currency-to-an-amount",
+      "source": "CHANGELOG.md",
+      "text": "When you sign an amount without a currency, for example with `amount=` or `--max-spend`, the signer now adds the grant's currency for you, so the call is no longer refused.",
+      "tests": [
+        "tests/test_amount_in_grant_currency.py::test_an_amount_with_no_currency_is_signed_in_the_grant_currency",
+        "tests/test_amount_in_grant_currency.py::test_a_sub_grant_cap_keeps_the_grant_currency",
+        "tests/test_governor.py::test_a_call_under_a_cap_in_one_currency_is_signed_in_it",
+        "tests/test_mcp_policy_applied.py::test_an_amount_under_a_grant_in_one_currency_is_signed_in_it",
+        "core/vouch-core/src/issuance.rs::a_signer_states_the_currency_of_the_grant_it_signs_under",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::an amount with no currency is signed in the grant currency and verifies",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::a sub-grant cap with no currency keeps the grant currency, and an action under it verifies"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-except-a-call-must-be-in-a-strict-form",
       "source": "CHANGELOG.md",
       "text": "Where an `except` holds, a call must name a plain path such as `reports/q3.txt` or an https address with a host name such as `https://api.example/items`, and anything else is refused there.",
@@ -9812,6 +9850,22 @@
         "go-sidecar/signer::TestTheSignerRefusesToSignUnderALoopedParentChain",
         "packages/sdk-ts/tests/tightened-checks.test.ts::refuses to sign under a parent chain that already loops",
         "tests/test_tightened_checks.py::test_a_loop_already_in_the_parent_chain_is_refused_at_signing"
+      ]
+    },
+    {
+      "id": "spec-signer-may-add-the-policy-currency",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A signer that signs an amount, or a grant whose policy names no `currency`, under a policy that names one MAY add that currency before signing, and only when the intent (or that policy) has no `currency` member at all; it MUST NOT replace one that is there.",
+      "tests": [
+        "core/vouch-core/src/issuance.rs::a_signer_states_the_currency_of_the_grant_it_signs_under",
+        "tests/test_amount_in_grant_currency.py::test_a_currency_the_caller_states_is_kept_and_refused",
+        "tests/test_amount_in_grant_currency.py::test_a_sub_grant_cap_keeps_the_grant_currency",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::a currency the caller states (%j) is kept, and refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -11734,6 +11788,22 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-currency-reason-only-when-it-fails-first",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The reason is given only when the currency is the first check the link fails: a link that also fails an earlier check (its action, target, resource, time, rate or a weaker policy) is refused on that dimension, with no reason.",
+      "tests": [
+        "tests/test_delegation_attenuation.py::test_python_matches_delegation_vector",
+        "core/vouch-core/tests/interop_delegation.rs::core_matches_delegation_vectors",
+        "go-sidecar/attenuation::TestGoMatchesDelegationVectors",
+        "core/vouch-core/src/issuance.rs::a_spending_cap_says_what_an_action_under_it_must_state"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go"
       ]
     },
     {
