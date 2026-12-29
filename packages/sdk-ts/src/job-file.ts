@@ -34,7 +34,6 @@ import { nodeBuiltin } from './node-builtin';
 import { vouchDir } from './readfile';
 import type { VouchCredential } from './vc';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fs = any;
 type Obj = Record<string, unknown>;
 
