@@ -323,6 +323,75 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "affected too, and you want that. It prints the exact command to run."
         ),
     },
+    "job": {
+        "--vitals URL": (
+            "Use it with approve when the job's guards run on several servers and count at one "
+            "vitals service. Your yes is kept there and used once, at whichever server the call "
+            "comes to. Give --card too."
+        ),
+        "--vitals-did DID": (
+            "Use it with --vitals when the card does not name its vitals service. Give the "
+            "did:key that vouch vitals prints when it starts. Only answers signed by that DID "
+            "are believed, so a program in between cannot answer for it."
+        ),
+        "--card FILE": (
+            "Use it with approve --vitals: the card file of the job, so the request is read and "
+            "your yes is signed for that card."
+        ),
+        "--tools FILE": (
+            "Use it so the card names your agent's real tools. The file is a JSON list of tool "
+            "names, or of objects with name, arguments and an optional label."
+        ),
+        "--contacts FILE": (
+            "Use it when the job mentions people by name, so a send tool is pinned to their "
+            "exact address. The file is a JSON list of objects with a name and values, for "
+            'example [{"name": "Asha", "values": {"email": "asha@acme.com"}}].'
+        ),
+        "--workspace DIR": (
+            "Use it for a coding job, so file tools stay inside this folder. On Linux the agent "
+            "runs inside the fence there."
+        ),
+        "--ro PATH": (
+            "Use it on Linux when the agent must read a folder outside its workspace, such as "
+            "data it works on."
+        ),
+        "--rx PATH": (
+            "Use it on Linux when the agent's interpreter or tools live outside the system "
+            "folders, such as a virtual environment."
+        ),
+        "--rw PATH": (
+            "Use it on Linux when the agent must change files outside its workspace. Keep it "
+            "rare: the fence only protects what you leave out."
+        ),
+        "--target TARGET": (
+            "Give the name your guard uses as its target. A call signed for one target is not "
+            "taken at another."
+        ),
+        "--job ID": (
+            "Use it with approve, --export or the view when more than one job runs on this "
+            "computer. Leave it out and every job is looked at; a request number open in two "
+            "jobs asks you to name one."
+        ),
+        "--export N": (
+            "Use it on a device that counts on its own, with no link to the owner, when a call "
+            "waits for the owner's yes. It writes request N to a file and prints the command the "
+            "owner runs on it."
+        ),
+        "--import FILE": (
+            "Use it on the device when the owner's yes file comes back. The yes is checked, then "
+            "kept, and the agent's next try of that exact call goes through, once."
+        ),
+        "--file FILE": (
+            "Use it with approve when a request came as a file, such as from a drone with no "
+            "link. You see the exact call, and your yes is written as a file to carry back. A "
+            "yes for a device lasts until the card ends, and only that device can use it."
+        ),
+        "--unlocked-owner-key": (
+            "Use it only where the agent cannot be fenced (not Linux, or no Landlock), your key "
+            "has no passphrase, and you accept the risk: the agent runs as you and could read "
+            "that key. The card then says so."
+        ),
+    },
     "connect": {
         "--target NAME": (
             "Leave it out when you have a grant for one server: the grant names it. Otherwise give "
@@ -358,6 +427,16 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "revoke": {
+        "--vitals URL": (
+            "Use it with a job card file when the job's guards run on several servers and count "
+            "at one vitals service. The stop is signed with your key and sent there, and every "
+            "server refuses the job's calls from the next one on."
+        ),
+        "--vitals-did DID": (
+            "Use it with --vitals when the card does not name its vitals service. Give the "
+            "did:key that vouch vitals prints when it starts. Only answers signed by that DID "
+            "are believed, so a program in between cannot answer for it."
+        ),
         "--undo": (
             "Use it to let an agent or a grant in again at this server. A grant you took back in "
             "a list on your website stays taken back: give the agent a new grant."
@@ -1011,6 +1090,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions "
             "fill the room for agents you did not list, new ones are turned away: send POST /reset "
             '{"unlisted_lapsed": true}, or list your agents in heartbeat.vitalsService.agents.'
+        ),
+        "--counter": (
+            "Use it when the guards of one job run on different servers: each one counts the job "
+            "card's limits here, so the whole family of agents shares one set. Start one vitals "
+            "service for each job, and put the store id it prints in the card."
         ),
         "--data-dir DATA_DIR": (
             "Use it when the default ~/.vouch/vitals is wrong for your machine, for example a "

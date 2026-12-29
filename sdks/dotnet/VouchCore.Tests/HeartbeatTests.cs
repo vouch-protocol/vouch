@@ -314,6 +314,7 @@ public class HeartbeatVectorTests
                     ["type"] = "record",
                     ["actions"] = Heartbeats.Copy(step["actions"]),
                     ["calls"] = Heartbeats.Copy(step["calls"]),
+                    ["now"] = Heartbeats.Copy(step["now"]),
                 })["agent"]);
                 continue;
             }
@@ -820,8 +821,11 @@ public class HeartbeatSdkTests : IDisposable
         var vitals = new Vitals(Agent(), every: 30);
         var session = new HeartbeatSession(a, new[] { vitals.Did });
         session.RecordAction("submit_claim:HC-001");
-        session.RecordApiCall("claims", tokens: 12, resource: "claims/1", drift: 0.1);
-        vitals.Check(session.Build());
+        session.RecordApiCall("claims", tokens: 12, resource: "claims/1");
+        var first = session.Build();
+        Assert.Contains("\"lastCallAt\":\"", first.ToJsonString());
+        Assert.DoesNotContain("intentDriftScore", first.ToJsonString());
+        vitals.Check(first);
         session.Confirm(session.SessionId);
         session.CheckTo(vitals.Did);
         Assert.NotEmpty(vitals.KnownSessions());

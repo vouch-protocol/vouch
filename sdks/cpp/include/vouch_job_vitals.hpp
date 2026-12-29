@@ -1,0 +1,267 @@
+// Count a job card at a vitals service, for guards on many servers.
+//
+// A job card's limits hold for the whole family of agents, so every guard
+// must count in one place. When the guards run on different servers, that
+// place is the vitals service the card counts at (vouch vitals --counter).
+// Give each guard a VitalsJobStore:
+//
+//   vouch::GuardOptions options;
+//   options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:8088", vitals_did, store_id);
+//
+// For each call under the card, the guard sends the signed call to the
+// vitals service (POST /count). The vitals service checks the call again
+// itself, counts it in its own store, and signs its answer. The guard takes
+// the answer only when it is that vitals service's answer to this very call
+// and this very request (the core's job.countVerify).
+//
+// Once the count says yes, the guard takes a last look (POST /still-allowed)
+// as its last step before it allows the call. A stop that landed after the
+// count, or a counter that cannot answer at that moment, refuses the call;
+// the slot it took stays used, so a limit is never passed.
+//
+// When no answer comes within the timeout (2 seconds by default), the guard
+// sends the very same request once more: the vitals service keeps each
+// answer for 30 seconds and gives a request sent again the same answer,
+// counted once, so a slow counter is waited for and not taken for a missing
+// one. When the second try gets no answer either, or an answer does not
+// check out, the call is refused as job_store_unavailable, free calls too.
+//
+// A slot can be used by a call that never runs, and this is the only way the
+// count and the calls that ran can differ: the counter counted the call, and
+// then the guard refused it, because neither answer came back in time, or
+// because the last look found the job stopped or got no answer. A call never
+// runs without its slot, so a limit is never passed.
+//
+// Plain http goes only to this machine; https to any other needs a TLS
+// function (Network::tls, see vouch_fetch.hpp). The rules are the core's
+// (vitalsRequest, httpAnswer, job.countRequest and job.countVerify), so this
+// is the same store as Python's vouch.job.vitals.VitalsJobStore and the
+// TypeScript, Go, .NET, Java and Swift ones.
+
+#ifndef VOUCH_JOB_VITALS_HPP
+#define VOUCH_JOB_VITALS_HPP
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "vouch_fetch.hpp"
+#include "vouch_job.hpp"
+
+namespace vouch {
+namespace job {
+
+class VitalsJobStore : public JobStore, public SignedCallCounter {
+ public:
+  // The counter at the vitals service at `url`, whose did:key is `vitals`,
+  // counting the store `store_id` (the card's countedAt.store, or the vitals
+  // DID when the card names countedAt.vitals). `token` is the count token
+  // (VOUCH_VITALS_COUNT_TOKEN), sent as Authorization: Bearer, or "". Throws
+  // VouchError for an address a count may not go to.
+  VitalsJobStore(std::string url, std::string vitals, std::string store_id, std::string token = std::string(),
+                 std::chrono::milliseconds timeout = std::chrono::milliseconds(2000), Network network = Network())
+      : url_(std::move(url)),
+        vitals_(std::move(vitals)),
+        store_id_(std::move(store_id)),
+        token_(std::move(token)),
+        timeout_(timeout),
+        network_(std::move(network)) {
+    if (vitals_.rfind("did:key:", 0) != 0) throw VouchError("vitals must be the vitals service's did:key");
+    if (store_id_.empty()) throw VouchError("store_id must be the store the card counts at");
+    if (timeout_.count() <= 0 || timeout_.count() > 30000) {
+      throw VouchError("timeout must be more than 0 and at most 30 seconds");
+    }
+    request("/count", detail::Json::object());  // refuses an address a count may not go to
+  }
+
+  const std::string& store_id() const override { return store_id_; }
+
+  // Count one call at the vitals service: {answer, full?, request?} as JSON
+  // text, as a store's take (or free) says it. An answer that cannot be had
+  // or does not check out is unavailable, free calls too.
+  std::string count(const std::string& credential_json, const std::string& arguments_json,
+                    const std::string& live_pass_json, const std::string& session_proof_json,
+                    const std::string& now) override {
+    using detail::Json;
+    try {
+      Json ask = Json::object();
+      ask.set("credential", detail::parsed(credential_json, "the credential"));
+      ask.set("arguments", arguments_json.empty() ? Json::object() : detail::parsed(arguments_json, "arguments"));
+      ask.set("livePass", object_or_null(live_pass_json));
+      ask.set("sessionProof", object_or_null(session_proof_json));
+      const Json made = detail::ask("job.countRequest", std::move(ask));
+      const Json& body = made.at("request");
+      const Json reply = post_once_more("/count", body);
+      const Json* signed_answer = reply.find("answer");
+      if (signed_answer == nullptr || !signed_answer->is_object()) {
+        const Json* reasons = reply.find("reasons");
+        std::string said = "no answer";
+        if (reasons != nullptr && reasons->is_list() && !reasons->as_list().empty() &&
+            reasons->as_list()[0].is_text()) {
+          said = reasons->as_list()[0].as_text();
+        }
+        return unavailable("the vitals service did not count the call: " + said);
+      }
+      return verified("count", body, *signed_answer, now).dump();
+    } catch (const std::exception& e) {
+      return unavailable(e.what());
+    }
+  }
+
+  // The counter's word on the call's card right now: "allowed", "stopped",
+  // or "unavailable" when it cannot be had or does not check out. Nothing is
+  // counted. The guard asks this itself before it allows a call.
+  std::string last_look(const std::string& credential_json, const std::string& now) override {
+    using detail::Json;
+    try {
+      Json ask = Json::object();
+      ask.set("credential", detail::parsed(credential_json, "the credential"));
+      ask.set("arguments", Json::object());
+      const Json made = detail::ask("job.countRequest", std::move(ask));
+      Json look = Json::object();
+      look.set("credential", detail::parsed(credential_json, "the credential"));
+      look.set("nonce", made.at("nonce"));
+      const Json reply = post_once_more("/still-allowed", look);
+      const Json* signed_answer = reply.find("answer");
+      if (signed_answer == nullptr || !signed_answer->is_object()) return "unavailable";
+      const Json said = verified("look", look, *signed_answer, now);
+      const std::string answer = said.at("answer").as_text_or_empty();
+      return answer == "allowed" || answer == "stopped" ? answer : "unavailable";
+    } catch (...) {
+      return "unavailable";
+    }
+  }
+
+  // True only when the counter says, signed for this call, that calls under
+  // its card may still run.
+  bool still_allowed(const std::string& credential_json, const std::string& now = std::string()) {
+    return last_look(credential_json, now) == "allowed";
+  }
+
+  // A vitals counter needs the signed call, which a Guard given this store
+  // hands it: take and free alone cannot answer.
+  std::string take(const std::string&, const std::string&, const std::string& = std::string()) override {
+    return unavailable("a vitals counter needs the signed call: give this store to a Guard");
+  }
+  std::string free(const std::string&) override { return take(std::string(), std::string()); }
+
+  void stop(const std::string& = std::string(), const std::string& = std::string(),
+            const std::string& = std::string()) override {
+    throw VouchError("stop the job at the vitals service with the owner's key: vouch revoke <card file> --vitals <url>");
+  }
+  std::string read() const override {
+    throw VouchError(
+        "the counts are at the vitals service; the owner reads them there: vouch job approve <n> --vitals <url> "
+        "--card <card file>");
+  }
+  void approve(int64_t, const std::string&, const std::string&, const std::string& = std::string()) override {
+    throw VouchError("approve the request at the vitals service: vouch job approve <n> --vitals <url> --card <card file>");
+  }
+
+ private:
+  // Nothing came back in time: down, slow or cut off. Only such a request
+  // is sent once more.
+  struct NoReply : VouchError {
+    explicit NoReply(const std::string& why) : VouchError(why) {}
+  };
+
+  static std::string unavailable(const std::string& why) {
+    detail::Json out = detail::Json::object();
+    out.set("answer", detail::Json::text("unavailable"));
+    out.set("why", detail::Json::text(why));
+    return out.dump();
+  }
+
+  static detail::Json object_or_null(const std::string& text) {
+    if (text.empty()) return detail::Json();
+    try {
+      detail::Json read = detail::Json::parse(text);
+      return read.is_object() ? read : detail::Json();
+    } catch (const JsonError&) {
+      return detail::Json();
+    }
+  }
+
+  // What the vitals service said in `signed_answer`: its answer of `kind`
+  // (count or look) to the very body `sent`, from this store, fresh. Throws
+  // for anything else, such as an answer to another route or another body.
+  detail::Json verified(const char* kind, const detail::Json& sent, const detail::Json& signed_answer,
+                        const std::string& now) const {
+    using detail::Json;
+    Json ask = Json::object();
+    ask.set("answer", signed_answer);
+    ask.set("vitals", Json::text(vitals_));
+    ask.set("kind", Json::text(kind));
+    ask.set("request", sent);
+    ask.set("store", Json::text(store_id_));
+    ask.set("now", Json::text(now.empty() ? detail::protocol_time(std::chrono::system_clock::now()) : now));
+    return detail::ask("job.countVerify", std::move(ask)).at("said");
+  }
+
+  // The core's request for one POST: where to, and its bytes.
+  vouch::detail::Json request(const char* path, const detail::Json& body) const {
+    using vouch::detail::Json;
+    Json ask = Json::object();
+    ask.set("fn", Json::text("vitalsRequest"));
+    ask.set("url", Json::text(url_));
+    ask.set("path", Json::text(path));
+    ask.set("body", body);
+    ask.set("token", Json::text_or_null(token_));
+    Json at = vouch::detail::net_rule(ask);
+    if (const Json* why = at.find("refusal")) throw VouchError(why->as_text());
+    return at;
+  }
+
+  detail::Json post_once_more(const char* path, const detail::Json& body) const {
+    try {
+      return post(path, body);
+    } catch (const NoReply&) {
+      return post(path, body);
+    }
+  }
+
+  detail::Json post(const char* path, const detail::Json& body) const {
+    using vouch::detail::Json;
+    const Json at = request(path, body);
+    const std::string host = at.at("host").as_text();
+    const auto port = static_cast<std::uint16_t>(at.at("port").as_number());
+    std::string bytes = vouch::detail::net_base64_decode(at.at("bytesB64").as_text());
+    vouch::detail::Answer answer;
+    try {
+      const vouch::detail::Deadline deadline = std::chrono::steady_clock::now() + timeout_;
+      std::vector<std::string> found;
+      const Json* given = at.find("addresses");
+      if (given != nullptr && !given->is_null()) {
+        for (const Json& address : given->as_list()) found.push_back(address.as_text());
+      } else {
+        found = vouch::detail::net_addresses(network_, host, port, deadline);
+      }
+      const vouch::detail::Watched open =
+          vouch::detail::net_open(network_, found, port, host, at.at("tls").as_boolean(), deadline);
+      answer = vouch::detail::net_exchange(*open.stream, bytes, "vitals", deadline);
+    } catch (const std::exception& e) {
+      std::fill(bytes.begin(), bytes.end(), '\0');  // they hold the count token
+      throw NoReply(std::string("the vitals service could not be reached: ") + e.what());
+    }
+    std::fill(bytes.begin(), bytes.end(), '\0');
+    if (!answer.got) throw VouchError(answer.text);
+    try {
+      Json reply = Json::parse(answer.text);
+      if (!reply.is_object()) throw VouchError("the vitals service's answer is not a JSON object");
+      return reply;
+    } catch (const JsonError&) {
+      throw VouchError("the vitals service's answer is not JSON");
+    }
+  }
+
+  std::string url_, vitals_, store_id_, token_;
+  std::chrono::milliseconds timeout_;
+  Network network_;
+};
+
+}  // namespace job
+}  // namespace vouch
+
+#endif  // VOUCH_JOB_VITALS_HPP

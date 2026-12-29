@@ -236,19 +236,19 @@ class HeartbeatSession {
     std::lock_guard<std::mutex> lock(mutex_);
     keep_step(std::move(event));
   }
-  // Record one call the agent made, for the activity summary.
+  // Record one call the agent made, for the activity summary. The next
+  // heartbeat's lastCallAt is now.
   void record_api_call(const std::string& endpoint, uint64_t tokens = 0,
-                       const std::string& resource = std::string(),
-                       std::optional<double> drift = std::nullopt) {
+                       const std::string& resource = std::string()) {
     detail::Json call = detail::Json::object();
     call.set("endpoint", detail::Json::text(endpoint));
     call.set("tokens", detail::Json::parse(std::to_string(tokens)));
     if (!resource.empty()) call.set("resource", detail::Json::text(resource));
-    if (drift) call.set("drift", detail::Json::number(*drift));
     detail::Json calls = detail::Json::array();
     calls.push(std::move(call));
     detail::Json event = event_of("record");
     event.set("calls", std::move(calls));
+    event.set("now", detail::Json::text(detail::heartbeat_now()));
     std::lock_guard<std::mutex> lock(mutex_);
     keep_step(std::move(event));
   }

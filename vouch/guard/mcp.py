@@ -20,7 +20,9 @@ it is registered (``@mcp.tool()``, ``mcp.add_tool(fn)``, ``FastMCP(tools=[...])`
 The credential travels in the request's ``_meta`` under
 ``com.vouch-protocol/credential``, out of the model's sight; a client that
 cannot set ``_meta`` passes it as the optional ``credential`` argument. A
-LivePass travels in ``_meta`` under ``com.vouch-protocol/live-pass``.
+LivePass travels in ``_meta`` under ``com.vouch-protocol/live-pass``, and the
+session proof of a call under a card counted at a vitals service under
+``com.vouch-protocol/session-proof``.
 
 Each call is checked before anything of the server's own runs: before the SDK
 reads its arguments (and so before a validator of the tool's), before an
@@ -122,6 +124,7 @@ from vouch.guard._resource import (
     CREDENTIAL_META_KEY,
     INTENT_META_KEY,
     LIVE_PASS_META_KEY,
+    SESSION_PROOF_META_KEY,
     Amount,
     args_digest,
     call_resource,
@@ -1381,6 +1384,7 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
                 target=self._vouch_target,
                 transport="mcp",
                 live_pass=_meta_value(meta, LIVE_PASS_META_KEY),
+                session_proof=_meta_value(meta, SESSION_PROOF_META_KEY),
                 log_args=digest,
                 peer_spiffe_id=_peer_of(self._vouch_peer, context),
             )
@@ -1787,6 +1791,7 @@ def _wrap(
             target=target,
             transport="mcp",
             live_pass=_meta_value(meta, LIVE_PASS_META_KEY),
+            session_proof=_meta_value(meta, SESSION_PROOF_META_KEY),
             log_resource=shown,
             log_args=digest,
             resource_error=error,
@@ -2731,6 +2736,7 @@ def guard_server(
             target=target,
             transport="mcp",
             live_pass=_meta_value(meta, LIVE_PASS_META_KEY),
+            session_proof=_meta_value(meta, SESSION_PROOF_META_KEY),
             log_resource=_log_resource(value if given and not error else None),
             log_args=digest,
             resource_error=error,

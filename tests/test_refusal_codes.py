@@ -67,6 +67,22 @@ THE_LIST = [
     "malformed_delegation",
     "delegation_chain_required",
     "nonce_replay",
+    "job_outside",
+    "job_full",
+    "job_ask",
+    "job_arguments_mismatch",
+    "job_no_card",
+    "job_card_misplaced",
+    "job_wrong_store",
+    "job_store_unavailable",
+    "job_stopped",
+    "job_already_used",
+    "job_pass_missing",
+    "job_pass_wrong_vitals",
+    "job_pass_stale",
+    "job_session_proof_missing",
+    "job_session_proof_invalid",
+    "job_held",
 ]
 
 HOSTILE = [

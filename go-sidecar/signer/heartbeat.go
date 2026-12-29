@@ -218,18 +218,15 @@ func (h *HeartbeatSession) RecordAction(action string) error {
 }
 
 // RecordAPICall records one call the agent made, for the activity summary.
-// resource may be empty, and drift negative for none.
-func (h *HeartbeatSession) RecordAPICall(endpoint string, tokens uint64, resource string, drift float64) error {
+// resource may be empty. The next heartbeat's lastCallAt is now.
+func (h *HeartbeatSession) RecordAPICall(endpoint string, tokens uint64, resource string) error {
 	call := map[string]any{"endpoint": endpoint, "tokens": tokens}
 	if resource != "" {
 		call["resource"] = resource
 	}
-	if drift >= 0 {
-		call["drift"] = drift
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	_, err := h.keep(map[string]any{"type": "record", "calls": []any{call}})
+	_, err := h.keep(map[string]any{"type": "record", "calls": []any{call}, "now": heartbeatNow()})
 	return err
 }
 

@@ -120,6 +120,7 @@ export function guardHandler<A extends Args, R>(
       resource,
       transport: 'function',
       resourceError,
+      arguments: rest,
       amount: callSpend(rest, options.amount),
       // The log shows what the call acts on when a resource function chose it
       // and it is short plain text, then the digest of the arguments, as the

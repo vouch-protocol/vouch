@@ -152,7 +152,7 @@
         },
         "clockSkew": {
           "$ref": "#/$defs/duration",
-          "description": "How much clock drift is allowed when reading validity windows.",
+          "description": "How much clock drift is allowed when reading validity windows. A live pass gets at most 5 seconds, whatever this says.",
           "examples": [
             "1m"
           ]

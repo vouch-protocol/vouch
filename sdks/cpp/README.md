@@ -1020,3 +1020,30 @@ Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`)
 Also new in the next release: a signed list of an operator's devices. Start with `vouch::pacing::enroll_census_device` and `vouch::pacing::build_census`.
 
 The rest of the pacing profile is there too (new in the next release): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one function for each rule in `vouch::pacing`, in the `vouch_pacing_<part>.hpp` headers that `vouch_pacing.hpp` includes. Start with `vouch::pacing::prove_position` or `vouch::pacing::register_concern`.
+
+## Job cards
+
+One signed card for a whole job. It says what your agent, and every helper it makes, may do freely, only so many times, or only after asking you. The guard counts every call in one place, so the whole family shares one set of limits. Include `vouch_job.hpp`.
+
+```cpp
+auto store = std::make_shared<vouch::job::MemoryJobStore>();  // or vouch::job::FileJobStore(id, "", true)
+vouch::JobCardOptions options;
+options.to = agent.did();
+options.tools_json = R"([{"name": "crm_lookup", "arguments": ["customer_id"]}])";
+options.target = "acme-dev";
+options.store = store;
+options.approve = [](const std::string& screen, const std::string&) { std::cout << screen; return true; };
+const std::string card = owner.job_card("Look up 20 customers", options);
+
+vouch::GuardOptions guard_options;
+guard_options.job_store = store;
+vouch::Guard guard(vouch::Policy::load("vouch-policy.json"), guard_options);
+```
+
+The agent signs each call under the card, for the resource `vouch::job::call_resource(card_id, arguments_json)`, and the guard gets the arguments as `Call::arguments`. A call that needs your yes waits as a request: sign it with `owner.sign_job_approval(card, request)` and hand it to `store->approve`. `owner.sign_job_stop(card)` signs a stop of that card, for `store->stop`. With no `options.store`, `job_card` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.
+
+A card counted at a vitals service needs two things with each call: that card's job pass (`Call::live_pass`) and a session proof (`Call::session_proof`), made with `vouch::job::session_proof(signed_call, session_seed)` by the session key the pass names. In MCP they go in `_meta`, the proof under `vouch::job::SESSION_PROOF_META_KEY`. `session_key_of`, `session_proof_problem` and `job_pass_context`, all in `vouch::job`, help the service and the caller check them.
+
+Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`). Include `vouch_job_vitals.hpp` and give each guard the counter there: `guard_options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:8088", vitals_did, store_id)`, where `store_id` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+
+When the owner's key has an ML-DSA-44 part, as `Agent::create` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.

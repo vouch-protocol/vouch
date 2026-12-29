@@ -391,6 +391,41 @@ let answer = hook.authenticate([])  // no credential: 401
 print(Vouch.help(forReason: GuardReason.alreadyUsed) ?? "")
 ```
 
+### Job cards (new in the next release)
+
+A job card is one grant the owner signs for a whole job. It says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask about first. The guard counts every call in one store, so the whole family shares one set of limits.
+
+```swift
+let owner = try AgentIdentity.create()
+let agent = try AgentIdentity.create()
+let store = try MemoryJobStore()
+
+// The owner reads the card and says yes. Only true signs.
+let card = try owner.jobCard(
+    "Look up 20 customers", to: agent.did, tools: #"[{"name":"crm_lookup","arguments":["customer_id"]}]"#,
+    target: "acme-dev",
+    options: JobCardOptions(store: store, approve: { screen, _ in print(screen); return true }))
+
+// The guard trusts the owner and gets the same store.
+let policy = try Rules(target: "acme-dev", trustedRoot: owner.did).allow("crm_lookup", resource: "**").policy()
+let gate = try Guard(policy, jobStore: store)
+
+// A call under the card signs the hash of its arguments.
+let cardId = String((VouchCredentials.Credential(card).resource ?? "").dropFirst("job:".count))
+let arguments = #"{"customer_id":"C1"}"#
+let resource = try Job.callResource(cardId: cardId, arguments: arguments)
+let credential = try agent.sign(
+    action: "crm_lookup", target: "acme-dev", resource: resource,
+    options: SignOptions(parentCredential: card))
+let decision = gate.check(credential, Call("crm_lookup", resource, arguments: arguments))
+```
+
+`MemoryJobStore` counts in this program. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`, or under `VOUCH_DIR`), shared by every guard on the computer. Without a `store`, `jobCard` makes a new `FileJobStore` there. `Job.rule` runs any of the core's job rules on JSON, and `Job.callResource` gives the resource a call signs. A guard refuses every call under a card when it has no `jobStore` and the card's folder is not there. Sign your yes to a waiting call with `owner.signJobApproval(card:request:)` and keep it with `store.approve`. `owner.signJobStop(card:)` signs a stop of that card, for `store.stop`.
+
+Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `try Guard(policy, jobStore: try VitalsJobStore(url: "http://127.0.0.1:8088", vitals: vitalsDid, storeId: storeId))`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+
+When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+
 ### More checks on a guard (new in the next release)
 
 Each is a function of yours, or a store you fill. A function that throws

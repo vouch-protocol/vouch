@@ -1,0 +1,255 @@
+"""
+Job cards: one owner-signed grant for a whole job.
+
+You give your agent one prompt. A job card says what the agent, and every
+helper it makes, is free to do, may do only so many times, and must ask you
+about first. You sign it once. Every call goes through a guard, which checks
+it against the card and counts it in one place, so the whole family shares
+one set of limits.
+
+The rules are the Rust core's (``job_rules``), so every language decides the
+same way. This package holds the Python side: :func:`job_card` for owners who
+run a service, :func:`approve_request` for the owner's yes, and the counters
+(:class:`FileJobStore`, :class:`MemoryJobStore`). From a terminal, ``vouch job``
+does all of it.
+
+Example::
+
+    from vouch import AgentIdentity, Guard
+    from vouch.job import MemoryJobStore
+    from vouch.policy import Rules
+
+    owner = AgentIdentity(persist=False)
+    agent = AgentIdentity(persist=False)
+    store = MemoryJobStore()
+    card = owner.job_card(
+        "Look up 20 customers", to=agent.did, tools=["crm_lookup"], target="acme-dev",
+        approve=lambda screen, body: True, store=store,
+    )
+    guard = Guard(Rules(target="acme-dev", roots=[owner.did]).allow("crm_lookup", "job:**"),
+                  job_store=store)
+"""
+
+from __future__ import annotations
+
+import base64
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence
+
+from vouch.job._rules import RESERVED_ARGUMENT as _RESERVED_ARGUMENT
+from vouch.job._rules import issue_card as _issue_card
+from vouch.job._rules import new_ids as _new_ids
+from vouch.job._rules import now_text as _now_text
+from vouch.job._rules import owner_mldsa44 as _owner_mldsa44
+from vouch.job._rules import rule as _rule
+from vouch.job.store import FileJobStore, JobStore, MemoryJobStore
+
+
+def _tool_entry(tool: Any) -> Dict[str, Any]:
+    """A tool as the suggester reads it: a name, a dict, or a function (its
+    name and its argument names)."""
+    if isinstance(tool, str):
+        return {"name": tool}
+    if isinstance(tool, Mapping):
+        return dict(tool)
+    if callable(tool):
+        import inspect
+
+        name = getattr(tool, "__name__", None)
+        if not isinstance(name, str):
+            raise ValueError(f"{tool!r} has no name to put on a job card")
+        try:
+            parameters = inspect.signature(tool).parameters
+        except (TypeError, ValueError):
+            parameters = {}
+        arguments = [
+            n
+            for n, p in parameters.items()
+            if n != _RESERVED_ARGUMENT
+            and p.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+        ]
+        return {"name": name, "arguments": arguments}
+    raise ValueError(f"{tool!r} is not a tool: give a name, a dict or a function")
+
+
+def _ask_at_terminal(screen: str, body: Mapping[str, Any]) -> bool:
+    import sys
+
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise ValueError(
+            "no one is at a terminal to say yes to this job card. Pass approve= (a function "
+            "that shows the card and returns True on yes), or run: vouch job"
+        )
+    print(screen)
+    return input("Sign this job card? [y/N] ").strip().lower() in ("y", "yes")
+
+
+def job_card(
+    owner: Any,
+    prompt: str,
+    *,
+    to: str,
+    tools: Sequence[Any],
+    target: str,
+    approve: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
+    suggest: Optional[Callable[..., Mapping[str, Any]]] = None,
+    contacts: Optional[Sequence[Mapping[str, Any]]] = None,
+    ends_in: Optional[int] = None,
+    workspace: Optional[str] = None,
+    store: Optional[JobStore] = None,
+    key_locked: bool = False,
+) -> Dict[str, Any]:
+    """Make and sign a job card for the agent ``to``, for a service owner.
+
+    The prompt and the tools become a card body with no model (the core's
+    suggester). With ``suggest=``, your own model proposes the body instead
+    (``suggest(prompt=..., tools=..., contacts=...)`` returns ``{title,
+    endsIn, lines}``), and the core puts it through the same floor: anything
+    it loosens is put back. The card's screen goes to ``approve(screen,
+    body)``; only True signs. With no ``approve``, a person at a terminal is
+    asked; with no terminal, nothing is signed.
+
+    Args:
+      owner: the owner's ``AgentIdentity`` or ``Signer``. Never the agent's.
+      prompt: the job, in the owner's words.
+      to: the agent's DID.
+      tools: the agent's tools: names, dicts or functions.
+      target: the guard's target.
+      ends_in: seconds the card lasts (60 to 86400), instead of the prompt's.
+      workspace: the folder file tools stay inside.
+      store: the counter. Give the guard the same one as ``job_store``.
+        Default: a new folder under ``$VOUCH_DIR/jobs`` (``~/.vouch/jobs``),
+        which keeps the signed card beside its counts, so ``vouch job`` can
+        show it. Tests and samples pass a ``MemoryJobStore`` or a
+        ``FileJobStore`` with an explicit ``folder``.
+      key_locked: True only when the owner's key is locked with a passphrase.
+        Otherwise the card's screen says the key is not locked.
+
+    Raises:
+      ValueError: the request, the proposal or the card is not one the core
+        takes, nobody is there to say yes, or the owner said no.
+    """
+    entries = [_tool_entry(t) for t in tools]
+    request: Dict[str, Any] = {"prompt": prompt, "tools": entries}
+    if contacts:
+        request["contacts"] = [dict(c) for c in contacts]
+    if workspace:
+        request["workspace"] = workspace
+    if suggest is None:
+        body = _rule("job.suggest", **request)["body"]
+    else:
+        proposal = suggest(prompt=prompt, tools=entries, contacts=request.get("contacts"))
+        body = _rule("job.review", proposal=dict(proposal), **request)["body"]
+    if ends_in is not None:
+        body["endsIn"] = ends_in
+    labels = {e["name"]: e["label"] for e in entries if e.get("label")}
+    screen = _rule(
+        "job.show", body=body, agentDid=to, labels=labels, fence="off", keyLocked=key_locked
+    )["text"]
+    if not (approve or _ask_at_terminal)(screen, body):
+        raise ValueError("the owner said no, so no job card was signed")
+    counter = store if store is not None else FileJobStore(_new_ids()["storeId"], create=True)
+    card = _issue_card(owner, to, body, store_id=counter.store_id, target=target)
+    if isinstance(counter, FileJobStore):
+        counter.keep_card(card)
+    return card
+
+
+def _owner_seed(owner: Any) -> str:
+    signer = getattr(owner, "_signer", owner)
+    key = getattr(signer, "_raw_priv", None)
+    if key is None:
+        raise ValueError("this identity holds no Ed25519 key it can sign with")
+    return key.private_bytes_raw().hex()
+
+
+def _owner_keys(owner: Any) -> Dict[str, str]:
+    """The owner's keys for the core to sign a yes or a stop with: the
+    Ed25519 seed, and the ML-DSA-44 secret key when the owner keeps one. The
+    core signs with both only when the card names the owner's ML-DSA-44 key."""
+    keys = {"seed": _owner_seed(owner)}
+    if _owner_mldsa44(owner) is not None:
+        signer = getattr(owner, "_signer", owner)
+        keys["mldsa44SecretKey"] = base64.b64encode(signer._mldsa44_secret).decode()
+    return keys
+
+
+def sign_approval(
+    owner: Any,
+    card: Mapping[str, Any],
+    request: Mapping[str, Any],
+    *,
+    seconds: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Sign the owner's yes to one filed request, to keep at a counter or to
+    carry to a device as a file.
+
+    A yes to a request a device filed on its own (it names its ``store``)
+    names that store, so only that device may spend it, and it lasts until the
+    card ends by default. Any other yes lasts 300 seconds by default and at
+    most 900. A card that names the owner's ML-DSA-44 key gets a yes with both
+    proofs, Ed25519 and ML-DSA-44.
+
+    Raises:
+      ValueError: the key is not the card owner's, or the request is not one
+        the core takes.
+    """
+    extra: Dict[str, Any] = {} if seconds is None else {"seconds": seconds}
+    return _rule(
+        "approval.build",
+        card=dict(card),
+        request=dict(request),
+        now=_now_text(),
+        **_owner_keys(owner),
+        **extra,
+    )["approval"]
+
+
+def sign_stop(owner: Any, card: Mapping[str, Any]) -> Dict[str, Any]:
+    """Sign the owner's stop of a card: a file every device that counts the
+    card honours (``store.stop(stop, card)``), for the card's whole window. A
+    card that names the owner's ML-DSA-44 key gets a stop with both proofs.
+
+    Raises:
+      ValueError: the key is not the card owner's.
+    """
+    return _rule("job.stopBuild", card=dict(card), **_owner_keys(owner))["stop"]
+
+
+def approve_request(
+    owner: Any,
+    store: JobStore,
+    n: int,
+    card: Mapping[str, Any],
+    *,
+    seconds: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Say yes to request ``n`` of ``store`` as the card's owner: sign the
+    approval of that one exact call with ``owner`` (an ``AgentIdentity`` or a
+    ``Signer`` holding the owner key) and keep it at the counter. The next
+    take of that call uses it, once. It lasts ``seconds`` (by default 300, at
+    most 900; for a device on its own, until the card ends).
+
+    Raises:
+      ValueError: there is no such request, the job was stopped, the key is
+        not the card owner's, or the request was approved already.
+    """
+    # A counter on another server shows a card's requests to its owner only.
+    requests_as = getattr(store, "requests_as", None)
+    filed = requests_as(owner, card, n) if callable(requests_as) else store.read()["requests"]
+    request = next((r for r in filed if r.get("n") == n), None)
+    if request is None:
+        raise ValueError(f"there is no request {n}")
+    approval = sign_approval(owner, card, request, seconds=seconds)
+    store.approve(n, approval, card)
+    return approval
+
+
+__all__ = [
+    "FileJobStore",
+    "JobStore",
+    "MemoryJobStore",
+    "approve_request",
+    "job_card",
+    "sign_approval",
+    "sign_stop",
+]

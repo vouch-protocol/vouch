@@ -114,8 +114,8 @@ public final class Decision {
         d.put("reason", reason);
         d.put("help", help);
         d.put("note", AUDIT_NOTE);
-        d.put("issuer", was.issuer);
-        d.put("tier", was.tier);
+        d.put("issuer", was == null ? null : was.issuer);
+        d.put("tier", was == null ? null : was.tier);
         d.put("log", "DENY   -  -  -  " + reason + " [" + AUDIT_NOTE + "]");
         return new Decision(d, null);
     }

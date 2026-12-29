@@ -212,15 +212,13 @@ public final class HeartbeatSession {
         try keepStep([("type", .string("record")), ("actions", .array([.string(action)]))])
     }
 
-    /// Record one call the agent made, for the activity summary.
-    public func recordApiCall(
-        _ endpoint: String, tokens: Int = 0, resource: String? = nil, drift: Double? = nil
-    ) throws {
+    /// Record one call the agent made, for the activity summary. The next
+    /// heartbeat's lastCallAt is now.
+    public func recordApiCall(_ endpoint: String, tokens: Int = 0, resource: String? = nil) throws {
         let call = object([
             ("endpoint", .string(endpoint)), ("tokens", .number(String(tokens))), ("resource", .text(resource)),
-            ("drift", drift.map { .number(String($0)) } ?? .null),
         ])
-        try keepStep([("type", .string("record")), ("calls", .array([call]))])
+        try keepStep([("type", .string("record")), ("calls", .array([call])), ("now", .string(nowText()))])
     }
 
     private func finish(_ out: Json) throws -> String {

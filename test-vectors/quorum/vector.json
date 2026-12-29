@@ -63,7 +63,7 @@
             "resourcesAccessed": [
               "order:1"
             ],
-            "intentDriftScore": 0.05
+            "lastCallAt": "2026-01-01T00:00:00Z"
           },
           "actionLeafHashes": [
             "uC4UoZWWmcYWDm0hYeMKZv1vG1vghW7vlrAApKQvVbbU",
@@ -76,7 +76,7 @@
             "created": "2026-01-01T00:00:00Z",
             "verificationMethod": "did:web:agent.example.com#key-1",
             "proofPurpose": "assertionMethod",
-            "proofValue": "z5CJCYBqWz9tkGsKpbHLrqRYH22nBf6cu8jNy5VAtyivsxgLFDYx1L7og3YxcHHWBMxL8TYRByJGpxKc3AdH8USV9"
+            "proofValue": "z2D5Er9fgPhZLSmw4MRha3vSmUcX3LWk8mJzLb4AVkD2VkD2NYP8Do4rZc7oiFgAABkxvmyezqfqDiVDUeTtm7zLc"
           }
         }
       },
@@ -171,8 +171,7 @@
           "behavioralDigest": {
             "apiCalls": 0,
             "tokensConsumed": 0,
-            "resourcesAccessed": [],
-            "intentDriftScore": 0.0
+            "resourcesAccessed": []
           },
           "canaryReveal": "u__________________________________________8",
           "actionLeafHashes": [],
@@ -182,7 +181,7 @@
             "created": "2026-01-01T00:01:00Z",
             "verificationMethod": "did:web:agent.example.com#key-1",
             "proofPurpose": "assertionMethod",
-            "proofValue": "z4iEWmoC2w4izZZX618WCtnWUxHFwEBDURnXGMfR2qyzyo9Nd318NVYRNWxuQ3khWQUVXHWmt5JnLb5RiyiRALQEQ"
+            "proofValue": "z3ZSro2CbR2tuXxziQpmXNiQrJDLQua1sAgk2FgQvv7MiQ7Tiio8NfwrD2vvuUau7jEJXEUoRwgB5FTUmBojzexrX"
           }
         },
         "note": "vitals services already observed an intact interval-0 heartbeat"

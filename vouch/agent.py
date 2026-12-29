@@ -32,7 +32,19 @@ import json
 import logging
 import os
 import threading
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 from vouch._names import one_of
 from vouch._operator_grant import NOT_SIGNED, NoCredentialError, signer_grant
@@ -537,12 +549,104 @@ class Agent:
             reputation_score=reputation_score,
         )
 
+    def job_card(
+        self,
+        prompt: str,
+        *,
+        to: str,
+        tools: Sequence[Any],
+        target: str,
+        approve: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
+        suggest: Optional[Callable[..., Any]] = None,
+        contacts: Optional[Sequence[Any]] = None,
+        ends_in: Optional[int] = None,
+        workspace: Optional[str] = None,
+        store: Any = None,
+    ) -> Dict[str, Any]:
+        """Sign a job card for the agent ``to``, with this identity as the
+        owner: one grant for a whole job, which the agent and every helper it
+        makes work under, with one set of limits counted in one place.
+
+        The prompt and the tools become the card with no model. The card's
+        screen goes to ``approve(screen, body)``, and only True signs; with no
+        ``approve``, a person at a terminal is asked. See
+        :func:`vouch.job.job_card` for every option::
+
+            store = MemoryJobStore()  # or FileJobStore(store_id, folder=..., create=True)
+            card = owner.job_card(
+                "Look up 20 customers and email Asha",
+                to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
+                approve=lambda screen, body: show_and_ask(screen), store=store,
+            )
+            guard = Guard(rules, job_store=store)
+
+        Without ``store``, the counts go in a new folder under
+        ``$VOUCH_DIR/jobs`` (default ``~/.vouch/jobs``), where ``vouch job``
+        finds them. Pass the same store to the guard as ``job_store``.
+
+        Raises:
+          ValueError: nobody said yes, or the card is not one the core takes.
+        """
+        from vouch.job import job_card
+
+        return job_card(
+            self._signer,
+            prompt,
+            to=to,
+            tools=tools,
+            target=target,
+            approve=approve,
+            suggest=suggest,
+            contacts=contacts,
+            ends_in=ends_in,
+            workspace=workspace,
+            store=store,
+        )
+
+    def sign_job_approval(
+        self,
+        card: Mapping[str, Any],
+        request: Mapping[str, Any],
+        *,
+        seconds: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Sign your yes, as the card's owner, to one request a job counter
+        filed (``store.read()["requests"]``)::
+
+            yes = owner.sign_job_approval(card, request)
+            store.approve(request["n"], yes, card)
+
+        A yes to a request a device filed on its own (it names its
+        ``store``) names that store, so only that device may spend it, and it
+        lasts until the card ends by default. Any other yes lasts 300 seconds
+        by default and at most 900.
+
+        Raises:
+          ValueError: this identity is not the card's owner, or the request is
+            not one the core takes.
+        """
+        from vouch.job import sign_approval
+
+        return sign_approval(self._signer, card, request, seconds=seconds)
+
+    def sign_job_stop(self, card: Mapping[str, Any]) -> Dict[str, Any]:
+        """Sign your stop of a card, as its owner: a file every counter of
+        that card honours (``store.stop(stop, card)``), for the card's whole
+        window. It stops that card and no other.
+
+        Raises:
+          ValueError: this identity is not the card's owner.
+        """
+        from vouch.job import sign_stop
+
+        return sign_stop(self._signer, card)
+
     def delegate(
         self,
         *,
-        action: str,
-        target: str,
-        resource: str,
+        action: Union[str, Sequence[str]],
+        target: Optional[str] = None,
+        resource: Optional[str] = None,
         to: Optional[str] = None,
         max_spend: Optional[Union[int, float]] = None,
         valid_seconds: Optional[int] = None,
@@ -566,15 +670,27 @@ class Agent:
         When the environment variable ``VOUCH_GRANT`` names the grant this
         agent holds, leave ``parent_credential`` out: what comes back is then
         the whole chain (a list), ready to hand to the delegatee.
+
+        ``action`` may be a list of actions. ``target`` and ``resource`` left
+        out are the ones of the grant this agent holds, so a helper under a
+        job card needs only ``to`` and ``action``::
+
+            helper = AgentIdentity(persist=False)
+            grant = agent.delegate(to=helper.did, action=["crm_lookup"])
         """
-        intent: Dict[str, Any] = {"action": action, "target": target, "resource": resource}
+        under = signer_grant(self._signer, parent_credential)
+        intent: Dict[str, Any] = {
+            "action": _action_value(action),
+            "target": _inherited(target, "target", under.parent),
+            "resource": _inherited(resource, "resource", under.parent),
+        }
         if to:
             intent["delegatee"] = to
         if max_spend is not None:
             from vouch.autosign import check_amount
 
             intent["policy"] = {"maxSpend": check_amount(max_spend, "max_spend")}
-        return signer_grant(self._signer, parent_credential).grant(
+        return under.grant(
             self._signer, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
         )
 
@@ -866,6 +982,8 @@ class Agent:
         *,
         every: float = 60,
         on_problem: Optional[Callable[[Exception], Any]] = None,
+        vitals_did: Any = None,
+        card: Any = None,
     ) -> None:
         """Keep sending heartbeats on a timer, until :meth:`stop_heartbeats`.
 
@@ -877,20 +995,25 @@ class Agent:
 
         Args:
           to: a vitals service's address (``https://...``, the ``vouch vitals``
-            service; its DID is read once from ``GET /healthz``), a
-            :class:`~vouch.heartbeat.vitals.Vitals` in this program, or a
-            list of them.
+            service), a :class:`~vouch.heartbeat.vitals.Vitals` in this
+            program, or a list of them.
           every: seconds between heartbeats; the same as the vitals service's.
           on_problem: called with each problem the timer meets (a refused
             heartbeat, a vitals service out of reach). By default it is logged.
+          vitals_did: for an address in ``to``, the vitals service's DID (the
+            did:key ``vouch vitals`` prints when it starts), or one per
+            address. The service is never asked who it is: something on the
+            way could name its own key.
+          card: instead of ``vitals_did``, a job card that names its vitals
+            service (``countedAt.vitals``).
 
         Raises:
-          HeartbeatError: the timer already runs, ``to`` cannot be used, or a
-            vitals service's DID cannot be read.
+          HeartbeatError: the timer already runs, ``to`` cannot be used, or an
+            address in ``to`` has no DID from ``vitals_did`` or ``card``.
         """
         from vouch.heartbeat import _beats as beats
 
-        beats.start(self, to, every, on_problem)
+        beats.start(self, to, every, on_problem, vitals_did, card)
 
     def stop_heartbeats(self) -> None:
         """Stop the heartbeats and end the session. It waits for the send in
@@ -909,6 +1032,34 @@ class Agent:
         from vouch.heartbeat import _beats as beats
 
         return beats.live_pass(self)
+
+    @property
+    def job_pass(self) -> Optional[Dict[str, Any]]:
+        """The job pass for the card given to :meth:`start_heartbeats`, when
+        that card is counted at a vitals service (``countedAt.vitals``), or
+        None. It is asked for when there is none or it has less than 10
+        seconds left, so each read may wait for the vitals service. A job
+        pass names this agent's session key, which lives in memory only, and
+        lasts 30 seconds at most. Send it with each call under the card in
+        place of :attr:`live_pass`, together with :meth:`session_proof`::
+
+            Call(..., live_pass=agent.job_pass,
+                 session_proof=agent.session_proof(credential))
+        """
+        from vouch.heartbeat import _beats as beats
+
+        return beats.job_pass(self)
+
+    def session_proof(self, credential: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The session proof of a signed call ``credential``: a proof by this
+        agent's session key, which a call under a card counted at a vitals
+        service needs beside its job pass (:attr:`job_pass`). Send it as
+        ``Call(session_proof=...)``, the ``Vouch-Session-Proof`` header, or
+        the MCP ``_meta`` key ``com.vouch-protocol/session-proof``. None
+        before :meth:`start_heartbeats`."""
+        from vouch.heartbeat import _beats as beats
+
+        return beats.session_proof(self, credential)
 
     @property
     def heartbeat_session(self) -> Any:
@@ -1140,6 +1291,31 @@ class Agent:
 
     def __repr__(self) -> str:
         return f"Agent(did={self.did!r})"
+
+
+def _action_value(action: Union[str, Sequence[str]]) -> Union[str, List[str]]:
+    """One action, or a list of actions (sorted, each once)."""
+    if isinstance(action, str):
+        return action
+    actions = list(action)
+    if not actions or not all(isinstance(a, str) and a for a in actions):
+        raise ValueError("action must be an action name, or a list of action names")
+    return sorted(set(actions))
+
+
+def _inherited(value: Optional[str], name: str, parent: Any) -> str:
+    """``value``, else the same field of the grant held (``parent``)."""
+    if value is not None:
+        return value
+    from vouch.autosign import _parent_intent
+
+    held = _parent_intent(parent).get(name)
+    if isinstance(held, str) and held:
+        return held
+    raise ValueError(
+        f"give {name}=, or delegate under a grant you hold (parent_credential= or "
+        f"VOUCH_GRANT), whose {name} is used"
+    )
 
 
 def _check_amount_without_cap(intent: Dict[str, Any], under: Any) -> None:

@@ -116,6 +116,10 @@ pub const REASON_INTENT: &str = "intent not fresh";
 /// JSON object the core can read.
 pub const REASON_DOCUMENT_NOT_READ: &str = "the DID document could not be read";
 
+/// A call under a job card at a guard that cannot count one.
+pub const DETAIL_NO_JOB_COUNTER: &str =
+    "this guard cannot count job cards yet, so it refuses every call under one";
+
 // Details under "credential not readable".
 pub const DETAIL_NOT_JSON: &str = "not valid JSON";
 pub const DETAIL_TOO_DEEP: &str = "nested too deeply";
@@ -298,6 +302,8 @@ enum Stop {
     Refuse(Refusal),
     /// What the host fetches before the next round.
     Fetch(Map<String, Value>),
+    /// What the host asks its job store before the next round.
+    Take(Value),
 }
 
 impl From<Refusal> for Stop {
@@ -528,6 +534,9 @@ struct Call<'a> {
     later_round: bool,
     /// A `VouchSpiffeBinding` that came with the call.
     spiffe_binding: Option<&'a Value>,
+    /// The session proof that came beside the call: the call credential
+    /// signed again by the session key its job pass names.
+    session_proof: Option<&'a Value>,
     /// The server looked which workload is calling, whatever it found.
     peer_read: bool,
 }
@@ -551,6 +560,7 @@ impl<'a> Call<'a> {
                 "logArgs",
                 "laterRound",
                 "spiffeBinding",
+                "sessionProof",
                 "peerRead",
             ],
         )?;
@@ -578,6 +588,7 @@ impl<'a> Call<'a> {
             log_args: text("logArgs")?,
             later_round: flag("laterRound", false)?,
             spiffe_binding: members.get("spiffeBinding").filter(|v| !v.is_null()),
+            session_proof: members.get("sessionProof").filter(|v| !v.is_null()),
             peer_read: flag("peerRead", false)?,
         })
     }
@@ -997,6 +1008,7 @@ fn step_json(request: &Value) -> Result<Value> {
             "workspace",
             "card",
             "singleUse",
+            "job",
         ],
     )?;
     let now = needed_text(members, "now")?;
@@ -1035,6 +1047,10 @@ fn step_json(request: &Value) -> Result<Value> {
         None => None,
         Some(v) => Some(Workspace::read(v).map_err(bad)?),
     };
+    let job = match members.get("job").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => Some(JobRound::read(v)?),
+    };
     let mut check = Check {
         policy: &policy,
         call: Call::read(call)?,
@@ -1053,6 +1069,8 @@ fn step_json(request: &Value) -> Result<Value> {
         workspace,
         card,
         bound_until: None,
+        job,
+        job_marks: false,
     };
     if let Some(problem) = unread {
         let (reason, detail, _) = problem.refusal();
@@ -1062,6 +1080,7 @@ fn step_json(request: &Value) -> Result<Value> {
     }
     let mut reply = match check.decide(credential) {
         Err(Stop::Fetch(wanted)) => json!({ "next": "fetch", "fetch": wanted }),
+        Err(Stop::Take(take)) => json!({ "next": "take", "take": take }),
         Err(Stop::Refuse(why)) => {
             json!({ "next": "done", "decision": check.refused(why).to_json() })
         }
@@ -1069,13 +1088,23 @@ fn step_json(request: &Value) -> Result<Value> {
         Ok((allowed, Some(replay))) => {
             let used = check.refused(Refusal::new(REASON_ALREADY_USED));
             let failed = Refusal::new(REASON_DID_NOT_VERIFY).detail(DETAIL_STORE_UNAVAILABLE);
+            // A call under a job card is counted after the mark: the host
+            // marks, then steps again with `job.marked`, and the next round
+            // runs every check again on its clock before the take.
+            let first = match check.job_marks {
+                true => Value::Null,
+                false => allowed.to_json(),
+            };
             let mut reply = json!({
                 "next": "mark",
                 "replay": replay,
-                "ifFirst": allowed.to_json(),
+                "ifFirst": first,
                 "ifUsed": used.to_json(),
                 "ifFailed": check.refused(failed).to_json(),
             });
+            if check.job_marks {
+                reply["then"] = json!("step");
+            }
             // A binding may end while the replay store is asked. The host
             // then gives this answer instead.
             if let Some(until) = check.bound_until {
@@ -1155,6 +1184,46 @@ struct Check<'a> {
     card: Option<&'a AgentCard>,
     /// The last moment the binding that counted still counts.
     bound_until: Option<i128>,
+    /// What the host did so far for a call under a job card, when it counts
+    /// job calls. None: it cannot, and every call under a card is refused.
+    job: Option<JobRound<'a>>,
+    /// The mark this round asks for is the job's: the host steps again after.
+    job_marks: bool,
+}
+
+/// `job` of a step: the host's job store and what it did so far.
+/// `{storeId, arguments, marked?, taken?}`.
+struct JobRound<'a> {
+    store_id: Option<&'a str>,
+    arguments: &'a Value,
+    marked: bool,
+    taken: Option<&'a Value>,
+}
+
+impl<'a> JobRound<'a> {
+    fn read(value: &'a Value) -> Result<Self> {
+        let m = object(value, &["storeId", "arguments", "marked", "taken"])?;
+        let store_id = match m.get("storeId") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(_) => return Err(bad("\"job.storeId\" must be text, or null")),
+        };
+        let arguments = m
+            .get("arguments")
+            .filter(|a| a.is_object())
+            .ok_or_else(|| bad("\"job.arguments\" must be the call's arguments, as an object"))?;
+        let marked = match m.get("marked") {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(bad("\"job.marked\" must be true or false")),
+        };
+        Ok(JobRound {
+            store_id,
+            arguments,
+            marked,
+            taken: m.get("taken").filter(|t| !t.is_null()),
+        })
+    }
 }
 
 /// A credential that verified.
@@ -1310,6 +1379,64 @@ impl<'a> Check<'a> {
         self.spent_amount(&passport["intent"])?;
         self.host.answers.only_what_was_asked()?;
 
+        // The job step: the card's lines, after the guard's own rules (they
+        // stay the ceiling). A host that cannot count job calls refuses every
+        // call under a card, never allowing one uncounted.
+        let mut counted = false;
+        if crate::job::under_card(&verified.credential, resource) {
+            let Some(job) = self.job.as_ref() else {
+                let code = crate::job::CODE_UNAVAILABLE;
+                return Err(Refusal::new(crate::job::reason_for(code))
+                    .detail(DETAIL_NO_JOB_COUNTER)
+                    .code(Some(code))
+                    .into());
+            };
+            let call = json!({
+                "action": self.call.action,
+                "target": asked_target,
+                "resource": resource,
+                "arguments": job.arguments,
+            });
+            let checked =
+                crate::job_guard::checked(&verified.credential, None, &call, job.store_id)
+                    .map_err(|e| Refusal::failed(Some(&e.to_string())))?;
+            let consume = self.call.consume;
+            let done = crate::job_guard::Done {
+                marked: job.marked,
+                // Each round after the mark runs every check again on the
+                // host's clock: those are the late checks.
+                late: job.marked || !consume,
+                taken: job.taken,
+            };
+            let step = crate::job_guard::next(&checked, consume, done)
+                .map_err(|e| Refusal::failed(Some(&e.to_string())))?;
+            match step {
+                crate::job_guard::Next::NotAJob => {}
+                crate::job_guard::Next::Mark => self.job_marks = true,
+                crate::job_guard::Next::Late => {
+                    return Err(Refusal::failed(Some("the job steps came out of order")).into())
+                }
+                crate::job_guard::Next::Take { store } => {
+                    return Err(Stop::Take(json!({
+                        "store": store,
+                        "storeId": checked
+                            .get("countStore")
+                            .or_else(|| checked.get("cardStore"))
+                            .cloned()
+                            .unwrap_or(Value::Null),
+                        "check": checked,
+                    })));
+                }
+                crate::job_guard::Next::Done(decided) => {
+                    if !crate::job_guard::allows(&decided) {
+                        return Err(job_refusal(&decided).into());
+                    }
+                    // Counted, after its mark: nothing is marked again.
+                    counted = true;
+                }
+            }
+        }
+
         // 9. and 10. Allow, once the store says that this is the first use.
         let allowed = Decision {
             allowed: true,
@@ -1321,7 +1448,10 @@ impl<'a> Check<'a> {
             code: None,
             log: self.allowed_line(),
         };
-        Ok((allowed, self.call.consume.then_some(verified.replay)))
+        Ok((
+            allowed,
+            (self.call.consume && !counted).then_some(verified.replay),
+        ))
     }
 
     // -- the last checks, each only when the guard is told to make it ------
@@ -1889,6 +2019,18 @@ impl<'a> Check<'a> {
             Some(Value::Null) => Ok(()),
             refusal => {
                 let text = |name| refusal.and_then(|r| r.get(name)).and_then(Value::as_str);
+                // A job pass refusal carries the job code, with its own words.
+                if let Some(code) = text("code") {
+                    let code = crate::job::CODES
+                        .iter()
+                        .copied()
+                        .find(|c| *c == code)
+                        .unwrap_or(crate::job::CODE_PASS_MISSING);
+                    return Err(Refusal::new(crate::job::reason_for(code))
+                        .detail(text("detail").unwrap_or_default())
+                        .note(text("note"))
+                        .code(Some(code)));
+                }
                 let reason = [REASON_NO_SESSION, REASON_LOW_TRUST, REASON_AUTHORITY]
                     .into_iter()
                     .find(|r| text("reason") == Some(r));
@@ -1910,7 +2052,7 @@ impl<'a> Check<'a> {
             let key = p.trust.key(did).map(|pin| &pin.ed25519);
             vitals_services.insert(did.clone(), json!(key));
         }
-        let request = json!({
+        let mut request = json!({
             "requireSession": tier.require_session,
             "trustThreshold": tier.trust_threshold,
             "livePass": self.call.live_pass,
@@ -1919,6 +2061,20 @@ impl<'a> Check<'a> {
             "vitals": vitals_services,
             "quorum": p.heartbeat.quorum,
         });
+        // A call under a card counted at a vitals service needs that card's
+        // job pass and a proof by the session key the pass names.
+        if let Some(job) = crate::job::pass_context(&verified.credential) {
+            if let Some(did) = job["vitals"].as_str() {
+                if !request["vitals"].get(did).is_some_and(|k| !k.is_null()) {
+                    if let Some(pin) = p.trust.key(did) {
+                        request["vitals"][did] = json!(pin.ed25519);
+                    }
+                }
+            }
+            request["job"] = job;
+            request["sessionProof"] = json!(self.call.session_proof);
+            request["call"] = verified.credential.clone();
+        }
         self.refusal_of(
             live_pass::session_refusal_json,
             request,
@@ -2055,6 +2211,26 @@ impl<'a> Check<'a> {
 
 /// The deepest a credential may nest, the same in every language.
 const MAX_CREDENTIAL_NESTING: usize = 64;
+
+/// The refusal for the core's job answer, in its own words.
+fn job_refusal(decided: &Value) -> Refusal {
+    let code = decided
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let code = crate::job::CODES
+        .iter()
+        .copied()
+        .find(|c| *c == code)
+        .unwrap_or(crate::job::CODE_OUTSIDE);
+    let detail = decided
+        .get("detail")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    Refusal::new(crate::job::reason_for(code))
+        .detail(detail)
+        .code(Some(code))
+}
 
 fn not_readable(detail: &str) -> Refusal {
     Refusal::new(REASON_NOT_READABLE).detail(detail)

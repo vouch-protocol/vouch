@@ -1614,6 +1614,14 @@ The verifier also stops downgrades, where someone strips the post-quantum proof 
 
 **Servers in Go** need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves.
 
+## Job cards, yeses and stops
+
+When your key has an ML-DSA-44 part, \`vouch job\` signs the job card with both proofs, Ed25519 first and then ML-DSA-44. The card names your ML-DSA-44 key in \`policy.job.mldsa44PublicKey\`. Your yes to a waiting call (\`vouch job approve\`) and your stop (\`vouch revoke <card file>\`) carry both proofs too. In code, \`job_card\`, \`sign_job_approval\` and \`sign_job_stop\` do this for you.
+
+The guard checks both proofs, the second under the key the card names. A card is refused with \`job_no_card\` when its ML-DSA-44 proof is missing, made with another key, copied from another card, or comes first. A yes or a stop like that counts for nothing.
+
+The card names your ML-DSA-44 key itself, under its Ed25519 signature. So without a pin, that key adds nothing beyond Ed25519: someone who could forge Ed25519 could name a key of their own. To be safe even then, pin your ML-DSA-44 key in each guard's policy (\`trust.keys\`, \`mldsa44\`). \`vouch job\` prints the exact pin line to copy. Then the pin is the key: a card that names another key is refused, and so is a card that lost both its ML-DSA-44 proof and the key name. Set \`credential.requirePostQuantum\` too, and a card, yes or stop whose owner has no pinned key is refused.
+
 ## Each proof names the issuer
 
 In a set of proofs, every proof must name the credential's issuer. This holds in the two checks for a set of proofs too: \`verify_proof_set\` and \`verify_dual\` in Python, \`verifyProofSet\` and \`verifyDualProof\` in TypeScript, and \`VerifyProofSet\` and \`VerifyDualProof\` in Go.
@@ -2914,6 +2922,24 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`malformed_delegation\` | The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for. |
 | \`delegation_chain_required\` | The server needs a chain of grants, and the call came without one. |
 | \`nonce_replay\` | The credential was already accepted once, and each credential works only once. |
+| \`job_outside\` | The call is not on the job card the owner approved. |
+| \`job_full\` | A limited line of the job card has used up its number, for the whole family of agents. |
+| \`job_ask\` | The job card says this action needs the owner's yes first. |
+| \`job_arguments_mismatch\` | The call's arguments are not the ones its credential signed. |
+| \`job_no_card\` | The call names a job, and no job card is in its chain. |
+| \`job_card_misplaced\` | A job card sits somewhere other than the first grant of the chain. |
+| \`job_wrong_store\` | The server counts the job in another place than the one the card names. |
+| \`job_store_unavailable\` | The job's counter could not be read or written. |
+| \`job_stopped\` | The owner stopped the job. |
+| \`job_already_used\` | This signed call was counted once already. |
+| \`job_pass_missing\` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
+| \`job_pass_wrong_vitals\` | The job pass is not signed by the vitals service the job card names. |
+| \`job_pass_stale\` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
+| \`job_session_proof_missing\` | The call came without a proof by the session key its job pass names. |
+| \`job_session_proof_invalid\` | The session proof is not by the pass's session key, is for another call, or is too old. |
+| \`job_held\` | The vitals service put this member's work under the card on hold until the owner decides. |
+
+**When the vitals service stops giving an agent job passes.** It does this when it sees two copies of one agent's key at work, such as two sessions running at once. The counter then refuses every job pass that agent holds, old ones too. An agent that crashed and came back while its old session still looked live is stopped the same way. The vitals service prints the command for it, and only the job's owner can run it: \`vouch job unfreeze <agent DID> --vitals <URL> --card <card file>\`. An agent that stops with \`stop_heartbeats()\` and starts again keeps getting job passes.
 
 Where you find the code:
 
@@ -6294,7 +6320,8 @@ call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
 For an agent that keeps running, one call keeps the heartbeats going on a timer, and one stops them:
 
 \`\`\`python
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# vitals_did: the did:key \`vouch vitals\` prints when it starts. The service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 \`\`\`
@@ -7039,7 +7066,7 @@ Each secret is a fresh random value, and the commitment is its hash. A vitals se
 
 - The heartbeat data formats are the same in every language. The scheduler and vitals service shown here are the Python ones. The other seven languages have their own, under "In the other languages" in the Heartbeat quickstart.
 - Sessions are kept in \`MemoryHeartbeatStore\` by default. To keep them elsewhere, write a store on \`HeartbeatStoreInterface\` (\`get\`, \`put\`, \`delete\`, \`known_sessions\`).
-- Behaviour drift is scored with \`mean_drift_scorer\`, \`max_drift_scorer\` or \`ewma_drift_scorer\`. Subclass \`BehavioralCollector\` to add your own.
+- The digest holds facts only: calls, tokens, resources and \`lastCallAt\`, the time of the last call. The vitals service shows them and never decides with them.
 - Heartbeats, LivePasses and AuthorityState credentials carry an Ed25519 proof.
 - The \`heartbeat\` section of the policy file also sets how a client sends heartbeats (\`heartbeat.client.vitals\`, \`interval\`).
 
@@ -9407,7 +9434,7 @@ The kill switch stops one robot on the spot. To take away a credential for every
 
 Some actions are serious enough that no single person should order them alone: large force near a person, or a move that cannot be undone. A physical quorum asks for several approvals first.
 
-Think of a bank vault that needs two keyholders. Each approver signs a \`PhysicalActionApprovalCredential\` for the same action and robot. \`verify_action_authorization\` counts the different approvers from the approved set, and says yes only when enough of them agreed.
+Think of a bank vault that needs two keyholders. Each approver signs a \`VouchApproval\` for the same action and robot. \`verify_action_authorization\` counts the different approvers from the approved set, and says yes only when enough of them agreed.
 
 \`\`\`python
 from vouch.keys import generate_identity

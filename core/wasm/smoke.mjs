@@ -978,5 +978,28 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
     refusal(() => grantFor(copies[0], { intent: { action: 'everything' } })) !== null);
 }
 
+// Job cards: the suggester, the card text and the counter give the bytes in
+// the shared vectors (test-vectors/job), as Python and Rust do.
+{
+  const job = (fn, request = {}) => JSON.parse(core.jobRules(JSON.stringify({ fn, ...request })));
+  const suggest = rd('../../test-vectors/job/suggest.json');
+  ok('job: the suggester gives every card in the vector',
+    suggest.cases.every((c) => {
+      const got = job('job.suggest', c.request);
+      return core.canonicalize(JSON.stringify(got.body)) === core.canonicalize(JSON.stringify(c.body)) &&
+        job('job.toText', { body: c.body }).text === c.text;
+    }));
+  const wire = rd('../../test-vectors/job/wire.json');
+  ok('job: the call resource is the one in the vector',
+    wire.callResource.every((c) => job('job.callResource', { cardId: c.cardId, arguments: c.arguments }).resource === c.resource));
+  const counter = rd('../../test-vectors/job/counter.json');
+  const family = job('job.family', { members: counter.end.members });
+  ok('job: the family is the one in the vector',
+    core.canonicalize(JSON.stringify(family)) === core.canonicalize(JSON.stringify(counter.end.family)));
+  const full = counter.steps.find((s) => s.taken.answer === 'full');
+  ok('job: a full line says so in plain words',
+    /Stopped: 20 of 20 customers used/.test(job('job.answer', { check: full.check, taken: full.taken }).detail));
+}
+
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -162,6 +162,15 @@ pub fn is_did_syntax(s: &str) -> bool {
 
 /// A canary commitment or reveal: "u" and 43 base64url characters in their
 /// one canonical spelling (32 bytes).
+/// Whether `v` is a session key: an Ed25519 public key as a Multikey.
+pub fn is_session_key(v: &Value) -> bool {
+    crate::nesting::deep_guard!(false; v);
+    v.as_str()
+        .filter(|s| s.starts_with("z6Mk") && s.len() <= 64)
+        .and_then(|s| crate::multikey::decode(s).ok())
+        .is_some_and(|k| k.algorithm == "Ed25519")
+}
+
 pub fn is_canary_value(v: &Value) -> bool {
     let Some(s) = v.as_str() else {
         return false;
@@ -277,6 +286,17 @@ pub fn heartbeat_request_problem(d: &Value) -> Option<String> {
             }
         }
     }
+    for name in ["restartCommitment", "predecessorReveal"] {
+        if d.get(name).is_some_and(|v| !is_canary_value(v)) {
+            return Some(format!("{name} must be a canary value"));
+        }
+    }
+    if d.get("sessionKey").is_some_and(|k| !is_session_key(k)) {
+        return Some("sessionKey must be an Ed25519 Multikey".into());
+    }
+    if d.get("sessionEnd").is_some_and(|v| v != &Value::Bool(true)) {
+        return Some("sessionEnd must be true".into());
+    }
     let Some(digest) = d["behavioralDigest"].as_object() else {
         return Some("behavioralDigest must be an object".into());
     };
@@ -286,12 +306,6 @@ pub fn heartbeat_request_problem(d: &Value) -> Option<String> {
                 "behavioralDigest.{counter} must be a whole number from 0 to 2^53 - 1"
             ));
         }
-    }
-    if digest
-        .get("intentDriftScore")
-        .is_some_and(Value::is_boolean)
-    {
-        return Some("behavioralDigest.intentDriftScore must be a number".into());
     }
     if d.get("audience").is_some_and(|a| !audience_ok(a)) {
         return Some(format!(
