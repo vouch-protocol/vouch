@@ -370,15 +370,21 @@ mod tests {
     /// by its own reader, which refuses deep lines).
     const SEALED_TYPES: &[&str] = &[
         "BlackBoxLog",
+        // A job card as its guarded reader read it.
+        "Card",
         "ChainWalk",
         "Checked",
+        // Holds only what its guarded methods took in.
+        "Counter",
         "Decision",
         "DidWebvhVerifyOutcome",
         "IdentityChainResult",
+        "Line",
         "LogSet",
         "Next",
         "PerceptionLog",
         "RobotIdentityChainResult",
+        "Rule",
         "SafetyEventLog",
         "Verified",
         "VerifiedPair",

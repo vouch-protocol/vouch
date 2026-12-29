@@ -435,22 +435,105 @@ def cmd_job_approve(args: Any) -> int:
     return 0
 
 
+#: What a stop file holds: the owner's signed stop and the card it stops.
+STOP_FILE_KEYS = {"stop", "card"}
+
+
 def stop_job_of(path: str) -> Optional[str]:
-    """For ``vouch revoke <card file>``: when the file holds a job card whose
-    counter is on this computer, stop the job there (every call under the
-    card is refused from the next one on, free ones too) and return its store
-    id. None when the file is not a job card, or its counter is not here."""
+    """For ``vouch revoke <card file>`` and ``vouch revoke <stop file>``.
+
+    A card file: when the card's counter is on this computer, stop the job
+    there (every call under the card is refused from the next one on, free
+    ones too). When the card lists devices that count on their own, also sign
+    a stop file beside the card for them, with the owner's key.
+
+    A stop file (``{stop, card}``, which the line above writes): check the
+    owner's signature and stop every counter of that card on this computer.
+    Nothing else can stop a job here, so a stop file that does not check out
+    stops nothing.
+
+    Returns the store ids stopped here, "" when only a stop file was written,
+    or None when the file is neither, or nothing of its card is here."""
     try:
         with open(path, encoding="utf-8") as f:
-            card = json.load(f)
+            held = json.load(f)
     except (OSError, ValueError):
         return None
+    if isinstance(held, dict) and set(held) == STOP_FILE_KEYS:
+        return _apply_stop_file(held)
+    card = held
     job = job_of(card) if isinstance(card, dict) else None
-    store_id = ((job or {}).get("countedAt") or {}).get("store")
-    if not isinstance(store_id, str) or store_id not in _stores():
+    counted = (job or {}).get("countedAt") or {}
+    store_id = counted.get("store")
+    stopped = None
+    if isinstance(store_id, str) and store_id in _stores():
+        FileJobStore(store_id).stop()
+        stopped = store_id
+    if counted.get("alone"):
+        written = _write_stop_file(card, path)
+        if written is not None:
+            print(
+                f"Wrote the signed stop for the devices that count on their own: {written}\n"
+                f"Carry it to each one and run there: vouch revoke {shlex.quote(written)}"
+            )
+            if stopped is None:
+                return ""
+    return stopped
+
+
+def is_stop_file(path: str) -> bool:
+    """True when the file holds a stop file (``{stop, card}``)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            held = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return isinstance(held, dict) and set(held) == STOP_FILE_KEYS
+
+
+def _write_stop_file(card: Dict[str, Any], card_path: str) -> Optional[str]:
+    """Sign the card's stop with the owner's key and write ``{stop, card}``
+    beside the card file. None when the owner's key is not on this computer."""
+    from vouch.job import sign_stop
+
+    issuer = card.get("issuer")
+    issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
+    if issuer not in _yours():
+        print(
+            "Note: the card's owner key is not on this computer, so no stop file was signed for "
+            "the devices that count on their own. Run this where the owner's key is."
+        )
         return None
-    FileJobStore(store_id).stop()
-    return store_id
+    # A stop only stops: an unlocked owner key may sign one.
+    owner, _ = _owner(True, False)
+    try:
+        stop = sign_stop(owner, card)
+    except ValueError as e:
+        raise SystemExit(f"vouch revoke: {e}") from None
+    finally:
+        _forget(owner)
+    out = os.path.splitext(card_path)[0] + ".stop.json"
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump({"stop": stop, "card": card}, f, indent=2)
+    return out
+
+
+def _apply_stop_file(held: Dict[str, Any]) -> Optional[str]:
+    """Stop every counter here that counts the stop file's card, once the
+    owner's signed stop checks out at that counter."""
+    card, stop = held.get("card"), held.get("stop")
+    job = job_of(card) if isinstance(card, dict) else None
+    counted = (job or {}).get("countedAt") or {}
+    mine = [counted.get("store"), *(counted.get("alone") or [])]
+    here = [s for s in _stores() if s in mine]
+    if not here:
+        return None
+    for store_id in here:
+        try:
+            FileJobStore(store_id).stop(stop=stop, card=card)
+        except ValueError as e:
+            raise SystemExit(f"vouch revoke: this stop file does not check out: {e}") from None
+    return ", ".join(here)
 
 
 def split_command(argv: List[str]) -> Tuple[List[str], Optional[List[str]]]:

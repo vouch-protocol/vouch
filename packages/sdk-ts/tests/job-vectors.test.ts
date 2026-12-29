@@ -282,3 +282,46 @@ describe('AgentIdentity.jobCard', () => {
     expect((await owner.verify(card)).isValid).toBe(true);
   });
 });
+
+const EDGE = load('edge.json');
+
+describe('devices that count on their own (shared vector)', () => {
+  it('plays the edge vector on memory counters: shares, a yes as a file and a signed stop', () => {
+    const card = EDGE.card;
+    const stores = new Map<string, MemoryJobStore>();
+    const at = (id: string): MemoryJobStore => {
+      if (!stores.has(id)) stores.set(id, new MemoryJobStore(id));
+      return stores.get(id)!;
+    };
+    EDGE.steps.forEach((step: Record<string, any>, i: number) => {
+      for (const event of EDGE.events) {
+        if (event.after !== i) continue;
+        if (event.kind === 'approve') at(event.store).approve(event.n, event.approval, card, event.now);
+        else at(event.store).stop(event.stop, card, event.now);
+      }
+      const checked = checkJobCall({ credential: step.credential, call: step.call, storeId: step.store });
+      expect(checked, `step ${i}: ${step.what}`).toEqual(step.check);
+      let taken: Record<string, unknown>;
+      if ('refusal' in checked) taken = { answer: 'unavailable' };
+      else if (checked.kind === 'free') taken = at(step.store).free(checked);
+      else {
+        taken = at(step.store).take(checked, step.call.arguments, step.now);
+        delete taken.usedApproval;
+      }
+      expect(taken, `step ${i}: ${step.what}`).toEqual(step.taken);
+      expect(jobAnswer(checked, taken as never)).toEqual(step.answer);
+    });
+    for (const id of EDGE.alone) expect(at(id).read()).toEqual(EDGE.end[id]);
+    expect(at(EDGE.hub).read().lines).toEqual(EDGE.end[EDGE.hub].lines);
+  });
+
+  it('refuses a stop file that is not the owner\'s, or is for a card not counted here', () => {
+    const stop = EDGE.events.find((e: Record<string, unknown>) => e.kind === 'stop').stop;
+    const forged = JSON.parse(JSON.stringify(stop));
+    forged.credentialSubject.job = 'uEiAnother';
+    const device = new MemoryJobStore(EDGE.alone[0]);
+    expect(() => device.stop(forged, EDGE.card, '2026-12-28T10:30:00Z')).toThrow();
+    expect(() => new MemoryJobStore(EDGE.other).stop(stop, EDGE.card, '2026-12-28T10:30:00Z')).toThrow();
+    expect(device.read().stopped).toBe(false);
+  });
+});

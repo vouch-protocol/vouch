@@ -1414,7 +1414,11 @@ impl<'a> Check<'a> {
                 crate::job_guard::Next::Take { store } => {
                     return Err(Stop::Take(json!({
                         "store": store,
-                        "storeId": checked.get("cardStore").cloned().unwrap_or(Value::Null),
+                        "storeId": checked
+                            .get("countStore")
+                            .or_else(|| checked.get("cardStore"))
+                            .cloned()
+                            .unwrap_or(Value::Null),
                         "check": checked,
                     })));
                 }

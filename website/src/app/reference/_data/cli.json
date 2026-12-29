@@ -1090,7 +1090,7 @@
           "name": "what",
           "flags": [],
           "positional": true,
-          "help": "The agent's DID, or the file its grant is in. With nothing, show the list",
+          "help": "The agent's DID, the file its grant is in, a job card file, or a job's stop file (a card file writes one for devices that count on their own). With nothing, show the list",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -1165,6 +1165,11 @@
         {
           "command": "vouch revoke grant.json",
           "says": "Take back one grant, and every grant made from it.",
+          "runs": false
+        },
+        {
+          "command": "vouch revoke robot-card.stop.json",
+          "says": "On a device that counts a job on its own: stop the job there with the owner's signed stop file.",
           "runs": false
         },
         {

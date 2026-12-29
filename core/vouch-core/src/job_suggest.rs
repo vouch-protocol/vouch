@@ -733,6 +733,7 @@ fn place(tool: &Tool, template: Option<&Template>, workspace: &Option<String>) -
             action: tool.name.clone(),
             wheres,
             kind: kind_for(group),
+            shares: Vec::new(),
         },
         why,
     }

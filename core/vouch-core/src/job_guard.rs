@@ -20,6 +20,8 @@
 //! says to keep; a folder store calls `job.storeTake` and `job.storeFree`.
 //! Either way the core decides.
 
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
@@ -130,6 +132,7 @@ pub(crate) fn next(checked: &Value, consume: bool, done: Done<'_>) -> Result<Nex
 }
 
 /// True when the job answer allows the call.
+#[cfg_attr(not(feature = "std"), allow(dead_code))]
 pub(crate) fn allows(decision: &Value) -> bool {
     decision.get("allowed") == Some(&Value::Bool(true))
 }
@@ -144,7 +147,12 @@ fn reply(checked: &Value, next: Next) -> Value {
             "next": "take",
             "job": true,
             "store": store,
-            "storeId": checked.get("cardStore").cloned().unwrap_or(Value::Null),
+            // A device on its own counts at its own store, else the hub.
+            "storeId": checked
+                .get("countStore")
+                .or_else(|| checked.get("cardStore"))
+                .cloned()
+                .unwrap_or(Value::Null),
             "check": checked,
         }),
         Next::Done(decision) => json!({"next": "done", "job": true, "decision": decision}),
@@ -199,7 +207,7 @@ pub fn guard_json(request: &Value) -> Result<Value> {
     };
     let consume = match m.get("consume") {
         None => true,
-        Some(Value::Bool(b)) => *b,
+        Some(&Value::Bool(b)) => b,
         Some(_) => return Err(bad("\"consume\" must be true or false")),
     };
     let empty = Map::new();
@@ -217,7 +225,7 @@ pub fn guard_json(request: &Value) -> Result<Value> {
     }
     let flag = |name: &str| match done.get(name) {
         None | Some(Value::Null) => Ok(false),
-        Some(Value::Bool(b)) => Ok(*b),
+        Some(&Value::Bool(b)) => Ok(b),
         Some(_) => Err(bad(format!("\"done.{name}\" must be true or false"))),
     };
     let done = Done {
@@ -231,6 +239,6 @@ pub fn guard_json(request: &Value) -> Result<Value> {
     Ok(reply(&checked, step))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 #[path = "job_guard_tests.rs"]
 mod tests;

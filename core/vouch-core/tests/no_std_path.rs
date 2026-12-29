@@ -243,3 +243,108 @@ fn base64_decode(s: &str) -> Vec<u8> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     STANDARD.decode(s).unwrap()
 }
+
+// --- Job cards on a device that counts on its own ----------------------------
+
+/// The shared edge vector, played on the in-memory counter a chip uses: the
+/// card check, the take, the device's share of a limit, a yes that came as a
+/// file, and the owner's signed stop.
+#[test]
+fn a_device_plays_the_edge_vector_with_no_os() {
+    use vouch_core::job::{answer, check};
+    use vouch_core::job_counter::Counter;
+    let v = vector("job/edge.json");
+    let card = &v["card"];
+    let mut counters: Vec<Counter> = Vec::new();
+    fn at<'a>(counters: &'a mut Vec<Counter>, store: &str) -> &'a mut Counter {
+        if let Some(i) = counters.iter().position(|c| c.store_id() == store) {
+            return &mut counters[i];
+        }
+        counters.push(Counter::new(store).unwrap());
+        counters.last_mut().unwrap()
+    }
+    for (i, step) in v["steps"].as_array().unwrap().iter().enumerate() {
+        for event in v["events"].as_array().unwrap() {
+            if event["after"] != json!(i) {
+                continue;
+            }
+            let counter = at(&mut counters, event["store"].as_str().unwrap());
+            let now = event["now"].as_str().unwrap();
+            match event["kind"].as_str().unwrap() {
+                "approve" => counter
+                    .approve(event["n"].as_u64().unwrap(), &event["approval"], card, now)
+                    .unwrap(),
+                _ => counter.stop_with(&event["stop"], card, now).unwrap(),
+            }
+        }
+        let store = step["store"].as_str().unwrap();
+        let checked = check(&step["credential"], None, &step["call"], Some(store)).unwrap();
+        assert_eq!(checked, step["check"], "step {i}");
+        let counter = at(&mut counters, store);
+        let taken = if checked.get("refusal").is_some() {
+            json!({"answer": "unavailable"})
+        } else if checked["kind"] == "free" {
+            counter.free(&checked)
+        } else {
+            counter
+                .take(
+                    &checked,
+                    &step["call"]["arguments"],
+                    step["now"].as_str().unwrap(),
+                )
+                .unwrap()
+        };
+        assert_eq!(taken, step["taken"], "step {i}");
+        assert_eq!(
+            answer(&checked, &taken).unwrap(),
+            step["answer"],
+            "step {i}"
+        );
+    }
+    for counter in &counters {
+        assert_eq!(counter.read(), v["end"][counter.store_id()]);
+    }
+}
+
+/// The one-computer counter vector, played on the same in-memory counter,
+/// with the owner's yes signed on the device from the test seed.
+#[test]
+fn a_device_plays_the_counter_vector_with_no_os() {
+    use vouch_core::job::{answer, rules_json};
+    use vouch_core::job_counter::Counter;
+    let v = vector("job/counter.json");
+    let mut counter = Counter::new(v["storeId"].as_str().unwrap()).unwrap();
+    for (i, step) in v["steps"].as_array().unwrap().iter().enumerate() {
+        for event in v["events"].as_array().unwrap() {
+            if event["after"] != json!(i) {
+                continue;
+            }
+            if event["kind"] == "stop" {
+                counter.stop();
+                continue;
+            }
+            let n = event["n"].as_u64().unwrap();
+            let request = counter.read()["requests"][n as usize - 1].clone();
+            let approval = rules_json(&json!({"fn": "approval.build", "card": v["card"],
+                "request": request, "now": event["now"], "seconds": event["seconds"],
+                "seed": event["seed"]}))
+            .unwrap()["approval"]
+                .clone();
+            counter
+                .approve(n, &approval, &v["card"], event["now"].as_str().unwrap())
+                .unwrap();
+        }
+        let checked = &step["check"];
+        let taken = if checked["kind"] == "free" {
+            counter.free(checked)
+        } else {
+            counter
+                .take(checked, &step["arguments"], step["now"].as_str().unwrap())
+                .unwrap()
+        };
+        assert_eq!(taken, step["taken"], "step {i}: {}", step["what"]);
+        assert_eq!(answer(checked, &taken).unwrap(), step["answer"], "step {i}");
+    }
+    let end = counter.read();
+    assert_eq!(end["lines"], v["end"]["lines"]);
+}

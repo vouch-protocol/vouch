@@ -6,6 +6,7 @@
 //! ```text
 //! store.json                 {"format": 1, "storeId": "st_..."}
 //! stopped                    there: the owner stopped every card counted here
+//! stop.json                  the owner's signed stop, when one came as a file
 //! lines/<key hex>/count      {"n": calls taken, "total": amount taken}
 //! lines/<key hex>/v/<hex>    one empty file per different value counted
 //! lines/<key hex>/.vouch-job.lock
@@ -327,9 +328,18 @@ impl Store {
 
     /// File the request [`job::take_step`] made, under its request key.
     fn file_request(&self, request_key: &str, made: &Value) -> core::result::Result<u64, String> {
+        // At a device on its own the id comes from the request itself, so the
+        // owner's yes can be made for it far away (see job::request_id).
+        let alone = made.get("store").and_then(Value::as_str);
         let mut random = [0u8; 16];
-        crate::random::fill(&mut random).map_err(|_| "no random numbers on this computer")?;
-        let request_id = bs58::encode(random).into_string();
+        if alone.is_none() {
+            crate::random::fill(&mut random).map_err(|_| "no random numbers on this computer")?;
+        }
+        let card_digest = made["cardDigest"].as_str().unwrap_or_default();
+        let id_of = |n: u64| match alone {
+            Some(store) => job::request_id(card_digest, store, request_key, n),
+            None => bs58::encode(random).into_string(),
+        };
         let folder = self.root.join("requests");
         let mut n = fs::read_dir(&folder)
             .map_err(|e| io("read", &folder, &e))?
@@ -338,7 +348,7 @@ impl Store {
         let record = |n: u64| {
             let mut r = made.clone();
             r["n"] = json!(n);
-            r["requestId"] = json!(request_id);
+            r["requestId"] = json!(id_of(n));
             r
         };
         loop {
@@ -365,7 +375,7 @@ impl Store {
         arguments: &Value,
         now: &str,
     ) -> core::result::Result<Value, String> {
-        if check.get("cardStore").and_then(Value::as_str) != Some(self.id.as_str()) {
+        if counting_store(check) != self.id {
             return Ok(json!({"answer": "wrong_store"}));
         }
         let takes = check
@@ -474,6 +484,16 @@ impl Store {
     }
 }
 
+/// The store a check is counted at: a device's own store when it counts on
+/// its own (`countStore`), else the card's hub (`cardStore`).
+fn counting_store(check: &Value) -> &str {
+    check
+        .get("countStore")
+        .or_else(|| check.get("cardStore"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
 fn folder_member(members: &Map<String, Value>) -> Result<PathBuf> {
     match members.get("folder").and_then(Value::as_str) {
         Some(folder) if !folder.is_empty() => Ok(PathBuf::from(folder)),
@@ -516,10 +536,7 @@ fn take_json(request: &Value) -> Result<Value> {
         .ok_or_else(|| bad("\"now\" must be a protocol time"))?;
     let folder = folder_member(m)?;
     let check = m.get("check").unwrap_or(&Value::Null);
-    let store = check
-        .get("cardStore")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let store = counting_store(check);
     let empty = json!({});
     let arguments = m.get("arguments").unwrap_or(&empty);
     Ok(Store::open(&folder, store, false)
@@ -533,10 +550,7 @@ fn free_json(request: &Value) -> Result<Value> {
     let m = object(request, &["fn", "folder", "check"])?;
     let folder = folder_member(m)?;
     let check = m.get("check").unwrap_or(&Value::Null);
-    let store = check
-        .get("cardStore")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let store = counting_store(check);
     let result = Store::open(&folder, store, false).and_then(|s| {
         if s.stopped()? {
             return Ok(json!({"answer": "stopped"}));
@@ -547,11 +561,27 @@ fn free_json(request: &Value) -> Result<Value> {
     Ok(result.unwrap_or_else(unavailable))
 }
 
-/// `{folder, storeId}`: stop every card counted here. Every take after this
-/// is refused, free calls too.
+/// `{folder, storeId, stop?, card?, now?}`: stop every card counted here.
+/// Every take after this is refused, free calls too.
+///
+/// With `stop`, the owner's signed stop file (`job.stopBuild`), the store
+/// stops only when it checks out against `card` at `now`, and the card is one
+/// counted here; the stop file is kept beside the counts. This is how a stop
+/// reaches a device that counts on its own: the file travels, the device
+/// checks it, and nothing else can stop it.
 fn stop_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "folder", "storeId"])?;
+    let m = object(request, &["fn", "folder", "storeId", "stop", "card", "now"])?;
     let store = Store::open(&folder_member(m)?, store_member(m)?, false).map_err(bad)?;
+    if let Some(stop) = m.get("stop").filter(|s| !s.is_null()) {
+        let card = m.get("card").unwrap_or(&Value::Null);
+        let now = m
+            .get("now")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("\"now\" must be a protocol time"))?;
+        crate::job_approval::verify_stop_at(stop, card, &store.id, now)?;
+        let text = serde_json::to_vec(stop).map_err(|e| bad(e.to_string()))?;
+        replace(&store.root.join("stop.json"), &text).map_err(bad)?;
+    }
     make_new(&store.root.join("stopped"), b"").map_err(bad)?;
     Ok(json!({"stopped": true}))
 }

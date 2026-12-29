@@ -160,11 +160,9 @@ pub mod identity_store;
 pub mod integration_proof;
 pub mod issuance;
 pub mod jcs;
-#[cfg(feature = "std")]
 pub mod job;
-#[cfg(feature = "std")]
 mod job_approval;
-#[cfg(feature = "std")]
+pub mod job_counter;
 pub mod job_guard;
 #[cfg(feature = "revoked-file")]
 mod job_store;
@@ -273,7 +271,8 @@ pub mod robotics_verify;
 pub mod root_of_trust;
 #[cfg(feature = "std")]
 pub mod route;
-#[cfg(feature = "std")]
+// The microcontroller build uses only the helpers its job rules need.
+#[cfg_attr(not(feature = "std"), allow(dead_code))]
 mod rule_request;
 #[cfg(feature = "std")]
 pub mod rule_text;

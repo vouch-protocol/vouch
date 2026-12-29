@@ -3959,6 +3959,21 @@
       ]
     },
     {
+      "id": "cl-50-shares-split-never-past-limit",
+      "source": "CHANGELOG.md",
+      "text": "For example, 20 customer lookups split 7, 7 and 6: each device counts its part, and the total never goes past 20.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::twenty_split_seven_seven_six_never_lets_more_than_twenty_through",
+        "tests/test_job_vectors.py::test_devices_on_their_own_play_the_edge_vector_on_memory_counters",
+        "packages/sdk-ts/tests/job-vectors.test.ts::plays the edge vector on memory counters: shares, a yes as a file and a signed stop"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-web-address-encoded-slash-example",
       "source": "CHANGELOG.md",
       "text": "For example, `GET https://git.example/projects/group%2Fproject` is refused whatever the rules say.",
@@ -8895,6 +8910,17 @@
       ]
     },
     {
+      "id": "spec-job-bad-shares-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card that breaks one of these rules is refused.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_card_reads_its_shares_strictly"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "spec-729-a-chain-is-rejected-with-scope-exceeds-parent-na",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A chain is rejected with `scope_exceeds_parent`, naming the offending dimension (for example `resource`), if any child is broader than its parent on any dimension.",
@@ -9215,6 +9241,20 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "spec-job-device-counts-its-share",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard that counts at a listed store counts only that store's share of each line, and at a store the card does not name, a call to a limited or ask line is refused with `job_wrong_store`.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_device_counts_only_its_share_and_a_stranger_counts_nothing",
+        "tests/test_job_vectors.py::test_devices_on_their_own_play_the_edge_vector_on_file_counters",
+        "core/vouch-core/tests/no_std_path.rs::a_device_plays_the_edge_vector_with_no_os"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -9705,6 +9745,32 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-stop-file-checked",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A store MUST stop on a stop file only when it checks out and the card is counted at that store.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::the_owners_signed_stop_ends_every_call_on_the_device",
+        "tests/test_job_vectors.py::test_a_stop_file_from_anyone_but_the_owner_stops_nothing",
+        "packages/sdk-ts/tests/job-vectors.test.ts::refuses a stop file that is not the owner's, or is for a card not counted here"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-job-one-way-per-device",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A store with a share MUST be listed in `alone`, and the hub MUST NOT be listed there or get a share, so each device counts in one way only.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_card_reads_its_shares_strictly"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -10787,10 +10853,11 @@
     {
       "id": "spec-job-1537-7",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "Guards on other computers cannot share it, so a card counted there is refused by them, and a family spread over several servers needs a counting service that this revision does not define.",
+      "text": "Guards on other computers cannot share it, so a card counted there is refused by them unless the card gives them a share of their own (Section 9.2.1), and a family spread over several servers that draw on one limit as they go needs a counting service that this revision does not define.",
       "tests": [
         "tests/test_job_guard.py::test_a_guard_counting_in_another_store_refuses_limited_and_ask_lines",
-        "core/vouch-core/src/job_tests.rs::a_guard_that_counts_elsewhere_refuses_limited_and_ask_lines"
+        "core/vouch-core/src/job_tests.rs::a_guard_that_counts_elsewhere_refuses_limited_and_ask_lines",
+        "core/vouch-core/src/job_counter_tests.rs::a_device_counts_only_its_share_and_a_stranger_counts_nothing"
       ],
       "languages": [
         "python",
@@ -11753,6 +11820,18 @@
       ],
       "languages": [
         "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-job-shares-add-up",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The shares of a line MUST add up to no more than the line's limit, and the card's own store (the hub) counts what is left.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_card_reads_its_shares_strictly",
+        "core/vouch-core/src/job_counter_tests.rs::twenty_split_seven_seven_six_never_lets_more_than_twenty_through"
+      ],
+      "languages": [
         "rust"
       ]
     },

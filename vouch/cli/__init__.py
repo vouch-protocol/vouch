@@ -3099,14 +3099,22 @@ def cmd_revoke(args: argparse.Namespace) -> int:
     # then goes on this server's revoked list, when there is one.
     stopped_job = None
     if args.what is not None and not args.undo and args.list is None and not args.refresh:
-        from vouch.cli._job import stop_job_of
+        from vouch.cli._job import is_stop_file, stop_job_of
 
         stopped_job = stop_job_of(args.what)
-        if stopped_job is not None:
+        if stopped_job:
             print(
                 f"Stopped the job {stopped_job}: every call under its card, by the agent and "
                 "every helper it made, is refused from now on."
             )
+        if is_stop_file(args.what):
+            if stopped_job is None:
+                print(
+                    "Error: no counter of this stop file's job card is on this computer",
+                    file=sys.stderr,
+                )
+                return 1
+            return 0  # a stop file is for the job's counters only
     try:
         if args.list is not None and (args.what or args.undo or args.refresh):
             print("Error: --list stands alone: vouch revoke --list FILE", file=sys.stderr)
@@ -7040,7 +7048,9 @@ def _run_command(argv: "list[str] | None") -> int:
     p_revoke.add_argument(
         "what",
         nargs="?",
-        help="The agent's DID, or the file its grant is in. With nothing, show the list",
+        help="The agent's DID, the file its grant is in, a job card file, or a job's stop file "
+        "(a card file writes one for devices that count on their own). With nothing, show the "
+        "list",
     )
     p_revoke.add_argument("--undo", action="store_true", help="Take it off the list again")
     p_revoke.add_argument(

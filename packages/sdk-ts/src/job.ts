@@ -277,6 +277,11 @@ export function jobFamily(
   return jobRule('job.family', { members, ...(opts ?? {}) });
 }
 
+/** The store a check is counted at: a device's own store, else the card's hub. */
+function countingStore(check: JobCheck): unknown {
+  return check.countStore ?? check.cardStore;
+}
+
 /** What a guard needs from a job counter. `storeId` is the id a card's `countedAt.store` names. */
 export interface JobStore {
   readonly storeId: string;
@@ -288,8 +293,13 @@ export interface JobStore {
   take(check: JobCheck, args: Record<string, unknown>, now?: string): JobTaken;
   /** For a free call: allowed, or stopped. */
   free(check: JobCheck): JobTaken;
-  /** Stop every card counted here, free lines too. */
-  stop(): void;
+  /**
+   * Stop every card counted here, free lines too. With `stop`, the owner's
+   * signed stop file, the store stops only when it checks out against `card`
+   * at `now` and the card is counted here: how a stop reaches a device that
+   * counts on its own.
+   */
+  stop(stop?: Record<string, unknown>, card?: VouchCredential | Record<string, unknown>, now?: string): void;
   /** The counts, the requests and the family. */
   read(): JobStoreState;
   /** Keep the owner's approval of request `n`, once the core has checked it. */
@@ -380,7 +390,7 @@ export class MemoryJobStore implements JobStore {
   }
 
   take(check: JobCheck, args: Record<string, unknown>, now?: string): JobTaken {
-    if (check.cardStore !== this.storeId) return { answer: 'wrong_store' };
+    if (countingStore(check) !== this.storeId) return { answer: 'wrong_store' };
     const takes = (check.takes as { keyHex: string; valueDigest?: string }[]) ?? [];
     const key = String(check.requestKey);
     const stored: Record<string, Record<string, unknown>> = {};
@@ -429,7 +439,18 @@ export class MemoryJobStore implements JobStore {
       this.creds.add(String(check.credentialKey));
     } else if (step.newRequest !== undefined) {
       const n = this.requests.length + 1;
-      this.requests.push({ ...step.newRequest, n, requestId: newJobIds().cardId } as JobRequest);
+      const made = step.newRequest as Record<string, unknown>;
+      // At a device on its own the id comes from the request itself.
+      const requestId =
+        typeof made.store === 'string'
+          ? jobRule<{ requestId: string }>('job.requestId', {
+              cardDigest: made.cardDigest,
+              store: made.store,
+              requestKey: key,
+              n,
+            }).requestId
+          : newJobIds().cardId;
+      this.requests.push({ ...step.newRequest, n, requestId } as JobRequest);
       this.calls.set(key, n);
       out.request = n;
     } else if (step.request !== undefined) {
@@ -440,13 +461,16 @@ export class MemoryJobStore implements JobStore {
   }
 
   free(check: JobCheck): JobTaken {
-    if (check.cardStore !== this.storeId) return { answer: 'wrong_store' };
+    if (countingStore(check) !== this.storeId) return { answer: 'wrong_store' };
     if (this.stopped) return { answer: 'stopped' };
     this.recordMembers(check);
     return { answer: 'allowed' };
   }
 
-  stop(): void {
+  stop(stop?: Record<string, unknown>, card?: VouchCredential | Record<string, unknown>, now?: string): void {
+    if (stop !== undefined) {
+      jobRule('job.stopVerify', { stop, card: card ?? {}, storeId: this.storeId, now: now ?? jobTime() });
+    }
     this.stopped = true;
   }
 

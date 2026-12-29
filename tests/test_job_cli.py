@@ -11,6 +11,7 @@ request. Without the fence, a plain owner key needs ``--unlocked-owner-key``.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -355,3 +356,54 @@ def test_the_family_view_shows_each_helper_under_the_agent_that_made_it():
     shown = _job._family_lines(rule("job.family", members=[{"did": "did:key:zlead"}, *many]))
     assert shown[0] == "family: the agent and 60 helpers, 1 level deep"
     assert shown[-1] == "  ... and 11 more"
+
+
+def test_revoke_writes_a_signed_stop_file_that_a_device_on_its_own_honours(
+    home, monkeypatch, capfd
+):
+    from vouch import AgentIdentity
+    from vouch.job import FileJobStore
+    from vouch.job._rules import issue_card, rule
+
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    assert cli.main(["init", "--yes"]) == 0
+    _unfenced(monkeypatch, home)
+    owner, _ = _job._owner(True, False)
+    device, spare = rule("job.newIds")["storeId"], rule("job.newIds")["storeId"]
+    body = {
+        "title": "Look up customers from the robot",
+        "endsIn": 3600,
+        "lines": [
+            {"action": "run_tests"},
+            {"action": "crm_lookup", "different": "customer_id", "max": 20, "shares": {device: 7}},
+        ],
+        "alone": [spare],
+    }
+    agent = AgentIdentity(persist=False)
+    card = issue_card(owner, agent.did, body, store_id=rule("job.newIds")["storeId"], target="t")
+    card_path = home / "robot-card.json"
+    card_path.write_text(json.dumps(card), "utf-8")
+    for store_id in (device, spare):
+        FileJobStore(store_id, create=True)
+    capfd.readouterr()
+    # On the owner's computer: the card's hub is not here, so only the stop
+    # file is written.
+    assert cli.main(["revoke", str(card_path)]) == 0
+    out = capfd.readouterr().out
+    stop_path = home / "robot-card.stop.json"
+    assert f"vouch revoke {stop_path}" in out
+    held = json.loads(stop_path.read_text("utf-8"))
+    assert held["stop"]["credentialSubject"]["decision"] == "stop"
+    # A stop file someone else changed stops nothing.
+    forged = json.loads(json.dumps(held))
+    forged["stop"]["credentialSubject"]["job"] = "uEiAnother"
+    forged_path = home / "forged.stop.json"
+    forged_path.write_text(json.dumps(forged), "utf-8")
+    with pytest.raises(SystemExit, match="does not check out"):
+        cli.main(["revoke", str(forged_path)])
+    assert FileJobStore(device).read()["stopped"] is False
+    # On the device: the owner's file stops every counter of the card there.
+    assert cli.main(["revoke", str(stop_path)]) == 0
+    assert "Stopped the job" in capfd.readouterr().out
+    assert FileJobStore(device).read()["stopped"] is True
+    assert FileJobStore(spare).read()["stopped"] is True
