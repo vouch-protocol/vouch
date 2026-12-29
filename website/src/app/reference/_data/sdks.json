@@ -2019,7 +2019,7 @@
           "summary": "",
           "members": [
             {
-              "signature": "public static string ComputeMandate(VouchAgent issuer, string operatorDid, string period, long envelope, long? perWorkloadCeiling = null, string? providerEnvelopes = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string ComputeMandate(AgentIdentity issuer, string operatorDid, string period, long envelope, long? perWorkloadCeiling = null, string? providerEnvelopes = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "A mandate for how much compute may be used, signed by its issuer."
             },
             {
@@ -2027,7 +2027,7 @@
               "summary": "The id of a mandate."
             },
             {
-              "signature": "public static string AllocationReceipt(VouchAgent signerIdentity, string mandate, string workloadId, string period, long magnitude, string? magnitudeCommitment = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string AllocationReceipt(AgentIdentity signerIdentity, string mandate, string workloadId, string period, long magnitude, string? magnitudeCommitment = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "A receipt for compute given to a workload, signed by the provider."
             },
             {
@@ -2035,11 +2035,11 @@
               "summary": "How much a provider may still admit."
             },
             {
-              "signature": "public static string AdmitWorkload(VouchAgent signerIdentity, string mandate, string mandatePublicKey, string providerDid, string workloadId, string period, long magnitude, long? tally = null, string? admitted = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string AdmitWorkload(AgentIdentity signerIdentity, string mandate, string mandatePublicKey, string providerDid, string workloadId, string period, long magnitude, long? tally = null, string? admitted = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "Admit a workload and sign its receipt, or say why not. Keep the new totals."
             },
             {
-              "signature": "public static string DeclaredComputeLedger(VouchAgent operatorIdentity, string period, IEnumerable<string> entries, string? mandate = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string DeclaredComputeLedger(AgentIdentity operatorIdentity, string period, IEnumerable<string> entries, string? mandate = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "The operator's own ledger for a period, signed by the operator."
             },
             {
@@ -2047,7 +2047,7 @@
               "summary": "Where the operator's ledger and the providers' receipts differ."
             },
             {
-              "signature": "public static string ProviderAggregate(VouchAgent signerIdentity, string counterparty, string period, long totalMagnitude, long? workloadCount = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string ProviderAggregate(AgentIdentity signerIdentity, string counterparty, string period, long totalMagnitude, long? workloadCount = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "A provider's total for one party, signed by the provider."
             }
           ],
@@ -2060,7 +2060,7 @@
           "summary": "",
           "members": [
             {
-              "signature": "public static string OpenDisclosureRound(VouchAgent convenor, string roundId, IEnumerable<string> participants, string schema, long closingIndex, long revealIndex, string predicate, string? mode = null, double? referenceValue = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string OpenDisclosureRound(AgentIdentity convenor, string roundId, IEnumerable<string> participants, string schema, long closingIndex, long revealIndex, string predicate, string? mode = null, double? referenceValue = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "The descriptor of a disclosure round, signed by the convenor."
             },
             {
@@ -2072,11 +2072,11 @@
               "summary": "What a measurement commitment is made over."
             },
             {
-              "signature": "public static string CommitMeasurement(VouchAgent participant, string descriptor, double value, string blinding, long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string CommitMeasurement(AgentIdentity participant, string descriptor, double value, string blinding, long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "A commitment to a measurement, signed by the participant."
             },
             {
-              "signature": "public static string RevealMeasurement(VouchAgent participant, string descriptor, double value, string blinding, long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string RevealMeasurement(AgentIdentity participant, string descriptor, double value, string blinding, long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "The reveal that opens a commitment, signed by the participant."
             },
             {
@@ -2088,7 +2088,7 @@
               "summary": "The state of a round from its commitments and reveals."
             },
             {
-              "signature": "public static string DisclosureClosureRecord(VouchAgent signer, string descriptor, string state, long logSize, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string DisclosureClosureRecord(AgentIdentity signer, string descriptor, string state, long logSize, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "The signed closure of a round, naming who did not commit."
             },
             {
@@ -2182,7 +2182,7 @@
               "summary": "Check a delay proof."
             },
             {
-              "signature": "public static string AdvancementCredential(VouchAgent operatorIdentity, string stepId, double increment, double referencePoint, double measurement, string logRoot, string registrationDigest, string? parameters = null, long? checkpointInterval = null, string? deploymentClass = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string AdvancementCredential(AgentIdentity operatorIdentity, string stepId, double increment, double referencePoint, double measurement, string logRoot, string registrationDigest, string? parameters = null, long? checkpointInterval = null, string? deploymentClass = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "Run the delay and sign the advancement record."
             },
             {
@@ -2284,7 +2284,7 @@
               "summary": "The ledger key of one receipt."
             },
             {
-              "signature": "public static string OversightReceipt(VouchAgent performer, string workClass, double measure, string period, IEnumerable<string> artifactDigests, string nonce, string? independence = null, string? unit = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string OversightReceipt(AgentIdentity performer, string workClass, double measure, string period, IEnumerable<string> artifactDigests, string nonce, string? independence = null, string? unit = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "A receipt for review work, signed by the person who did it."
             },
             {
@@ -2308,7 +2308,7 @@
               "summary": "Why there is not enough oversight; empty when there is."
             },
             {
-              "signature": "public static string AuthorizeOversightStep(VouchAgent operatorIdentity, string stepId, double computeMeasure, string accumulation, double ratio, string ledger, string? policyReference = null, string? classFloors = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string AuthorizeOversightStep(AgentIdentity operatorIdentity, string stepId, double computeMeasure, string accumulation, double ratio, string ledger, string? policyReference = null, string? classFloors = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "Sign the authorization of a step. Keep the new ledger."
             },
             {
@@ -2341,15 +2341,15 @@
               "summary": "The digest of a registered step."
             },
             {
-              "signature": "public static string RegisterStep(VouchAgent operatorIdentity, string stepId, string configuration, string evaluationPlan, long minSeconds, IEnumerable<string> objectionAuthorities, DateTimeOffset? opensAt = null, string? supersedes = null, string? logReference = null, string? credentialId = null)",
+              "signature": "public static string RegisterStep(AgentIdentity operatorIdentity, string stepId, string configuration, string evaluationPlan, long minSeconds, IEnumerable<string> objectionAuthorities, DateTimeOffset? opensAt = null, string? supersedes = null, string? logReference = null, string? credentialId = null)",
               "summary": "Register a step before it begins, signed by the operator."
             },
             {
-              "signature": "public static string ObjectToStep(VouchAgent objector, string registration, string reasonCode, string? statement = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string ObjectToStep(AgentIdentity objector, string registration, string reasonCode, string? statement = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "An objection to a registered step, signed by the objector."
             },
             {
-              "signature": "public static string IssueExecution(VouchAgent operatorIdentity, string registration, long? logIndex = null, long? logTreeSize = null, IEnumerable<string>? inclusionProof = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string IssueExecution(AgentIdentity operatorIdentity, string registration, long? logIndex = null, long? logTreeSize = null, IEnumerable<string>? inclusionProof = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "The execution record of a step, signed by the operator."
             },
             {
@@ -2361,7 +2361,7 @@
               "summary": "May a registered step run now?"
             },
             {
-              "signature": "public static string PublishStepResults(VouchAgent operatorIdentity, string registration, string results, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string PublishStepResults(AgentIdentity operatorIdentity, string registration, string results, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "The results of a step, signed by the operator."
             },
             {
@@ -2378,11 +2378,11 @@
           "summary": "",
           "members": [
             {
-              "signature": "public static string AuthorshipCredential(VouchAgent author, string artifactDigest, string authorClass, string? custodyClass = null, string? authorizedBy = null, IEnumerable<string>? derivedFrom = null, string? artifactClass = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string AuthorshipCredential(AgentIdentity author, string artifactDigest, string authorClass, string? custodyClass = null, string? authorizedBy = null, IEnumerable<string>? derivedFrom = null, string? artifactClass = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "An authorship record, signed by its author."
             },
             {
-              "signature": "public static string HumanReview(VouchAgent reviewer, string artifactDigest, string? custodyClass = null, string? statement = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string HumanReview(AgentIdentity reviewer, string artifactDigest, string? custodyClass = null, string? statement = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "A person's review of an artifact, signed by the reviewer."
             },
             {
@@ -2390,7 +2390,7 @@
               "summary": "How many steps each artifact is from a person."
             },
             {
-              "signature": "public static string PipelineStepCredential(VouchAgent operatorIdentity, string stepId, IEnumerable<string> inputs, IEnumerable<string> graph, long bound, string? classBounds = null, string? policyReference = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string PipelineStepCredential(AgentIdentity operatorIdentity, string stepId, IEnumerable<string> inputs, IEnumerable<string> graph, long bound, string? classBounds = null, string? policyReference = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "A pipeline step holding the distances measured from the graph, signed by the operator."
             },
             {
@@ -2435,11 +2435,11 @@
               "summary": "Why an opened threshold is not in the policy; empty when it is."
             },
             {
-              "signature": "public static string PublishRedlinePolicy(VouchAgent operatorIdentity, string policy, long? logIndex = null, string? supersedes = null, long? supersedesIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string PublishRedlinePolicy(AgentIdentity operatorIdentity, string policy, long? logIndex = null, string? supersedes = null, long? supersedesIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "The policy commitment, which shows no threshold, signed by the operator."
             },
             {
-              "signature": "public static string MeasurementRecord(VouchAgent evaluator, string measurement, double value, string subjectOfMeasurement, long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string MeasurementRecord(AgentIdentity evaluator, string measurement, double value, string subjectOfMeasurement, long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "A measurement, signed by the evaluator."
             },
             {
@@ -2464,7 +2464,7 @@
               "summary": "The blinded handle of a workload."
             },
             {
-              "signature": "public static string WorkRecord(VouchAgent device, string censusCommitment, string period, string workload, long magnitude, string? blinding = null, string? chainCommitment = null, string? chainReveal = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string WorkRecord(AgentIdentity device, string censusCommitment, string period, string workload, long magnitude, string? blinding = null, string? chainCommitment = null, string? chainReveal = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "One device's signed work record, and the blinding the operator keeps."
             },
             {
@@ -2504,7 +2504,7 @@
               "summary": "One opening for each workload."
             },
             {
-              "signature": "public static string AttestRestraint(VouchAgent operatorIdentity, string accounting, long ceiling, long quota, string? mode = null, IEnumerable<string>? openings = null, string? seedRoot = null, long? sampleSize = null, string? externalProof = null, string? totalOpening = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "signature": "public static string AttestRestraint(AgentIdentity operatorIdentity, string accounting, long ceiling, long quota, string? mode = null, IEnumerable<string>? openings = null, string? seedRoot = null, long? sampleSize = null, string? externalProof = null, string? totalOpening = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
               "summary": "The attestation that a period stayed within its limits, signed by the operator."
             },
             {
@@ -6795,11 +6795,11 @@
               "summary": "The optional members of `#computeMandate`."
             },
             {
-              "signature": "public static String computeMandate(VouchAgent issuer, String operatorDid, String period, long envelope)",
+              "signature": "public static String computeMandate(AgentIdentity issuer, String operatorDid, String period, long envelope)",
               "summary": "A signed authority to admit work for a period."
             },
             {
-              "signature": "public static String computeMandate(VouchAgent issuer, String operatorDid, String period, long envelope, ComputeMandateOptions options)",
+              "signature": "public static String computeMandate(AgentIdentity issuer, String operatorDid, String period, long envelope, ComputeMandateOptions options)",
               "summary": "`#computeMandate` with its optional members; `options` may be null."
             },
             {
@@ -6811,11 +6811,11 @@
               "summary": "The optional members of `#allocationReceipt`."
             },
             {
-              "signature": "public static String allocationReceipt(VouchAgent signerDid, String mandate, String workloadId, String period, long magnitude)",
+              "signature": "public static String allocationReceipt(AgentIdentity signerDid, String mandate, String workloadId, String period, long magnitude)",
               "summary": "A provider's signed receipt for admitted work."
             },
             {
-              "signature": "public static String allocationReceipt(VouchAgent signerDid, String mandate, String workloadId, String period, long magnitude, AllocationReceiptOptions options)",
+              "signature": "public static String allocationReceipt(AgentIdentity signerDid, String mandate, String workloadId, String period, long magnitude, AllocationReceiptOptions options)",
               "summary": "`#allocationReceipt` with its optional members; `options` may be null."
             },
             {
@@ -6835,11 +6835,11 @@
               "summary": "The optional members of `#admitWorkload`."
             },
             {
-              "signature": "public static String admitWorkload(VouchAgent signerDid, String mandate, String mandatePublicKey, String providerDid, String workloadId, String period, long magnitude)",
+              "signature": "public static String admitWorkload(AgentIdentity signerDid, String mandate, String mandatePublicKey, String providerDid, String workloadId, String period, long magnitude)",
               "summary": "Admit work and sign its receipt, or say why not. Keep the new tally and admitted."
             },
             {
-              "signature": "public static String admitWorkload(VouchAgent signerDid, String mandate, String mandatePublicKey, String providerDid, String workloadId, String period, long magnitude, AdmitWorkloadOptions options)",
+              "signature": "public static String admitWorkload(AgentIdentity signerDid, String mandate, String mandatePublicKey, String providerDid, String workloadId, String period, long magnitude, AdmitWorkloadOptions options)",
               "summary": "`#admitWorkload` with its optional members; `options` may be null."
             },
             {
@@ -6847,11 +6847,11 @@
               "summary": "The optional members of `#declaredComputeLedger`."
             },
             {
-              "signature": "public static String declaredComputeLedger(VouchAgent operator, String period, List<String> entries)",
+              "signature": "public static String declaredComputeLedger(AgentIdentity operator, String period, List<String> entries)",
               "summary": "The operator's signed account of a period."
             },
             {
-              "signature": "public static String declaredComputeLedger(VouchAgent operator, String period, List<String> entries, DeclaredComputeLedgerOptions options)",
+              "signature": "public static String declaredComputeLedger(AgentIdentity operator, String period, List<String> entries, DeclaredComputeLedgerOptions options)",
               "summary": "`#declaredComputeLedger` with its optional members; `options` may be null."
             },
             {
@@ -6871,11 +6871,11 @@
               "summary": "The optional members of `#providerAggregate`."
             },
             {
-              "signature": "public static String providerAggregate(VouchAgent signerDid, String counterparty, String period, long totalMagnitude)",
+              "signature": "public static String providerAggregate(AgentIdentity signerDid, String counterparty, String period, long totalMagnitude)",
               "summary": "A provider's signed total for one party."
             },
             {
-              "signature": "public static String providerAggregate(VouchAgent signerDid, String counterparty, String period, long totalMagnitude, ProviderAggregateOptions options)",
+              "signature": "public static String providerAggregate(AgentIdentity signerDid, String counterparty, String period, long totalMagnitude, ProviderAggregateOptions options)",
               "summary": "`#providerAggregate` with its optional members; `options` may be null."
             }
           ],
@@ -6892,11 +6892,11 @@
               "summary": "The optional members of `#openDisclosureRound`."
             },
             {
-              "signature": "public static String openDisclosureRound(VouchAgent convenor, String roundId, List<String> participants, String schema, long closingIndex, long revealIndex, String predicate)",
+              "signature": "public static String openDisclosureRound(AgentIdentity convenor, String roundId, List<String> participants, String schema, long closingIndex, long revealIndex, String predicate)",
               "summary": "The signed terms of a round, fixed before any commitment."
             },
             {
-              "signature": "public static String openDisclosureRound(VouchAgent convenor, String roundId, List<String> participants, String schema, long closingIndex, long revealIndex, String predicate, OpenDisclosureRoundOptions options)",
+              "signature": "public static String openDisclosureRound(AgentIdentity convenor, String roundId, List<String> participants, String schema, long closingIndex, long revealIndex, String predicate, OpenDisclosureRoundOptions options)",
               "summary": "`#openDisclosureRound` with its optional members; `options` may be null."
             },
             {
@@ -6912,11 +6912,11 @@
               "summary": "The optional members of `#commitMeasurement`."
             },
             {
-              "signature": "public static String commitMeasurement(VouchAgent participant, String descriptor, Number value, String blinding)",
+              "signature": "public static String commitMeasurement(AgentIdentity participant, String descriptor, Number value, String blinding)",
               "summary": "A signed blinded commitment to a measurement."
             },
             {
-              "signature": "public static String commitMeasurement(VouchAgent participant, String descriptor, Number value, String blinding, CommitMeasurementOptions options)",
+              "signature": "public static String commitMeasurement(AgentIdentity participant, String descriptor, Number value, String blinding, CommitMeasurementOptions options)",
               "summary": "`#commitMeasurement` with its optional members; `options` may be null."
             },
             {
@@ -6924,11 +6924,11 @@
               "summary": "The optional members of `#revealMeasurement`."
             },
             {
-              "signature": "public static String revealMeasurement(VouchAgent participant, String descriptor, Number value, String blinding)",
+              "signature": "public static String revealMeasurement(AgentIdentity participant, String descriptor, Number value, String blinding)",
               "summary": "The signed value and blinding, after the round has closed."
             },
             {
-              "signature": "public static String revealMeasurement(VouchAgent participant, String descriptor, Number value, String blinding, RevealMeasurementOptions options)",
+              "signature": "public static String revealMeasurement(AgentIdentity participant, String descriptor, Number value, String blinding, RevealMeasurementOptions options)",
               "summary": "`#revealMeasurement` with its optional members; `options` may be null."
             },
             {
@@ -6948,11 +6948,11 @@
               "summary": "`#collectDisclosureRound` with its optional members; `options` may be null."
             },
             {
-              "signature": "public static String disclosureClosureRecord(VouchAgent signer, String descriptor, String state, long logSize)",
+              "signature": "public static String disclosureClosureRecord(AgentIdentity signer, String descriptor, String state, long logSize)",
               "summary": "The signed closure of a round, naming who did not commit."
             },
             {
-              "signature": "public static String disclosureClosureRecord(VouchAgent signer, String descriptor, String state, long logSize, Instant validFrom)",
+              "signature": "public static String disclosureClosureRecord(AgentIdentity signer, String descriptor, String state, long logSize, Instant validFrom)",
               "summary": "`#disclosureClosureRecord` valid from a given time; null is now."
             },
             {
@@ -7126,11 +7126,11 @@
               "summary": "The optional members of `#advancementCredential`."
             },
             {
-              "signature": "public static String advancementCredential(VouchAgent operator, String stepId, Number increment, Number referencePoint, Number measurement, String logRoot, String registrationDigest)",
+              "signature": "public static String advancementCredential(AgentIdentity operator, String stepId, Number increment, Number referencePoint, Number measurement, String logRoot, String registrationDigest)",
               "summary": "Run the required delay and sign the advancement."
             },
             {
-              "signature": "public static String advancementCredential(VouchAgent operator, String stepId, Number increment, Number referencePoint, Number measurement, String logRoot, String registrationDigest, AdvancementCredentialOptions options)",
+              "signature": "public static String advancementCredential(AgentIdentity operator, String stepId, Number increment, Number referencePoint, Number measurement, String logRoot, String registrationDigest, AdvancementCredentialOptions options)",
               "summary": "`#advancementCredential` with its optional members; `options` may be null."
             },
             {
@@ -7284,11 +7284,11 @@
               "summary": "The optional members of `#oversightReceipt`."
             },
             {
-              "signature": "public static String oversightReceipt(VouchAgent performer, String workClass, Number measure, String period, List<String> artifactDigests, String nonce)",
+              "signature": "public static String oversightReceipt(AgentIdentity performer, String workClass, Number measure, String period, List<String> artifactDigests, String nonce)",
               "summary": "A signed receipt for oversight work on named artifacts."
             },
             {
-              "signature": "public static String oversightReceipt(VouchAgent performer, String workClass, Number measure, String period, List<String> artifactDigests, String nonce, OversightReceiptOptions options)",
+              "signature": "public static String oversightReceipt(AgentIdentity performer, String workClass, Number measure, String period, List<String> artifactDigests, String nonce, OversightReceiptOptions options)",
               "summary": "`#oversightReceipt` with its optional members; `options` may be null."
             },
             {
@@ -7356,11 +7356,11 @@
               "summary": "The optional members of `#authorizeOversightStep`."
             },
             {
-              "signature": "public static String authorizeOversightStep(VouchAgent operator, String stepId, Number computeMeasure, String accumulation, Number ratio, String ledger)",
+              "signature": "public static String authorizeOversightStep(AgentIdentity operator, String stepId, Number computeMeasure, String accumulation, Number ratio, String ledger)",
               "summary": "A step's signed authorization and the ledger to keep after it."
             },
             {
-              "signature": "public static String authorizeOversightStep(VouchAgent operator, String stepId, Number computeMeasure, String accumulation, Number ratio, String ledger, AuthorizeOversightStepOptions options)",
+              "signature": "public static String authorizeOversightStep(AgentIdentity operator, String stepId, Number computeMeasure, String accumulation, Number ratio, String ledger, AuthorizeOversightStepOptions options)",
               "summary": "`#authorizeOversightStep` with its optional members; `options` may be null."
             },
             {
@@ -7405,11 +7405,11 @@
               "summary": "The optional members of `#registerStep`."
             },
             {
-              "signature": "public static String registerStep(VouchAgent operator, String stepId, String configuration, String evaluationPlan, long minSeconds, List<String> objectionAuthorities)",
+              "signature": "public static String registerStep(AgentIdentity operator, String stepId, String configuration, String evaluationPlan, long minSeconds, List<String> objectionAuthorities)",
               "summary": "A signed registration of a step before it begins. The window opens at opensAt, or now."
             },
             {
-              "signature": "public static String registerStep(VouchAgent operator, String stepId, String configuration, String evaluationPlan, long minSeconds, List<String> objectionAuthorities, RegisterStepOptions options)",
+              "signature": "public static String registerStep(AgentIdentity operator, String stepId, String configuration, String evaluationPlan, long minSeconds, List<String> objectionAuthorities, RegisterStepOptions options)",
               "summary": "`#registerStep` with its optional members; `options` may be null."
             },
             {
@@ -7417,11 +7417,11 @@
               "summary": "The optional members of `#objectToStep`."
             },
             {
-              "signature": "public static String objectToStep(VouchAgent objector, String registration, String reasonCode)",
+              "signature": "public static String objectToStep(AgentIdentity objector, String registration, String reasonCode)",
               "summary": "A signed objection to a registered step."
             },
             {
-              "signature": "public static String objectToStep(VouchAgent objector, String registration, String reasonCode, ObjectToStepOptions options)",
+              "signature": "public static String objectToStep(AgentIdentity objector, String registration, String reasonCode, ObjectToStepOptions options)",
               "summary": "`#objectToStep` with its optional members; `options` may be null."
             },
             {
@@ -7429,11 +7429,11 @@
               "summary": "The optional members of `#issueExecution`."
             },
             {
-              "signature": "public static String issueExecution(VouchAgent operator, String registration)",
+              "signature": "public static String issueExecution(AgentIdentity operator, String registration)",
               "summary": "The signed execution record, once the window has closed."
             },
             {
-              "signature": "public static String issueExecution(VouchAgent operator, String registration, IssueExecutionOptions options)",
+              "signature": "public static String issueExecution(AgentIdentity operator, String registration, IssueExecutionOptions options)",
               "summary": "`#issueExecution` with its optional members; `options` may be null."
             },
             {
@@ -7453,11 +7453,11 @@
               "summary": "`#decideStepAdmission` with its optional members; `options` may be null."
             },
             {
-              "signature": "public static String publishStepResults(VouchAgent operator, String registration, String results)",
+              "signature": "public static String publishStepResults(AgentIdentity operator, String registration, String results)",
               "summary": "A step's signed results, bound to its evaluation plan."
             },
             {
-              "signature": "public static String publishStepResults(VouchAgent operator, String registration, String results, Instant validFrom)",
+              "signature": "public static String publishStepResults(AgentIdentity operator, String registration, String results, Instant validFrom)",
               "summary": "`#publishStepResults` valid from a given time; null is now."
             },
             {
@@ -7478,11 +7478,11 @@
               "summary": "The optional members of `#authorshipCredential`."
             },
             {
-              "signature": "public static String authorshipCredential(VouchAgent author, String artifactDigest, String authorClass)",
+              "signature": "public static String authorshipCredential(AgentIdentity author, String artifactDigest, String authorClass)",
               "summary": "A signed record of who made an artifact."
             },
             {
-              "signature": "public static String authorshipCredential(VouchAgent author, String artifactDigest, String authorClass, AuthorshipCredentialOptions options)",
+              "signature": "public static String authorshipCredential(AgentIdentity author, String artifactDigest, String authorClass, AuthorshipCredentialOptions options)",
               "summary": "`#authorshipCredential` with its optional members; `options` may be null."
             },
             {
@@ -7490,11 +7490,11 @@
               "summary": "The optional members of `#humanReview`."
             },
             {
-              "signature": "public static String humanReview(VouchAgent reviewer, String artifactDigest)",
+              "signature": "public static String humanReview(AgentIdentity reviewer, String artifactDigest)",
               "summary": "A person's signed review of one artifact."
             },
             {
-              "signature": "public static String humanReview(VouchAgent reviewer, String artifactDigest, HumanReviewOptions options)",
+              "signature": "public static String humanReview(AgentIdentity reviewer, String artifactDigest, HumanReviewOptions options)",
               "summary": "`#humanReview` with its optional members; `options` may be null."
             },
             {
@@ -7506,11 +7506,11 @@
               "summary": "The optional members of `#pipelineStepCredential`."
             },
             {
-              "signature": "public static String pipelineStepCredential(VouchAgent operator, String stepId, List<String> inputs, List<String> graph, long bound)",
+              "signature": "public static String pipelineStepCredential(AgentIdentity operator, String stepId, List<String> inputs, List<String> graph, long bound)",
               "summary": "A signed pipeline step, holding the distances measured from the graph."
             },
             {
-              "signature": "public static String pipelineStepCredential(VouchAgent operator, String stepId, List<String> inputs, List<String> graph, long bound, PipelineStepCredentialOptions options)",
+              "signature": "public static String pipelineStepCredential(AgentIdentity operator, String stepId, List<String> inputs, List<String> graph, long bound, PipelineStepCredentialOptions options)",
               "summary": "`#pipelineStepCredential` with its optional members; `options` may be null."
             },
             {
@@ -7575,11 +7575,11 @@
               "summary": "The optional members of `#publishRedlinePolicy`."
             },
             {
-              "signature": "public static String publishRedlinePolicy(VouchAgent operator, String policy)",
+              "signature": "public static String publishRedlinePolicy(AgentIdentity operator, String policy)",
               "summary": "The signed commitment to a policy, showing no red line."
             },
             {
-              "signature": "public static String publishRedlinePolicy(VouchAgent operator, String policy, PublishRedlinePolicyOptions options)",
+              "signature": "public static String publishRedlinePolicy(AgentIdentity operator, String policy, PublishRedlinePolicyOptions options)",
               "summary": "`#publishRedlinePolicy` with its optional members; `options` may be null."
             },
             {
@@ -7587,11 +7587,11 @@
               "summary": "The optional members of `#measurementRecord`."
             },
             {
-              "signature": "public static String measurementRecord(VouchAgent evaluator, String measurement, Number value, String subjectOfMeasurement)",
+              "signature": "public static String measurementRecord(AgentIdentity evaluator, String measurement, Number value, String subjectOfMeasurement)",
               "summary": "An evaluator's signed measurement."
             },
             {
-              "signature": "public static String measurementRecord(VouchAgent evaluator, String measurement, Number value, String subjectOfMeasurement, MeasurementRecordOptions options)",
+              "signature": "public static String measurementRecord(AgentIdentity evaluator, String measurement, Number value, String subjectOfMeasurement, MeasurementRecordOptions options)",
               "summary": "`#measurementRecord` with its optional members; `options` may be null."
             },
             {
@@ -7636,11 +7636,11 @@
               "summary": "The optional members of `#workRecord`."
             },
             {
-              "signature": "public static String workRecord(VouchAgent device, String censusCommitment, String period, String workload, long magnitude)",
+              "signature": "public static String workRecord(AgentIdentity device, String censusCommitment, String period, String workload, long magnitude)",
               "summary": "A device's signed work record and the blinding to keep."
             },
             {
-              "signature": "public static String workRecord(VouchAgent device, String censusCommitment, String period, String workload, long magnitude, WorkRecordOptions options)",
+              "signature": "public static String workRecord(AgentIdentity device, String censusCommitment, String period, String workload, long magnitude, WorkRecordOptions options)",
               "summary": "`#workRecord` with its optional members; `options` may be null."
             },
             {
@@ -7708,11 +7708,11 @@
               "summary": "The optional members of `#attestRestraint`."
             },
             {
-              "signature": "public static String attestRestraint(VouchAgent operator, String accounting, long ceiling, long quota)",
+              "signature": "public static String attestRestraint(AgentIdentity operator, String accounting, long ceiling, long quota)",
               "summary": "The operator's signed attestation of a ceiling and a quota."
             },
             {
-              "signature": "public static String attestRestraint(VouchAgent operator, String accounting, long ceiling, long quota, AttestRestraintOptions options)",
+              "signature": "public static String attestRestraint(AgentIdentity operator, String accounting, long ceiling, long quota, AttestRestraintOptions options)",
               "summary": "`#attestRestraint` with its optional members; `options` may be null."
             },
             {
