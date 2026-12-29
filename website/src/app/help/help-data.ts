@@ -9659,6 +9659,12 @@ For a risky tool, add \`@robot_tool(needs_approval=True)\`, and give the guard \
 
 ## Give the tools to the model {#robotics-gemini-calls}
 
+ER 2 is a preview model, so make the client on Gemini's preview API (\`v1beta\`). The stable API answers "404 NOT_FOUND" for it:
+
+\`\`\`python
+client = genai.Client(http_options=types.HttpOptions(api_version="v1beta"))  # reads GEMINI_API_KEY
+\`\`\`
+
 For plain calls, pass the wrapped tools as usual:
 
 \`\`\`python

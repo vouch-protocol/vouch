@@ -82,13 +82,21 @@ def test_the_model_path_sends_refusals_back_and_never_prints_the_key(tmp_path, c
     models = _FakeModels()
     from google import genai
 
-    monkeypatch.setattr(genai, "Client", lambda: SimpleNamespace(models=models))
+    made = []
+
+    def client(**kwargs):
+        made.append(kwargs)
+        return SimpleNamespace(models=models)
+
+    monkeypatch.setattr(genai, "Client", client)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-that-must-not-show")
     assert demo.main(["--out", str(tmp_path), "--model", "gemini-robotics-er-2-preview"]) == 0
     out = capsys.readouterr().out
     assert "test-key-that-must-not-show" not in out
     assert "Gemini Robotics-ER 2 (gemini-robotics-er-2-preview)" in out
     assert models.seen[0][0] == "gemini-robotics-er-2-preview"
+    # ER 2 is a preview model: the stable API (v1) answers 404 for it.
+    assert made[0]["http_options"].api_version == "v1beta"
     # The refusal went back to the model as the function response.
     sent = models.seen[1][1][-1].parts[0].function_response
     assert sent.id == "1" and "outside the robot's allowed work area" in sent.response["error"]
