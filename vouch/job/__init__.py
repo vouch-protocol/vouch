@@ -95,6 +95,8 @@ def job_card(
     workspace: Optional[str] = None,
     store: Optional[JobStore] = None,
     key_locked: bool = False,
+    vitals: Optional[str] = None,
+    vitals_did: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Make and sign a job card for the agent ``to``, for a service owner.
 
@@ -114,15 +116,39 @@ def job_card(
       target: the guard's target.
       ends_in: seconds the card lasts (60 to 86400), instead of the prompt's.
       workspace: the folder file tools stay inside.
-      store: the counter. Default: a new one on this computer, which keeps
-        the signed card beside its counts, so ``vouch job`` can show it.
+      store: the counter. Give the guard the same one as ``job_store``.
+        Default: a new folder under ``$VOUCH_DIR/jobs`` (``~/.vouch/jobs``),
+        which keeps the signed card beside its counts, so ``vouch job`` can
+        show it. Tests and samples pass a ``MemoryJobStore`` or a
+        ``FileJobStore`` with an explicit ``folder``.
       key_locked: True only when the owner's key is locked with a passphrase.
         Otherwise the card's screen says the key is not locked.
+      vitals: the address of the vitals service that counts the card, such
+        as ``http://127.0.0.1:8088``, for a family whose guards run on
+        several servers. Give ``vitals_did`` with it.
+      vitals_did: that service's did:key. The card names it
+        (``countedAt.vitals``), so every guard believes only its answers, and
+        every agent gets its job passes from it. Each guard then counts with
+        ``VitalsJobStore.of(vitals, card)``.
 
     Raises:
       ValueError: the request, the proposal or the card is not one the core
         takes, nobody is there to say yes, or the owner said no.
     """
+    if (vitals is None) != (vitals_did is None):
+        raise ValueError(
+            "give both vitals= (the vitals service's address) and vitals_did= (its did:key)"
+        )
+    if vitals is not None and store is not None:
+        raise ValueError(
+            "a card counted at a vitals service is counted there: leave store out, and give "
+            "each guard VitalsJobStore.of(vitals, card)"
+        )
+    if vitals is not None:
+        from vouch.job.vitals import VitalsJobStore
+
+        # The same checks a guard's store makes: a real address and a did:key.
+        VitalsJobStore(vitals, vitals=str(vitals_did), store_id=str(vitals_did))
     entries = [_tool_entry(t) for t in tools]
     request: Dict[str, Any] = {"prompt": prompt, "tools": entries}
     if contacts:
@@ -136,17 +162,69 @@ def job_card(
         body = _rule("job.review", proposal=dict(proposal), **request)["body"]
     if ends_in is not None:
         body["endsIn"] = ends_in
+    if vitals_did is not None:
+        body["vitals"] = vitals_did
     labels = {e["name"]: e["label"] for e in entries if e.get("label")}
     screen = _rule(
         "job.show", body=body, agentDid=to, labels=labels, fence="off", keyLocked=key_locked
     )["text"]
     if not (approve or _ask_at_terminal)(screen, body):
         raise ValueError("the owner said no, so no job card was signed")
+    if vitals_did is not None:
+        return _issue_card(owner, to, body, store_id=_new_ids()["storeId"], target=target)
     counter = store if store is not None else FileJobStore(_new_ids()["storeId"], create=True)
     card = _issue_card(owner, to, body, store_id=counter.store_id, target=target)
     if isinstance(counter, FileJobStore):
         counter.keep_card(card)
     return card
+
+
+def _owner_seed(owner: Any) -> str:
+    signer = getattr(owner, "_signer", owner)
+    key = getattr(signer, "_raw_priv", None)
+    if key is None:
+        raise ValueError("this identity holds no Ed25519 key it can sign with")
+    return key.private_bytes_raw().hex()
+
+
+def sign_approval(
+    owner: Any,
+    card: Mapping[str, Any],
+    request: Mapping[str, Any],
+    *,
+    seconds: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Sign the owner's yes to one filed request, to keep at a counter or to
+    carry to a device as a file.
+
+    A yes to a request a device filed on its own (it names its ``store``)
+    names that store, so only that device may spend it, and it lasts until the
+    card ends by default. Any other yes lasts 300 seconds by default and at
+    most 900.
+
+    Raises:
+      ValueError: the key is not the card owner's, or the request is not one
+        the core takes.
+    """
+    extra: Dict[str, Any] = {} if seconds is None else {"seconds": seconds}
+    return _rule(
+        "approval.build",
+        card=dict(card),
+        request=dict(request),
+        now=_now_text(),
+        seed=_owner_seed(owner),
+        **extra,
+    )["approval"]
+
+
+def sign_stop(owner: Any, card: Mapping[str, Any]) -> Dict[str, Any]:
+    """Sign the owner's stop of a card: a file every device that counts the
+    card honours (``store.stop(stop, card)``), for the card's whole window.
+
+    Raises:
+      ValueError: the key is not the card owner's.
+    """
+    return _rule("job.stopBuild", card=dict(card), seed=_owner_seed(owner))["stop"]
 
 
 def approve_request(
@@ -155,33 +233,25 @@ def approve_request(
     n: int,
     card: Mapping[str, Any],
     *,
-    seconds: int = 300,
+    seconds: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Say yes to request ``n`` of ``store`` as the card's owner: sign the
     approval of that one exact call with ``owner`` (an ``AgentIdentity`` or a
     ``Signer`` holding the owner key) and keep it at the counter. The next
-    take of that call uses it, once. It lasts ``seconds`` (at most 900).
+    take of that call uses it, once. It lasts ``seconds`` (by default 300, at
+    most 900; for a device on its own, until the card ends).
 
     Raises:
       ValueError: there is no such request, the job was stopped, the key is
         not the card owner's, or the request was approved already.
     """
-    request = next((r for r in store.read()["requests"] if r.get("n") == n), None)
+    # A counter on another server shows a card's requests to its owner only.
+    requests_as = getattr(store, "requests_as", None)
+    filed = requests_as(owner, card, n) if callable(requests_as) else store.read()["requests"]
+    request = next((r for r in filed if r.get("n") == n), None)
     if request is None:
         raise ValueError(f"there is no request {n}")
-    signer = getattr(owner, "_signer", owner)
-    key = getattr(signer, "_raw_priv", None)
-    if key is None:
-        raise ValueError("this identity holds no Ed25519 key it can sign an approval with")
-    seed = key.private_bytes_raw()
-    approval = _rule(
-        "approval.build",
-        card=dict(card),
-        request=request,
-        now=_now_text(),
-        seconds=seconds,
-        seed=seed.hex(),
-    )["approval"]
+    approval = sign_approval(owner, card, request, seconds=seconds)
     store.approve(n, approval, card)
     return approval
 
@@ -192,4 +262,6 @@ __all__ = [
     "MemoryJobStore",
     "approve_request",
     "job_card",
+    "sign_approval",
+    "sign_stop",
 ]

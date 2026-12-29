@@ -38,6 +38,7 @@ import {
   KeyStore,
   MLDSA44,
   MLDSA44_KEY_ID,
+  NoVaultError,
   openKeystore,
   SLHDSA128,
   StoredIdentity,
@@ -49,6 +50,13 @@ import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantResourceProblem } from './grant-chain';
 import { encodeMLDSA44Public } from './multikey';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
+import {
+  heartbeat as makeHeartbeat,
+  livePassOf,
+  startHeartbeats as startBeats,
+  stopHeartbeats as stopBeats,
+  type HeartbeatTarget,
+} from './heartbeat';
 import { grantFor, signChecked } from './operator-grant';
 import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
 import type { CredentialVerificationResult, SignOptions } from './types';
@@ -58,9 +66,12 @@ import {
   issueJobCard,
   reviewJobCard,
   showJobCard,
+  signJobApproval,
+  signJobStop,
   suggestJobCard,
   type JobCardBody,
   type JobContact,
+  type JobRequest,
   type JobStore,
   type JobSuggestRequest,
   type JobTool,
@@ -167,22 +178,32 @@ export class Agent {
     };
     const agent = new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
 
+    let kept = false;
     if (persist && resolved) {
       try {
         agent.storedAt = await resolved.save(identity);
+        agent.store = resolved;
+        kept = true;
       } catch (e) {
-        // Another run saved this identity first: use the one it saved.
-        if (!(e instanceof IdentityExistsError) || !domain) throw e;
-        const winner = await loadSaved(resolved, did);
-        if (!winner) throw e;
-        return Agent.fromSaved(winner, resolved, opts);
+        // No OS vault and no passphrase, in a store picked here: memory only,
+        // and the warning below says how to keep it.
+        if (e instanceof NoVaultError && opts?.store === undefined && !opts?.password) {
+          // Falls through to the warning.
+        } else {
+          // Another run saved this identity first: use the one it saved.
+          if (!(e instanceof IdentityExistsError) || !domain) throw e;
+          const winner = await loadSaved(resolved, did);
+          if (!winner) throw e;
+          return Agent.fromSaved(winner, resolved, opts);
+        }
       }
-      agent.store = resolved;
-    } else {
+    }
+    if (!kept) {
       // eslint-disable-next-line no-console
       console.warn(
         `vouch: Agent minted identity ${did} (in memory only, not persisted). ` +
-        'It is lost when this process exits; pass a store/password to keep it.'
+        'It is lost when this process exits. To keep it, install the vouch-sidecar binary ' +
+        '(`npx vouch-sidecar-ts` gets it) so its lock goes to the OS vault, or pass a password.'
       );
     }
     return agent;
@@ -368,6 +389,41 @@ export class Agent {
     return this.signerInstance;
   }
 
+  /**
+   * One signed heartbeat for the vitals service `to` (its DID, or the DIDs
+   * of several). Send it to the service: `vitals.check(heartbeat)` gives the
+   * live pass. With `retry: true`, the last heartbeat again with a fresh time
+   * (after a failed send or a lost answer).
+   *
+   * @throws Error `to` names this agent, or another vitals service than the
+   *   first call named (call `stopHeartbeats()` first to move).
+   */
+  heartbeat(opts: { to: string | string[]; retry?: boolean }): Promise<Record<string, unknown>> {
+    return makeHeartbeat(this, opts);
+  }
+
+  /**
+   * Send a heartbeat to `to` now and then every `every` seconds (60 by
+   * default), until `stopHeartbeats()`. `agent.livePass` is the latest live
+   * pass. `onProblem` hears each refusal or failed send in plain words.
+   */
+  startHeartbeats(
+    to: HeartbeatTarget,
+    opts?: { every?: number; onProblem?: (problem: string) => void },
+  ): Promise<void> {
+    return startBeats(this, to, opts);
+  }
+
+  /** Stop the heartbeats. The next session follows the one that ended. */
+  stopHeartbeats(): void {
+    stopBeats(this);
+  }
+
+  /** The latest live pass the heartbeat timer got, while it is valid, or null. */
+  get livePass(): Record<string, unknown> | null {
+    return livePassOf(this);
+  }
+
   /** The raw private key. Gated: requires `allowKeyExport: true`. */
   privateKeyJwk(): string {
     this.requireExport('privateKeyJwk');
@@ -477,6 +533,34 @@ export class Agent {
       throw new Error('the owner said no, so no job card was signed');
     }
     return issueJobCard(this, opts.to, body, { storeId: opts.store.storeId, target: opts.target });
+  }
+
+  /**
+   * Sign your yes, as the card's owner, to one request a job counter filed
+   * (`store.read().requests`). A yes to a request a device filed on its own
+   * names that device, so only it may spend it, and lasts until the card ends
+   * by default; any other yes lasts 300 seconds by default and at most 900.
+   * Keep it at the counter with `store.approve(request.n, yes, card)`.
+   *
+   * @throws Error this identity is not the card's owner, or the request is not one the core takes.
+   */
+  async signJobApproval(
+    card: VouchCredential | Record<string, unknown>,
+    request: JobRequest | Record<string, unknown>,
+    seconds?: number
+  ): Promise<Record<string, unknown>> {
+    return signJobApproval(this, card, request, seconds);
+  }
+
+  /**
+   * Sign your stop of a card, as its owner: a file every counter of that card
+   * honours (`store.stop(stop, card)`), for the card's whole window. It stops
+   * that card and no other.
+   *
+   * @throws Error this identity is not the card's owner.
+   */
+  async signJobStop(card: VouchCredential | Record<string, unknown>): Promise<Record<string, unknown>> {
+    return signJobStop(this, card);
   }
 
   /**

@@ -65,18 +65,39 @@ signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
 signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.com")
 ```
 
+### Load a key file into the signer
+
+New in the next release: `Signer(private_key=...)` also takes a key file. That is the `agent.key.json` the MCP demo setup writes, or the file `vouch init --no-passphrase` writes in `~/.vouch/keyfiles`. `vouch init` prints its path after `Key file:`. Give `Signer` the path, and leave `did` out, because the file names it. If the file holds a post-quantum key, `signer.sign_post_quantum(...)` signs with it.
+
+```python
+from pathlib import Path
+from vouch import Signer
+
+signer = Signer(private_key=Path("agent.key.json"))  # the DID comes from the file
+```
+
+Only you may be able to read the file. If other users can read or change it, it is refused, and the message shows the `chmod 600` that fixes it. `Signer` also takes the file's text, say from a secret store, but then it has no file to check.
+
+A wrong DID, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A damaged file is refused too.
+
+An identity whose lock is in the OS vault, or that is locked with a passphrase, has no key file. Its file is the one `vouch init` printed after `Identity saved to:`, in `~/.vouch/keys`. Open it by its path: `from vouch.keys import load_identity_file`, then `Signer.from_keypair(load_identity_file(path))`, adding the passphrase for one saved with a passphrase. `path` is that file's full path.
+
+Giving `Signer` a key file is Python only for now. In TypeScript, `readKeyFile` reads a key file's text. The other SDKs read key files through `VOUCH_KEY` or the saved identity.
+
 For everyday use, `AgentIdentity` keeps the identity for you. `Agent` is the same class under its older name, so code that uses `Agent` keeps working:
 
-- `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
+- `AgentIdentity()` makes an identity and saves it in `~/.vouch/keys`, with its lock in the OS vault (with no vault, locked with `VOUCH_KEY_PASSPHRASE`; with neither, kept in memory with a warning). `AgentIdentity(persist=False)` keeps it in memory.
 - `AgentIdentity.load()` (new in 4.5.0; on 4.4.1, `sign_tools` already finds the identity `vouch init` saved) opens the identity `vouch init` saved on this computer, the one `sign_tools` signs as. With several saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. `AgentIdentity.load(private_key_jwk, did)` opens a key you hold.
 - Signing outside a grant raises `ValueError` (`SigningRefusedError` from `sign_tools`). The message starts with the rule's own sentence, as before (`Delegation violates resource-narrowing rule: ...`), then says it in plain words: `You asked to sign for 'payroll/q3', and the grant you sign under covers only 'reports'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one`. The code is `scope_exceeds_parent`.
 - `agent.sign(action=..., target=..., resource=...)` signs. `amount=` states what the action spends, when a grant caps spending.
 - `vouch.open_keystore()` opens the keystore at `~/.vouch/keys` (`$VOUCH_DIR/keys`).
 - `vouch.resolve_did(did)` fetches a DID document (a `did:key` offline; `did:web` and `did:webvh` over the network).
 
-The one environment variable that names a signing key is `VOUCH_KEY`. It can be a path to a key file, `keyring:<did>`, `kms:aws:<key>` or `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key.
+The one environment variable that names a signing key is `VOUCH_KEY`. It can be a path to a key file, `kms:aws:<key>` or `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key.
 
-`VOUCH_DID` names the identity, and `VOUCH_KEY_PASSPHRASE` unlocks a locked key. `vouch init --env` prints the `export` lines.
+`VOUCH_DID` names the identity, and `VOUCH_KEY_PASSPHRASE` unlocks a key saved with a passphrase. `vouch init --env` prints the `export` lines.
+
+**Where a saved key is kept.** The identity file stays in `~/.vouch/keys`, sealed. The key that opens it is a small random lock kept in the computer's own vault: the macOS Keychain, Windows DPAPI, or on Linux the TPM (`systemd-creds`) or the desktop keyring (`secret-tool`). It opens for this user on this computer with nothing to type, and a copied file opens nowhere else. Every SDK saves in one order: the passphrase passed; no lock with `--no-passphrase` (`plain=True`); the OS vault; `VOUCH_KEY_PASSPHRASE`; else nothing is saved and the message says what to do. `VOUCH_VAULT` picks a vault by name (`keychain`, `dpapi`, `systemd-creds`, `secret-service`) or `none`; a named vault that says no is an error. A vault-locked file is no backup: export one with `vouch keys convert --from-keystore <did> --out <file>`. Files saved before, plain or with a passphrase, still open. `keyring:<did>` and `KeyringKeyStore` are gone.
 
 ## Credential issuance
 
@@ -229,6 +250,23 @@ guard = Guard(rules)
 ```
 
 `Rules` writes the policy file's own text and reads it with the same loader, so the checks and the messages are the same. `Rules()` allows nothing. Each `.allow(...)` adds one rule, and every rule needs a resource. A rule is for every caller the policy trusts, unless `did=` names one. Use it wherever a policy goes: `Guard`, `FastMCP(policy=...)`, the MCP signer and `vouch.verify(..., policy=...)`, which then checks the credential against the rules too. `rules.to_dict()` gives the policy file's JSON.
+
+## Job cards in a few lines
+
+A job card is the one grant an owner signs for a whole job (`vouch job`, or `owner.job_card(...)`). Under it, a lead makes helpers and each one signs calls in one line:
+
+```python
+helper = lead.helper(actions=["look_up_customer", "send_email"], parent_credential=card)
+request = helper.sign_call("look_up_customer", customer_id="C1")
+decision = guard.check_call(request)   # on the tool's server
+```
+
+- `lead.helper(actions=[...])` makes a new identity and a grant for those actions under the card. A helper is never wider than the agent that made it, and its calls count against the card's limits with the whole family's. Give the card once as `parent_credential=`; a helper remembers its chain, and so does an agent run under `VOUCH_GRANT`.
+- `helper.sign_call(action, **arguments)` finds the card and signs the call for exactly these arguments. It refuses, before signing, an action that is not on the card or not in the helper's grant. `target=` picks the service when the grant names more than one.
+- `guard.check_call(request)` takes the request as a dict or as JSON text, and gives the same decision as `guard.check`. Run the tool with exactly the request's `arguments`: a changed argument is refused.
+- `vouch job` lists what waits for the owner short: ask-first requests first, each with its `vouch job approve N`, then one line per full limit, such as "80 refused: look_up_customer limit 20 reached".
+- A copy of an agent (`issue_replica_identity`) comes back as an `AgentIdentity`. Under a job card it may make helpers too, never another copy. Without a card it hands nothing on.
+- The same names are in every language, in its own style (`helper`, `signCall`, `checkCall` in TypeScript; `Helper`, `SignCall`, `CheckCall` in Go and .NET).
 
 ## Session Live passes (Heartbeat Protocol)
 
@@ -584,7 +622,7 @@ History can't know a post-quantum proof was expected unless you give the signer'
 ## Command line notes
 
 - `vouch --version` prints the installed version.
-- `--key` on `vouch sign`, `vouch delegate` and `vouch media sign` takes where the key is, in the `VOUCH_KEY` forms: a key file path, `keyring:<did>` or `ephemeral`. A key typed on the command line is refused, since it would stay in shell history. `VOUCH_KEY` still takes a key inline.
+- `--key` on `vouch sign`, `vouch delegate` and `vouch media sign` takes where the key is, in the `VOUCH_KEY` forms: a key file path or `ephemeral`. A key typed on the command line is refused, since it would stay in shell history. `VOUCH_KEY` still takes a key inline.
 - `vouch sign "approve order 42"` signs free text as the action `sign_message`, with the text as its resource.
 - A second identity: give it a domain, or its own folder with `VOUCH_DIR=~/.vouch-second vouch init`.
 - `vouch init --add-post-quantum-key --slh-dsa` also adds an SLH-DSA key.

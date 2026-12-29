@@ -89,6 +89,9 @@ import { PeerSpiffe, type TlsSocketLike } from '../spiffe';
 import { TemplateError, checkResource, fillTemplate, namesNoArgument, resourceProblem } from '../template';
 import { callSpend, checkAmount } from './amount';
 
+/** The HTTP header that carries the session proof of a call under a card counted at a vitals service, as JSON. */
+export const SESSION_PROOF_HEADER = 'Vouch-Session-Proof';
+
 const NO_WORKSPACE_CHECK =
   'peerCertificate says which workspace a call comes from, and the guard does not check it. Say which workspace each ' +
   "agent may call from: new Guard(policy, { spiffe: new SpiffeBindings('bindings.json') })";
@@ -642,15 +645,16 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   if (credential !== undefined && new TextEncoder().encode(credential).length > limit) {
     return early({ allowed: false, reason: REASON_NOT_READABLE, detail: DETAIL_TOO_LARGE });
   }
-  let livePass: unknown;
-  const livePassText = request.headers.get(options.livePassHeader ?? 'Vouch-Live-Pass');
-  if (livePassText && livePassText.length <= limit) {
+  const jsonHeader = (text: string | null): unknown => {
+    if (!text || text.length > limit) return undefined;
     try {
-      livePass = JSON.parse(livePassText);
+      return JSON.parse(text);
     } catch {
-      livePass = undefined;
+      return undefined;
     }
-  }
+  };
+  const livePass = jsonHeader(request.headers.get(options.livePassHeader ?? 'Vouch-Live-Pass'));
+  const sessionProof = jsonHeader(request.headers.get(SESSION_PROOF_HEADER));
   let resource = '';
   let resourceError: string | undefined;
   try {
@@ -709,6 +713,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
     resource,
     transport: 'http',
     livePass: livePass,
+    sessionProof,
     logResource: `${request.method} ${path}`,
     resourceError,
     amount,

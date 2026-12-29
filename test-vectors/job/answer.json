@@ -1,0 +1,463 @@
+{
+  "about": [
+    "Signed vitals answers. Each case's answer is job.countAnswer of its kind, request and said,",
+    "from seed at now for store; job.countVerify of it gives said back for that kind, request",
+    "and store, and refuses it as an answer of each kind in notKinds.",
+    "Made by the Rust core: cargo test --lib write_the_answer_vector -- --ignored."
+  ],
+  "seed": "0707070707070707070707070707070707070707070707070707070707070707",
+  "vitals": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+  "store": "st_hub",
+  "now": "2026-12-28T10:00:00Z",
+  "cases": [
+    {
+      "name": "count allowed",
+      "kind": "count",
+      "request": {
+        "credential": {
+          "issuer": "did:key:z6Mkagent",
+          "credentialSubject": {
+            "intent": {
+              "action": "crm_lookup"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "proofValue": "z1"
+          }
+        },
+        "arguments": {
+          "customer_id": "C1"
+        },
+        "nonce": "4Ld6nMnFzTpTqYz8uY1yLJ"
+      },
+      "said": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchCountAnswer"
+        ],
+        "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:00:30Z",
+        "credentialSubject": {
+          "kind": "count",
+          "asked": "sha256:3f00e97bcd889e9b567041cd437c1caddc28f63f9e79a0791dd096ea00a2af49",
+          "store": "st_hub",
+          "nonce": "4Ld6nMnFzTpTqYz8uY1yLJ",
+          "call": "sha256:82e649141ea102430eb4698107fb0eb9416b5b3c7908d48c1a56d504380cdf44",
+          "answer": "allowed"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3nrrsiWqgtodKdtMA2qnHWmYGpMxMNQLPPtyxLTKpAVgC45mYJhUyGSZwENCnEuWw3C7ooafTrisoJGCyhUPuzxp"
+        }
+      },
+      "asked": "sha256:3f00e97bcd889e9b567041cd437c1caddc28f63f9e79a0791dd096ea00a2af49",
+      "notKinds": [
+        "look",
+        "stop",
+        "approve",
+        "requests"
+      ]
+    },
+    {
+      "name": "count full",
+      "kind": "count",
+      "request": {
+        "credential": {
+          "issuer": "did:key:z6Mkagent",
+          "credentialSubject": {
+            "intent": {
+              "action": "crm_lookup"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "proofValue": "z1"
+          }
+        },
+        "arguments": {
+          "customer_id": "C1"
+        },
+        "nonce": "4Ld6nMnFzTpTqYz8uY1yLJ"
+      },
+      "said": {
+        "answer": "full",
+        "full": {
+          "used": 20,
+          "limit": 20
+        },
+        "request": 3
+      },
+      "answer": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchCountAnswer"
+        ],
+        "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:00:30Z",
+        "credentialSubject": {
+          "kind": "count",
+          "asked": "sha256:3f00e97bcd889e9b567041cd437c1caddc28f63f9e79a0791dd096ea00a2af49",
+          "store": "st_hub",
+          "nonce": "4Ld6nMnFzTpTqYz8uY1yLJ",
+          "call": "sha256:82e649141ea102430eb4698107fb0eb9416b5b3c7908d48c1a56d504380cdf44",
+          "answer": "full",
+          "full": {
+            "used": 20,
+            "limit": 20
+          },
+          "request": 3
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4XzYwcE91S1gSvphMNg8ZYm57SzTp1L4Qiar2vRY2G6UVMSgv7cbztUzBGNETadeSs47adxS8feuPLMPWgSc9EJ7"
+        }
+      },
+      "asked": "sha256:3f00e97bcd889e9b567041cd437c1caddc28f63f9e79a0791dd096ea00a2af49",
+      "notKinds": [
+        "look",
+        "stop",
+        "approve",
+        "requests"
+      ]
+    },
+    {
+      "name": "last look",
+      "kind": "look",
+      "request": {
+        "credential": {
+          "issuer": "did:key:z6Mkagent",
+          "credentialSubject": {
+            "intent": {
+              "action": "crm_lookup"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "proofValue": "z1"
+          }
+        },
+        "nonce": "4Ld6nMnFzTpTqYz8uY1yLJ"
+      },
+      "said": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchCountAnswer"
+        ],
+        "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:00:30Z",
+        "credentialSubject": {
+          "kind": "look",
+          "asked": "sha256:c6307b05721e9041129eb55a90dfdadc00006fd097a5d1db188b2f62c66edd4a",
+          "store": "st_hub",
+          "nonce": "4Ld6nMnFzTpTqYz8uY1yLJ",
+          "call": "sha256:82e649141ea102430eb4698107fb0eb9416b5b3c7908d48c1a56d504380cdf44",
+          "answer": "allowed"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2pvCfYAaqHrZC4zE34W2SvkaQ6shTFaEUeLwvRtP1FEcH2C9Rvo4mctyxnYYDhoeqU5TUjuJ1RZKU2SRP4DcHNhD"
+        }
+      },
+      "asked": "sha256:c6307b05721e9041129eb55a90dfdadc00006fd097a5d1db188b2f62c66edd4a",
+      "notKinds": [
+        "count",
+        "stop",
+        "approve",
+        "requests"
+      ]
+    },
+    {
+      "name": "owner's look",
+      "kind": "look",
+      "request": {
+        "card": {
+          "id": "urn:uuid:card"
+        },
+        "nonce": "4Ld6nMnFzTpTqYz8uY1yLJ"
+      },
+      "said": {
+        "answer": "stopped"
+      },
+      "answer": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchCountAnswer"
+        ],
+        "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:00:30Z",
+        "credentialSubject": {
+          "kind": "look",
+          "asked": "sha256:8cd26de9bdf000368deb2c09d0fc9f4fbb6199e27573557c8d40a4983c93be62",
+          "store": "st_hub",
+          "nonce": "4Ld6nMnFzTpTqYz8uY1yLJ",
+          "answer": "stopped"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z43YASTu5L4fwkicvfgYdVGRhXpkEMPffwb11mEUq32jYKyPXjzoBnpHhi2AFrwS6537amKYoeRpwwuibf9a51oCj"
+        }
+      },
+      "asked": "sha256:8cd26de9bdf000368deb2c09d0fc9f4fbb6199e27573557c8d40a4983c93be62",
+      "notKinds": [
+        "count",
+        "stop",
+        "approve",
+        "requests"
+      ]
+    },
+    {
+      "name": "stop",
+      "kind": "stop",
+      "request": {
+        "stop": {
+          "type": [
+            "VerifiableCredential"
+          ],
+          "proof": {
+            "proofValue": "z2"
+          }
+        },
+        "card": {
+          "id": "urn:uuid:card",
+          "proof": {
+            "proofValue": "z3"
+          }
+        }
+      },
+      "said": {
+        "answer": "stopped"
+      },
+      "answer": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchCountAnswer"
+        ],
+        "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:00:30Z",
+        "credentialSubject": {
+          "kind": "stop",
+          "asked": "sha256:966ad1282dbfe618cad1fff251d2fd274a3abac1c5c695f42f51ac5ed322f3f6",
+          "store": "st_hub",
+          "answer": "stopped"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4nGunNTz9L1a4cxVG3He5ujLx57tykTrnQaejst3sJ9uG4so6RS2yJS8kMuP6zHL2CMrLc2cvwbGyaudpMg752qd"
+        }
+      },
+      "asked": "sha256:966ad1282dbfe618cad1fff251d2fd274a3abac1c5c695f42f51ac5ed322f3f6",
+      "notKinds": [
+        "count",
+        "look",
+        "approve",
+        "requests"
+      ]
+    },
+    {
+      "name": "approve",
+      "kind": "approve",
+      "request": {
+        "stop": {
+          "type": [
+            "VerifiableCredential"
+          ],
+          "proof": {
+            "proofValue": "z2"
+          }
+        },
+        "card": {
+          "id": "urn:uuid:card",
+          "proof": {
+            "proofValue": "z3"
+          }
+        }
+      },
+      "said": {
+        "answer": "approved",
+        "n": 2
+      },
+      "answer": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchCountAnswer"
+        ],
+        "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:00:30Z",
+        "credentialSubject": {
+          "kind": "approve",
+          "asked": "sha256:2188acec51e032512872bd8880555804710276ae599af7a820b4a09a3dea4585",
+          "store": "st_hub",
+          "answer": "approved",
+          "n": 2
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2FmED9FZn3WmWMHQr3h6QdJqbegMw43JGMVBp5i3pxoyq95sjhsBRPLuErZbjR1xzwjAtSR6KfckdANxf4fEDtjk"
+        }
+      },
+      "asked": "sha256:2188acec51e032512872bd8880555804710276ae599af7a820b4a09a3dea4585",
+      "notKinds": [
+        "count",
+        "look",
+        "stop",
+        "requests"
+      ]
+    },
+    {
+      "name": "requests",
+      "kind": "requests",
+      "request": {
+        "stop": {
+          "type": [
+            "VerifiableCredential"
+          ],
+          "proof": {
+            "proofValue": "z2"
+          }
+        },
+        "card": {
+          "id": "urn:uuid:card",
+          "proof": {
+            "proofValue": "z3"
+          }
+        }
+      },
+      "said": {
+        "requests": [
+          {
+            "n": 1
+          }
+        ],
+        "open": 1
+      },
+      "answer": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchCountAnswer"
+        ],
+        "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+        "validFrom": "2026-12-28T10:00:00Z",
+        "validUntil": "2026-12-28T10:00:30Z",
+        "credentialSubject": {
+          "kind": "requests",
+          "asked": "sha256:a789d33c6735c3836484e14bc4ea78ce0fa2f7c6e2347e9ae8346b6528aea502",
+          "store": "st_hub",
+          "requests": [
+            {
+              "n": 1
+            }
+          ],
+          "open": 1
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-28T10:00:00Z",
+          "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5xBZajXaAtHQgTTNFowinurGvr76mS2iytyRNWX91SMKAom47ahXmW3gfJQXnYv5K3naBtDGKebFD4npoEYQVrp7"
+        }
+      },
+      "asked": "sha256:a789d33c6735c3836484e14bc4ea78ce0fa2f7c6e2347e9ae8346b6528aea502",
+      "notKinds": [
+        "count",
+        "look",
+        "stop",
+        "approve"
+      ]
+    }
+  ]
+}

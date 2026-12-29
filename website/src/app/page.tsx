@@ -224,7 +224,7 @@ export default function HomePage() {
           </h2>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose mb-8">
             One prompt becomes a job card you can read in ten seconds. Your agent and every helper it makes share
-            one set of limits, at one server.
+            one set of limits.
           </p>
           <ul className="grid gap-x-10 gap-y-6 sm:grid-cols-3 max-w-[960px] mb-8">
             {SWARM_POINTS.map((point) => (

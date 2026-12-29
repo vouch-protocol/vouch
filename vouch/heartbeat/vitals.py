@@ -19,7 +19,7 @@ from abc import ABC, abstractmethod
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from vouch.heartbeat.behavioral import (
     BehavioralAttestationError,
@@ -29,7 +29,14 @@ from vouch.heartbeat.behavioral import (
 from vouch.crypto import data_integrity, jcs, multikey
 from vouch import timefmt
 from vouch.status.authority import MAX_AUTHORITY_STATE_BYTES
-from vouch.heartbeat.canary import CanaryChain, CanaryChainError, CanaryVerifier, check_canary_value
+from vouch.heartbeat.job_freezes import JobFreezes
+from vouch.heartbeat.canary import (
+    CanaryChain,
+    CanaryChainError,
+    CanaryVerifier,
+    check_canary_value,
+    verify_reveal,
+)
 from vouch.crypto.merkle import (
     MerkleError,
     _decode_multibase,
@@ -594,6 +601,31 @@ class HeartbeatValidationResult:
     lineage_head: Optional[Dict[str, Any]] = None
 
 
+def _evidence_of(text: Any) -> Any:
+    """A signed heartbeat kept as JSON text, read back (or the text)."""
+    try:
+        return json.loads(text) if isinstance(text, str) else text
+    except ValueError:
+        return text
+
+
+#: The most sessions with a session key kept in mind for one agent.
+MAX_JOB_SESSIONS_KEPT = 32
+
+#: What a session keeps for its job passes, carried from heartbeat to heartbeat.
+_JOB_STATE_KEYS = (
+    "session_key",
+    "job_frozen",
+    "job_restart_commitment",
+    "job_clean",
+    "job_proved",
+    "job_wait_for",
+    "job_named_by",
+    "job_succeeded",
+    "job_contested",
+)
+
+
 @dataclass
 class HeartbeatVitals:
     """
@@ -754,6 +786,12 @@ class HeartbeatVitals:
     _started: Optional[datetime] = field(default=None, init=False, repr=False)
     # When the full-room warning was logged last.
     _room_warned: Optional[datetime] = field(default=None, init=False, repr=False)
+    # Agents that get no job pass from now on: two holders of the key were
+    # seen (two sessions naming one predecessor, or a session that beat on
+    # after the session that followed it showed its secret). Give a
+    # JobFreezes with a file to keep them across restarts.
+    job_freezes: Optional[JobFreezes] = field(default=None, repr=False)
+    _job_sessions: Optional[Dict[str, List[str]]] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         from vouch.status.authority import trusted_authority_keys
@@ -1315,9 +1353,15 @@ class HeartbeatVitals:
                     # Report mode: say what enforce mode would do, and keep
                     # nothing (an agent restarted without its lineage file
                     # looks the same, and must not be frozen later for it).
+                    # It gets no job pass, though: those need a clean line.
                     warnings.append(REASON_AGENT_FROZEN)
+                    self._freeze_job_passes(
+                        req.subject_did,
+                        {"kind": "two_sessions_follow_one", "equivocation": decision.proof},
+                    )
                     decision = LineageDecision(new_head=(req.session_id, None))
                 elif not decision.accept:
+                    self._freeze_if_another_is_live(req, request, decision, now)
                     if mode == LINEAGE_ENFORCE:
                         return HeartbeatValidationResult(
                             ok=False, reasons=[str(decision.reason)], lineage_head=decision.head
@@ -1476,6 +1520,11 @@ class HeartbeatVitals:
                     "answered_issued_at": _iso(req.issued_at),
                     "last_heartbeat": _evidence_text(request),
                 }
+                new_state.update(
+                    self._job_state(
+                        req, state, loaded is None, mode == LINEAGE_OFF, warnings, request, now
+                    )
+                )
                 self.store.put(key, new_state)
                 if decision is not None:
                     self._apply_lineage(
@@ -1529,6 +1578,228 @@ class HeartbeatVitals:
         )
 
         return HeartbeatValidationResult(ok=True, live_pass=live_pass, warnings=warnings)
+
+    def _job_state(
+        self,
+        req: HeartbeatRequest,
+        state: Dict[str, Any],
+        opening: bool,
+        lineage_off: bool,
+        warnings: List[str],
+        request: Dict[str, Any],
+        now: datetime,
+    ) -> Dict[str, Any]:
+        """What a session keeps for its job passes (see `job_session`).
+
+        Its session key comes from its signed opening alone. A session whose
+        opening had a lineage warning never gets a job pass. A session that
+        follows one still live gets them only once that one is gone, unless
+        its opening shows the secret the one before it committed to last
+        (an agent that stopped and started again holds it; a copy of the key
+        does not). Called under the lock."""
+        did = req.subject_did
+        if not opening:
+            kept = {k: state[k] for k in _JOB_STATE_KEYS if k in state}
+            handed = kept.get("job_succeeded")
+            if handed:
+                # It beats on after the session that followed it showed its
+                # secret: two holders of the key.
+                self._freeze_job_passes(
+                    did,
+                    {
+                        "kind": "beat_after_handover",
+                        "handedOverBy": _evidence_of(handed),
+                        "beatAfter": req.to_dict(),
+                    },
+                )
+            named = kept.get("job_named_by")
+            if isinstance(named, str):
+                # It beats on after another session named it as the one
+                # before: that one never gets a job pass.
+                other = self._load_state(did, named)
+                if other is not None and not other.get("job_contested"):
+                    other["job_contested"] = True
+                    self.store.put(self._session_key(did, named), other)
+            return kept
+        if req.session_key is None:
+            return {}
+        before = req.predecessor.get("session") if isinstance(req.predecessor, dict) else None
+        self._freeze_if_two_live(req, before, request, now)
+        out: Dict[str, Any] = {"job_frozen": True} if self._job_frozen_locked(did) else {}
+        out.update(
+            {
+                "session_key": req.session_key,
+                "job_restart_commitment": req.restart_commitment,
+                "job_clean": (
+                    not lineage_off and not warnings and isinstance(req.restart_commitment, str)
+                ),
+            }
+        )
+        if isinstance(before, str) and out["job_clean"]:
+            prior = self._load_state(did, before)
+            if prior is not None:
+                # The restart secret its opening committed to: no heartbeat
+                # ever reveals it, so no one on the path has seen it.
+                commitment = prior.get("job_restart_commitment")
+                shown = req.predecessor_reveal
+                try:
+                    proved = (
+                        isinstance(shown, str)
+                        and isinstance(commitment, str)
+                        and verify_reveal(shown, commitment)
+                    )
+                except CanaryChainError:
+                    proved = False
+                if proved:
+                    out["job_proved"] = True
+                    prior["job_succeeded"] = json.dumps(req.to_dict(), sort_keys=True)
+                else:
+                    out["job_wait_for"] = before
+                    prior["job_named_by"] = req.session_id
+                self.store.put(self._session_key(did, before), prior)
+        return out
+
+    def _job_sessions_of(self, did: str) -> List[str]:
+        """The sessions of ``did`` that opened with a session key, newest
+        last. Read from the store once after a start, then kept."""
+        if self._job_sessions is None:
+            found: Dict[str, List[str]] = {}
+            for key in self.store.known_sessions():
+                try:
+                    agent, sid = json.loads(key)
+                except (TypeError, ValueError):
+                    continue
+                held = self.store.get(key)
+                if isinstance(held, dict) and isinstance(held.get("session_key"), str):
+                    found.setdefault(str(agent), []).append(str(sid))
+            self._job_sessions = found
+        return self._job_sessions.setdefault(did, [])
+
+    def _is_live(self, did: str, session_id: str, now: datetime) -> bool:
+        state = self._load_state(did, session_id)
+        return (
+            bool(state)
+            and self._session_condition(did, session_id) is None
+            and not self._overdue(state.get("last_seen_at"), now)
+        )
+
+    def _freeze_if_two_live(
+        self, req: HeartbeatRequest, before: Optional[str], request: Dict[str, Any], now: datetime
+    ) -> None:
+        """A session that opens with a session key while another session of
+        the agent that opened with one is live, and is not the one it names as
+        before it: two holders of the key, or one cannot tell which is which.
+        Job passes stop for the agent, on both sides, until the owner lifts
+        it. Called under the lock."""
+        did = req.subject_did
+        mine = self._job_sessions_of(did)
+        live = [
+            sid
+            for sid in mine
+            if sid not in (req.session_id, before) and self._is_live(did, sid, now)
+        ]
+        if live:
+            self._freeze_job_passes(
+                did, {"kind": "two_live_sessions", "liveSession": live[-1], "opening": request}
+            )
+        if req.session_id not in mine:
+            mine.append(req.session_id)
+            del mine[:-MAX_JOB_SESSIONS_KEPT]
+
+    def _freeze_if_another_is_live(
+        self, req: HeartbeatRequest, request: Dict[str, Any], decision: Any, now: datetime
+    ) -> None:
+        """An opening that does not follow the agent's line (a second root,
+        or one naming another session) while the head of that line is live:
+        two holders of the key, or one cannot tell. Job passes stop for the
+        agent, on both sides, until the owner lifts it. Before the agent's
+        first session there is nothing to tell a copy from the agent by, so
+        this freeze is the defence once the agent opens. Called under the lock."""
+        assert self.lineage is not None
+        did = req.subject_did
+        head = (self.lineage.head(did) or {}).get("session")
+        if not isinstance(head, str) or head == req.session_id or not self._is_live(did, head, now):
+            return
+        self._freeze_job_passes(
+            did,
+            {
+                "kind": "opening_off_the_line_while_live",
+                "reason": str(decision.reason),
+                "liveSession": head,
+                "opening": request,
+            },
+        )
+
+    def _freeze_job_passes(self, did: str, proof: Dict[str, Any]) -> None:
+        """Stop job passes for ``did``: kept in ``job_freezes`` (a file, when
+        given) and marked on each of its sessions in the store, so a start
+        on the same store keeps it too. Called under the lock."""
+        self._job_freezes().add(did, proof)
+        for sid in self._job_sessions_of(did):
+            state = self._load_state(did, sid)
+            if state and not state.get("job_frozen"):
+                state["job_frozen"] = True
+                self.store.put(self._session_key(did, sid), state)
+
+    def _job_frozen_locked(self, did: str) -> bool:
+        if did in self._job_freezes():
+            return True
+        for sid in self._job_sessions_of(did):
+            state = self._load_state(did, sid)
+            if state and state.get("job_frozen"):
+                return True
+        return False
+
+    def job_frozen(self, did: str) -> bool:
+        """Whether ``did`` gets no job pass, nor may use one it holds."""
+        with self._lock:
+            return self._job_frozen_locked(did)
+
+    def unfreeze_job_passes(self, did: str, by: str) -> bool:
+        """Lift the job pass freeze of ``did`` on the owner's checked word
+        (credential id ``by``). True when it was frozen.
+
+        Raises:
+          OSError: the unfreeze could not be written; it is not made.
+        """
+        with self._lock:
+            was = self._job_frozen_locked(did)
+            self._job_freezes().unfreeze(did, by)
+            for sid in self._job_sessions_of(did):
+                state = self._load_state(did, sid)
+                if state and state.pop("job_frozen", None):
+                    self.store.put(self._session_key(did, sid), state)
+            return was
+
+    def _job_freezes(self) -> JobFreezes:
+        if self.job_freezes is None:
+            self.job_freezes = JobFreezes()
+        return self.job_freezes
+
+    def job_session(
+        self, subject_did: str, session_id: str
+    ) -> Tuple[Optional[Dict[str, Any]], str]:
+        """What a job pass for this session may name: ``({sessionKey,
+        waitFor}, "")``, or ``(None, reason)``. ``waitFor`` is a session that
+        must be gone before this one gets a job pass (None when there is
+        none)."""
+        with self._lock:
+            assert self.lineage is not None
+            if self._job_frozen_locked(subject_did) or self.lineage.frozen_keys(subject_did):
+                return None, "job_session_key_conflict"
+            state = self._load_state(subject_did, session_id)
+            if not state:
+                return None, "no_live_pass_for_session"
+            if not isinstance(state.get("session_key"), str):
+                return None, "job_session_has_no_key"
+            if (
+                not state.get("job_clean")
+                or state.get("job_contested")
+                or state.get("job_succeeded")
+            ):
+                return None, "job_session_not_trusted"
+            wait = None if state.get("job_proved") else state.get("job_wait_for")
+            return {"sessionKey": state["session_key"], "waitFor": wait}, ""
 
     def _session_condition(self, subject_did: str, session_id: str) -> Optional[str]:
         """ "lapsed", "broken", "superseded", or None for a live session (or
@@ -1913,7 +2184,7 @@ class HeartbeatRefused(HeartbeatError):
       reasons: the refusal codes, such as "canary_chain_broken".
       answer: the whole answer, as the `vouch vitals` service sends it
         ({"ok": false, "reasons": [...], and "evidence", "equivocation" or
-        "lineage_head" when there are any}).
+        "lineageHead" when there are any}).
 
     Example:
       ```python
@@ -2048,7 +2319,7 @@ class Vitals:
 
     def _answer(self, heartbeat: Any) -> Dict[str, Any]:
         """The answer to one heartbeat, as the `vouch vitals` service sends
-        it: {"ok": true, "live_pass": <signed live pass>, "reasons": []}
+        it: {"ok": true, "livePass": <signed live pass>, "reasons": []}
         or {"ok": false, "reasons": [...], ...}."""
         from vouch.credential import sign_live_pass
 
@@ -2056,25 +2327,25 @@ class Vitals:
         if not isinstance(body, dict):
             return {
                 "ok": False,
-                "live_pass": None,
+                "livePass": None,
                 "reasons": ["schema_invalid:not a JSON object"],
             }
         result = self._vitals.validate(body)
         answer: Dict[str, Any] = {
             "ok": bool(result.ok),
-            "live_pass": None,
+            "livePass": None,
             "reasons": list(result.reasons),
         }
         for name in ("evidence", "warnings"):
             value = getattr(result, name, None)
             if value:
                 answer[name] = list(value)
-        for name in ("equivocation", "lineage_head"):
+        for name, key in (("equivocation", "equivocation"), ("lineage_head", "lineageHead")):
             value = getattr(result, name, None)
             if isinstance(value, dict):
-                answer[name] = value
+                answer[key] = value
         if result.ok and result.live_pass is not None:
-            answer["live_pass"] = sign_live_pass(result.live_pass, self._signer)
+            answer["livePass"] = sign_live_pass(result.live_pass, self._signer)
         return answer
 
     def check(self, heartbeat: Any) -> Dict[str, Any]:
@@ -2093,7 +2364,7 @@ class Vitals:
         if not answer["ok"]:
             reasons = [str(r) for r in answer.get("reasons") or []]
             raise HeartbeatRefused(refusal_words(reasons), reasons=reasons, answer=answer)
-        return answer["live_pass"]
+        return answer["livePass"]
 
     def __repr__(self) -> str:
         return f"Vitals({self.did!r})"

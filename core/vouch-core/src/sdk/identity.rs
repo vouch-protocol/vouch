@@ -53,6 +53,9 @@ pub struct AgentIdentity {
     /// Other issuers this one accepts, and their Ed25519 keys.
     trusted: BTreeMap<String, Vec<u8>>,
     store: Arc<dyn ReplayStore>,
+    /// The grant chain this identity works under (root first), when it was
+    /// made by [`AgentIdentity::helper`] or as a replica.
+    pub(super) held: Option<Value>,
 }
 
 /// A function that signs for a key that never enters this program: it gets
@@ -291,9 +294,11 @@ impl AgentIdentity {
         ))
     }
 
-    /// Save this identity, locked with `passphrase` when one is given, in
-    /// `key_dir` or the keystore (`~/.vouch/keys`). What comes back says where.
-    /// With no passphrase the private key is written in the clear.
+    /// Save this identity, in `key_dir` or the keystore (`~/.vouch/keys`),
+    /// locked with `passphrase` when one is given. With none, the lock is a
+    /// random key kept in the OS vault (the macOS Keychain, Windows DPAPI, or
+    /// the TPM or Secret Service on Linux), else `VOUCH_KEY_PASSPHRASE`; with
+    /// neither, the save is refused. What comes back says where.
     pub fn save(&self, passphrase: Option<&str>, key_dir: Option<&str>) -> Result<String> {
         let Key::Here(key) = &self.key else {
             return Err(refused(format!(
@@ -333,6 +338,7 @@ impl AgentIdentity {
             default_expiry_seconds: DEFAULT_VALID_SECONDS,
             trusted: BTreeMap::new(),
             store: default_replay_store(),
+            held: None,
         }
     }
 
@@ -527,6 +533,31 @@ impl AgentIdentity {
             telemetry::signed(&self.did, intent, issued.as_deref().ok());
         }
         issued
+    }
+
+    /// The Ed25519 signature of `message` (64 bytes), for the heartbeat
+    /// rules that hand back the bytes to sign.
+    pub(crate) fn sign_bytes(&self, message: &[u8]) -> Result<Vec<u8>> {
+        match &self.key {
+            Key::Here(key) => Ok(key.sign(message).to_vec()),
+            Key::Elsewhere { sign, .. } => super::guarded(|| sign(message))
+                .and_then(std::result::Result::ok)
+                .ok_or_else(|| refused("the signing backend did not sign")),
+        }
+    }
+
+    /// A signing function for the same key, for a thread of its own (the
+    /// heartbeat timer).
+    pub(crate) fn sign_function(&self) -> Result<SignFunction> {
+        match &self.key {
+            Key::Here(key) => {
+                let copy = Ed25519KeyPair::from_seed_slice(&key.seed())?;
+                Ok(Arc::new(move |message: &[u8]| {
+                    Ok(copy.sign(message).to_vec())
+                }))
+            }
+            Key::Elsewhere { sign, .. } => Ok(sign.clone()),
+        }
     }
 
     fn sign_request(&self, request: IssueRequest, post_quantum: bool) -> Result<String> {

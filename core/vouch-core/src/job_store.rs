@@ -6,6 +6,8 @@
 //! ```text
 //! store.json                 {"format": 1, "storeId": "st_..."}
 //! stopped                    there: the owner stopped every card counted here
+//! stops/<card digest>.json   the owner's signed stop of that one card, when
+//!                            one came as a file
 //! lines/<key hex>/count      {"n": calls taken, "total": amount taken}
 //! lines/<key hex>/v/<hex>    one empty file per different value counted
 //! lines/<key hex>/.vouch-job.lock
@@ -27,6 +29,12 @@
 //! Windows a folder cannot be opened as a file, so the lock file alone is the
 //! lock there, as for the revoked list. There is no retry loop and no "busy":
 //! a take waits for the lock, up to 10 s.
+//!
+//! The folder keeps its state across restarts, so a request's id needs no
+//! boot text here ([`crate::job::request_id`]). Deleting the folder forgets
+//! the counts, the stops and the used yeses, as deleting any counter does:
+//! only the computer's owner can do that, since nobody else may write in it
+//! or in the folders above it.
 //!
 //! Writes go in the order that errs toward counting more: the count first,
 //! then the value, then the credential. A crash between two of them leaves a
@@ -72,16 +80,32 @@ fn io(what: &str, path: &Path, e: &std::io::Error) -> String {
     format!("cannot {what} {}: {e}", path.display())
 }
 
-/// A folder made for this user alone (0700 on Unix).
+/// A folder made for this user alone (0700 on Unix; on Windows owned by this
+/// user, with an access list that names this user alone, which what is made
+/// inside takes on).
 fn make_folder(path: &Path) -> core::result::Result<(), String> {
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
+    #[cfg(windows)]
     {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent).map_err(|e| io("make", parent, &e))?;
+        }
+        return match crate::windows_acl::create_folder_owner_only(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
+            Err(e) => Err(io("make", path, &e)),
+        };
     }
-    builder.create(path).map_err(|e| io("make", path, &e))
+    #[cfg(not(windows))]
+    {
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(path).map_err(|e| io("make", path, &e))
+    }
 }
 
 /// The store's own folder must belong to this user, and nobody else may write
@@ -108,8 +132,62 @@ fn check_owner(path: &Path) -> core::result::Result<(), String> {
                 path.display()
             ));
         }
+        // The folders above it too: anyone who may rename an entry in one of
+        // them could put another folder in the store's place. A folder with
+        // the sticky bit (such as /tmp) lets nobody rename what is not theirs.
+        let real = fs::canonicalize(path).map_err(|e| io("look at", path, &e))?;
+        for above in real.ancestors().skip(1) {
+            let info = fs::metadata(above).map_err(|e| io("look at", above, &e))?;
+            if info.uid() != me && info.uid() != 0 {
+                return Err(format!(
+                    "{} belongs to another user, who could swap the job counter in {}",
+                    above.display(),
+                    path.display()
+                ));
+            }
+            if info.mode() & 0o022 != 0 && info.mode() & 0o1000 == 0 {
+                return Err(format!(
+                    "others may write in {}, so they could swap the job counter in {}. \
+                     Make it yours alone with: chmod go-w \"{}\"",
+                    above.display(),
+                    path.display(),
+                    above.display()
+                ));
+            }
+        }
     }
+    #[cfg(windows)]
+    windows_owner(path)?;
     Ok(())
+}
+
+/// On Windows the folder's owner must be this user (or the system or the
+/// Administrators), and nobody else may change anything in it, or in what it
+/// hands down to the files made in it. Nobody else may rename a folder above
+/// it, or what is in one, since that would put another folder in the store's
+/// place: the rule the limit file's folders follow.
+#[cfg(windows)]
+fn windows_owner(path: &Path) -> core::result::Result<(), String> {
+    use crate::windows_acl::{self as acl, Described};
+    let me = acl::current_user().map_err(|e| io("look at", path, &e))?;
+    let described = |at: &Path, shown: &Path| -> core::result::Result<Described, String> {
+        let folder = acl::open_folder(at).map_err(|e| io("open", at, &e))?;
+        let (owner, list) = acl::owner_and_list(&folder).map_err(|e| io("look at", at, &e))?;
+        Ok(Described {
+            path: shown.display().to_string(),
+            owner,
+            list,
+        })
+    };
+    let mut folders = vec![described(path, path)?];
+    let real = fs::canonicalize(path).map_err(|e| io("look at", path, &e))?;
+    for above in real.ancestors().skip(1) {
+        folders.push(described(above, above)?);
+    }
+    match acl::jobs_folder_problem(&me, &folders) {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
 }
 
 /// Make a file that must not be there yet. Ok(false) when it was.
@@ -228,8 +306,11 @@ impl Store {
     /// Open the store at `root`, or make it when `create` is true. Its id must
     /// be `store_id`.
     pub fn open(root: &Path, store_id: &str, create: bool) -> core::result::Result<Self, String> {
-        if !job::store_id_ok(store_id) {
-            return Err("the store id must be \"st_\" and 16 bytes in base58".into());
+        if !job::counter_id_ok(store_id) {
+            return Err(
+                "the store id must be \"st_\" and 16 bytes in base58, or the vitals service's DID"
+                    .into(),
+            );
         }
         let meta = root.join("store.json");
         if create {
@@ -269,8 +350,48 @@ impl Store {
         })
     }
 
+    /// The stop of every card counted here.
     fn stopped(&self) -> core::result::Result<bool, String> {
         there(&self.root.join("stopped"))
+    }
+
+    /// The file of the owner's signed stop of one card.
+    fn stop_file(&self, card_digest: &str) -> core::result::Result<PathBuf, String> {
+        if card_digest.is_empty()
+            || card_digest.len() > 128
+            || !card_digest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err("the card digest cannot name a file".into());
+        }
+        Ok(self.root.join("stops").join(format!("{card_digest}.json")))
+    }
+
+    /// True when calls under the card of `digest` may not run here.
+    fn stopped_for(&self, digest: Option<&str>) -> core::result::Result<bool, String> {
+        if self.stopped()? {
+            return Ok(true);
+        }
+        match digest {
+            Some(d) => there(&self.stop_file(d)?),
+            None => Ok(false),
+        }
+    }
+
+    /// The digests of the cards a signed stop ended here.
+    fn stopped_cards(&self) -> core::result::Result<Vec<String>, String> {
+        let folder = self.root.join("stops");
+        if !there(&folder)? {
+            return Ok(Vec::new());
+        }
+        Ok(files_in(&folder)?
+            .iter()
+            .filter_map(|p| {
+                let name = p.file_name()?.to_string_lossy().into_owned();
+                name.strip_suffix(".json").map(String::from)
+            })
+            .collect())
     }
 
     /// Keep each member of the check's family (the core lists the caller too)
@@ -327,9 +448,18 @@ impl Store {
 
     /// File the request [`job::take_step`] made, under its request key.
     fn file_request(&self, request_key: &str, made: &Value) -> core::result::Result<u64, String> {
+        // At a device on its own the id comes from the request itself, so the
+        // owner's yes can be made for it far away (see job::request_id).
+        let alone = made.get("store").and_then(Value::as_str);
         let mut random = [0u8; 16];
-        crate::random::fill(&mut random).map_err(|_| "no random numbers on this computer")?;
-        let request_id = bs58::encode(random).into_string();
+        if alone.is_none() {
+            crate::random::fill(&mut random).map_err(|_| "no random numbers on this computer")?;
+        }
+        let card_digest = made["cardDigest"].as_str().unwrap_or_default();
+        let id_of = |n: u64| match alone {
+            Some(store) => job::request_id(card_digest, store, request_key, n, ""),
+            None => bs58::encode(random).into_string(),
+        };
         let folder = self.root.join("requests");
         let mut n = fs::read_dir(&folder)
             .map_err(|e| io("read", &folder, &e))?
@@ -338,7 +468,7 @@ impl Store {
         let record = |n: u64| {
             let mut r = made.clone();
             r["n"] = json!(n);
-            r["requestId"] = json!(request_id);
+            r["requestId"] = json!(id_of(n));
             r
         };
         loop {
@@ -365,7 +495,7 @@ impl Store {
         arguments: &Value,
         now: &str,
     ) -> core::result::Result<Value, String> {
-        if check.get("cardStore").and_then(Value::as_str) != Some(self.id.as_str()) {
+        if counting_store(check) != self.id {
             return Ok(json!({"answer": "wrong_store"}));
         }
         let takes = check
@@ -432,7 +562,7 @@ impl Store {
             "credentialSeen": there(&cred_path)?,
             "request": request,
             "approval": approval,
-            "stopped": self.stopped()?,
+            "stopped": self.stopped_for(check.get("cardDigest").and_then(Value::as_str))?,
             "now": now,
         }))
         .map_err(|e| e.to_string())?;
@@ -472,6 +602,16 @@ impl Store {
         self.record_members(check)?;
         Ok(out)
     }
+}
+
+/// The store a check is counted at: a device's own store when it counts on
+/// its own (`countStore`), else the card's hub (`cardStore`).
+fn counting_store(check: &Value) -> &str {
+    check
+        .get("countStore")
+        .or_else(|| check.get("cardStore"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
 }
 
 fn folder_member(members: &Map<String, Value>) -> Result<PathBuf> {
@@ -516,10 +656,7 @@ fn take_json(request: &Value) -> Result<Value> {
         .ok_or_else(|| bad("\"now\" must be a protocol time"))?;
     let folder = folder_member(m)?;
     let check = m.get("check").unwrap_or(&Value::Null);
-    let store = check
-        .get("cardStore")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let store = counting_store(check);
     let empty = json!({});
     let arguments = m.get("arguments").unwrap_or(&empty);
     Ok(Store::open(&folder, store, false)
@@ -533,12 +670,9 @@ fn free_json(request: &Value) -> Result<Value> {
     let m = object(request, &["fn", "folder", "check"])?;
     let folder = folder_member(m)?;
     let check = m.get("check").unwrap_or(&Value::Null);
-    let store = check
-        .get("cardStore")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let store = counting_store(check);
     let result = Store::open(&folder, store, false).and_then(|s| {
-        if s.stopped()? {
+        if s.stopped_for(check.get("cardDigest").and_then(Value::as_str))? {
             return Ok(json!({"answer": "stopped"}));
         }
         s.record_members(check)?;
@@ -547,11 +681,33 @@ fn free_json(request: &Value) -> Result<Value> {
     Ok(result.unwrap_or_else(unavailable))
 }
 
-/// `{folder, storeId}`: stop every card counted here. Every take after this
-/// is refused, free calls too.
+/// `{folder, storeId, stop?, card?, now?}`: stop every card counted here,
+/// by the hand of whoever runs this computer. Every take after this is
+/// refused, free calls too.
+///
+/// With `stop`, the owner's signed stop file (`job.stopBuild`), the store
+/// stops that one card, when the file checks out against `card` at `now` and
+/// the card is one counted here; the stop file is kept beside the counts.
+/// This is how a stop reaches a device that counts on its own: the file
+/// travels, the device checks it, and nothing else can stop it. A stop that
+/// someone signed for a card of their own stops only that card.
 fn stop_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "folder", "storeId"])?;
+    let m = object(request, &["fn", "folder", "storeId", "stop", "card", "now"])?;
     let store = Store::open(&folder_member(m)?, store_member(m)?, false).map_err(bad)?;
+    if let Some(stop) = m.get("stop").filter(|s| !s.is_null()) {
+        let card = m.get("card").unwrap_or(&Value::Null);
+        let now = m
+            .get("now")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("\"now\" must be a protocol time"))?;
+        crate::job_approval::verify_stop_at(stop, card, &store.id, now)?;
+        let digest = job::card_digest(card)?;
+        let path = store.stop_file(&digest).map_err(bad)?;
+        make_folder(&store.root.join("stops")).map_err(bad)?;
+        let text = serde_json::to_vec(stop).map_err(|e| bad(e.to_string()))?;
+        replace(&path, &text).map_err(bad)?;
+        return Ok(json!({"stopped": true, "cardDigest": digest}));
+    }
     make_new(&store.root.join("stopped"), b"").map_err(bad)?;
     Ok(json!({"stopped": true}))
 }
@@ -566,7 +722,8 @@ fn files_in(folder: &Path) -> core::result::Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
-/// `{folder, storeId}` to what the store holds: `{storeId, stopped, lines:
+/// `{folder, storeId}` to what the store holds: `{storeId, stopped,
+/// stoppedCards, lines:
 /// [{keyHex, n, total, values}], requests: [...], members: [...]}`. Each
 /// request says whether it was approved and used.
 fn read_json(request: &Value) -> Result<Value> {
@@ -606,13 +763,18 @@ fn read_json(request: &Value) -> Result<Value> {
                 members.push(member);
             }
         }
-        Ok(json!({
+        let mut out = json!({
             "storeId": store.id,
             "stopped": store.stopped()?,
             "lines": lines,
             "requests": requests,
             "members": members,
-        }))
+        });
+        let stopped_cards = store.stopped_cards()?;
+        if !stopped_cards.is_empty() {
+            out["stoppedCards"] = json!(stopped_cards);
+        }
+        Ok(out)
     })();
     result.map_err(bad)
 }
@@ -634,7 +796,10 @@ fn approve_json(request: &Value) -> Result<Value> {
     let filed = read_json_file(&path)
         .map_err(bad)?
         .ok_or_else(|| bad(format!("there is no request {n}")))?;
-    if store.stopped().map_err(bad)? {
+    if store
+        .stopped_for(filed.get("cardDigest").and_then(Value::as_str))
+        .map_err(bad)?
+    {
         return Err(bad("this job was stopped, so nothing can be approved"));
     }
     let approval = m.get("approval").unwrap_or(&Value::Null);

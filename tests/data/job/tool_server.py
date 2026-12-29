@@ -8,6 +8,7 @@ POST /<tool> with {"arguments": {...}, "credential": {...}}.
 
 import json
 import threading
+from typing import Any
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from vouch import Guard
@@ -15,12 +16,16 @@ from vouch.guard import Refused, require
 from vouch.policy import Rules
 
 
-def serve(owner_did: str) -> ThreadingHTTPServer:
-    """Start the server on a free local port, in a thread."""
+def serve(owner_did: str, store: Any = None) -> ThreadingHTTPServer:
+    """Start the server on a free local port, in a thread.
+
+    ``store`` is the job counter. Without one, each call is counted at the
+    store its card names, in ``$VOUCH_DIR/jobs`` (the tests and the how-to set
+    VOUCH_DIR to a temporary folder first)."""
     rules = Rules(target="acme-dev", roots=[owner_did])
     for action in ("crm_lookup", "send_email", "deploy"):
         rules = rules.allow(action, resource="job:*/*")
-    guard = Guard(rules, audit=False)  # the test leaves nothing in the repo
+    guard = Guard(rules, audit=False, job_store=store)  # leaves nothing in the repo
 
     @require(guard, action="crm_lookup")
     def crm_lookup(customer_id: str) -> str:

@@ -17,8 +17,8 @@ The media server signs and checks C2PA images and audio. Its settings:
   comes only from ``VOUCH_MEDIA_TOKEN`` or the token file, never from the
   command line, where other accounts can read it.
 - ``VOUCH_KEY`` (and ``VOUCH_DID``): the identity the server signs for, in
-  any of the forms ``VOUCH_KEY`` takes (a key file, ``keyring:<did>``, the key
-  inline, or ``ephemeral``). The server signs only for that DID.
+  any of the forms ``VOUCH_KEY`` takes (a key file, the key inline, or
+  ``ephemeral``). The server signs only for that DID.
 - The policy file (``--policy``, ``VOUCH_POLICY`` or ./vouch-policy.json,
   when one exists): ``network.allowedOrigins`` names the web origins whose
   requests are served, and ``network.allowedHosts`` the Host names the server
@@ -179,7 +179,7 @@ def load_held_key(env: Optional[Dict[str, str]] = None) -> Tuple[Dict[str, str],
     if spec.kind == "kms":
         raise BridgeConfigError(
             "VOUCH_KEY=kms:... is not read by the media server: C2PA signing needs the key "
-            "itself; use a key file or keyring:<did>"
+            "itself; use a key file"
         )
     try:
         jwk_text, file_did = load_private_key(spec, passphrase_from_env())

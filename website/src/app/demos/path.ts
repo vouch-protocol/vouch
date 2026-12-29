@@ -72,6 +72,11 @@ export const PATH: Part[] = [
         href: '/demos/job-card/',
       },
       {
+        title: 'One prompt, 20 helpers, one limit',
+        line: 'Twenty helpers try 100 lookups at a limit of 20. One goes quiet and is stopped alone, one drifts and is refused, and one stop reaches all 21.',
+        href: '/demos/swarm/',
+      },
+      {
         title: 'Make every action say why',
         line: 'The agent states its reason before it acts, and can’t change it afterwards.',
         href: '/demos/reasoned-action/',

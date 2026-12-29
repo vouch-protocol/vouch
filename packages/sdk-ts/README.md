@@ -257,6 +257,24 @@ A span never carries the call's arguments, the resource, keys or proof values. A
 
 `parseKeySpec`, `keySpec`, `loadPrivateKey`, `readKeyFile`, `keyFileText` and `signerFromVouchKey` read `VOUCH_KEY` and a key file the same way the Python SDK and the sidecar do, including the file's ML-DSA-44 key (the `Signer` option `mldsa44Key`).
 
+## Heartbeats and a vitals service
+
+An agent sends a signed heartbeat every interval. A vitals service checks it and gives back a live pass. A refusal says why in plain words, the same words as every other Vouch Protocol SDK.
+
+```typescript
+import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+
+const vitals = new Vitals(vitalsIdentity);
+const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
+
+// Or keep a fresh pass on a timer:
+await agent.startHeartbeats(vitals, { every: 60 });
+agent.livePass; // the latest pass
+agent.stopHeartbeats();
+```
+
+A vitals service never gives a pass to a heartbeat from its own DID or key, so an agent cannot vouch for itself. `HeartbeatSession` is the step-by-step form, and `CanaryChain` the chain of secrets that links one heartbeat to the next.
+
 ## Checking a live pass
 
 A heartbeat vitals service gives a live agent a short-lived LivePass. `verifyLivePass` checks that vitals services you trust issued it (one, or M of N with `threshold`), that it is inside its window, and that the agent did not issue it to itself. `evaluateTrust` then tells you whether its trust, which decays from the moment it was issued, still reaches what an action needs.
@@ -315,6 +333,28 @@ The credential comes in the handler's `credential` argument (removed before the 
 The answer a caller gets (`refusalPayload`, `refusalResponse`) has a `code` when its reason and detail have one, such as `nonce_replay` for a credential that was already used. For your own log, `decision.code` holds the exact code.
 
 For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'total'` holds a spending cap in the caller's grant to what the request spends. It reads `total` from `params`, else from the JSON body (from the query, for a GET). If the handler of a POST reads it from the query, write `amount: 'query:total'`. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
+
+### Job cards (new in the next release)
+
+You give your agent one job. A job card says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
+
+```ts
+import { AgentIdentity, Guard, MemoryJobStore, callMcpTool } from '@vouch-protocol-official/sdk';
+
+const store = new MemoryJobStore();
+const card = await owner.jobCard('Look up 20 customers', {
+  to: agent.did, tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }], target: 'acme-dev', store,
+  approve: (screen) => { console.log(screen); return true; },
+});
+const guard = new Guard(policy, { jobStore: store }); // the same store
+
+// The agent calls the tool under the card. Each call signs its own arguments.
+await callMcpTool(agent, client, 'crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
+```
+
+- `callMcpTool` signs a call under a card for you. To sign one by hand, use `jobCallResource(cardId, arguments)` as the resource.
+- `store.read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card)`.
+- `jobCardText`, `jobCardFromText` and `showJobCard` give the card's text and the screen the owner reads.
 
 ### Stop an agent from code (new in 4.5.0)
 
@@ -721,7 +761,7 @@ The signing sidecar is one Go program, `vouch-sidecar`. It holds the agent's sig
 
 ```bash
 npx vouch-sidecar-ts --policy vouch-policy.json        # the identity `vouch init` saved
-npx vouch-sidecar-ts --policy vouch-policy.json --key keyring:did:web:agent.example.com
+npx vouch-sidecar-ts --policy vouch-policy.json --key ./agent-key.json
 npx vouch-sidecar-ts --policy vouch-policy.json --did did:web:localhost --key ephemeral   # a throwaway key for local testing
 ```
 
@@ -737,7 +777,7 @@ cd go-sidecar && bash build-native.sh && go build ./cmd/vouch-sidecar   # from s
 The sidecar will not start without a policy file (`--policy`, or `VOUCH_POLICY`, or `./vouch-policy.json`; `vouch policy init --signer --action ACTION` writes one). The policy's `rules` say what the sidecar may sign for its own DID (a `"*"` rule is for the callers `trust` accepts, and counts for the sidecar when it is one of them or signs under a grant that starts at a root), its `signing` section sets the validity window (5 minutes by default; a longer limit, up to 12 hours, is set with `maxValidity`), the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. Which key it signs with:
 
 - By default, the identity `vouch init` saved in `~/.vouch/keys`: the only one there, or the one you name with `--did` (or `VOUCH_DID`).
-- `--key` (or `VOUCH_KEY`) names a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral`. A key file from an earlier release is converted once with `vouch keys convert`.
+- `--key` (or `VOUCH_KEY`) names a Multikey key file, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral`. A key file from an earlier release is converted once with `vouch keys convert`.
 - A locked identity opens with `VOUCH_KEY_PASSPHRASE`.
 
 ### Endpoints
@@ -806,3 +846,15 @@ Apache-2.0. See [LICENSE](https://github.com/vouch-protocol/vouch/blob/main/LICE
 ## Repository
 
 [github.com/vouch-protocol/vouch](https://github.com/vouch-protocol/vouch) (monorepo, this package lives under `packages/sdk-ts/`).
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+
+Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
+
+`FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.
+
+Also new in the next release: a signed list of an operator's devices. Start with `enrollCensusDevice` and `buildCensus`.
+
+Also new in the next release: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `provePosition`, `checkPipelineStep`, `checkAdvancement`, `registerConcern`, `decideStepAdmission`, `checkRedlineOrdering`, `collectDisclosureRound`, `authorizeOversightStep`, `admitWorkload`, `attestRestraint`.

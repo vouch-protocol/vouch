@@ -12,6 +12,7 @@ VITALS_HOST_ENV = "VOUCH_VITALS_HOST"
 VITALS_PORT_ENV = "VOUCH_VITALS_PORT"
 VITALS_REVOKE_TOKEN_ENV = "VOUCH_VITALS_REVOKE_TOKEN"
 VITALS_DATA_DIR_ENV = "VOUCH_VITALS_DATA_DIR"
+VITALS_COUNT_TOKEN_ENV = "VOUCH_VITALS_COUNT_TOKEN"
 
 
 def _port(value: str) -> int:
@@ -48,7 +49,15 @@ def add_arguments(parser: Any) -> None:
         dest="create_identity",
         action="store_true",
         help="When the keystore is empty, make a did:key identity there and keep it. Locked "
-        "with VOUCH_KEY_PASSPHRASE when that is set",
+        "with VOUCH_KEY_PASSPHRASE when that is set, else by the OS vault",
+    )
+    parser.add_argument(
+        "--no-passphrase",
+        dest="no_passphrase",
+        action="store_true",
+        help="With --create-identity, keep the new identity with no lock at all, for a "
+        "container with no OS vault (the heartbeat image sets it). VOUCH_KEY_PASSPHRASE "
+        "still locks it when that is set",
     )
     parser.add_argument(
         "--policy",
@@ -115,6 +124,15 @@ def add_arguments(parser: Any) -> None:
         "trust in heartbeat.vitalsService.agents",
     )
     parser.add_argument(
+        "--counter",
+        action="store_true",
+        help="Count job card calls for guards on other servers (POST /count), in one store "
+        "kept in the data folder, so the whole family of agents shares one set of limits. "
+        "The store id it prints at start goes in the card's countedAt.store. Only cards "
+        "signed by a --trusted-authority are counted. Listening beyond this machine needs "
+        f"{VITALS_COUNT_TOKEN_ENV}, which each guard sends as a bearer token",
+    )
+    parser.add_argument(
         "--data-dir",
         dest="data_dir",
         default=env.get(VITALS_DATA_DIR_ENV) or None,
@@ -129,6 +147,7 @@ def add_arguments(parser: Any) -> None:
 
 __all__ = [
     "DEFAULT_VITALS_PORT",
+    "VITALS_COUNT_TOKEN_ENV",
     "VITALS_DATA_DIR_ENV",
     "VITALS_HOST_ENV",
     "VITALS_PORT_ENV",

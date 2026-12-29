@@ -210,8 +210,10 @@ public class GuardTests
         Assert.Equal("{\"a\":\"é\"}", step["policy"]!.GetValue<string>());
         Assert.Equal("{\"action\":\"read \\\"x\\\"\",\"resource\":\"r/é\",\"target\":\"t\",\"tier\":\"critical\",\"amount\":12.5,\"consume\":true,\"livePass\":{\"v\":[1]}}",
             step["call"]!.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-        Assert.Equal(new[] { "answers", "call", "can", "credential", "fn", "now", "policy", "revokedList" }, step.Select(m => m.Key).Order());
+        Assert.Equal(new[] { "answers", "call", "can", "credential", "fn", "job", "now", "policy", "revokedList" }, step.Select(m => m.Key).Order());
         Assert.Null(step["revokedList"]);
+        // Every step says what the guard did so far for a job card: here, no store of its own and no arguments.
+        Assert.Equal("""{"storeId":null,"arguments":{}}""", step["job"]!.ToJsonString());
 
         // An empty target is a target, and not the same as none.
         core = new FakeCore(FakeCore.Mark());

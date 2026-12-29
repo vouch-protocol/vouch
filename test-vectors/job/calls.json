@@ -1,0 +1,4093 @@
+{
+  "about": [
+    "Signing a call under a job card in one line, and checking it at the guard.",
+    "job.callIntent: the intent a call signs, for an agent holding the card (alone, or with the grants down to its own). A case with refused: true is refused before anything is signed: an action not on the card or not in the agent's grant, another target, or arguments no card can take.",
+    "job.readCall: a signed call {action, arguments, credential} as the guard reads it. The resource is worked out from the card id and the arguments sent, so changed arguments give one the credential does not name. A signed call it cannot read is a refusal in the guard's fixed words.",
+    "job.requests: the owner's open requests, ask-first ones first with the command that says yes, then one line per full limit with how many it refused, then the ones said yes to.",
+    "job.lookAlike: a full stop, comma or bracket next to an address is never part of it; a domain that only starts like a familiar one still warns.",
+    "replicaRule: the grant rule replicaRuleBroken on a chain's intents, root first. Under a job card a replica may hand on ordinary helper grants, never another replica grant; without a card it hands nothing on. The answer is the index of the replica grant that broke the rule, or null."
+  ],
+  "now": "2026-12-28T10:00:00Z",
+  "storeId": "st_9QmAqGjPA3PbbJ1ZcDw5Hr",
+  "callIntent": [
+    {
+      "request": {
+        "fn": "job.callIntent",
+        "chain": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "validFrom": "2026-12-28T10:00:00Z",
+          "validUntil": "2026-12-28T11:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": [
+                "crm_lookup",
+                "deploy",
+                "edit_file",
+                "pay",
+                "read_file",
+                "run_tests",
+                "send_email"
+              ],
+              "target": "acme-dev",
+              "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+              "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "policy": {
+                "job": {
+                  "format": 1,
+                  "title": "Fix the login bug and email Asha when done",
+                  "lines": [
+                    {
+                      "id": "f1",
+                      "action": "read_file",
+                      "where": {
+                        "path": {
+                          "within": "acme-app/"
+                        }
+                      }
+                    },
+                    {
+                      "id": "f2",
+                      "action": "edit_file",
+                      "where": {
+                        "path": {
+                          "within": "acme-app/"
+                        }
+                      }
+                    },
+                    {
+                      "id": "f3",
+                      "action": "run_tests"
+                    },
+                    {
+                      "id": "l1",
+                      "action": "crm_lookup",
+                      "different": "customer_id",
+                      "max": 20
+                    },
+                    {
+                      "id": "l2",
+                      "action": "send_email",
+                      "where": {
+                        "to": {
+                          "value": "asha@acme.com"
+                        }
+                      },
+                      "max": 1
+                    },
+                    {
+                      "id": "a1",
+                      "action": "deploy",
+                      "ask": true
+                    },
+                    {
+                      "id": "l3",
+                      "action": "pay",
+                      "total": {
+                        "argument": "amount",
+                        "max": 500
+                      }
+                    }
+                  ],
+                  "countedAt": {
+                    "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                  }
+                }
+              }
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-28T10:00:00Z",
+            "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+          }
+        },
+        "action": "crm_lookup",
+        "arguments": {
+          "customer_id": "C1"
+        }
+      },
+      "answer": {
+        "intent": {
+          "action": "crm_lookup",
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+        },
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ"
+      }
+    },
+    {
+      "request": {
+        "fn": "job.callIntent",
+        "chain": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T11:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": [
+                  "crm_lookup",
+                  "deploy",
+                  "edit_file",
+                  "pay",
+                  "read_file",
+                  "run_tests",
+                  "send_email"
+                ],
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                "policy": {
+                  "job": {
+                    "format": 1,
+                    "title": "Fix the login bug and email Asha when done",
+                    "lines": [
+                      {
+                        "id": "f1",
+                        "action": "read_file",
+                        "where": {
+                          "path": {
+                            "within": "acme-app/"
+                          }
+                        }
+                      },
+                      {
+                        "id": "f2",
+                        "action": "edit_file",
+                        "where": {
+                          "path": {
+                            "within": "acme-app/"
+                          }
+                        }
+                      },
+                      {
+                        "id": "f3",
+                        "action": "run_tests"
+                      },
+                      {
+                        "id": "l1",
+                        "action": "crm_lookup",
+                        "different": "customer_id",
+                        "max": 20
+                      },
+                      {
+                        "id": "l2",
+                        "action": "send_email",
+                        "where": {
+                          "to": {
+                            "value": "asha@acme.com"
+                          }
+                        },
+                        "max": 1
+                      },
+                      {
+                        "id": "a1",
+                        "action": "deploy",
+                        "ask": true
+                      },
+                      {
+                        "id": "l3",
+                        "action": "pay",
+                        "total": {
+                          "argument": "amount",
+                          "max": 500
+                        }
+                      }
+                    ],
+                    "countedAt": {
+                      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                    }
+                  }
+                }
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+            }
+          }
+        ],
+        "action": "send_email",
+        "arguments": {
+          "to": "asha@acme.com",
+          "body": "Done."
+        }
+      },
+      "answer": {
+        "intent": {
+          "action": "send_email",
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:a6e66103d1657fa16556787d9f7466e2b5487cb566fcc830d8feb5435fde8c56"
+        },
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ"
+      }
+    },
+    {
+      "request": {
+        "fn": "job.callIntent",
+        "chain": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T11:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": [
+                  "crm_lookup",
+                  "deploy",
+                  "edit_file",
+                  "pay",
+                  "read_file",
+                  "run_tests",
+                  "send_email"
+                ],
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                "policy": {
+                  "job": {
+                    "format": 1,
+                    "title": "Fix the login bug and email Asha when done",
+                    "lines": [
+                      {
+                        "id": "f1",
+                        "action": "read_file",
+                        "where": {
+                          "path": {
+                            "within": "acme-app/"
+                          }
+                        }
+                      },
+                      {
+                        "id": "f2",
+                        "action": "edit_file",
+                        "where": {
+                          "path": {
+                            "within": "acme-app/"
+                          }
+                        }
+                      },
+                      {
+                        "id": "f3",
+                        "action": "run_tests"
+                      },
+                      {
+                        "id": "l1",
+                        "action": "crm_lookup",
+                        "different": "customer_id",
+                        "max": 20
+                      },
+                      {
+                        "id": "l2",
+                        "action": "send_email",
+                        "where": {
+                          "to": {
+                            "value": "asha@acme.com"
+                          }
+                        },
+                        "max": 1
+                      },
+                      {
+                        "id": "a1",
+                        "action": "deploy",
+                        "ask": true
+                      },
+                      {
+                        "id": "l3",
+                        "action": "pay",
+                        "total": {
+                          "argument": "amount",
+                          "max": 500
+                        }
+                      }
+                    ],
+                    "countedAt": {
+                      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                    }
+                  }
+                }
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+            }
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:d1b91916-f69a-46f8-a7fc-f2e67b62b79b",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T10:10:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": [
+                  "crm_lookup"
+                ],
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+              },
+              "parentGrantDigest": "uEiAy7ghtmeXzZ692ppS4B-JYUlgtGBXh6betR781v3tgug"
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjarq6MvVDR8NmPdZU46hf4NNmch2"
+            }
+          }
+        ],
+        "action": "crm_lookup",
+        "arguments": {
+          "customer_id": "C1"
+        },
+        "target": "acme-dev"
+      },
+      "answer": {
+        "intent": {
+          "action": "crm_lookup",
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+        },
+        "cardId": "4Ld6nMnFzTpTqYz8uY1yLJ"
+      }
+    },
+    {
+      "request": {
+        "fn": "job.callIntent",
+        "chain": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T11:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": [
+                  "crm_lookup",
+                  "deploy",
+                  "edit_file",
+                  "pay",
+                  "read_file",
+                  "run_tests",
+                  "send_email"
+                ],
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                "policy": {
+                  "job": {
+                    "format": 1,
+                    "title": "Fix the login bug and email Asha when done",
+                    "lines": [
+                      {
+                        "id": "f1",
+                        "action": "read_file",
+                        "where": {
+                          "path": {
+                            "within": "acme-app/"
+                          }
+                        }
+                      },
+                      {
+                        "id": "f2",
+                        "action": "edit_file",
+                        "where": {
+                          "path": {
+                            "within": "acme-app/"
+                          }
+                        }
+                      },
+                      {
+                        "id": "f3",
+                        "action": "run_tests"
+                      },
+                      {
+                        "id": "l1",
+                        "action": "crm_lookup",
+                        "different": "customer_id",
+                        "max": 20
+                      },
+                      {
+                        "id": "l2",
+                        "action": "send_email",
+                        "where": {
+                          "to": {
+                            "value": "asha@acme.com"
+                          }
+                        },
+                        "max": 1
+                      },
+                      {
+                        "id": "a1",
+                        "action": "deploy",
+                        "ask": true
+                      },
+                      {
+                        "id": "l3",
+                        "action": "pay",
+                        "total": {
+                          "argument": "amount",
+                          "max": 500
+                        }
+                      }
+                    ],
+                    "countedAt": {
+                      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                    }
+                  }
+                }
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+            }
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:d1b91916-f69a-46f8-a7fc-f2e67b62b79b",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T10:10:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": [
+                  "crm_lookup"
+                ],
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+              },
+              "parentGrantDigest": "uEiAy7ghtmeXzZ692ppS4B-JYUlgtGBXh6betR781v3tgug"
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjarq6MvVDR8NmPdZU46hf4NNmch2"
+            }
+          }
+        ],
+        "action": "send_email",
+        "arguments": {
+          "to": "asha@acme.com"
+        }
+      },
+      "refused": true
+    },
+    {
+      "request": {
+        "fn": "job.callIntent",
+        "chain": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T11:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": [
+                  "crm_lookup",
+                  "deploy",
+                  "edit_file",
+                  "pay",
+                  "read_file",
+                  "run_tests",
+                  "send_email"
+                ],
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                "policy": {
+                  "job": {
+                    "format": 1,
+                    "title": "Fix the login bug and email Asha when done",
+                    "lines": [
+                      {
+                        "id": "f1",
+                        "action": "read_file",
+                        "where": {
+                          "path": {
+                            "within": "acme-app/"
+                          }
+                        }
+                      },
+                      {
+                        "id": "f2",
+                        "action": "edit_file",
+                        "where": {
+                          "path": {
+                            "within": "acme-app/"
+                          }
+                        }
+                      },
+                      {
+                        "id": "f3",
+                        "action": "run_tests"
+                      },
+                      {
+                        "id": "l1",
+                        "action": "crm_lookup",
+                        "different": "customer_id",
+                        "max": 20
+                      },
+                      {
+                        "id": "l2",
+                        "action": "send_email",
+                        "where": {
+                          "to": {
+                            "value": "asha@acme.com"
+                          }
+                        },
+                        "max": 1
+                      },
+                      {
+                        "id": "a1",
+                        "action": "deploy",
+                        "ask": true
+                      },
+                      {
+                        "id": "l3",
+                        "action": "pay",
+                        "total": {
+                          "argument": "amount",
+                          "max": 500
+                        }
+                      }
+                    ],
+                    "countedAt": {
+                      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                    }
+                  }
+                }
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+            }
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:d1b91916-f69a-46f8-a7fc-f2e67b62b79b",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T10:10:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": [
+                  "crm_lookup"
+                ],
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+              },
+              "parentGrantDigest": "uEiAy7ghtmeXzZ692ppS4B-JYUlgtGBXh6betR781v3tgug"
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjarq6MvVDR8NmPdZU46hf4NNmch2"
+            }
+          }
+        ],
+        "action": "wire_money",
+        "arguments": {}
+      },
+      "refused": true
+    },
+    {
+      "request": {
+        "fn": "job.callIntent",
+        "chain": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T11:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": [
+                  "crm_lookup",
+                  "deploy",
+                  "edit_file",
+                  "pay",
+                  "read_file",
+                  "run_tests",
+                  "send_email"
+                ],
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                "policy": {
+                  "job": {
+                    "format": 1,
+                    "title": "Fix the login bug and email Asha when done",
+                    "lines": [
+                      {
+                        "id": "f1",
+                        "action": "read_file",
+                        "where": {
+                          "path": {
+                            "within": "acme-app/"
+                          }
+                        }
+                      },
+                      {
+                        "id": "f2",
+                        "action": "edit_file",
+                        "where": {
+                          "path": {
+                            "within": "acme-app/"
+                          }
+                        }
+                      },
+                      {
+                        "id": "f3",
+                        "action": "run_tests"
+                      },
+                      {
+                        "id": "l1",
+                        "action": "crm_lookup",
+                        "different": "customer_id",
+                        "max": 20
+                      },
+                      {
+                        "id": "l2",
+                        "action": "send_email",
+                        "where": {
+                          "to": {
+                            "value": "asha@acme.com"
+                          }
+                        },
+                        "max": 1
+                      },
+                      {
+                        "id": "a1",
+                        "action": "deploy",
+                        "ask": true
+                      },
+                      {
+                        "id": "l3",
+                        "action": "pay",
+                        "total": {
+                          "argument": "amount",
+                          "max": 500
+                        }
+                      }
+                    ],
+                    "countedAt": {
+                      "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                    }
+                  }
+                }
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+            }
+          },
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:d1b91916-f69a-46f8-a7fc-f2e67b62b79b",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T10:10:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": [
+                  "crm_lookup"
+                ],
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+              },
+              "parentGrantDigest": "uEiAy7ghtmeXzZ692ppS4B-JYUlgtGBXh6betR781v3tgug"
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjarq6MvVDR8NmPdZU46hf4NNmch2"
+            }
+          }
+        ],
+        "action": "crm_lookup",
+        "arguments": {
+          "customer_id": "C1"
+        },
+        "target": "prod"
+      },
+      "refused": true
+    },
+    {
+      "request": {
+        "fn": "job.callIntent",
+        "chain": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "validFrom": "2026-12-28T10:00:00Z",
+          "validUntil": "2026-12-28T11:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": [
+                "crm_lookup",
+                "deploy",
+                "edit_file",
+                "pay",
+                "read_file",
+                "run_tests",
+                "send_email"
+              ],
+              "target": "acme-dev",
+              "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+              "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+              "policy": {
+                "job": {
+                  "format": 1,
+                  "title": "Fix the login bug and email Asha when done",
+                  "lines": [
+                    {
+                      "id": "f1",
+                      "action": "read_file",
+                      "where": {
+                        "path": {
+                          "within": "acme-app/"
+                        }
+                      }
+                    },
+                    {
+                      "id": "f2",
+                      "action": "edit_file",
+                      "where": {
+                        "path": {
+                          "within": "acme-app/"
+                        }
+                      }
+                    },
+                    {
+                      "id": "f3",
+                      "action": "run_tests"
+                    },
+                    {
+                      "id": "l1",
+                      "action": "crm_lookup",
+                      "different": "customer_id",
+                      "max": 20
+                    },
+                    {
+                      "id": "l2",
+                      "action": "send_email",
+                      "where": {
+                        "to": {
+                          "value": "asha@acme.com"
+                        }
+                      },
+                      "max": 1
+                    },
+                    {
+                      "id": "a1",
+                      "action": "deploy",
+                      "ask": true
+                    },
+                    {
+                      "id": "l3",
+                      "action": "pay",
+                      "total": {
+                        "argument": "amount",
+                        "max": 500
+                      }
+                    }
+                  ],
+                  "countedAt": {
+                    "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                  }
+                }
+              }
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-28T10:00:00Z",
+            "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+          }
+        },
+        "action": "crm_lookup",
+        "arguments": {
+          "credential": "x"
+        }
+      },
+      "refused": true
+    }
+  ],
+  "readCall": [
+    {
+      "answer": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:79ba7142-e482-45e0-8c66-753c9931b0cb",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+          "validFrom": "2026-12-28T10:00:00Z",
+          "validUntil": "2026-12-28T10:05:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "crm_lookup",
+              "target": "acme-dev",
+              "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+            },
+            "delegationChain": [
+              {
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                "intent": {
+                  "action": [
+                    "crm_lookup"
+                  ],
+                  "target": "acme-dev",
+                  "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                  "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                },
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "parentProofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk7",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T11:00:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": [
+                        "crm_lookup",
+                        "deploy",
+                        "edit_file",
+                        "pay",
+                        "read_file",
+                        "run_tests",
+                        "send_email"
+                      ],
+                      "target": "acme-dev",
+                      "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                      "policy": {
+                        "job": {
+                          "format": 1,
+                          "title": "Fix the login bug and email Asha when done",
+                          "lines": [
+                            {
+                              "id": "f1",
+                              "action": "read_file",
+                              "where": {
+                                "path": {
+                                  "within": "acme-app/"
+                                }
+                              }
+                            },
+                            {
+                              "id": "f2",
+                              "action": "edit_file",
+                              "where": {
+                                "path": {
+                                  "within": "acme-app/"
+                                }
+                              }
+                            },
+                            {
+                              "id": "f3",
+                              "action": "run_tests"
+                            },
+                            {
+                              "id": "l1",
+                              "action": "crm_lookup",
+                              "different": "customer_id",
+                              "max": 20
+                            },
+                            {
+                              "id": "l2",
+                              "action": "send_email",
+                              "where": {
+                                "to": {
+                                  "value": "asha@acme.com"
+                                }
+                              },
+                              "max": 1
+                            },
+                            {
+                              "id": "a1",
+                              "action": "deploy",
+                              "ask": true
+                            },
+                            {
+                              "id": "l3",
+                              "action": "pay",
+                              "total": {
+                                "argument": "amount",
+                                "max": 500
+                              }
+                            }
+                          ],
+                          "countedAt": {
+                            "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "proof": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-12-28T10:00:00Z",
+                    "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+                  }
+                }
+              },
+              {
+                "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                "subject": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+                "intent": {
+                  "action": "crm_lookup",
+                  "target": "acme-dev",
+                  "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+                },
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T10:10:00Z",
+                "parentProofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjar",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:d1b91916-f69a-46f8-a7fc-f2e67b62b79b",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T10:10:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": [
+                        "crm_lookup"
+                      ],
+                      "target": "acme-dev",
+                      "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                      "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                    },
+                    "parentGrantDigest": "uEiAy7ghtmeXzZ692ppS4B-JYUlgtGBXh6betR781v3tgug"
+                  },
+                  "proof": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-12-28T10:00:00Z",
+                    "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjarq6MvVDR8NmPdZU46hf4NNmch2"
+                  }
+                }
+              }
+            ]
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-28T10:00:00Z",
+            "verificationMethod": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2v43uK9JbqG2tdMdDWLVbLH9kHhf8q8n2Pv3Csm5XJ67A75GPk4oQUgnqRoVsjHMVR6Ru5pphaofVHKk8ZB36Djg"
+          }
+        },
+        "call": {
+          "action": "crm_lookup",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
+          "arguments": {
+            "customer_id": "C1"
+          }
+        }
+      },
+      "request": {
+        "fn": "job.readCall",
+        "request": {
+          "action": "crm_lookup",
+          "arguments": {
+            "customer_id": "C1"
+          },
+          "credential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:79ba7142-e482-45e0-8c66-753c9931b0cb",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T10:05:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+              },
+              "delegationChain": [
+                {
+                  "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                  "intent": {
+                    "action": [
+                      "crm_lookup"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                  },
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T11:00:00Z",
+                  "parentProofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk7",
+                  "parentCredential": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+                    "type": [
+                      "VerifiableCredential",
+                      "VouchCredential"
+                    ],
+                    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                    "validFrom": "2026-12-28T10:00:00Z",
+                    "validUntil": "2026-12-28T11:00:00Z",
+                    "credentialSubject": {
+                      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                      "vouchVersion": "1.0",
+                      "intent": {
+                        "action": [
+                          "crm_lookup",
+                          "deploy",
+                          "edit_file",
+                          "pay",
+                          "read_file",
+                          "run_tests",
+                          "send_email"
+                        ],
+                        "target": "acme-dev",
+                        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                        "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                        "policy": {
+                          "job": {
+                            "format": 1,
+                            "title": "Fix the login bug and email Asha when done",
+                            "lines": [
+                              {
+                                "id": "f1",
+                                "action": "read_file",
+                                "where": {
+                                  "path": {
+                                    "within": "acme-app/"
+                                  }
+                                }
+                              },
+                              {
+                                "id": "f2",
+                                "action": "edit_file",
+                                "where": {
+                                  "path": {
+                                    "within": "acme-app/"
+                                  }
+                                }
+                              },
+                              {
+                                "id": "f3",
+                                "action": "run_tests"
+                              },
+                              {
+                                "id": "l1",
+                                "action": "crm_lookup",
+                                "different": "customer_id",
+                                "max": 20
+                              },
+                              {
+                                "id": "l2",
+                                "action": "send_email",
+                                "where": {
+                                  "to": {
+                                    "value": "asha@acme.com"
+                                  }
+                                },
+                                "max": 1
+                              },
+                              {
+                                "id": "a1",
+                                "action": "deploy",
+                                "ask": true
+                              },
+                              {
+                                "id": "l3",
+                                "action": "pay",
+                                "total": {
+                                  "argument": "amount",
+                                  "max": 500
+                                }
+                              }
+                            ],
+                            "countedAt": {
+                              "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "proof": {
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://vouch-protocol.com/contexts/v1"
+                      ],
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-12-28T10:00:00Z",
+                      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                      "proofPurpose": "assertionMethod",
+                      "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+                    }
+                  }
+                },
+                {
+                  "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                  "subject": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+                  "intent": {
+                    "action": "crm_lookup",
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+                  },
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T10:10:00Z",
+                  "parentProofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjar",
+                  "parentCredential": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "id": "urn:uuid:d1b91916-f69a-46f8-a7fc-f2e67b62b79b",
+                    "type": [
+                      "VerifiableCredential",
+                      "VouchCredential"
+                    ],
+                    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "validFrom": "2026-12-28T10:00:00Z",
+                    "validUntil": "2026-12-28T10:10:00Z",
+                    "credentialSubject": {
+                      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                      "vouchVersion": "1.0",
+                      "intent": {
+                        "action": [
+                          "crm_lookup"
+                        ],
+                        "target": "acme-dev",
+                        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                        "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                      },
+                      "parentGrantDigest": "uEiAy7ghtmeXzZ692ppS4B-JYUlgtGBXh6betR781v3tgug"
+                    },
+                    "proof": {
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://vouch-protocol.com/contexts/v1"
+                      ],
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-12-28T10:00:00Z",
+                      "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                      "proofPurpose": "assertionMethod",
+                      "proofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjarq6MvVDR8NmPdZU46hf4NNmch2"
+                    }
+                  }
+                }
+              ]
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2v43uK9JbqG2tdMdDWLVbLH9kHhf8q8n2Pv3Csm5XJ67A75GPk4oQUgnqRoVsjHMVR6Ru5pphaofVHKk8ZB36Djg"
+            }
+          }
+        }
+      }
+    },
+    {
+      "answer": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:79ba7142-e482-45e0-8c66-753c9931b0cb",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+          "validFrom": "2026-12-28T10:00:00Z",
+          "validUntil": "2026-12-28T10:05:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "crm_lookup",
+              "target": "acme-dev",
+              "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+            },
+            "delegationChain": [
+              {
+                "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                "intent": {
+                  "action": [
+                    "crm_lookup"
+                  ],
+                  "target": "acme-dev",
+                  "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                  "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                },
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T11:00:00Z",
+                "parentProofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk7",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T11:00:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": [
+                        "crm_lookup",
+                        "deploy",
+                        "edit_file",
+                        "pay",
+                        "read_file",
+                        "run_tests",
+                        "send_email"
+                      ],
+                      "target": "acme-dev",
+                      "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                      "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                      "policy": {
+                        "job": {
+                          "format": 1,
+                          "title": "Fix the login bug and email Asha when done",
+                          "lines": [
+                            {
+                              "id": "f1",
+                              "action": "read_file",
+                              "where": {
+                                "path": {
+                                  "within": "acme-app/"
+                                }
+                              }
+                            },
+                            {
+                              "id": "f2",
+                              "action": "edit_file",
+                              "where": {
+                                "path": {
+                                  "within": "acme-app/"
+                                }
+                              }
+                            },
+                            {
+                              "id": "f3",
+                              "action": "run_tests"
+                            },
+                            {
+                              "id": "l1",
+                              "action": "crm_lookup",
+                              "different": "customer_id",
+                              "max": 20
+                            },
+                            {
+                              "id": "l2",
+                              "action": "send_email",
+                              "where": {
+                                "to": {
+                                  "value": "asha@acme.com"
+                                }
+                              },
+                              "max": 1
+                            },
+                            {
+                              "id": "a1",
+                              "action": "deploy",
+                              "ask": true
+                            },
+                            {
+                              "id": "l3",
+                              "action": "pay",
+                              "total": {
+                                "argument": "amount",
+                                "max": 500
+                              }
+                            }
+                          ],
+                          "countedAt": {
+                            "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "proof": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-12-28T10:00:00Z",
+                    "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+                  }
+                }
+              },
+              {
+                "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                "subject": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+                "intent": {
+                  "action": "crm_lookup",
+                  "target": "acme-dev",
+                  "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+                },
+                "validFrom": "2026-12-28T10:00:00Z",
+                "validUntil": "2026-12-28T10:10:00Z",
+                "parentProofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjar",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:d1b91916-f69a-46f8-a7fc-f2e67b62b79b",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T10:10:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": [
+                        "crm_lookup"
+                      ],
+                      "target": "acme-dev",
+                      "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                      "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                    },
+                    "parentGrantDigest": "uEiAy7ghtmeXzZ692ppS4B-JYUlgtGBXh6betR781v3tgug"
+                  },
+                  "proof": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-12-28T10:00:00Z",
+                    "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjarq6MvVDR8NmPdZU46hf4NNmch2"
+                  }
+                }
+              }
+            ]
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-28T10:00:00Z",
+            "verificationMethod": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2v43uK9JbqG2tdMdDWLVbLH9kHhf8q8n2Pv3Csm5XJ67A75GPk4oQUgnqRoVsjHMVR6Ru5pphaofVHKk8ZB36Djg"
+          }
+        },
+        "call": {
+          "action": "crm_lookup",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:8f197e5d0fb57d028c8982fba8343346eb16aa4aeaaf89c2e58ab1be903e7b0d",
+          "arguments": {
+            "customer_id": "C2"
+          }
+        }
+      },
+      "request": {
+        "fn": "job.readCall",
+        "request": {
+          "action": "crm_lookup",
+          "arguments": {
+            "customer_id": "C2"
+          },
+          "credential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:79ba7142-e482-45e0-8c66-753c9931b0cb",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T10:05:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+              },
+              "delegationChain": [
+                {
+                  "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                  "intent": {
+                    "action": [
+                      "crm_lookup"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                  },
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T11:00:00Z",
+                  "parentProofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk7",
+                  "parentCredential": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+                    "type": [
+                      "VerifiableCredential",
+                      "VouchCredential"
+                    ],
+                    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                    "validFrom": "2026-12-28T10:00:00Z",
+                    "validUntil": "2026-12-28T11:00:00Z",
+                    "credentialSubject": {
+                      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                      "vouchVersion": "1.0",
+                      "intent": {
+                        "action": [
+                          "crm_lookup",
+                          "deploy",
+                          "edit_file",
+                          "pay",
+                          "read_file",
+                          "run_tests",
+                          "send_email"
+                        ],
+                        "target": "acme-dev",
+                        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                        "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                        "policy": {
+                          "job": {
+                            "format": 1,
+                            "title": "Fix the login bug and email Asha when done",
+                            "lines": [
+                              {
+                                "id": "f1",
+                                "action": "read_file",
+                                "where": {
+                                  "path": {
+                                    "within": "acme-app/"
+                                  }
+                                }
+                              },
+                              {
+                                "id": "f2",
+                                "action": "edit_file",
+                                "where": {
+                                  "path": {
+                                    "within": "acme-app/"
+                                  }
+                                }
+                              },
+                              {
+                                "id": "f3",
+                                "action": "run_tests"
+                              },
+                              {
+                                "id": "l1",
+                                "action": "crm_lookup",
+                                "different": "customer_id",
+                                "max": 20
+                              },
+                              {
+                                "id": "l2",
+                                "action": "send_email",
+                                "where": {
+                                  "to": {
+                                    "value": "asha@acme.com"
+                                  }
+                                },
+                                "max": 1
+                              },
+                              {
+                                "id": "a1",
+                                "action": "deploy",
+                                "ask": true
+                              },
+                              {
+                                "id": "l3",
+                                "action": "pay",
+                                "total": {
+                                  "argument": "amount",
+                                  "max": 500
+                                }
+                              }
+                            ],
+                            "countedAt": {
+                              "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "proof": {
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://vouch-protocol.com/contexts/v1"
+                      ],
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-12-28T10:00:00Z",
+                      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                      "proofPurpose": "assertionMethod",
+                      "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+                    }
+                  }
+                },
+                {
+                  "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                  "subject": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+                  "intent": {
+                    "action": "crm_lookup",
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+                  },
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T10:10:00Z",
+                  "parentProofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjar",
+                  "parentCredential": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "id": "urn:uuid:d1b91916-f69a-46f8-a7fc-f2e67b62b79b",
+                    "type": [
+                      "VerifiableCredential",
+                      "VouchCredential"
+                    ],
+                    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "validFrom": "2026-12-28T10:00:00Z",
+                    "validUntil": "2026-12-28T10:10:00Z",
+                    "credentialSubject": {
+                      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                      "vouchVersion": "1.0",
+                      "intent": {
+                        "action": [
+                          "crm_lookup"
+                        ],
+                        "target": "acme-dev",
+                        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                        "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                      },
+                      "parentGrantDigest": "uEiAy7ghtmeXzZ692ppS4B-JYUlgtGBXh6betR781v3tgug"
+                    },
+                    "proof": {
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://vouch-protocol.com/contexts/v1"
+                      ],
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-12-28T10:00:00Z",
+                      "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                      "proofPurpose": "assertionMethod",
+                      "proofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjarq6MvVDR8NmPdZU46hf4NNmch2"
+                    }
+                  }
+                }
+              ]
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2v43uK9JbqG2tdMdDWLVbLH9kHhf8q8n2Pv3Csm5XJ67A75GPk4oQUgnqRoVsjHMVR6Ru5pphaofVHKk8ZB36Djg"
+            }
+          }
+        }
+      }
+    },
+    {
+      "answer": {
+        "refusal": {
+          "reason": "credential does not match request",
+          "detail": "a signed call holds a tool name, its arguments and a credential, and nothing else"
+        }
+      },
+      "request": {
+        "fn": "job.readCall",
+        "request": {
+          "action": "crm_lookup",
+          "arguments": {
+            "customer_id": "C1"
+          },
+          "credential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:79ba7142-e482-45e0-8c66-753c9931b0cb",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T10:05:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+              },
+              "delegationChain": [
+                {
+                  "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                  "intent": {
+                    "action": [
+                      "crm_lookup"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                  },
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T11:00:00Z",
+                  "parentProofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk7",
+                  "parentCredential": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+                    "type": [
+                      "VerifiableCredential",
+                      "VouchCredential"
+                    ],
+                    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                    "validFrom": "2026-12-28T10:00:00Z",
+                    "validUntil": "2026-12-28T11:00:00Z",
+                    "credentialSubject": {
+                      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                      "vouchVersion": "1.0",
+                      "intent": {
+                        "action": [
+                          "crm_lookup",
+                          "deploy",
+                          "edit_file",
+                          "pay",
+                          "read_file",
+                          "run_tests",
+                          "send_email"
+                        ],
+                        "target": "acme-dev",
+                        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                        "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                        "policy": {
+                          "job": {
+                            "format": 1,
+                            "title": "Fix the login bug and email Asha when done",
+                            "lines": [
+                              {
+                                "id": "f1",
+                                "action": "read_file",
+                                "where": {
+                                  "path": {
+                                    "within": "acme-app/"
+                                  }
+                                }
+                              },
+                              {
+                                "id": "f2",
+                                "action": "edit_file",
+                                "where": {
+                                  "path": {
+                                    "within": "acme-app/"
+                                  }
+                                }
+                              },
+                              {
+                                "id": "f3",
+                                "action": "run_tests"
+                              },
+                              {
+                                "id": "l1",
+                                "action": "crm_lookup",
+                                "different": "customer_id",
+                                "max": 20
+                              },
+                              {
+                                "id": "l2",
+                                "action": "send_email",
+                                "where": {
+                                  "to": {
+                                    "value": "asha@acme.com"
+                                  }
+                                },
+                                "max": 1
+                              },
+                              {
+                                "id": "a1",
+                                "action": "deploy",
+                                "ask": true
+                              },
+                              {
+                                "id": "l3",
+                                "action": "pay",
+                                "total": {
+                                  "argument": "amount",
+                                  "max": 500
+                                }
+                              }
+                            ],
+                            "countedAt": {
+                              "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "proof": {
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://vouch-protocol.com/contexts/v1"
+                      ],
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-12-28T10:00:00Z",
+                      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                      "proofPurpose": "assertionMethod",
+                      "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+                    }
+                  }
+                },
+                {
+                  "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                  "subject": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+                  "intent": {
+                    "action": "crm_lookup",
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+                  },
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T10:10:00Z",
+                  "parentProofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjar",
+                  "parentCredential": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "id": "urn:uuid:d1b91916-f69a-46f8-a7fc-f2e67b62b79b",
+                    "type": [
+                      "VerifiableCredential",
+                      "VouchCredential"
+                    ],
+                    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "validFrom": "2026-12-28T10:00:00Z",
+                    "validUntil": "2026-12-28T10:10:00Z",
+                    "credentialSubject": {
+                      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                      "vouchVersion": "1.0",
+                      "intent": {
+                        "action": [
+                          "crm_lookup"
+                        ],
+                        "target": "acme-dev",
+                        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                        "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                      },
+                      "parentGrantDigest": "uEiAy7ghtmeXzZ692ppS4B-JYUlgtGBXh6betR781v3tgug"
+                    },
+                    "proof": {
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://vouch-protocol.com/contexts/v1"
+                      ],
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-12-28T10:00:00Z",
+                      "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                      "proofPurpose": "assertionMethod",
+                      "proofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjarq6MvVDR8NmPdZU46hf4NNmch2"
+                    }
+                  }
+                }
+              ]
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2v43uK9JbqG2tdMdDWLVbLH9kHhf8q8n2Pv3Csm5XJ67A75GPk4oQUgnqRoVsjHMVR6Ru5pphaofVHKk8ZB36Djg"
+            }
+          },
+          "target": "acme-dev"
+        }
+      }
+    },
+    {
+      "answer": {
+        "refusal": {
+          "reason": "no credential",
+          "detail": null
+        }
+      },
+      "request": {
+        "fn": "job.readCall",
+        "request": {
+          "action": "crm_lookup",
+          "arguments": {
+            "customer_id": "C1"
+          }
+        }
+      }
+    },
+    {
+      "answer": {
+        "refusal": {
+          "reason": "credential does not match request",
+          "detail": "intent.resource does not match these arguments"
+        }
+      },
+      "request": {
+        "fn": "job.readCall",
+        "request": {
+          "action": "crm_lookup",
+          "arguments": {
+            "customer_id": "C1"
+          },
+          "credential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:79ba7142-e482-45e0-8c66-753c9931b0cb",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+            "validFrom": "2026-12-28T10:00:00Z",
+            "validUntil": "2026-12-28T10:05:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "crm_lookup",
+                "target": "acme-dev",
+                "resource": "reports/q3"
+              },
+              "delegationChain": [
+                {
+                  "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                  "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                  "intent": {
+                    "action": [
+                      "crm_lookup"
+                    ],
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                    "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                  },
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T11:00:00Z",
+                  "parentProofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk7",
+                  "parentCredential": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "id": "urn:uuid:910672ff-6085-44ab-94e6-935037d80bea",
+                    "type": [
+                      "VerifiableCredential",
+                      "VouchCredential"
+                    ],
+                    "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                    "validFrom": "2026-12-28T10:00:00Z",
+                    "validUntil": "2026-12-28T11:00:00Z",
+                    "credentialSubject": {
+                      "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                      "vouchVersion": "1.0",
+                      "intent": {
+                        "action": [
+                          "crm_lookup",
+                          "deploy",
+                          "edit_file",
+                          "pay",
+                          "read_file",
+                          "run_tests",
+                          "send_email"
+                        ],
+                        "target": "acme-dev",
+                        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                        "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                        "policy": {
+                          "job": {
+                            "format": 1,
+                            "title": "Fix the login bug and email Asha when done",
+                            "lines": [
+                              {
+                                "id": "f1",
+                                "action": "read_file",
+                                "where": {
+                                  "path": {
+                                    "within": "acme-app/"
+                                  }
+                                }
+                              },
+                              {
+                                "id": "f2",
+                                "action": "edit_file",
+                                "where": {
+                                  "path": {
+                                    "within": "acme-app/"
+                                  }
+                                }
+                              },
+                              {
+                                "id": "f3",
+                                "action": "run_tests"
+                              },
+                              {
+                                "id": "l1",
+                                "action": "crm_lookup",
+                                "different": "customer_id",
+                                "max": 20
+                              },
+                              {
+                                "id": "l2",
+                                "action": "send_email",
+                                "where": {
+                                  "to": {
+                                    "value": "asha@acme.com"
+                                  }
+                                },
+                                "max": 1
+                              },
+                              {
+                                "id": "a1",
+                                "action": "deploy",
+                                "ask": true
+                              },
+                              {
+                                "id": "l3",
+                                "action": "pay",
+                                "total": {
+                                  "argument": "amount",
+                                  "max": 500
+                                }
+                              }
+                            ],
+                            "countedAt": {
+                              "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "proof": {
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://vouch-protocol.com/contexts/v1"
+                      ],
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-12-28T10:00:00Z",
+                      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+                      "proofPurpose": "assertionMethod",
+                      "proofValue": "z39izzacxUXrLAKzeutDETLCTXTtrfB7KJmP8vXWov5KMpyDzmENti8JH1n1uEk78dkMLf14Z7sF4jLjCPc2Y1DvD"
+                    }
+                  }
+                },
+                {
+                  "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                  "subject": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+                  "intent": {
+                    "action": "crm_lookup",
+                    "target": "acme-dev",
+                    "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea"
+                  },
+                  "validFrom": "2026-12-28T10:00:00Z",
+                  "validUntil": "2026-12-28T10:10:00Z",
+                  "parentProofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjar",
+                  "parentCredential": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://vouch-protocol.com/contexts/v1"
+                    ],
+                    "id": "urn:uuid:d1b91916-f69a-46f8-a7fc-f2e67b62b79b",
+                    "type": [
+                      "VerifiableCredential",
+                      "VouchCredential"
+                    ],
+                    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                    "validFrom": "2026-12-28T10:00:00Z",
+                    "validUntil": "2026-12-28T10:10:00Z",
+                    "credentialSubject": {
+                      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                      "vouchVersion": "1.0",
+                      "intent": {
+                        "action": [
+                          "crm_lookup"
+                        ],
+                        "target": "acme-dev",
+                        "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+                        "delegatee": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
+                      },
+                      "parentGrantDigest": "uEiAy7ghtmeXzZ692ppS4B-JYUlgtGBXh6betR781v3tgug"
+                    },
+                    "proof": {
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://vouch-protocol.com/contexts/v1"
+                      ],
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-12-28T10:00:00Z",
+                      "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+                      "proofPurpose": "assertionMethod",
+                      "proofValue": "z52poGuPqqG14h1bd5MtZsoVQVWJAJYGwQxuCkupw1YFuk8DCzBZNW1Crjr7pjarq6MvVDR8NmPdZU46hf4NNmch2"
+                    }
+                  }
+                }
+              ]
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-28T10:00:00Z",
+              "verificationMethod": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2v43uK9JbqG2tdMdDWLVbLH9kHhf8q8n2Pv3Csm5XJ67A75GPk4oQUgnqRoVsjHMVR6Ru5pphaofVHKk8ZB36Djg"
+            }
+          }
+        }
+      }
+    },
+    {
+      "answer": {
+        "refusal": {
+          "reason": "credential does not match request",
+          "detail": "a signed call holds a tool name, its arguments and a credential, and nothing else"
+        }
+      },
+      "request": {
+        "fn": "job.readCall",
+        "request": [
+          1
+        ]
+      }
+    }
+  ],
+  "requests": [
+    {
+      "answer": {
+        "lines": [
+          "request 81 (asks first): deploy {\"env\":\"prod\"}. Say yes once: vouch job approve 81",
+          "80 refused: crm_lookup limit 20 reached (requests 1, 2, 3 ... 80). To let one more through: vouch job approve <number>",
+          "19 refused: send_email limit 1 reached (requests 82, 83, 84 ... 100). To let one more through: vouch job approve <number>"
+        ]
+      },
+      "request": {
+        "fn": "job.requests",
+        "requests": [
+          {
+            "n": 1,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C0"
+            },
+            "requestId": "r1",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 2,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C1"
+            },
+            "requestId": "r2",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 3,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C2"
+            },
+            "requestId": "r3",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 4,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C3"
+            },
+            "requestId": "r4",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 5,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C4"
+            },
+            "requestId": "r5",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 6,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C5"
+            },
+            "requestId": "r6",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 7,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C6"
+            },
+            "requestId": "r7",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 8,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C7"
+            },
+            "requestId": "r8",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 9,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C8"
+            },
+            "requestId": "r9",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 10,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C9"
+            },
+            "requestId": "r10",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 11,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C10"
+            },
+            "requestId": "r11",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 12,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C11"
+            },
+            "requestId": "r12",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 13,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C12"
+            },
+            "requestId": "r13",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 14,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C13"
+            },
+            "requestId": "r14",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 15,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C14"
+            },
+            "requestId": "r15",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 16,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C15"
+            },
+            "requestId": "r16",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 17,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C16"
+            },
+            "requestId": "r17",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 18,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C17"
+            },
+            "requestId": "r18",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 19,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C18"
+            },
+            "requestId": "r19",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 20,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C19"
+            },
+            "requestId": "r20",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 21,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C20"
+            },
+            "requestId": "r21",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 22,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C21"
+            },
+            "requestId": "r22",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 23,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C22"
+            },
+            "requestId": "r23",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 24,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C23"
+            },
+            "requestId": "r24",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 25,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C24"
+            },
+            "requestId": "r25",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 26,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C25"
+            },
+            "requestId": "r26",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 27,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C26"
+            },
+            "requestId": "r27",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 28,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C27"
+            },
+            "requestId": "r28",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 29,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C28"
+            },
+            "requestId": "r29",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 30,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C29"
+            },
+            "requestId": "r30",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 31,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C30"
+            },
+            "requestId": "r31",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 32,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C31"
+            },
+            "requestId": "r32",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 33,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C32"
+            },
+            "requestId": "r33",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 34,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C33"
+            },
+            "requestId": "r34",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 35,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C34"
+            },
+            "requestId": "r35",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 36,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C35"
+            },
+            "requestId": "r36",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 37,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C36"
+            },
+            "requestId": "r37",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 38,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C37"
+            },
+            "requestId": "r38",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 39,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C38"
+            },
+            "requestId": "r39",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 40,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C39"
+            },
+            "requestId": "r40",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 41,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C40"
+            },
+            "requestId": "r41",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 42,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C41"
+            },
+            "requestId": "r42",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 43,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C42"
+            },
+            "requestId": "r43",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 44,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C43"
+            },
+            "requestId": "r44",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 45,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C44"
+            },
+            "requestId": "r45",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 46,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C45"
+            },
+            "requestId": "r46",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 47,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C46"
+            },
+            "requestId": "r47",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 48,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C47"
+            },
+            "requestId": "r48",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 49,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C48"
+            },
+            "requestId": "r49",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 50,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C49"
+            },
+            "requestId": "r50",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 51,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C50"
+            },
+            "requestId": "r51",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 52,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C51"
+            },
+            "requestId": "r52",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 53,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C52"
+            },
+            "requestId": "r53",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 54,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C53"
+            },
+            "requestId": "r54",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 55,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C54"
+            },
+            "requestId": "r55",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 56,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C55"
+            },
+            "requestId": "r56",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 57,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C56"
+            },
+            "requestId": "r57",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 58,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C57"
+            },
+            "requestId": "r58",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 59,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C58"
+            },
+            "requestId": "r59",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 60,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C59"
+            },
+            "requestId": "r60",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 61,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C60"
+            },
+            "requestId": "r61",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 62,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C61"
+            },
+            "requestId": "r62",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 63,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C62"
+            },
+            "requestId": "r63",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 64,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C63"
+            },
+            "requestId": "r64",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 65,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C64"
+            },
+            "requestId": "r65",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 66,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C65"
+            },
+            "requestId": "r66",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 67,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C66"
+            },
+            "requestId": "r67",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 68,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C67"
+            },
+            "requestId": "r68",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 69,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C68"
+            },
+            "requestId": "r69",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 70,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C69"
+            },
+            "requestId": "r70",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 71,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C70"
+            },
+            "requestId": "r71",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 72,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C71"
+            },
+            "requestId": "r72",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 73,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C72"
+            },
+            "requestId": "r73",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 74,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C73"
+            },
+            "requestId": "r74",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 75,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C74"
+            },
+            "requestId": "r75",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 76,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C75"
+            },
+            "requestId": "r76",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 77,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C76"
+            },
+            "requestId": "r77",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 78,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C77"
+            },
+            "requestId": "r78",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 79,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C78"
+            },
+            "requestId": "r79",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 80,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C79"
+            },
+            "requestId": "r80",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 81,
+            "kind": "ask",
+            "lineId": "a1",
+            "action": "deploy",
+            "arguments": {
+              "env": "prod"
+            },
+            "requestId": "r81",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 82,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r82",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 83,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r83",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 84,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r84",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 85,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r85",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 86,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r86",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 87,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r87",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 88,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r88",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 89,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r89",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 90,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r90",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 91,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r91",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 92,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r92",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 93,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r93",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 94,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r94",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 95,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r95",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 96,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r96",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 97,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r97",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 98,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r98",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 99,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r99",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 100,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r100",
+            "approved": false,
+            "used": false
+          }
+        ],
+        "card": {
+          "format": 1,
+          "title": "Fix the login bug and email Asha when done",
+          "lines": [
+            {
+              "id": "f1",
+              "action": "read_file",
+              "where": {
+                "path": {
+                  "within": "acme-app/"
+                }
+              }
+            },
+            {
+              "id": "f2",
+              "action": "edit_file",
+              "where": {
+                "path": {
+                  "within": "acme-app/"
+                }
+              }
+            },
+            {
+              "id": "f3",
+              "action": "run_tests"
+            },
+            {
+              "id": "l1",
+              "action": "crm_lookup",
+              "different": "customer_id",
+              "max": 20
+            },
+            {
+              "id": "l2",
+              "action": "send_email",
+              "where": {
+                "to": {
+                  "value": "asha@acme.com"
+                }
+              },
+              "max": 1
+            },
+            {
+              "id": "a1",
+              "action": "deploy",
+              "ask": true
+            },
+            {
+              "id": "l3",
+              "action": "pay",
+              "total": {
+                "argument": "amount",
+                "max": 500
+              }
+            }
+          ],
+          "countedAt": {
+            "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+          }
+        }
+      }
+    },
+    {
+      "answer": {
+        "lines": [
+          "request 81 (asks first): deploy {\"env\":\"prod\"}. Say yes once: vouch job approve 81 --job st_x",
+          "2 refused: crm_lookup limit reached (requests 79 and 80). To let one more through: vouch job approve <number> --job st_x",
+          "1 refused: send_email limit reached (request 82). To let one more through: vouch job approve <number> --job st_x"
+        ]
+      },
+      "request": {
+        "fn": "job.requests",
+        "requests": [
+          {
+            "n": 79,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C78"
+            },
+            "requestId": "r79",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 80,
+            "kind": "full",
+            "lineId": "l1",
+            "action": "crm_lookup",
+            "arguments": {
+              "customer_id": "C79"
+            },
+            "requestId": "r80",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 81,
+            "kind": "ask",
+            "lineId": "a1",
+            "action": "deploy",
+            "arguments": {
+              "env": "prod"
+            },
+            "requestId": "r81",
+            "approved": false,
+            "used": false
+          },
+          {
+            "n": 82,
+            "kind": "full",
+            "lineId": "l2",
+            "action": "send_email",
+            "arguments": {
+              "to": "asha@acme.com"
+            },
+            "requestId": "r82",
+            "approved": false,
+            "used": false
+          }
+        ],
+        "command": "vouch job approve {n} --job st_x"
+      }
+    }
+  ],
+  "lookAlike": [
+    {
+      "answer": {
+        "warning": null
+      },
+      "request": {
+        "fn": "job.lookAlike",
+        "text": "send 1 email to asha@acme.com."
+      }
+    },
+    {
+      "answer": {
+        "warning": null
+      },
+      "request": {
+        "fn": "job.lookAlike",
+        "text": "send 1 email to asha@acme.com, then stop"
+      }
+    },
+    {
+      "answer": {
+        "warning": null
+      },
+      "request": {
+        "fn": "job.lookAlike",
+        "text": "email Asha (acme.com) when done"
+      }
+    },
+    {
+      "answer": {
+        "warning": "names the domain acme.com.evil.io, which only starts like a familiar one"
+      },
+      "request": {
+        "fn": "job.lookAlike",
+        "text": "send 1 email to asha@acme.com.evil.io."
+      }
+    },
+    {
+      "answer": {
+        "warning": "names the domain acme.com.evil.io, which only starts like a familiar one"
+      },
+      "request": {
+        "fn": "job.lookAlike",
+        "text": "(asha@acme.com.evil.io)"
+      }
+    },
+    {
+      "answer": {
+        "warning": "mixes letters from Cyrillic and Latin scripts"
+      },
+      "request": {
+        "fn": "job.lookAlike",
+        "text": "email аsha@acme.com."
+      }
+    }
+  ],
+  "replicaRule": [
+    {
+      "intents": [
+        {
+          "action": [
+            "crm_lookup",
+            "deploy",
+            "edit_file",
+            "pay",
+            "read_file",
+            "run_tests",
+            "send_email"
+          ],
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+          "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "policy": {
+            "job": {
+              "format": 1,
+              "title": "Fix the login bug and email Asha when done",
+              "lines": [
+                {
+                  "id": "f1",
+                  "action": "read_file",
+                  "where": {
+                    "path": {
+                      "within": "acme-app/"
+                    }
+                  }
+                },
+                {
+                  "id": "f2",
+                  "action": "edit_file",
+                  "where": {
+                    "path": {
+                      "within": "acme-app/"
+                    }
+                  }
+                },
+                {
+                  "id": "f3",
+                  "action": "run_tests"
+                },
+                {
+                  "id": "l1",
+                  "action": "crm_lookup",
+                  "different": "customer_id",
+                  "max": 20
+                },
+                {
+                  "id": "l2",
+                  "action": "send_email",
+                  "where": {
+                    "to": {
+                      "value": "asha@acme.com"
+                    }
+                  },
+                  "max": 1
+                },
+                {
+                  "id": "a1",
+                  "action": "deploy",
+                  "ask": true
+                },
+                {
+                  "id": "l3",
+                  "action": "pay",
+                  "total": {
+                    "argument": "amount",
+                    "max": 500
+                  }
+                }
+              ],
+              "countedAt": {
+                "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+              }
+            }
+          }
+        },
+        {
+          "action": [
+            "crm_lookup",
+            "send_email"
+          ],
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+          "delegatee": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "replicaOf": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+        },
+        {
+          "action": [
+            "crm_lookup"
+          ],
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+          "delegatee": "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x"
+        }
+      ],
+      "answer": null
+    },
+    {
+      "intents": [
+        {
+          "action": [
+            "crm_lookup",
+            "deploy",
+            "edit_file",
+            "pay",
+            "read_file",
+            "run_tests",
+            "send_email"
+          ],
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+          "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "policy": {
+            "job": {
+              "format": 1,
+              "title": "Fix the login bug and email Asha when done",
+              "lines": [
+                {
+                  "id": "f1",
+                  "action": "read_file",
+                  "where": {
+                    "path": {
+                      "within": "acme-app/"
+                    }
+                  }
+                },
+                {
+                  "id": "f2",
+                  "action": "edit_file",
+                  "where": {
+                    "path": {
+                      "within": "acme-app/"
+                    }
+                  }
+                },
+                {
+                  "id": "f3",
+                  "action": "run_tests"
+                },
+                {
+                  "id": "l1",
+                  "action": "crm_lookup",
+                  "different": "customer_id",
+                  "max": 20
+                },
+                {
+                  "id": "l2",
+                  "action": "send_email",
+                  "where": {
+                    "to": {
+                      "value": "asha@acme.com"
+                    }
+                  },
+                  "max": 1
+                },
+                {
+                  "id": "a1",
+                  "action": "deploy",
+                  "ask": true
+                },
+                {
+                  "id": "l3",
+                  "action": "pay",
+                  "total": {
+                    "argument": "amount",
+                    "max": 500
+                  }
+                }
+              ],
+              "countedAt": {
+                "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+              }
+            }
+          }
+        },
+        {
+          "action": [
+            "crm_lookup",
+            "send_email"
+          ],
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+          "delegatee": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "replicaOf": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+        },
+        {
+          "action": [
+            "crm_lookup"
+          ],
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+          "delegatee": "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x",
+          "replicaOf": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+        }
+      ],
+      "answer": 1
+    },
+    {
+      "intents": [
+        {
+          "action": [
+            "crm_lookup",
+            "deploy",
+            "edit_file",
+            "pay",
+            "read_file",
+            "run_tests",
+            "send_email"
+          ],
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+          "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "policy": {
+            "job": {
+              "format": 1,
+              "title": "Fix the login bug and email Asha when done",
+              "lines": [
+                {
+                  "id": "f1",
+                  "action": "read_file",
+                  "where": {
+                    "path": {
+                      "within": "acme-app/"
+                    }
+                  }
+                },
+                {
+                  "id": "f2",
+                  "action": "edit_file",
+                  "where": {
+                    "path": {
+                      "within": "acme-app/"
+                    }
+                  }
+                },
+                {
+                  "id": "f3",
+                  "action": "run_tests"
+                },
+                {
+                  "id": "l1",
+                  "action": "crm_lookup",
+                  "different": "customer_id",
+                  "max": 20
+                },
+                {
+                  "id": "l2",
+                  "action": "send_email",
+                  "where": {
+                    "to": {
+                      "value": "asha@acme.com"
+                    }
+                  },
+                  "max": 1
+                },
+                {
+                  "id": "a1",
+                  "action": "deploy",
+                  "ask": true
+                },
+                {
+                  "id": "l3",
+                  "action": "pay",
+                  "total": {
+                    "argument": "amount",
+                    "max": 500
+                  }
+                }
+              ],
+              "countedAt": {
+                "store": "st_9QmAqGjPA3PbbJ1ZcDw5Hr"
+              }
+            }
+          }
+        },
+        {
+          "action": [
+            "crm_lookup",
+            "send_email"
+          ],
+          "target": "acme-dev",
+          "resource": "job:4Ld6nMnFzTpTqYz8uY1yLJ",
+          "delegatee": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "replicaOf": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+        }
+      ],
+      "answer": null
+    },
+    {
+      "intents": [
+        {
+          "action": "read",
+          "target": "r",
+          "resource": "r/1",
+          "delegatee": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "replicaOf": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+        },
+        {
+          "action": "read",
+          "target": "r",
+          "resource": "r/1",
+          "delegatee": "did:key:z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x"
+        }
+      ],
+      "answer": 0
+    },
+    {
+      "intents": [
+        {
+          "action": "read",
+          "target": "r",
+          "resource": "r/1",
+          "delegatee": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "replicaOf": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+        }
+      ],
+      "answer": null
+    }
+  ]
+}

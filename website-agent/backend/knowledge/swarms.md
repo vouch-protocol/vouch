@@ -2,7 +2,7 @@
 
 Approve the job once. Every helper stays inside it.
 
-One prompt can start one agent, and that agent can start dozens of helpers. A job card is one grant the owner signs for a whole job. It says what the agent is free to do, what it may do only so many times, and what it must ask the owner about first. The agent and every helper it creates work under that one card, and share one set of limits, at one server.
+One prompt can start one agent, and that agent can start dozens of helpers. A job card is one grant the owner signs for a whole job. It says what the agent is free to do, what it may do only so many times, and what it must ask the owner about first. The agent and every helper it creates work under that one card, and share one set of limits.
 
 Job cards are new in release 5.0.0. Specification: Section 9.2.1 of the W3C CG report (job cards, the counter and the job refusal codes).
 
@@ -25,6 +25,8 @@ Job cards are new in release 5.0.0. Specification: Section 9.2.1 of the W3C CG r
 Anything that is not on the card is refused.
 
 A limited line counts one of three things: calls (`max`), different values of one argument (`max` with `different`), or a total of one argument (`total`). A line can also pin an argument: `within` (a folder), `value` (one exact value) or `oneOf` (a short list).
+
+A call that leaves out an argument a line rules on is refused (`job_outside`). The tool would run with its own default for it, which nobody checked, so no looser line for the same tool takes over either. A call with two arguments whose names differ only in letter case is refused too.
 
 "20 different customers" counts customers, not calls. Looking up the same customer twice uses one slot. A signed call counts once, even when it is sent twice.
 
@@ -107,7 +109,10 @@ While the job runs:
 The owner and the agent are two programs, so the agent can never sign as the owner.
 
 - On Linux with Landlock, the agent runs inside a fence that can't reach the owner's key or the counts.
-- On other systems, the owner's key needs a passphrase. A key saved without one is refused, unless `--unlocked-owner-key` is given, and then the card says so.
+- On other systems, the owner's key needs a passphrase, typed each time `vouch job` signs. `VOUCH_KEY_PASSPHRASE` is not read there, because an agent running as you could read it too.
+- A key saved without a passphrase is refused. So is a key whose lock is kept in the computer's own vault, which is what `vouch init` does by default: the agent runs as you, so it could open the vault too.
+- To make a key locked with a passphrase, run `VOUCH_VAULT=none VOUCH_DIR=<a new folder> vouch init` and choose a passphrase when asked. Then put the same `VOUCH_DIR=<that folder>` in front of `vouch job`.
+- Or pass `--unlocked-owner-key`, and the card says so.
 
 ## The tool side
 
@@ -130,6 +135,8 @@ def crm_lookup(customer_id: str) -> str:
 ```
 
 The guard's own rules still come first, and the card can only narrow what they allow. The guard then counts each call at the job's counter: a folder under `~/.vouch/jobs/` that every guard on the computer shares. Pass `job_store=MemoryJobStore()` to count in one process instead. A call refused for any other reason uses no slot and no yes.
+
+A store in memory forgets everything when its process ends: the counts, the stops and the yeses. A yes signed before a restart is no yes after it, so the agent asks again. Apply the owner's stop files again when the process starts. The folder store keeps all of this across restarts.
 
 A call under a card signs the resource `job:<card id>/sha256:<hex>`, where the hex is the SHA-256 of the JCS form of the call's arguments. So the arguments are under the agent's own signature.
 
@@ -171,6 +178,20 @@ The job refusal codes:
 | `job_arguments_mismatch` | arguments do not match the credential | The call's arguments are not the ones its credential signed. |
 | `job_wrong_store` | job counted elsewhere | The server counts the job in another place than the one the card names. |
 | `job_store_unavailable` | job counter unavailable | The job's counter could not be read or written, or this guard has none for the card. |
+
+## Devices that count on their own
+
+A card can give a robot, a board or a laptop with no network its own share of a limit. For example, 20 customer look-ups split 7, 7 and 6: each device counts its part, and the total never goes past 20. You write the devices and their shares in the card's text when you choose Change, by name. The screen then says, for example, "Drone A may use 4 of the 10 customers, Drone B 6".
+
+When a device needs your yes, the request and your signed yes travel as files:
+
+1. `vouch job --export 7` on the device writes request 7 to a file.
+2. `vouch job approve --file <request file>` on your computer shows the exact call, asks, and writes your signed yes, with no connection needed.
+3. `vouch job --import <yes file>` back on the device keeps the yes. The next try of that exact call goes through, once.
+
+The yes works only on that device, and lasts until the card ends.
+
+`vouch revoke <card file>` also writes a signed stop file for these devices. `vouch revoke <stop file>` on a device stops the one card the file names, there, and no other card. The device checks your signature on the stop, and that it counts that card, before it stops anything: a stop file from anyone else stops nothing.
 
 ## If you run a service
 
@@ -258,7 +279,7 @@ If an agent goes quiet, its pass runs out on its own. If the owner suspends it, 
 
 ## Which languages
 
-Owners sign cards from Python (`AgentIdentity.job_card`), TypeScript (`AgentIdentity.jobCard`) and the `vouch job` command. The Python guard checks and counts job calls. Guards in the other languages refuse every call under a job card (`job_store_unavailable`) until they count them too. Every rule lives in the Rust core (`job_rules`), so every language reads a card the same way. The shared test vectors are in `test-vectors/job/`.
+Job cards work in all eight languages. Owners sign cards with the `vouch job` command, or in code with `job_card` in Python (`AgentIdentity.job_card`) and C++, `jobCard` in TypeScript, Java and Swift, `JobCard` in Go and .NET, and `job::issue` in Rust. The owner signs a yes to one waiting call, and a stop of the whole card, from code too: `sign_job_approval` and `sign_job_stop` in Python, `signJobApproval` and `signJobStop` in TypeScript, Java and Swift, and `SignJobApproval` and `SignJobStop` in Go and .NET. Every guard, in every language, checks and counts calls under a card. With no store named, it counts in the folder under `~/.vouch/jobs` that `vouch job` and every guard on the computer share. Every rule lives in the Rust core (`job_rules`), so every language reads a card the same way. The shared test vectors are in `test-vectors/job/`.
 
 ## What this does not cover
 
@@ -269,6 +290,7 @@ Owners sign cards from Python (`AgentIdentity.job_card`), TypeScript (`AgentIden
 - Whatever happened before the stop.
 - A checker or guard you trusted by mistake.
 - Code the agent writes and runs, such as tests. It runs as you.
+- One signed call shown at two devices that count on their own runs at both. Each device counts it in its own share, so the card's limit still holds.
 - An agent running unfenced as you can, in the end, do what you can. That includes changing the counts on your computer. Use the fence, or keep your key on another device.
 
 ## Where to learn more

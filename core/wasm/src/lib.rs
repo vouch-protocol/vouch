@@ -3646,3 +3646,17 @@ pub fn heartbeat_rules(request_json: &str) -> Result<String, JsError> {
         .map(|v| v.to_string())
         .map_err(jerr)
 }
+
+/// A new canary secret: 32 random bytes as a canary value. Keep it until
+/// the next heartbeat shows it.
+#[wasm_bindgen(js_name = canarySecret)]
+pub fn canary_secret() -> Result<String, JsError> {
+    Ok(vouch_core::canary::new_secret().map_err(jerr)?.to_string())
+}
+
+/// The commitment to a canary secret, for the heartbeat before the one that
+/// shows it.
+#[wasm_bindgen(js_name = canaryCommitment)]
+pub fn canary_commitment(secret: &str) -> Result<String, JsError> {
+    vouch_core::canary::commitment(secret).map_err(jerr)
+}

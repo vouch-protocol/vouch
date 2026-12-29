@@ -51,6 +51,7 @@ pub mod accountability_json;
 pub mod agent_card;
 #[cfg(feature = "std")]
 mod agent_lineage;
+pub mod approval;
 #[cfg(feature = "std")]
 pub mod argument_rules;
 pub mod attenuation;
@@ -65,6 +66,8 @@ pub mod badge;
 pub mod behavioral;
 #[cfg(feature = "std")]
 pub mod budget;
+#[cfg(feature = "std")]
+pub mod call_rate;
 #[cfg(feature = "std")]
 pub mod call_text;
 #[cfg(feature = "std")]
@@ -159,10 +162,13 @@ pub mod identity_store;
 pub mod integration_proof;
 pub mod issuance;
 pub mod jcs;
-#[cfg(feature = "std")]
 pub mod job;
-#[cfg(feature = "std")]
 mod job_approval;
+#[cfg(feature = "std")]
+mod job_count;
+pub mod job_counter;
+pub mod job_guard;
+pub mod job_pass_issue;
 #[cfg(feature = "revoked-file")]
 mod job_store;
 #[cfg(feature = "std")]
@@ -176,6 +182,9 @@ pub mod kernel_rules;
 #[cfg(feature = "std")]
 pub mod key_scan;
 pub mod keys;
+#[cfg(feature = "std")]
+#[cfg(feature = "revoked-file")]
+mod limit_file;
 #[cfg(feature = "std")]
 mod limit_record;
 #[cfg(feature = "std")]
@@ -207,6 +216,8 @@ pub mod merkle;
 pub mod mldsa_check;
 pub mod multikey;
 pub mod nesting;
+#[cfg(feature = "identity-store")]
+mod os_vault;
 #[cfg(feature = "std")]
 pub mod other_calls;
 #[cfg(feature = "std")]
@@ -232,6 +243,8 @@ pub mod provenance;
 #[cfg(feature = "std")]
 mod py_json_line;
 mod py_printable;
+#[cfg(feature = "std")]
+mod python_word;
 mod random;
 pub mod reasoning;
 pub mod reasoning_json;
@@ -254,6 +267,8 @@ pub mod revoked_file;
 pub mod revoked_list;
 #[cfg(feature = "std")]
 pub mod revoking;
+#[cfg(feature = "std")]
+pub mod robot_tools;
 pub mod robotics;
 pub mod robotics_call;
 pub mod robotics_domain;
@@ -265,7 +280,9 @@ pub mod robotics_verify;
 pub mod root_of_trust;
 #[cfg(feature = "std")]
 pub mod route;
-#[cfg(feature = "std")]
+pub mod session_proof;
+// The microcontroller build uses only the helpers its job rules need.
+#[cfg_attr(not(feature = "std"), allow(dead_code))]
 mod rule_request;
 #[cfg(feature = "std")]
 pub mod rule_text;
@@ -326,6 +343,17 @@ pub mod verification_method;
 pub mod verify_steps;
 #[cfg(feature = "std")]
 mod web_address;
+/// Who may read or change a file on Windows: a key file (the owner-only
+/// identity file), the limit file with its folders, and a job counter's
+/// folder with the folders above it. Judging a list is
+/// plain reading of its bytes, so it is built and tested on every system;
+/// only Windows calls it, and each use needs only part of it.
+#[cfg(any(feature = "identity-store", feature = "revoked-file", feature = "std"))]
+#[cfg_attr(
+    not(all(windows, feature = "identity-store", feature = "revoked-file")),
+    allow(dead_code, unused_imports)
+)]
+mod windows_acl;
 pub mod zdeflate;
 
 pub use error::{CoreError, Result};

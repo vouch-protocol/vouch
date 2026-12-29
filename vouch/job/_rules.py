@@ -123,9 +123,35 @@ def check(
     return rule("job.check", **request)
 
 
-def answer(checked: Mapping[str, Any], taken: Any) -> Dict[str, Any]:
-    """The decision from the check and the counter's answer."""
-    return rule("job.answer", check=dict(checked), taken=taken)
+def guard_step(
+    credential: Mapping[str, Any],
+    *,
+    action: str,
+    target: str,
+    resource: str,
+    arguments: Optional[Mapping[str, Any]],
+    store_id: Optional[str],
+    consume: bool,
+    done: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """The guard's next job step for a verified credential (see the core's
+    ``job.guard``): ``mark``, ``late``, ``take`` or ``done``. The core keeps
+    the order; the guard only does what it is told and says what it did."""
+    from vouch.guard._resource import json_ready
+
+    return rule(
+        "job.guard",
+        credential=dict(credential),
+        call={
+            "action": action,
+            "target": target,
+            "resource": resource,
+            "arguments": json_ready(dict(arguments or {})),
+        },
+        storeId=store_id,
+        consume=consume,
+        done=dict(done),
+    )
 
 
 def job_of(grant: Any) -> Optional[Dict[str, Any]]:
@@ -185,10 +211,10 @@ def jobs_folder() -> str:
 __all__: List[str] = [
     "RESOURCE_PREFIX",
     "issue_card",
-    "answer",
     "call_resource",
     "card_id_of",
     "check",
+    "guard_step",
     "issue",
     "job_of",
     "jobs_folder",
@@ -196,3 +222,56 @@ __all__: List[str] = [
     "now_text",
     "rule",
 ]
+
+
+def pass_context(credential: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """What the guard's session step needs of a call under a card counted at
+    a vitals service: ``{vitals, cardDigest, cardUntil}``. None for any other
+    call (see the core's ``job.passContext``)."""
+    return rule("job.passContext", credential=dict(credential))["job"]
+
+
+def session_proof(call: Mapping[str, Any], session_seed: bytes, created: str) -> Dict[str, Any]:
+    """The session proof of ``call``, the signed call credential, by the
+    session key with this 32-byte Ed25519 seed, made at ``created`` (a
+    protocol time). It travels beside the call: as
+    ``_meta["com.vouch-protocol/session-proof"]`` in MCP and as the
+    ``Vouch-Session-Proof`` header in HTTP.
+
+    Raises:
+      ValueError: the seed is not 32 bytes, or the call is not an object.
+    """
+    if not isinstance(session_seed, (bytes, bytearray)) or len(session_seed) != 32:
+        raise ValueError("the session seed must be 32 bytes")
+    return rule(
+        "job.sessionProofBuild",
+        call=dict(call),
+        sessionSeed=bytes(session_seed).hex(),
+        created=created,
+    )["sessionProof"]
+
+
+def session_key(session_seed: bytes) -> str:
+    """The session key (an Ed25519 Multikey) of a 32-byte session seed."""
+    if not isinstance(session_seed, (bytes, bytearray)) or len(session_seed) != 32:
+        raise ValueError("the session seed must be 32 bytes")
+    return rule(
+        "job.sessionProofBuild",
+        call={},
+        sessionSeed=bytes(session_seed).hex(),
+        created="1970-01-01T00:00:00Z",
+    )["sessionKey"]
+
+
+def session_proof_problem(
+    proof: Any, call: Mapping[str, Any], session_key_text: str, now: str
+) -> Optional[str]:
+    """Why ``proof`` is not the session key's proof of ``call`` at ``now``,
+    or None when it holds."""
+    return rule(
+        "job.sessionProofVerify",
+        sessionProof=proof,
+        call=dict(call),
+        sessionKey=session_key_text,
+        now=now,
+    )["problem"]

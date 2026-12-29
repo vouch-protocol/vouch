@@ -15,8 +15,8 @@ from __future__ import annotations
 from typing import Dict
 
 _KEY_FORMS = (
-    "Use it when the key is not the one 'vouch init' saved: a key file on a build server, "
-    "or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. "
+    "Use it when the key is not the one 'vouch init' saved, such as a key file on a build "
+    "server. Give it as a file path or ephemeral. "
     "The key itself never goes on the command line."
 )
 
@@ -65,13 +65,13 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It "
-            "asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; "
-            "without it the key is saved in plain text, readable only by you."
+            "asks no questions. The key's lock goes to the OS vault; with no vault, set "
+            "VOUCH_KEY_PASSPHRASE first or nothing is saved."
         ),
         "--no-passphrase": (
-            "Use it on a throwaway machine, such as a test container, where a passphrase only "
-            "gets in the way. The key is saved in plain text, readable only by you, even when "
-            "VOUCH_KEY_PASSPHRASE is set."
+            "Use it on a throwaway machine, such as a test container, with no OS vault, where a "
+            "passphrase only gets in the way. The key is saved in plain text, readable only by "
+            "you, even when VOUCH_KEY_PASSPHRASE is set."
         ),
     },
     "whoami": {
@@ -203,11 +203,21 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "again before it ends: a running server reads the new file by itself."
         ),
         "--key KEY": (
-            "Use it when the agent's key is not the saved identity: point at a key file, or a "
-            "system keyring entry."
+            "Use it when the agent's key is not the saved identity: point at a key file."
         ),
         "--did DID": (
             "Use it when several identities are saved, to say which agent runs in the workspace."
+        ),
+    },
+    "audit export": {
+        "--format {bigquery}": (
+            "Use it when you want to look at a robot's or agent's decisions in BigQuery. It writes"
+            " one JSON row per decision and a table schema, ready for 'bq load'. The trail's hash"
+            " chain is checked first, and a broken trail is not exported."
+        ),
+        "--out NAME": (
+            "Use it when you want the two files somewhere other than vouch-actions.ndjson and "
+            "vouch-actions.schema.json, for example robot-actions to match the table name."
         ),
     },
     "verify": {
@@ -314,13 +324,33 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "job": {
+        "--vitals URL": (
+            "Use it with approve when the job's guards run on several servers and count at one "
+            "vitals service. Your yes is kept there and used once, at whichever server the call "
+            "comes to. Give --card too. Use it with watch to follow the job's family at that "
+            "vitals service."
+        ),
+        "--once": (
+            "Use it with watch to print the job's family once and stop, for a script or a log, "
+            "instead of following it live."
+        ),
+        "--vitals-did DID": (
+            "Use it with --vitals when the card does not name its vitals service. Give the "
+            "did:key that vouch vitals prints when it starts. Only answers signed by that DID "
+            "are believed, so a program in between cannot answer for it."
+        ),
+        "--card FILE": (
+            "Use it with approve --vitals: the card file of the job, so the request is read and "
+            "your yes is signed for that card."
+        ),
         "--tools FILE": (
             "Use it so the card names your agent's real tools. The file is a JSON list of tool "
             "names, or of objects with name, arguments and an optional label."
         ),
         "--contacts FILE": (
             "Use it when the job mentions people by name, so a send tool is pinned to their "
-            "exact address. The file is a JSON list of objects with name and email."
+            "exact address. The file is a JSON list of objects with a name and values, for "
+            'example [{"name": "Asha", "values": {"email": "asha@acme.com"}}].'
         ),
         "--workspace DIR": (
             "Use it for a coding job, so file tools stay inside this folder. On Linux the agent "
@@ -343,9 +373,23 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "taken at another."
         ),
         "--job ID": (
-            "Use it with approve or the view when more than one job runs on this computer. "
-            "Leave it out and every job is looked at; a request number open in two jobs asks "
-            "you to name one."
+            "Use it with approve, --export or the view when more than one job runs on this "
+            "computer. Leave it out and every job is looked at; a request number open in two "
+            "jobs asks you to name one."
+        ),
+        "--export N": (
+            "Use it on a device that counts on its own, with no link to the owner, when a call "
+            "waits for the owner's yes. It writes request N to a file and prints the command the "
+            "owner runs on it."
+        ),
+        "--import FILE": (
+            "Use it on the device when the owner's yes file comes back. The yes is checked, then "
+            "kept, and the agent's next try of that exact call goes through, once."
+        ),
+        "--file FILE": (
+            "Use it with approve when a request came as a file, such as from a drone with no "
+            "link. You see the exact call, and your yes is written as a file to carry back. A "
+            "yes for a device lasts until the card ends, and only that device can use it."
         ),
         "--unlocked-owner-key": (
             "Use it only where the agent cannot be fenced (not Linux, or no Landlock), your key "
@@ -388,6 +432,16 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "revoke": {
+        "--vitals URL": (
+            "Use it with a job card file when the job's guards run on several servers and count "
+            "at one vitals service. The stop is signed with your key and sent there, and every "
+            "server refuses the job's calls from the next one on."
+        ),
+        "--vitals-did DID": (
+            "Use it with --vitals when the card does not name its vitals service. Give the "
+            "did:key that vouch vitals prints when it starts. Only answers signed by that DID "
+            "are believed, so a program in between cannot answer for it."
+        ),
         "--undo": (
             "Use it to let an agent or a grant in again at this server. A grant you took back in "
             "a list on your website stays taken back: give the agent a new grant."
@@ -572,8 +626,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no "
-            "questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it"
-            " the key is saved in plain text, readable only by you."
+            "questions. The key's lock goes to the OS vault; with no vault, set "
+            "VOUCH_KEY_PASSPHRASE first or nothing is saved."
         ),
         "--no-passphrase": (
             "Use it on a throwaway machine, such as a test container. The key is saved in plain "
@@ -669,8 +723,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard, for example a provisioning script. It asks no"
-            " questions. Set VOUCH_KEY_PASSPHRASE first and a newly generated agent key is saved "
-            "encrypted; without it the key is saved in plain text, readable only by you."
+            " questions. A newly generated agent key's lock goes to the OS vault; with no vault, "
+            "set VOUCH_KEY_PASSPHRASE first or nothing is saved."
         ),
         "--no-passphrase": (
             "Use it when a newly generated agent key should be saved without a passphrase on "
@@ -945,7 +999,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "-key file": (
             "Use it when the key is not in the key store: a key file mounted into a container, "
-            "the system keyring, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key "
+            "a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key "
             "version>), or ephemeral for a test run."
         ),
         "-otel-endpoint string": (
@@ -984,10 +1038,6 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it to choose where the key file is written. It never overwrites a file that is "
             "already there."
         ),
-        "--to-keyring": (
-            "Use it when you want the key in the system keyring, so the sidecar can use --key "
-            "keyring:<did> and no key file lies around. It needs the keyring package."
-        ),
     },
     "vitals": {
         "--did DID": (
@@ -1006,7 +1056,12 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--create-identity": (
             "Use it on a fresh machine where the key store is empty, such as a new server. It "
             "makes a did:key identity and keeps it, locked with VOUCH_KEY_PASSPHRASE when that is"
-            " set."
+            " set, else by the OS vault."
+        ),
+        "--no-passphrase": (
+            "Use it with --create-identity in a container with no OS vault, such as the heartbeat"
+            " image, which sets it. The new key is kept with no lock, so keep its folder on a "
+            "volume only the service can read. VOUCH_KEY_PASSPHRASE still locks it when set."
         ),
         "--policy FILE": (
             "Use it to say which agents the vitals service accepts, how often they must beat and how "
@@ -1040,6 +1095,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions "
             "fill the room for agents you did not list, new ones are turned away: send POST /reset "
             '{"unlisted_lapsed": true}, or list your agents in heartbeat.vitalsService.agents.'
+        ),
+        "--counter": (
+            "Use it when the guards of one job run on different servers: each one counts the job "
+            "card's limits here, so the whole family of agents shares one set. Start one vitals "
+            "service for each job, and put the store id it prints in the card."
         ),
         "--data-dir DATA_DIR": (
             "Use it when the default ~/.vouch/vitals is wrong for your machine, for example a "
@@ -1088,6 +1148,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--post-quantum": (
             "Use it when you want to sign with both proofs from the start. did.json lists the "
             "post-quantum key and vouch-policy.json sets signing.hybrid."
+        ),
+        "--no-passphrase": (
+            "Use it in a script on a machine with no OS vault, such as a container or CI, when "
+            "the new key may sit in a file with no lock. Otherwise the wizard keeps the lock in "
+            "the OS vault, or asks for a passphrase at a terminal."
         ),
     },
 }

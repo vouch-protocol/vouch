@@ -55,6 +55,9 @@ NEEDS = {
     "spiffe.PeerCertificate(": "the SPIFFE bindings and certificates of a workload",
     "/etc/vouch/agent.json": "the key file the server keeps in /etc",
     "publish_to(tools, vitals)": "the running guards and vitals services of a fleet",
+    'model="gemini-robotics-er-2': "a Gemini API key",
+    "session.receive()": "a Gemini Live session",
+    "session.send_realtime_input(": "a Gemini Live session",
 }
 
 #: text only a faulty sample holds -> the fault, for a fix that waits on another
@@ -103,6 +106,26 @@ OWN_SETUP = {
         "_owner = AgentIdentity(persist=False)\n"
         "json.dump(_owner.delegate(action='read', target='crm', resource='customers/42', "
         "to=AgentIdentity(persist=False).did), open('grant.json', 'w'))"
+    ),
+    # The key file the MCP demo setup writes: an Ed25519 key named by its did:key.
+    'Path("agent.key.json")': (
+        "import base64, json\n"
+        "from vouch.crypto import multikey\n"
+        "from vouch.keys import generate_identity, keyfile\n"
+        "_keys = generate_identity()\n"
+        "_raw = base64.urlsafe_b64decode(json.loads(_keys.public_key_jwk)['x'] + '==')\n"
+        "_did = 'did:key:' + multikey.encode_ed25519_public(_raw)\n"
+        "keyfile.save('agent.key.json', keyfile.from_key_pair(_keys, did=_did))"
+    ),
+    # The page's file name stands for the one `vouch init --no-passphrase`
+    # writes; a plain `vouch init` keeps the key's lock in the OS vault.
+    '"~/.vouch/keyfiles/did-key-z6Mk....json"': (
+        "import os\n"
+        "from vouch.keys import generate_identity, keyfile\n"
+        "_keys = generate_identity()\n"
+        "os.makedirs(os.path.expanduser('~/.vouch/keyfiles'), mode=0o700, exist_ok=True)\n"
+        "keyfile.save(os.path.expanduser('~/.vouch/keyfiles/did-key-z6Mk....json'), "
+        "keyfile.from_key_pair(_keys, did=_keys.did))"
     ),
     'backend="local-file"': (
         "import json, os\nfrom vouch.keys import KeyManager, generate_identity\n"
@@ -258,7 +281,9 @@ def _run(sample: Sample, code: str, folder: Path, prepared: bool) -> subprocess.
         code = code.replace(written, real)
     code = code.replace("/var/lib/myapp", str(folder))
     (folder / "photo.jpg").write_bytes(_JPEG)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(
         HOME=str(folder),
         USERPROFILE=str(folder),

@@ -1,0 +1,265 @@
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  BudgetVerifier,
+  FileLimitStore,
+  LimitRefusedError,
+  LimitStore,
+  MemoryLimitStore,
+  Signer,
+  buildBudgetCredential,
+  generateDidKeyIdentity,
+  verifyMandateWithinBudget,
+} from '../src';
+
+const vector = JSON.parse(
+  readFileSync(new URL('../../../test-vectors/limits/budget.json', import.meta.url), 'utf8')
+);
+
+const AGENT = 'did:example:agent';
+
+async function budget(daily: string) {
+  const identity = await generateDidKeyIdentity();
+  const boss = new Signer({ privateKey: identity.privateKeyJwk, did: identity.did! });
+  const credential = await buildBudgetCredential(boss, { subjectDid: AGENT, currency: 'USD', daily });
+  const publicKey = await boss.getPublicKeyMultikey();
+  return { boss, credential, publicKey };
+}
+
+const pay = { currency: 'USD' };
+const file = () => join(mkdtempSync(join(tmpdir(), 'limits-')), 'limits.json');
+
+describe('budgets', () => {
+  it('holds the shared vectors', async () => {
+    for (const scenario of vector.scenarios) {
+      const store = new MemoryLimitStore();
+      const verifiers = new Map<string, BudgetVerifier>();
+      for (const [at, step] of scenario.steps.entries()) {
+        const credential = step.credential ?? 0;
+        const which = `${credential}/${step.verifier ?? 0}`;
+        let verifier = verifiers.get(which);
+        if (!verifier) {
+          verifier = new BudgetVerifier(scenario.credentials[credential], {
+            publicKey: scenario.publicKey,
+            agentDid: vector.agentDid,
+            store,
+          });
+          verifiers.set(which, verifier);
+        }
+        const { amount, counterparty, currency, scope, now } = step;
+        const options = { counterparty, currency, scope, now };
+        let got: { allowed: boolean; reasons: string[] };
+        if (step.op === 'spend') got = await verifier.checkAndRecord(amount, options);
+        else if (step.op === 'check') got = await verifier.checkPayment(amount, options);
+        else {
+          try {
+            if (step.op === 'record') await verifier.recordPayment(amount, options);
+            else await verifier.resetTotals({ now });
+            got = { allowed: true, reasons: [] };
+          } catch (error) {
+            if (!(error instanceof LimitRefusedError)) throw error;
+            got = { allowed: false, reasons: error.reasons };
+          }
+        }
+        const name = `${scenario.name}, step ${at}`;
+        expect(got.allowed, `${name}: ${got.reasons}`).toBe(step.allowed);
+        if (step.reasons) expect(got.reasons, name).toEqual(step.reasons);
+      }
+    }
+  });
+
+  it('refuses an overspend and counts a replayed payment again', async () => {
+    const { credential, publicKey } = await budget('100');
+    const verifier = new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store: new MemoryLimitStore() });
+    expect((await verifier.checkAndRecord('101', pay)).reasons).toEqual(['over_daily']);
+    expect((await verifier.checkAndRecord(60n, pay)).allowed).toBe(true);
+    expect((await verifier.checkAndRecord('60', pay)).reasons).toEqual(['over_daily']);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, '1e3']) {
+      expect((await verifier.checkAndRecord(bad, pay)).allowed).toBe(false);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps a total in a file across a restart, and refuses a broken or open file', async () => {
+    const { credential, publicKey } = await budget('100');
+    const path = file();
+    const open = () =>
+      new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store: new FileLimitStore(path) });
+    expect((await open().checkAndRecord('60', pay)).allowed).toBe(true);
+    expect((await open().checkAndRecord('60', pay)).reasons).toEqual(['over_daily']);
+
+    if (process.platform !== 'win32') {
+      chmodSync(path, 0o666);
+      expect((await open().checkAndRecord('1', pay)).reasons).toEqual(['limit_store_unavailable']);
+      chmodSync(path, 0o600);
+    }
+    writeFileSync(path, 'not a limit file');
+    expect((await open().checkAndRecord('1', pay)).reasons).toEqual(['limit_store_unavailable']);
+    await expect(open().recordPayment('1')).rejects.toBeInstanceOf(LimitRefusedError);
+    expect(() => new FileLimitStore('limits.json')).toThrow(/full path/);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a limit file in a folder other users may change, or one that is no file',
+    async () => {
+      const { credential, publicKey } = await budget('100');
+      const folder = mkdtempSync(join(tmpdir(), 'limits-'));
+      const path = join(folder, 'limits.json');
+      const open = () => new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store: new FileLimitStore(path) });
+      expect((await open().checkAndRecord('60', pay)).allowed).toBe(true);
+      // Another user could take the file away, and the total would start at zero.
+      chmodSync(folder, 0o777);
+      try {
+        expect((await open().checkAndRecord('60', pay)).reasons).toEqual(['limit_store_unavailable']);
+        expect(() => new FileLimitStore(path).read('k')).toThrow(/folder/);
+      } finally {
+        chmodSync(folder, 0o700);
+      }
+      // A pipe in its place would make every read wait for good.
+      const pipe = join(folder, 'pipe.json');
+      execFileSync('mkfifo', [pipe]);
+      expect(() => new FileLimitStore(pipe).read('k')).toThrow(/not a file/);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a file that went away, and a folder higher up that others may change',
+    async () => {
+      const { credential, publicKey } = await budget('100');
+      const top = mkdtempSync(join(tmpdir(), 'limits-'));
+      const folder = join(top, 'mine');
+      mkdirSync(folder, { mode: 0o700 });
+      const path = join(folder, 'limits.json');
+      const open = () => new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store: new FileLimitStore(path) });
+      expect((await open().checkAndRecord('60', pay)).allowed).toBe(true);
+      chmodSync(top, 0o777);
+      try {
+        expect(() => new FileLimitStore(path).read('k')).toThrow(/above the limit file/);
+      } finally {
+        chmodSync(top, 0o700);
+      }
+      rmSync(path);
+      expect((await open().checkAndRecord('60', pay)).reasons).toEqual(['limit_store_unavailable']);
+      expect(existsSync(path)).toBe(false);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a link or another folder put in place of the one it used',
+    async () => {
+      const top = mkdtempSync(join(tmpdir(), 'limits-'));
+      const folder = join(top, 'mine');
+      mkdirSync(folder, { mode: 0o700 });
+      const path = join(folder, 'limits.json');
+      expect(new FileLimitStore(path).swap('k', null, 'one')).toBe(true);
+      const aside = join(folder, 'aside');
+      renameSync(path, aside);
+      symlinkSync(aside, path);
+      expect(() => new FileLimitStore(path).read('k')).toThrow();
+      rmSync(path);
+      renameSync(aside, path);
+      expect(new FileLimitStore(path).read('k')).toBe('one');
+      renameSync(folder, join(top, 'old'));
+      mkdirSync(folder, { mode: 0o700 });
+      copyFileSync(join(top, 'old', 'limits.json'), path);
+      expect(() => new FileLimitStore(path).read('k')).toThrow(/not the one this program used/);
+      expect(() => new FileLimitStore(path).swap('k', 'one', 'two')).toThrow(/not the one this program used/);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a link under a folder others may change',
+    () => {
+      const top = mkdtempSync(join(tmpdir(), 'limits-'));
+      const [safe, open] = [join(top, 'safe'), join(top, 'open')];
+      const mine = join(open, 'mine');
+      mkdirSync(safe, { mode: 0o700 });
+      mkdirSync(mine, { mode: 0o700, recursive: true });
+      chmodSync(open, 0o700);
+      const path = join(mine, 'limits.json');
+      symlinkSync(join(safe, 'limits.json'), path);
+      expect(new FileLimitStore(path).swap('k', null, 'one')).toBe(true);
+      // Whoever may rename mine could put another folder there, with a link to a file not there yet.
+      chmodSync(open, 0o777);
+      try {
+        expect(() => new FileLimitStore(path).read('k')).toThrow(/above the limit file/);
+        // With the sticky bit only the owner may rename it, as in /tmp.
+        chmodSync(open, 0o1777);
+        expect(new FileLimitStore(path).read('k')).toBe('one');
+      } finally {
+        chmodSync(open, 0o700);
+      }
+    },
+  );
+
+  it('does not open a limit file on Windows, and says what to use there', () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    try {
+      const path = join(mkdtempSync(join(tmpdir(), 'limits-')), 'limits.json');
+      expect(() => new FileLimitStore(path).swap('k', null, 'one')).toThrow(/MemoryLimitStore.*Linux or macOS/);
+      expect(() => new FileLimitStore(path).read('k')).toThrow(/MemoryLimitStore/);
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
+  it('refuses when the store throws or does not say true', async () => {
+    const { credential, publicKey } = await budget('100');
+    const down: LimitStore = {
+      read: () => {
+        throw new Error('down');
+      },
+      swap: () => true,
+    };
+    const vague: LimitStore = { read: () => null, swap: () => 'yes' as unknown as boolean };
+    const busy: LimitStore = { read: () => null, swap: () => false };
+    for (const [store, reason] of [
+      [down, 'limit_store_unavailable'],
+      [vague, 'limit_store_unavailable'],
+      [busy, 'limit_store_busy'],
+    ] as const) {
+      const verifier = new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store });
+      expect((await verifier.checkAndRecord('1', pay)).reasons).toEqual([reason]);
+    }
+  });
+
+  it('never lets two spends at once pass the limit together', async () => {
+    const { credential, publicKey } = await budget('100');
+    for (const store of [new MemoryLimitStore(), new FileLimitStore(file())]) {
+      const open = () => new BudgetVerifier(credential, { publicKey, agentDid: AGENT, store });
+      const verdicts = await Promise.all([open().checkAndRecord('60', pay), open().checkAndRecord('60', pay)]);
+      expect(verdicts.filter((v) => v.allowed)).toHaveLength(1);
+    }
+  });
+
+  it('never drops a live record when the memory store is full', () => {
+    const store = new MemoryLimitStore({ maxRecords: 1 });
+    expect(store.swap('a', null, 'one', new Date(Date.now() + 60_000))).toBe(true);
+    expect(() => store.swap('b', null, 'two', null)).toThrow(/full/);
+    expect(store.read('a')).toBe('one');
+  });
+
+  it('checks an outside mandate against the limits', async () => {
+    const { credential, publicKey } = await budget('100');
+    const options = { budgetPublicKey: publicKey, agentDid: AGENT };
+    expect(verifyMandateWithinBudget(credential, { amount: '40', currency: 'USD' }, options).allowed).toBe(true);
+    expect(verifyMandateWithinBudget(credential, { amount: '140', currency: 'USD' }, options).allowed).toBe(false);
+  });
+});

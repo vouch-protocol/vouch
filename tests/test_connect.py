@@ -105,13 +105,16 @@ class Place:
         self.server = folder / "server"
         self.server.mkdir()
         for name in list(os.environ):
-            if name.startswith("VOUCH_"):
+            if name.startswith("VOUCH_") and name != "VOUCH_VAULT":
                 monkeypatch.delenv(name)
         monkeypatch.setenv("VOUCH_DIR", str(self.home))
         # The command sets this one itself: here it is put back after the test.
         monkeypatch.setenv("VOUCH_POLICY", "")
         monkeypatch.delenv("VOUCH_POLICY")
-        monkeypatch.setenv("PYTHONPATH", str(ROOT))
+        # The server runs in its own process: this checkout first, then
+        # whatever the caller's path holds (such as another mcp release).
+        caller = os.environ.get("PYTHONPATH", "")
+        monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in (str(ROOT), caller) if p))
         # The key itself is in the environment, so no test reads a real home.
         self.me = Agent(persist=False, allow_key_export=True)
         monkeypatch.setenv("VOUCH_KEY", self.me.private_key_jwk)
@@ -347,7 +350,9 @@ def http(place):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    env = {n: v for n, v in os.environ.items() if not n.startswith("VOUCH_")}
+    env = {
+        n: v for n, v in os.environ.items() if not (n.startswith("VOUCH_") and n != "VOUCH_VAULT")
+    }
     program = subprocess.Popen(
         [sys.executable, "server.py", str(port)],
         cwd=place.server,
@@ -840,10 +845,18 @@ def test_an_assistant_that_reads_no_more_holds_nothing_up(place, run):
     )
     try:
         assert program.stdout.read(1) == b"{"
+
+        def written():
+            # The server prints its first line before it writes the file.
+            try:
+                return started.read_text()
+            except FileNotFoundError:
+                return None
+
         until, seen = time.monotonic() + 20, None
-        while seen is None or seen != started.read_text():  # nobody takes more
+        while seen is None or seen != written():  # nobody takes more
             assert time.monotonic() < until
-            seen = started.read_text()
+            seen = written()
             time.sleep(0.5)
         program.terminate()
         assert program.wait(10) == 0

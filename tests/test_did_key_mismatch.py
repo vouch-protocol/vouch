@@ -125,7 +125,9 @@ def vouch_command() -> List[str]:
 
 
 def _run(command: List[str], home: Path, *args: str, env: Optional[Dict[str, str]] = None):
-    full = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    full = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     full.update(HOME=str(home), USERPROFILE=str(home))
     full["PYTHONPATH"] = os.pathsep.join(
         [str(REPO)] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])

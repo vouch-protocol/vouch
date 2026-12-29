@@ -944,7 +944,7 @@ When something goes past the card, that one kind of action stops, and the rest o
 | Limited | Allowed up to a number, for the whole family. | 20 different customers |
 | Ask me first | Waits for your yes, one call at a time. | deploy |
 
-Anything that is not on the card is refused.
+Anything that is not on the card is refused. So is a call that leaves out an argument a line rules on, since the tool would fill it in with a value nobody checked.
 
 ## It counts what matters
 
@@ -958,7 +958,7 @@ There is no built-in cap on how many helpers an agent makes. A cap pushes people
 
 ## Your key is never the agent's key
 
-You and the agent are two programs. \`vouch job\` signs the card with your key, and starts the agent with a fresh key of its own. On Linux, the agent runs inside a fence that can't reach your key or the counts. On other systems, your key needs your passphrase each time it signs, or you pass \`--unlocked-owner-key\` and the card says so.
+You and the agent are two programs. \`vouch job\` signs the card with your key, and starts the agent with a fresh key of its own. On Linux, the agent runs inside a fence that can't reach your key or the counts. On other systems, your key needs your passphrase each time it signs. A lock kept in your computer's own vault, which \`vouch init\` uses by default, does not count here: the agent runs as you, so it could open the vault too. Make an owner key with a passphrase with \`VOUCH_VAULT=none VOUCH_DIR=<a new folder> vouch init\`. Or pass \`--unlocked-owner-key\`, and the card says so.
 
 ## The attack it stops
 
@@ -970,7 +970,7 @@ A company card with one monthly limit. Give a copy to everyone on the team, and 
 
 ## Which languages
 
-Job cards are new in release 5.0.0. Owners sign cards from Python (\`AgentIdentity.job_card\`) and TypeScript (\`AgentIdentity.jobCard\`), or from a terminal with \`vouch job\`. The Python guard checks and counts job calls, on one computer. Guards in the other languages refuse every call under a job card until they count them too.
+Job cards are new in release 5.0.0, in all eight languages. Owners sign cards from a terminal with \`vouch job\`, or in code with \`job_card\` in Python and C++, \`jobCard\` in TypeScript, Java and Swift, \`JobCard\` in Go and .NET, and \`job::issue\` in Rust. Every guard, in every language, checks and counts calls under a card.
 `,
     card: {
       job: 'It turns one prompt into one signed job card, and keeps your agent and every helper it makes inside it.',
@@ -1420,7 +1420,7 @@ That is about 17,000 heartbeats a second. Your options:
 
 ## Part of every install
 
-Heartbeats are not an add-on. They come with every install of Vouch Protocol. Today the Python SDK sends heartbeats and runs the vitals service.
+Heartbeats are not an add-on. They come with every install of Vouch Protocol. An agent can send heartbeats, and a program can run the vitals service, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). Each one runs the same shared rules, so a refusal reads the same in all eight.
 `,
     related: [
       { label: 'Help: heartbeat quickstart', href: '/help/#state-verifiability-quickstart' },
@@ -1492,7 +1492,8 @@ The policy asks routine calls for a live session, so the call without a live pas
 For an agent that keeps running, one call keeps the heartbeats going on a timer, and \`agent.live_pass\` always holds the latest pass:
 
 \`\`\`python
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# vitals_did: the did:key \`vouch vitals\` prints when it starts. The service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 \`\`\`

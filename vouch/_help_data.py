@@ -257,7 +257,7 @@ REASONS = {
     "scope_exceeds_parent:<value>": "A step in the chain asks for more than the grant above it gives, and the part after the colon says which limit. Narrow that step so it fits inside the grant above it.",
     "scope_exceeds_parent": "A step in the chain asks for more than the grant above it gives. Narrow that step so it fits inside the grant above it.",
     "delegation_parent_mismatch": "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it.",
-    "replica_chain_too_long": "A copy of an agent tried to hand its authority on, and copies may only act. Issue grants from the original identity instead.",
+    "replica_chain_too_long": "A copy of an agent tried to hand on what it may not: anything at all without a job card, or another copy under one. Ask the agent it was copied from instead.",
     "delegation_cycle": "The grant chain hands authority back to someone already in it. Use a chain in which every holder is different.",
     "json error: the credential names its own issuer as the delegatee (delegation_cycle)": "The grant chain hands authority back to someone already in it. Use a chain in which every holder is different.",
     "subject_issuer_mismatch": "A step in the chain is signed by someone other than the holder the step above names. Rebuild the chain from the grants exactly as they were issued.",
@@ -474,6 +474,8 @@ REASONS = {
     "invalid signature length": "A signature is the wrong length, so it was cut short or changed. Send the signed data exactly as it was signed.",
     "crypto error": "A signing or checking step failed, usually because a key or a signature is damaged. Check that the key and the signed data are exactly as they were made.",
     "json error": "The input is not in the form this call expects, and the text after the colon says what is wrong. Fix that part of the input, then call again.",
+    "the call was refused": "The call was refused, and the error message says why. Change what it names, then try again.",
+    "* means nothing special in a grant: wildcards belong in policy rules. <what to grant>": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
     "threshold signing error": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given.",
     "this is a sub-grant, and the grants above it are not in this file": "This file holds only the last grant of a chain. Verify the whole chain the agent was given, from the first grant down to this one.",
     "the signer is not one of the names you trust, and it carries no grant from one": "You do not trust this signer, and it shows no grant from anyone you do trust. Ask for a credential signed under such a grant, or decide whether to trust this signer.",
@@ -489,6 +491,12 @@ REASONS = {
     "job_card_misplaced": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
     "arguments do not match the credential": "The arguments sent with this call are not the ones its credential signed. Sign a new credential for exactly these arguments.",
     "call already counted": "This signed call was counted once already, and each signed call counts once. Sign the call again to make a new one, and check whether the earlier call already ran.",
+    "no job pass": "This call works under a job card counted at a vitals service, so it needs that vitals' job pass for this card, and it came with none. Let the agent send its next heartbeat to the card's vitals, then sign the call again.",
+    "job pass from the wrong vitals": "Only the vitals service the job card names gives passes for it, and this pass is from another one or its signature does not check out. Point the agent's heartbeats at the vitals the card names.",
+    "job pass out of date": "A job pass lasts 30 seconds and must be within 5 seconds of the guard's clock, and this one is older, ahead, longer or past the card's end. Check that the agent sends heartbeats and that both clocks are right.",
+    "no session proof": "A call under a card counted at a vitals service also needs a signature by the session key its pass names, so a copy of the agent's key alone cannot make it. Send the call from the running agent, which holds that key.",
+    "session proof does not hold": "The call's session proof is not by the session key its job pass names, was made for another call, or is too old. Sign the call again from the running agent.",
+    "job on hold": "The vitals service put this agent's work under the job card on hold after reports of calls the card does not allow. Ask the owner to look at the hold and decide.",
 }
 
 TEMPLATES = (
@@ -532,6 +540,7 @@ TEMPLATES = (
     (("the identity ", " is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it", ), "the identity <DID> is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it"),
     (("validity must be between 1 and ", " seconds; leave it out for the default of ", "", ), "validity must be between 1 and <max> seconds; leave it out for the default of <default>"),
     (("Delegation refused: the parent grant names delegatee ", ", not this signer ", "", ), "Delegation refused: the parent grant names delegatee <DID>, not this signer <DID>"),
+    (("* means nothing special in a grant: wildcards belong in policy rules. ", "", ), "* means nothing special in a grant: wildcards belong in policy rules. <what to grant>"),
     (("Delegation refused: ", " ", ", and the parent grant allows at most ", " (maxSpend)", ), "Delegation refused: <what> <amount>, and the parent grant allows at most <cap> (maxSpend)"),
     (("INVALID: the credential did not verify", ", so its status was not trusted.", ), "INVALID: the credential did not verify<why>, so its status was not trusted."),
     (("the server sends us to another address, and does not say which (HTTP ", ")", ), "the server sends us to another address, and does not say which (HTTP <code>)"),
@@ -656,6 +665,7 @@ DETAILS = {
             "validity window reaches outside the delegating grant's": "The credential's time window starts before or ends after its grant's window. Sign again with a time window inside the grant's.",
             "validity window is longer than this server accepts": "The credential stays valid for longer than this server accepts. Sign again with a shorter lifetime.",
             "replay store unavailable": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.",
+            "a copy of an agent cannot hand this on: ask the agent it was copied from": "A copy of an agent tried to hand on what it may not: anything without a job card, or another copy under one. Ask the agent it was copied from to make the helper instead.",
         },
         (
         ),
@@ -673,6 +683,7 @@ DETAILS = {
             "intent.amount does not match the amount this call spends": "The credential states a different amount from what this call spends. Sign again with exactly the amount this call spends.",
             "the call's amount is not a finite number the guard can compare": "The amount this call spends could not be read as a plain number, so the call cannot be checked. Send the amount as a plain number, or ask the owner of this server if it already is one.",
             "the card does not match its credential: it was changed after signing, or the credential was signed for another card": "The agent card was changed after it was signed, or its credential belongs to another card. Fetch the card and its credential again from the agent that publishes them.",
+            "a signed call holds a tool name, its arguments and a credential, and nothing else": "This is not a signed call the guard can read. Send what sign_call gave you, unchanged: the action, the arguments and the credential.",
         },
         (
             (("an argument does not fit the resource template: ", "", ), "An argument the tool builds its resource from is missing or in a form it cannot use. Send that argument as plain text, a number, or true or false, and sign again."),
@@ -711,6 +722,17 @@ DETAILS = {
     "tool is not protected": (
         {
             "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name": "This tool has its own argument named credential, which clashes with where callers send their credential. Ask the owner of this server to rename that argument.",
+        },
+        (
+        ),
+    ),
+    "no live session": (
+        {
+            "no live pass came with the call": "This action needs a live pass, and none came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
+            "the live pass has expired": "The live pass came, but it has run out. Keep the heartbeat going, and send the newest live pass with the call.",
+            "the live pass is not valid yet": "The live pass starts later than now. Check the clocks of the vitals service and of this machine.",
+            "the live pass is not for this identity": "The live pass is for another agent. Send the live pass the vitals service gave this agent.",
+            "the live pass did not verify": "The live pass did not check out here. Send it unchanged, as a vitals service this server trusts issued it.",
         },
         (
         ),
@@ -818,6 +840,8 @@ TOOL_PREFIXES = ("vouch-sidecar: ", "vouch-sidecar-ts: ", )
 GROUPS = (
     ("bad-arguments", "The command was given an option or argument it does not know, or is missing one. Run it again with --help to see what it takes.", ("usage: ", "error: unrecognized arguments", "error: the following arguments are required", "error: argument ", "flag provided but not defined", ), (), (2, )),
     ("no-identity", "There is no identity on this computer to sign with. Run vouch init to make one, or name a key with --key.", ("No identity found", "no identity is saved", "no signing key found", "no signing key for ", "Error: no Vouch identity configured", ), (), ()),
+    ("no-vault", "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Run the command the error shows, which adds --no-passphrase, to save it with no lock at all, or set VOUCH_KEY_PASSPHRASE to a passphrase and run it again.", (), ("has no OS vault to keep its lock in", "has no OS vault for the key's lock", ), ()),
+    ("vault-locked", "The OS vault that keeps this identity's lock did not give it back, so unlock the vault (log in to the desktop so its keyring opens) and try again. A file copied from another computer or user does not open here, so run `vouch init` to make an identity here.", (), ("and the lock could not be read", "VOUCH_VAULT is ", ), ()),
     ("identity-locked", "The saved identity is locked with a passphrase, and it was not unlocked. Set VOUCH_KEY_PASSPHRASE to the right passphrase, or run the command in a terminal to be asked for it.", ("the identity ", "wrong passphrase", "VOUCH_KEY_PASSPHRASE is not", "no passphrase was entered", "read the passphrase for ", ), ("is locked with a passphrase", ), ()),
     ("identity-choice", "It is not clear which saved identity to use. Set VOUCH_DID to one that vouch whoami lists, or pass --did.", ("several identities", "VOUCH_DID is ", "--did is required", ), ("choose one with --did", "is the did:key of a different key", ), ()),
     ("revoked-list", "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.", (), ("the revoked list cannot be used", "the revoked list is not there", "the revoked list is not UTF-8 text", "cannot read the revoked list", "revoked list is larger than 1 MiB", "cannot read the revocation file", ), ()),
@@ -872,6 +896,12 @@ REFUSAL_CODES = (
     "job_store_unavailable",
     "job_stopped",
     "job_already_used",
+    "job_pass_missing",
+    "job_pass_wrong_vitals",
+    "job_pass_stale",
+    "job_session_proof_missing",
+    "job_session_proof_invalid",
+    "job_held",
 )
 
 CODES = {
@@ -982,6 +1012,12 @@ CODES = {
     "job_card_misplaced": "job_card_misplaced",
     "arguments do not match the credential": "job_arguments_mismatch",
     "call already counted": "job_already_used",
+    "no job pass": "job_pass_missing",
+    "job pass from the wrong vitals": "job_pass_wrong_vitals",
+    "job pass out of date": "job_pass_stale",
+    "no session proof": "job_session_proof_missing",
+    "session proof does not hold": "job_session_proof_invalid",
+    "job on hold": "job_held",
 }
 
 DETAIL_CODES = {

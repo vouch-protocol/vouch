@@ -24,9 +24,42 @@ pub enum CoreError {
     Core(String),
 }
 
+/// An error's text as the native SDKs show it. The core names the kind of
+/// its JSON errors ("json error: "), which reads as noise in front of a
+/// refusal meant for a person, so it is taken off here. Text that could not
+/// be read as JSON says so, as "json: ...".
+pub(crate) fn error_words(text: String) -> String {
+    const KIND: &str = "json error: ";
+    let read = text.strip_prefix("json: ");
+    let mut rest = read.unwrap_or(&text);
+    if !rest.starts_with(KIND) {
+        return text;
+    }
+    // One error wrapped in another names the kind twice.
+    while let Some(inner) = rest.strip_prefix(KIND) {
+        rest = inner;
+    }
+    // A name given twice is refused in the same words in every language, even
+    // though the JSON reader is what finds it.
+    let unreadable = ends_at_a_position(rest) && !rest.starts_with("duplicate key");
+    if !rest.starts_with("json: ") && (read.is_some() || unreadable) {
+        format!("json: {rest}")
+    } else {
+        rest.to_string()
+    }
+}
+
+/// Whether the text ends as the JSON reader's own errors do: "at line 1 column 7".
+fn ends_at_a_position(text: &str) -> bool {
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    text.rsplit_once(" at line ")
+        .and_then(|(_, at)| at.split_once(" column "))
+        .is_some_and(|(line, column)| digits(line) && digits(column))
+}
+
 impl From<vouch_core::CoreError> for CoreError {
     fn from(e: vouch_core::CoreError) -> Self {
-        CoreError::Core(e.to_string())
+        CoreError::Core(error_words(e.to_string()))
     }
 }
 
@@ -34,7 +67,7 @@ impl From<vouch_core::CoreError> for CoreError {
 /// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, CoreError> {
     vouch_core::authority_state::parse_json_no_duplicates(s)
-        .map_err(|e| CoreError::Core(format!("json: {e}")))
+        .map_err(|e| CoreError::Core(error_words(format!("json: {e}"))))
 }
 
 /// A credential's JSON text, read strictly: a key named twice in one object
@@ -42,7 +75,7 @@ fn parse(s: &str) -> Result<Value, CoreError> {
 /// whoever reads the credential after it see the same values.
 fn parse_credential(s: &str) -> Result<Value, CoreError> {
     vouch_core::authority_state::parse_json_no_duplicates(s)
-        .map_err(|e| CoreError::Core(format!("json: {e}")))
+        .map_err(|e| CoreError::Core(error_words(format!("json: {e}"))))
 }
 
 // Records returned to the foreign side (match the UDL dictionaries).
@@ -355,7 +388,7 @@ pub fn replay_key(issuer: String, proof_value: String) -> Result<String, CoreErr
 /// strings. Errors when the JSON does not parse or is not an object.
 pub fn grant_digest(grant_json: String) -> Result<String, CoreError> {
     vouch_core::grant_chain::grant_digest(&parse(&grant_json)?)
-        .map_err(|e| CoreError::Core(e.to_string()))
+        .map_err(|e| CoreError::Core(error_words(e.to_string())))
 }
 
 /// The fields of an authority request: (trusted authorities, nowIso, clock
@@ -2818,6 +2851,11 @@ pub fn tool_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::tool_rules::rules_json_text)
 }
 
+/// The guard for a robot's tools (see `vouch_robot_tools_rules`).
+pub fn robot_tools_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::robot_tools::rules_json_text)
+}
+
 /// The media rules that read a whole file or sound (see `vouch_media_bytes`).
 /// `data` in the answer is the marked sound of "watermarkEmbed", else None.
 pub fn media_bytes(request_json: String, data: Vec<u8>) -> Result<MediaBytes, CoreError> {
@@ -2848,3 +2886,45 @@ pub fn canary_commitment(secret: Vec<u8>) -> Result<String, CoreError> {
 }
 
 uniffi::include_scaffolding!("vouch_core");
+
+#[cfg(test)]
+mod error_words_tests {
+    use super::error_words;
+
+    #[test]
+    fn a_refusal_is_its_words_and_a_reading_failure_says_json() {
+        for (text, words) in [
+            (
+                "json error: * means nothing special",
+                "* means nothing special",
+            ),
+            (
+                "json error: expected value at line 1 column 1",
+                "json: expected value at line 1 column 1",
+            ),
+            (
+                "json: json error: expected value at line 1 column 1",
+                "json: expected value at line 1 column 1",
+            ),
+            (
+                "json: expected value at line 1 column 1",
+                "json: expected value at line 1 column 1",
+            ),
+            (
+                "json error: json: nested too deeply",
+                "json: nested too deeply",
+            ),
+            (
+                "json error: json error: * means nothing special",
+                "* means nothing special",
+            ),
+            (
+                "json error: duplicate key \"a\" at line 1 column 10",
+                "duplicate key \"a\" at line 1 column 10",
+            ),
+            ("crypto error: bad key", "crypto error: bad key"),
+        ] {
+            assert_eq!(error_words(text.to_string()), words, "{text}");
+        }
+    }
+}

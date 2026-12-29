@@ -200,9 +200,25 @@ fn a_card_that_is_not_well_formed_is_refused() {
         "acme-app/./x",
         "a%2e%2e",
         "acme\u{7}",
+        "acme-app/\u{2025}/secrets",
+        "acme-app/\u{ff0e}\u{ff0e}/secrets",
+        "acme-app/\u{2024}\u{2024}/x",
+        "acme-app/\u{fe52}\u{fe52}/x",
+        "acme-app\u{2215}x",
+        "acme-app\u{ff0f}x",
+        "acme-app\u{2044}x",
+        "acme\u{2010}app/x",
+        "acme-app/a\u{a0}b",
     ] {
         assert!(
             with(&|b| b["lines"][0]["where"]["path"]["within"] = json!(path)).is_err(),
+            "{path}"
+        );
+    }
+    // Letters and accents outside ASCII are fine.
+    for path in ["caf\u{e9}/", "cafe\u{301}/", "\u{6587}\u{4ef6}/"] {
+        assert!(
+            with(&|b| b["lines"][0]["where"]["path"]["within"] = json!(path)).is_ok(),
             "{path}"
         );
     }
@@ -748,6 +764,48 @@ fn take_step_counts_repeats_free_and_stops_at_the_limit() {
 }
 
 #[test]
+fn an_old_approval_type_or_an_extra_subject_member_is_no_yes() {
+    let (owner, lead, card) = family();
+    let args = json!({"customer_id": "C1"});
+    let checked = check(
+        &call_cred(&lead, core::slice::from_ref(&card), "crm_lookup", &args),
+        None,
+        &call_of("crm_lookup", &args),
+        Some(STORE_ID),
+    )
+    .unwrap();
+    let key = checked["takes"][0]["keyHex"].as_str().unwrap().to_string();
+    let stored = json!({key.clone(): {"n": 20}});
+    let full = take_step(&json!({"check": checked, "arguments": checked_args(&checked), "stored": stored, "now": NOW})).unwrap();
+    let request = filed(&checked, &full["newRequest"], 1, "4Ld6nMnFzTpTqYz8uY1yLK");
+    let at = |approval: &Value| {
+        take_step(&json!({"check": checked, "arguments": checked_args(&checked), "stored": stored, "request": request,
+                          "approval": approval, "now": NOW}))
+        .unwrap()["answer"]
+            .clone()
+    };
+    let opts = BuildProofOptions::new(crate::verification_method::ed25519_method(&owner.did), NOW);
+    let signed = |change: &dyn Fn(&mut Value)| {
+        let mut yes = crate::job_approval::unsigned(&card, &request, NOW, 300).unwrap();
+        change(&mut yes);
+        crate::data_integrity::sign(&yes, &owner.seed, &opts).unwrap()
+    };
+    // The owner's own yes, signed the same way, goes through.
+    assert_eq!(at(&signed(&|_| {})), "allowed");
+    // The type an earlier release signed is refused.
+    for old in ["VouchJobApproval", "VouchActionApproval"] {
+        let yes = signed(&|y| {
+            let types = y["type"].as_array_mut().unwrap();
+            *types.last_mut().unwrap() = json!(old);
+        });
+        assert_eq!(at(&yes), "full", "{old}");
+    }
+    // A subject that says one thing more than the request is refused.
+    let extra = signed(&|y| y["credentialSubject"]["note"] = json!("and anything else"));
+    assert_eq!(at(&extra), "full");
+}
+
+#[test]
 fn take_step_uses_only_an_approval_that_checks_out_now() {
     let (owner, lead, card) = family();
     let args = json!({"customer_id": "C1"});
@@ -951,11 +1009,305 @@ fn a_chain_handed_to_a_replica_may_end_with_its_replica_grant() {
     );
     let chain = crate::grant_chain::grant_chain(&card, &grant).unwrap();
     assert_eq!(chain.len(), 2);
-    // Signing a grant under it is still refused.
-    let err = crate::grant_chain::check_grant_chain(
+    // Under the card, the replica may sign a helper grant, never another
+    // replica grant.
+    crate::grant_chain::check_grant_chain(
         &chain,
         &json!({"action": "crm_lookup", "target": "acme-dev", "resource": "x", "delegatee": owner.did}),
     )
+    .unwrap();
+    let err = crate::grant_chain::check_grant_chain(
+        &chain,
+        &json!({"action": "crm_lookup", "target": "acme-dev", "resource": "x",
+                "delegatee": owner.did, "replicaOf": replica.did}),
+    )
     .unwrap_err();
     assert!(err.0.contains("replica_chain_too_long"), "{}", err.0);
+}
+
+// --- An argument left out, and names alike but for case -------------------
+
+/// A card with `body`'s lines, for `agent`.
+fn card_of(owner: &Who, agent: &Who, lines: Value) -> Value {
+    let issued = issue(
+        &json!({"title": "t", "endsIn": 3600, "lines": lines}),
+        CARD_ID,
+        STORE_ID,
+        NOW,
+        &owner.did,
+        &agent.did,
+        "acme-dev",
+    )
+    .unwrap();
+    sign(owner, issued["intent"].clone(), None, 3600)
+}
+
+fn checked(card: &Value, by: &Who, action: &str, args: &Value) -> Value {
+    let cred = call_cred(by, core::slice::from_ref(card), action, args);
+    check(&cred, None, &call_of(action, args), Some(STORE_ID)).unwrap()
+}
+
+#[test]
+fn an_argument_left_out_never_drops_a_call_to_a_looser_line() {
+    let (owner, agent) = (who(1), who(2));
+    // Free, plus ask first when env is prod. The tool's own default may be
+    // prod, so a call that leaves env out is refused, never free.
+    let card = card_of(
+        &owner,
+        &agent,
+        json!([{"action": "deploy"},
+               {"action": "deploy", "ask": true, "where": {"env": {"value": "prod"}}}]),
+    );
+    assert_eq!(
+        checked(&card, &agent, "deploy", &json!({"env": "prod"}))["kind"],
+        "ask"
+    );
+    assert_eq!(
+        checked(&card, &agent, "deploy", &json!({"env": "dev"}))["kind"],
+        "free"
+    );
+    let left_out = checked(&card, &agent, "deploy", &json!({}));
+    assert_eq!(code(&left_out), CODE_OUTSIDE, "{left_out}");
+    assert_eq!(
+        detail(&left_out),
+        "the call has no 'env', which the job card rules on"
+    );
+    // The same for a line that counts different values or adds up a total.
+    for limited in [
+        json!({"action": "crm", "different": "customerId", "max": 1}),
+        json!({"action": "crm", "total": {"argument": "customerId", "max": 5}}),
+    ] {
+        let card = card_of(&owner, &agent, json!([{"action": "crm"}, limited]));
+        let out = checked(&card, &agent, "crm", &json!({"other": 1}));
+        assert_eq!(code(&out), CODE_OUTSIDE, "{out}");
+    }
+    // A line that fails on a value the call does give is no reason to refuse:
+    // the free line still takes it.
+    let card = card_of(
+        &owner,
+        &agent,
+        json!([{"action": "deploy"},
+               {"action": "deploy", "ask": true,
+                "where": {"env": {"value": "prod"}, "region": {"value": "eu"}}}]),
+    );
+    assert_eq!(
+        checked(&card, &agent, "deploy", &json!({"env": "dev"}))["kind"],
+        "free"
+    );
+}
+
+#[test]
+fn argument_names_alike_but_for_letter_case_are_refused() {
+    let (owner, agent) = (who(1), who(2));
+    let card = card_of(
+        &owner,
+        &agent,
+        json!([{"action": "crm", "different": "customerId", "max": 1}]),
+    );
+    let args = json!({"customerId": "C1", "customerid": "C9"});
+    // The signer's side refuses to make such a resource at all.
+    assert!(call_resource(CARD_ID, &args).is_err());
+    // A credential that signs it anyway (its resource made by hand) is refused.
+    let resource = format!(
+        "job:{CARD_ID}/sha256:{}",
+        sha256_hex(&jcs::canonicalize(&args))
+    );
+    let cred = sign(
+        &agent,
+        json!({"action": "crm", "target": "acme-dev", "resource": resource}),
+        Some(Value::Array(vec![card])),
+        300,
+    );
+    let call = json!({"action": "crm", "target": "acme-dev", "resource": resource,
+                      "arguments": args});
+    let out = check(&cred, None, &call, Some(STORE_ID)).unwrap();
+    assert_eq!(code(&out), CODE_ARGUMENTS, "{out}");
+    assert!(detail(&out).contains("letter case"), "{out}");
+    // The names come out in one order, whichever order they were written in.
+    let mut written = serde_json::Map::new();
+    written.insert("customerid".into(), json!("C9"));
+    written.insert("customerId".into(), json!("C1"));
+    let why = arguments_object(&Value::Object(written))
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("'customerId' and 'customerid'"), "{why}");
+    // Other spellings Unicode folds alike: the long s and the Kelvin sign.
+    assert!(call_resource(CARD_ID, &json!({"s": 1, "\u{17f}": 2})).is_err());
+    assert!(call_resource(CARD_ID, &json!({"k": 1, "\u{212a}": 2})).is_err());
+    assert!(call_resource(CARD_ID, &json!({"a": 1, "b": 2})).is_ok());
+}
+
+/// Add the cases for an argument left out and for names alike but for case
+/// to test-vectors/job/wire.json (each once, by its `what`):
+/// `cargo test --lib write_the_wire_left_out_cases -- --ignored`.
+#[test]
+#[ignore]
+fn write_the_wire_left_out_cases() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/job/wire.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let (owner, agent) = (who(4), who(5));
+    let card = card_of(
+        &owner,
+        &agent,
+        json!([{"action": "deploy"},
+               {"action": "deploy", "ask": true, "where": {"env": {"value": "prod"}}},
+               {"action": "crm", "different": "customerId", "max": 1}]),
+    );
+    let mut cases = Vec::new();
+    let args = json!({});
+    let cred = call_cred(&agent, core::slice::from_ref(&card), "deploy", &args);
+    let call = call_of("deploy", &args);
+    cases.push(json!({
+        "what": "a call that leaves out an argument an ask line rules on is refused, never taken by the free line for the same action",
+        "credential": cred, "call": call, "storeId": STORE_ID,
+        "check": check(&cred, None, &call, Some(STORE_ID)).unwrap(),
+    }));
+    let args = json!({"customerId": "C1", "customerid": "C9"});
+    let resource = format!(
+        "job:{CARD_ID}/sha256:{}",
+        sha256_hex(&jcs::canonicalize(&args))
+    );
+    let cred = sign(
+        &agent,
+        json!({"action": "crm", "target": "acme-dev", "resource": resource}),
+        Some(Value::Array(vec![card.clone()])),
+        300,
+    );
+    let call = json!({"action": "crm", "target": "acme-dev", "resource": resource,
+                      "arguments": args});
+    cases.push(json!({
+        "what": "two arguments whose names differ only in letter case are refused",
+        "credential": cred, "call": call, "storeId": STORE_ID,
+        "check": check(&cred, None, &call, Some(STORE_ID)).unwrap(),
+    }));
+    let list = v["check"].as_array_mut().unwrap();
+    for case in cases {
+        list.retain(|c| c["what"] != case["what"]);
+        list.push(case);
+    }
+    let about = v["about"].as_array_mut().unwrap();
+    let note = json!("A call that leaves out an argument a line for its action rules on (a where, different or total argument) is refused: the tool could still run with its own value for it, so a looser line never takes over. Two arguments whose names are the same but for letter case are refused, since some languages read either one into the same field.");
+    if !about.contains(&note) {
+        about.push(note);
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
+}
+
+// --- The family view -----------------------------------------------------------
+
+#[test]
+fn family_of_names_each_member_its_maker_and_what_it_may_do() {
+    let (owner, lead, card) = family();
+    let helper = who(3);
+    let grant = helper_grant(
+        &lead,
+        &helper,
+        &[card.clone()],
+        json!(["crm_lookup", "read_file"]),
+    );
+    let call = call_cred(
+        &helper,
+        &[card, grant],
+        "crm_lookup",
+        &json!({"customer_id": "C1"}),
+    );
+    let out =
+        crate::job_text::family_of(&json!({"fn": "job.familyOf", "credential": call})).unwrap();
+    let members = out["members"].as_array().unwrap();
+    assert_eq!(members.len(), 2);
+    assert_eq!(members[0]["did"], json!(lead.did));
+    assert_eq!(members[0]["parent"], json!(owner.did));
+    assert_eq!(members[0]["replica"], json!(false));
+    // The lead may do every action on the card, sorted.
+    assert_eq!(
+        members[0]["may"],
+        json!([
+            "crm_lookup",
+            "deploy",
+            "edit_file",
+            "pay",
+            "read_file",
+            "run_tests",
+            "send_email"
+        ])
+    );
+    assert_eq!(members[1]["did"], json!(helper.did));
+    assert_eq!(members[1]["parent"], json!(lead.did));
+    assert_eq!(members[1]["may"], json!(["crm_lookup", "read_file"]));
+    // Not a signed call: refused.
+    assert!(crate::job_text::family_of(&json!({"fn": "job.familyOf", "credential": 7})).is_err());
+}
+
+#[test]
+fn family_states_and_growth_for_the_live_view() {
+    use crate::job_text::family;
+    let mut members =
+        vec![json!({"did": "lead", "parent": "owner", "seenAt": 0.0, "activeAt": 99.0})];
+    for i in 0..12 {
+        members.push(
+            json!({"did": format!("h{i}"), "parent": "lead", "seenAt": 95.0,
+                            "activeAt": 99.0, "used": {"k": 1}}),
+        );
+    }
+    members.push(json!({"did": "kid", "parent": "h0", "seenAt": 50.0, "activeAt": 10.0}));
+    members[1]["held"] = json!(true);
+    members[2]["lapsed"] = json!("its heartbeat stopped");
+    members[3]["activeAt"] = json!(20.0);
+    let out = family(&json!({"fn": "job.family", "members": members, "now": 100.0})).unwrap();
+    let state = |did: &str| {
+        out["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["did"] == did)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(state("lead")["state"], json!("running"));
+    assert_eq!(state("h0")["state"], json!("paused"));
+    // A hold covers the helpers below; a lapse covers the member alone.
+    assert_eq!(state("kid")["state"], json!("paused"));
+    assert_eq!(state("kid")["why"], json!("an agent above it is paused"));
+    assert_eq!(state("h1")["state"], json!("stopped"));
+    assert_eq!(state("h1")["why"], json!("its heartbeat stopped"));
+    assert_eq!(state("h2")["state"], json!("quiet"));
+    assert_eq!(state("h3")["used"], json!({"k": 1}));
+    assert_eq!(out["growth"]["recent"], json!(12));
+    assert_eq!(out["growth"]["unusual"], json!(true));
+    assert_eq!(out["growth"]["text"], json!("12 helpers in 10 s"));
+    // The owner's stop covers everyone.
+    let stopped = family(
+        &json!({"fn": "job.family", "members": out["members"], "now": 100.0,
+                                 "stopped": true}),
+    )
+    .unwrap();
+    assert!(stopped["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|m| m["state"] == "stopped"));
+    // Without `now`, the answer is the plain tree it always was.
+    let plain = family(
+        &json!({"fn": "job.family", "members": [{"did": "a"}, {"did": "b", "parent": "a"}]}),
+    )
+    .unwrap();
+    assert_eq!(
+        plain,
+        json!({"members": [{"did": "a", "parent": null, "depth": 0, "helpers": 1},
+                           {"did": "b", "parent": "a", "depth": 1, "helpers": 0}],
+               "count": 2, "helpers": 1, "depth": 1, "note": null})
+    );
+}
+
+#[test]
+fn family_lists_helpers_in_the_order_they_joined() {
+    let members = json!([
+        {"did": "lead"},
+        {"did": "zz", "parent": "lead", "seenAt": 1.0},
+        {"did": "aa", "parent": "lead", "seenAt": 2.0},
+    ]);
+    let out = crate::job_text::family(&json!({"fn": "job.family", "members": members})).unwrap();
+    let order: Vec<&str> = out["members"].as_array().unwrap().iter().map(|m| m["did"].as_str().unwrap()).collect();
+    assert_eq!(order, ["lead", "zz", "aa"]);
 }

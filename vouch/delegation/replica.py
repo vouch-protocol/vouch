@@ -12,9 +12,12 @@ replica as its delegatee and is marked as not to be delegated further.
   so every credential it signs carries the one link parent -> replica.
 - Every verifier refuses a chain that goes on past a replica grant
   (`replica_chain_too_long`): the delegation-chain binding rule
-  (`vouch.delegation.grants.chain_binding_problem`, the same in the Rust core, the
-  TypeScript SDK and the Go sidecar) checks it, and a signer refuses to sign
-  a grant under a replica grant. A replica cannot hand its authority on.
+  (`vouch.delegation.grants.chain_binding_problem`, the Rust core's in every
+  SDK) checks it, and a signer refuses to sign a grant under a replica grant.
+  Without a job card, a replica cannot hand its authority on. Under a job
+  card, a replica may sign ordinary helper grants (no wider than itself,
+  counted against the card's limits and stopped by its stop like any helper),
+  but never another replica grant, and nor may any helper below it.
 - Equivocation proofs apply along the chain: a proof against the replica or
   the parent refuses the call. On a proof against a replica, the parent
   revokes that replica's grant (give it a `credential_status` entry when
@@ -54,26 +57,37 @@ def issue_replica_identity(
         Signer does).
       action, target, resource: what the replica may do (no more than the
         parent may). Under a grant, each one left out is the grant's own.
-      replica: the replica's Signer; a fresh did:key identity when None.
+      replica: the replica's AgentIdentity; a new did:key identity, kept in
+        memory, when None.
       valid_seconds: how long the grant lasts.
       credential_status: a status list entry, so the parent can revoke the
         grant later.
       parent_credential: the grant or grant chain the parent holds.
 
     Returns:
-      (replica Signer, replica grant). Under a grant, the grant is the whole
-      chain, root first, ready to pass as the replica's
-      ``parent_credential=``; else it is the one signed grant.
+      (replica AgentIdentity, replica grant). The replica works under its
+      grant from then on: ``replica.sign(...)``, ``replica.sign_call(...)``
+      and, under a job card, ``replica.helper(...)`` need no
+      ``parent_credential``. Under a grant, the grant is the whole chain,
+      root first; else it is the one signed grant.
+
+    Raises:
+      TypeError: ``replica`` is not an AgentIdentity.
     """
     # An Agent signs the grant as its Signer does: the parent's own word.
     own = getattr(parent, "signer", None) or parent
+    from vouch.agent import Agent, _inherited
+
     if replica is None:
-        replica = _new_did_key_signer()
+        replica = Agent(persist=False)
+    elif not isinstance(replica, Agent):
+        raise TypeError("replica= takes an AgentIdentity (or leave it out for a new one)")
     if replica.did == own.did:
         raise ValueError("a replica needs a DID of its own")
     from vouch._operator_grant import signer_grant
-    from vouch.agent import _inherited
 
+    if parent_credential is None and isinstance(parent, Agent):
+        parent_credential = parent._held
     under = signer_grant(own, parent_credential)
     if under.parent is None:
         for name, value in (("action", action), ("target", target), ("resource", resource)):
@@ -87,19 +101,21 @@ def issue_replica_identity(
         REPLICA_OF: own.did,
     }
     if under.parent is None:
-        grant = own.sign(
+        grant: Any = own.sign(
             intent=intent, valid_seconds=valid_seconds, credential_status=credential_status
         )
+        replica._held = [grant]
         return replica, grant
     options: Dict[str, Any] = {"valid_seconds": valid_seconds}
     if credential_status is not None:
         options["credential_status"] = credential_status
     made = under.grant(own, intent, **options)
-    if under.path is not None:
-        return replica, made
-    from vouch.delegation.grants import grant_chain
+    if under.path is None:
+        from vouch.delegation.grants import grant_chain
 
-    return replica, grant_chain(under.parent, made)
+        made = grant_chain(under.parent, made)
+    replica._held = made if isinstance(made, list) else [made]
+    return replica, made
 
 
 def _replica_action(action: Optional[Union[str, Sequence[str]]], held: Any) -> Any:
@@ -119,18 +135,22 @@ def _replica_action(action: Optional[Union[str, Sequence[str]]], held: Any) -> A
 
 
 def replica_chain_problem(passport: Any, credential: Any = None) -> Optional[str]:
-    """`replica_chain_too_long` when a credential's delegation chain goes on
-    past a replica grant, else None. Reads a verified passport's chain, or,
-    without one, the links `credential` carries (so a verifier that refused
-    the credential can still name why)."""
+    """`replica_chain_too_long` when a credential's delegation chain breaks
+    the replica rule, else None: without a job card, a replica grant
+    anywhere but last; under a job card, a replica grant with another replica
+    grant below it (a replica may hand on ordinary helper grants there, never
+    the right to make copies). The rule is the core's (``replicaRuleBroken``).
+    Reads a verified passport's chain, or, without one, the links
+    `credential` carries (so a verifier that refused the credential can
+    still name why)."""
+    from vouch.delegation.grants import _rule
+
     chain = getattr(passport, "delegation_chain", None) or []
-    for index, link in enumerate(chain):
-        intent = getattr(link, "intent", None)
-        if isinstance(intent, dict) and REPLICA_OF in intent and index != len(chain) - 1:
+    intents = [getattr(link, "intent", None) for link in chain]
+    if chain and all(isinstance(i, dict) for i in intents):
+        if _rule("replicaRuleBroken", intents=intents) is not None:
             return REASON_REPLICA_CHAIN_TOO_LONG
     if passport is None and credential is not None:
-        from vouch.delegation.grants import is_replica_grant
-
         if isinstance(credential, str):
             import json
 
@@ -140,26 +160,21 @@ def replica_chain_problem(passport: Any, credential: Any = None) -> Optional[str
                 return None
         subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
         links = subject.get("delegationChain") if isinstance(subject, dict) else None
-        if isinstance(links, list) and any(
-            is_replica_grant(link.get("parentCredential") if isinstance(link, dict) else None)
-            for link in links[:-1]
-        ):
+        if not isinstance(links, list):
+            return None
+        grants = [
+            link.get("parentCredential") if isinstance(link, dict) else None for link in links
+        ]
+        found = []
+        for grant in grants:
+            inner = grant.get("credentialSubject") if isinstance(grant, dict) else None
+            intent = inner.get("intent") if isinstance(inner, dict) else None
+            if not isinstance(intent, dict):
+                return None
+            found.append(intent)
+        if found and _rule("replicaRuleBroken", intents=found) is not None:
             return REASON_REPLICA_CHAIN_TOO_LONG
     return None
-
-
-def _new_did_key_signer() -> Any:
-    import base64
-    import json
-
-    from vouch.keys import generate_identity
-    from vouch.crypto.multikey import encode_ed25519_public
-    from vouch.signer import Signer
-
-    identity = generate_identity()
-    x = json.loads(identity.public_key_jwk)["x"]
-    raw = base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
-    return Signer(private_key=identity.private_key_jwk, did="did:key:" + encode_ed25519_public(raw))
 
 
 __all__ = [

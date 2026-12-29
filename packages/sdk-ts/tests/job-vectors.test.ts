@@ -76,6 +76,14 @@ describe('the card text (shared vector)', () => {
       expect(jobCardFromText(c.text).body).toEqual(c.body);
     });
   }
+  for (const c of TEXT.named) {
+    it(`round trips with device names: ${String(c.body.title).slice(0, 30)}`, () => {
+      expect(jobCardText(c.body, c.target, c.names)).toBe(c.text);
+      const back = jobCardFromText(c.text);
+      expect(back.body).toEqual(c.body);
+      expect(back.names).toEqual(c.names);
+    });
+  }
   for (const c of TEXT.refused) {
     it(`refuses: ${String(c.text).slice(0, 30)}`, () => {
       expect(() => jobCardFromText(c.text)).toThrow(c.line === undefined ? /./ : new RegExp(`line ${c.line}`));
@@ -281,4 +289,93 @@ describe('AgentIdentity.jobCard', () => {
     expect(jobOf(card)?.countedAt).toEqual({ store: store.storeId });
     expect((await owner.verify(card)).isValid).toBe(true);
   });
+});
+
+const EDGE = load('edge.json');
+
+describe('devices that count on their own (shared vector)', () => {
+  it('plays the edge vector on memory counters: shares, a yes as a file and a signed stop', () => {
+    const card = EDGE.card;
+    const stores = new Map<string, MemoryJobStore>();
+    const at = (id: string): MemoryJobStore => {
+      // Boot text '': the vector's request ids are the ones with no boot text.
+      if (!stores.has(id)) stores.set(id, new MemoryJobStore(id, ''));
+      return stores.get(id)!;
+    };
+    EDGE.steps.forEach((step: Record<string, any>, i: number) => {
+      for (const event of EDGE.events) {
+        if (event.after !== i) continue;
+        if (event.kind === 'approve') at(event.store).approve(event.n, event.approval, card, event.now);
+        else at(event.store).stop(event.stop, event.card ?? card, event.now);
+      }
+      const checked = checkJobCall({ credential: step.credential, call: step.call, storeId: step.store });
+      expect(checked, `step ${i}: ${step.what}`).toEqual(step.check);
+      let taken: Record<string, unknown>;
+      if ('refusal' in checked) taken = { answer: 'unavailable' };
+      else if (checked.kind === 'free') taken = at(step.store).free(checked);
+      else {
+        taken = at(step.store).take(checked, step.call.arguments, step.now);
+        delete taken.usedApproval;
+      }
+      expect(taken, `step ${i}: ${step.what}`).toEqual(step.taken);
+      expect(jobAnswer(checked, taken as never)).toEqual(step.answer);
+    });
+    for (const id of EDGE.alone) expect(at(id).read()).toEqual(EDGE.end[id]);
+    expect(at(EDGE.hub).read().lines).toEqual(EDGE.end[EDGE.hub].lines);
+  });
+
+  it('refuses a stop file that is not the owner\'s, or is for a card not counted here', () => {
+    const stop = EDGE.events.find((e: Record<string, unknown>) => e.kind === 'stop' && !('card' in e)).stop;
+    const forged = JSON.parse(JSON.stringify(stop));
+    forged.credentialSubject.job = 'uEiAnother';
+    const device = new MemoryJobStore(EDGE.alone[0]);
+    expect(() => device.stop(forged, EDGE.card, '2026-12-28T10:30:00Z')).toThrow();
+    expect(() => new MemoryJobStore(EDGE.other).stop(stop, EDGE.card, '2026-12-28T10:30:00Z')).toThrow();
+    expect(device.read().stopped).toBe(false);
+  });
+
+  it("stops only a stranger's own card when they sign a stop for it", () => {
+    const event = EDGE.events.find((e: Record<string, unknown>) => e.kind === 'stop' && 'card' in e);
+    const device = new MemoryJobStore(EDGE.alone[0], '');
+    device.stop(event.stop, event.card, event.now);
+    const { cardDigest } = jobRule<{ cardDigest: string }>('job.stopVerify', {
+      stop: event.stop,
+      card: event.card,
+      now: event.now,
+    });
+    expect(device.read().stoppedCards).toEqual([cardDigest]);
+    expect(device.read().stopped).toBe(false);
+    const free = EDGE.steps.find((s: Record<string, unknown>) => s.what === 'device B, a free line');
+    const checked = checkJobCall({ credential: free.credential, call: free.call, storeId: EDGE.alone[0] });
+    expect(device.free(checked)).toEqual({ answer: 'allowed' });
+    expect(() => device.stop(event.stop, EDGE.card, event.now)).toThrow();
+  });
+
+  it('gives each start of a memory store its own request ids', () => {
+    const asked = EDGE.steps.find((s: Record<string, unknown>) => s.what === 'device A asks the owner');
+    const ids = [0, 1].map(() => {
+      const device = new MemoryJobStore(EDGE.alone[0]);
+      expect(device.take(asked.check, asked.call.arguments, asked.now).answer).toBe('need_approval');
+      return device.read().requests[0].requestId;
+    });
+    expect(ids[0]).not.toEqual(ids[1]);
+  });
+});
+
+describe('answer.json: signed vitals answers', () => {
+  const ANSWER = load('answer.json');
+  for (const c of ANSWER.cases as Array<Record<string, unknown> & { name: string; kind: string; notKinds: string[] }>) {
+    it(`${c.name}: the same bytes, and good only as an answer of its kind`, () => {
+      const made = jobRule<{ answer: unknown }>('job.countAnswer', {
+        vitals: ANSWER.vitals, seed: ANSWER.seed, kind: c.kind, request: c.request, store: ANSWER.store, said: c.said, now: ANSWER.now,
+      }).answer;
+      expect(jcs(made)).toBe(jcs(c.answer));
+      const asked = { answer: c.answer, vitals: ANSWER.vitals, request: c.request, now: ANSWER.now };
+      expect(jobRule<{ said: unknown }>('job.countVerify', { ...asked, kind: c.kind, store: ANSWER.store }).said).toEqual(c.said);
+      for (const other of c.notKinds) {
+        expect(() => jobRule('job.countVerify', { ...asked, kind: other, store: ANSWER.store })).toThrow();
+      }
+      expect(() => jobRule('job.countVerify', { ...asked, kind: c.kind, store: 'st_other' })).toThrow(/another store/);
+    });
+  }
 });

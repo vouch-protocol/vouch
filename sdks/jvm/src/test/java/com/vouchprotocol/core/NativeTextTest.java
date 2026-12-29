@@ -161,6 +161,11 @@ class NativeTextTest {
         if (m.getName().equals("vouch_media_bytes") && (type == byte[].class || type == VouchRules.Size.class)) {
             return true;
         }
+        // The robot tools request can hold a seed, so VouchRules sends it in
+        // its own checked buffer, which it wipes after the call.
+        if (m.getName().equals("vouch_robot_tools_rules") && type == com.sun.jna.Memory.class) {
+            return true;
+        }
         return type == Pointer.class && m.getName().equals("vouch_string_free");
     }
 
