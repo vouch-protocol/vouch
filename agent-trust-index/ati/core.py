@@ -134,49 +134,37 @@ def fetch_servers(max_servers: Optional[int]) -> List[AgentRecord]:
 # ---------------------------------------------------------------------------
 
 
-def _resolve_declared_did(did: str, sig: Dict[str, Any]) -> None:
-    """Pick up a DID an agent declares in its card but does not serve at the bare
-    domain: a path-based did:web (resolves at domain/path/did.json) or a did:key.
-    The bare did:web:<domain> check never finds these, so they were undercounted.
-    A did:web is fetched and read the way `vouch grade` and the web grader read
-    one at the bare domain (`fetch_did_document`, `identity_signals`): it counts
-    only when its document is strict JSON and names that DID as its `id`.
+def _resolve_declared_did(
+    did: str, sig: Dict[str, Any], domain: str, cards: List[Any], now: datetime
+) -> str:
+    """Count a DID an agent declares in its card but does not serve at the
+    bare domain, when it is tied to the domain: a path-based did:web on the
+    domain's own host (resolves at domain/path/did.json), or a did:key that
+    signed a vouchCredential on the domain's card (see
+    `declared_did_signals`). The did:web is fetched and read the way
+    `vouch grade` and the web grader read one at the bare domain. Returns ""
+    when the DID counts, else the reason it does not.
     """
-    from vouch.profiles.reputation.grade import (
-        fetch_did_document,
-        identity_signals,
-        read_multikey,
-    )
+    from vouch.profiles.reputation.grade import declared_did_signals, fetch_did_document
 
-    did = did.split("#", 1)[0]
-    reasons = sig.setdefault("reasons", {})
-    declared = f"agent card declares {did}"
     try:
-        if did.startswith("did:key:"):
-            alg, _ = read_multikey(did.split("did:key:", 1)[1])
-            if alg is None:
-                return  # a did:key whose key the grader cannot read is no DID
-            sig["has_did"] = True
-            sig["has_verification_method"] = True
-            sig["did"] = did
-            sig["method"] = f"did:key, {alg}"
-            reasons["has_did"] = reasons["has_verification_method"] = declared
-            return
-
-        found = identity_signals(did, fetch_did_document(did, timeout=5))
-        if not found["has_did"]:
-            return
-        sig["has_did"] = True
-        sig["did"] = did
-        reasons["has_did"] = declared
-        if not found["has_verification_method"]:
-            reasons["has_verification_method"] = found["reasons"]["has_verification_method"]
-            return
+        found, why = declared_did_signals(
+            domain, did, cards, lambda d: fetch_did_document(d, timeout=5), now
+        )
+    except Exception as exc:  # noqa: BLE001 - one DID must never stop the domain
+        print(f"warning: {domain}: {type(exc).__name__}: {exc}"[:300], file=sys.stderr)
+        return "a DID the agent card names could not be checked"
+    if found is None:
+        return why
+    reasons = sig.setdefault("reasons", {})
+    sig["has_did"] = True
+    sig["did"] = found["did"]
+    reasons["has_did"] = found["reasons"]["has_did"]
+    reasons["has_verification_method"] = found["reasons"]["has_verification_method"]
+    if found["has_verification_method"]:
         sig["has_verification_method"] = True
-        sig["method"] = found["method"].replace("did:web,", "did:web (path),", 1)
-        reasons["has_verification_method"] = declared
-    except Exception:
-        return
+        sig["method"] = found["method"]
+    return ""
 
 
 def resolve_domain(domain: str) -> Dict[str, Any]:
@@ -207,7 +195,10 @@ def _resolve_domain(domain: str) -> Dict[str, Any]:
     sig, cards = inspect_domain(domain, timeout=5)
 
     # Look in the agent cards for a DID the agent declares but does not serve
-    # at the bare domain: at most MAX_DIDS_PER_CARD from each card.
+    # at the bare domain: at most MAX_DIDS_PER_CARD from each card. Only a DID
+    # tied to the domain counts; the first refusal is added to the reason.
+    refused = ""
+    now = datetime.now(timezone.utc)
     if not sig["has_verification_method"]:
         for card in cards:
             if not isinstance(card, dict):
@@ -225,11 +216,15 @@ def _resolve_domain(domain: str) -> Dict[str, Any]:
                     "an agent card names"
                 )
             for did in named[:MAX_DIDS_PER_CARD]:
-                _resolve_declared_did(did, sig)
+                why = _resolve_declared_did(did, sig, domain, cards, now)
+                refused = refused or why
                 if sig["has_verification_method"]:
                     break
             if sig["has_verification_method"]:
                 break
+        if refused and not sig["has_verification_method"]:
+            flag = "has_verification_method" if sig["has_did"] else "has_did"
+            sig["reasons"][flag] = f"{sig['reasons'][flag]}; {refused}"
 
     return sig
 

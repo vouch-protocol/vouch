@@ -8683,12 +8683,20 @@ The key earns its 40 points only when the grader can read it. It reads a JWK or
 a Multikey of these types: Ed25519, ML-DSA-44, SLH-DSA-SHA2-128s, P-256, P-384,
 secp256k1 and RSA (2048, 3072 or 4096 bits). Each must have its exact codec and
 length (for a JWK, its `kty`, `crv` or `alg`, and the length of each part), and
-P-256, P-384 and secp256k1 keys must be real points on their curve (a Multikey
-holds the compressed point). Any other key, or
-one of the wrong length, earns no key points, with the reason "the grader can't
-read this key's format". A private key never counts. Both scored signals come
-with a reason, in the CLI text and in `--json` under `signals.reasons`
-(`has_did` and `has_verification_method`).
+Ed25519, P-256, P-384 and secp256k1 keys must be real points on their curve (a
+Multikey holds the compressed point). Any other key, or one of the wrong length,
+earns no key points, with the reason "the grader can't read this key's format".
+A private key never counts, and neither does a post-quantum key that carries its
+private part. Both scored signals come with a reason, in the CLI text and in
+`--json` under `signals.reasons` (`has_did` and `has_verification_method`). A
+reason quotes a key's id only when it is plain printable text.
+
+When a domain has no usable identity at `/.well-known/did.json`, the Index also
+reads the agent card. A DID the card names counts only when it belongs to the
+domain: a `did:web` on the same host (such as `did:web:example.com:agents:one`),
+or a `did:key` that signed the card's `vouchCredential`, bound to the card's
+https URL on that domain. A DID the card only mentions earns nothing, and the
+reason says so.
 
 ### Checking the extra signals
 

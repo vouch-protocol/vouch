@@ -19,6 +19,15 @@ if str(INDEX_DIR) not in sys.path:
 
 from ati import core  # noqa: E402
 
+DOMAIN = "agents.example"
+NOW = g.datetime(2026, 11, 11, tzinfo=g.timezone.utc)
+
+
+def _declare(did, sig, cards=()):
+    """Run the Index's declared-DID check for DOMAIN; the reason it refused."""
+    return core._resolve_declared_did(did, sig, DOMAIN, list(cards), NOW)
+
+
 _PUBLIC = (
     Ed25519PrivateKey.generate()
     .public_key()
@@ -60,7 +69,7 @@ def test_declared_path_did_counts_when_its_document_names_it(monkeypatch):
     did = "did:web:agents.example:team:one"
     _serve(monkeypatch, {did: _document(did)})
     sig = g.empty_signals()
-    core._resolve_declared_did(did, sig)
+    _declare(did, sig)
     assert sig["has_did"] and sig["has_verification_method"]
     assert sig["did"] == did
     assert sig["method"] == "did:web (path), Ed25519 (JWK)"
@@ -83,7 +92,7 @@ def test_declared_path_did_with_only_a_post_quantum_key_counts(monkeypatch):
     }
     _serve(monkeypatch, {did: doc})
     sig = g.empty_signals()
-    core._resolve_declared_did(did, sig)
+    _declare(did, sig)
     assert core.score(sig)["score"] == 100
     assert sig["method"] == "did:web (path), ML-DSA-44 (Multikey)"
     # The same document at a bare domain earns the same points from the grader.
@@ -96,7 +105,7 @@ def test_declared_path_did_with_a_malformed_method_list_is_not_counted(monkeypat
     doc["verificationMethod"].append("#key-1")
     _serve(monkeypatch, {did: doc})
     sig = g.empty_signals()
-    core._resolve_declared_did(did, sig)
+    _declare(did, sig)
     assert sig == g.empty_signals()
 
 
@@ -106,7 +115,7 @@ def test_declared_path_did_whose_document_is_not_strict_json_is_not_counted(monk
     body = json.dumps(_document(did))[:-1] + f', "weight": {constant}}}'
     _serve(monkeypatch, {did: body.encode()})
     sig = g.empty_signals()
-    core._resolve_declared_did(did, sig)
+    _declare(did, sig)
     assert sig == g.empty_signals()
 
 
@@ -127,19 +136,70 @@ def test_a_domain_whose_document_is_not_strict_json_scores_zero(monkeypatch):
     assert sig["reasons"]["has_did"] == "DID document is not valid JSON"
 
 
-def test_declared_did_key_counts_only_when_its_key_decodes():
-    good = "did:key:" + multikey.encode_ed25519_public(_PUBLIC)
+_KEY = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
+_KEY_DID = "did:key:" + multikey.encode_ed25519_public(
+    _KEY.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+)
+
+
+def _signed_card(url=f"https://{DOMAIN}/a2a", key=_KEY, issuer=_KEY_DID):
+    """An agent card whose vouchCredential `key` signed, bound to `url`."""
+    from vouch.crypto import data_integrity
+
+    cred = {
+        "@context": ["https://www.w3.org/ns/credentials/v2"],
+        "type": ["VerifiableCredential", "VouchCredential"],
+        "issuer": issuer,
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {"id": issuer, "intent": {"action": "operate", "target": url}},
+    }
+    vm = f"{issuer}#{issuer[len('did:key:') :]}"
+    cred["proof"] = data_integrity.build_proof(cred, key, vm)
+    return {"name": "Agent", "url": url, "vouchCredential": cred}
+
+
+def test_declared_did_key_counts_only_when_it_signed_the_card():
     sig = g.empty_signals()
-    core._resolve_declared_did(good, sig)
+    assert _declare(_KEY_DID, sig, [_signed_card()]) == ""
     assert core.score(sig)["score"] == 100
     assert sig["method"] == "did:key, Ed25519"
+    assert sig["did"] == _KEY_DID
 
+
+def test_a_did_key_the_card_only_mentions_earns_nothing():
     sig = g.empty_signals()
-    core._resolve_declared_did("did:key:z6MkNotAKey", sig)
+    why = _declare(_KEY_DID, sig, [{"name": "Agent", "description": f"we love {_KEY_DID}"}])
+    assert why == (
+        f"agent card names {_KEY_DID}, but no agent card of {DOMAIN} carries a "
+        "vouchCredential it signed"
+    )
     assert sig == g.empty_signals()
 
 
-def test_declared_did_key_reads_every_key_type_the_grader_reads():
+@pytest.mark.parametrize(
+    "card",
+    [
+        lambda: _signed_card(url="https://other.example/a2a"),
+        lambda: _signed_card(url=f"http://{DOMAIN}/a2a"),
+        lambda: _signed_card(key=Ed25519PrivateKey.generate()),
+        lambda: dict(_signed_card(), url=f"https://{DOMAIN}/other"),
+    ],
+    ids=["other-host", "plain-http", "wrong-key", "bound-to-another-url"],
+)
+def test_a_did_key_card_not_tied_to_the_domain_earns_nothing(card):
+    sig = g.empty_signals()
+    assert _declare(_KEY_DID, sig, [card()]) != ""
+    assert sig == g.empty_signals()
+
+
+def test_a_did_key_whose_key_is_unreadable_earns_nothing():
+    sig = g.empty_signals()
+    why = _declare("did:key:z6MkNotAKey", sig)
+    assert why == "agent card names did:key:z6MkNotAKey, whose key the grader can't read"
+    assert sig == g.empty_signals()
+
+
+def test_a_did_key_that_cannot_sign_the_card_earns_nothing():
     from cryptography.hazmat.primitives.asymmetric import ec
 
     point = (
@@ -149,9 +209,54 @@ def test_declared_did_key_reads_every_key_type_the_grader_reads():
     )
     did = "did:key:z" + multikey._b58encode(bytes([0x80, 0x24]) + point)
     sig = g.empty_signals()
-    core._resolve_declared_did(did, sig)
+    assert _declare(did, sig, [_signed_card()]) != ""
+    assert sig == g.empty_signals()
+
+
+@pytest.mark.parametrize(
+    "did",
+    ["did:web:other.example", "did:web:other.example:agents:one", "did:web:agents.example.evil"],
+)
+def test_a_did_web_on_another_host_is_never_fetched(monkeypatch, did):
+    asked = []
+    monkeypatch.setattr(g, "fetch_did_document", lambda d, timeout=5: asked.append(d))
+    sig = g.empty_signals()
+    assert _declare(did, sig) == f"agent card names {did}, which is not on {DOMAIN}"
+    assert sig == g.empty_signals()
+    assert asked == []
+
+
+def test_a_card_mentioning_a_did_key_does_not_raise_the_grade(monkeypatch):
+    """The Index gives the same F as `vouch grade` to a domain whose card only
+    mentions a did:key."""
+    real = g.inspect_domain
+    card = {"name": "Agent", "description": f"we love {_KEY_DID}"}
+
+    def inspect(domain, timeout=5):
+        fetch = {f"https://{domain}/.well-known/agent-card.json": card}.get
+        return real(domain, timeout, fetch=fetch)
+
+    monkeypatch.setattr(g, "inspect_domain", inspect)
+    sig = core.resolve_domain(DOMAIN)
+    assert core.score(sig)["score"] == 0
+    assert sig["reasons"]["has_did"] == (
+        f"no DID document; agent card names {_KEY_DID}, but no agent card of {DOMAIN} "
+        "carries a vouchCredential it signed"
+    )
+
+
+def test_a_card_a_did_key_signed_counts_in_the_index(monkeypatch):
+    real = g.inspect_domain
+    card = _signed_card()
+
+    def inspect(domain, timeout=5):
+        fetch = {f"https://{domain}/.well-known/agent-card.json": card}.get
+        return real(domain, timeout, fetch=fetch)
+
+    monkeypatch.setattr(g, "inspect_domain", inspect)
+    sig = core.resolve_domain(DOMAIN)
     assert core.score(sig)["score"] == 100
-    assert sig["method"] == "did:key, P-256"
+    assert sig["method"] == "did:key, Ed25519"
 
 
 @pytest.mark.parametrize(
@@ -168,7 +273,7 @@ def test_declared_did_with_another_documents_id_is_not_counted(monkeypatch, serv
     did = "did:web:agents.example:team:one"
     _serve(monkeypatch, {did: _document(served_id)})
     sig = g.empty_signals()
-    core._resolve_declared_did(did, sig)
+    _declare(did, sig)
     assert sig == g.empty_signals()
 
 
@@ -176,7 +281,7 @@ def test_declared_did_without_a_key_keeps_only_the_did(monkeypatch):
     did = "did:web:agents.example:team:one"
     _serve(monkeypatch, {did: _document(did, key=False)})
     sig = g.empty_signals()
-    core._resolve_declared_did(did, sig)
+    _declare(did, sig)
     assert sig["has_did"] is True
     assert sig["has_verification_method"] is False
     assert core.score(sig)["score"] == 60

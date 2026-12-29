@@ -8846,7 +8846,9 @@ A is 90 or above, then B, C, D, and F below 40. An agent with nothing scores zer
 
 An identity resolves when the document its domain serves at \`/.well-known/did.json\` names that same DID as its \`id\`. For \`example.com\` the \`id\` has to be exactly \`did:web:example.com\`. A document with another \`id\`, with no \`id\`, or that is not valid JSON (one that holds \`NaN\`, say), earns no points, and nothing in it is counted.
 
-The key earns its 40 points only when the grader can read it: a JWK or a Multikey of type Ed25519, ML-DSA-44, SLH-DSA, P-256, P-384, secp256k1 or RSA (2048, 3072 or 4096 bits), with its exact codec and length, and a P-256, P-384 or secp256k1 key must be a real point on its curve. Any other key, or one of the wrong length, earns no key points, and the grade says "the grader can't read this key's format". A private key never counts. Both scored signals come with a reason (in the CLI text, and under \`signals.reasons\` with \`--json\`).
+The key earns its 40 points only when the grader can read it: a JWK or a Multikey of type Ed25519, ML-DSA-44, SLH-DSA-SHA2-128s, P-256, P-384, secp256k1 or RSA (2048, 3072 or 4096 bits), with its exact codec and length, and an Ed25519, P-256, P-384 or secp256k1 key must be a real point on its curve. Any other key, or one of the wrong length, earns no key points, and the grade says "the grader can't read this key's format". A private key never counts. Both scored signals come with a reason (in the CLI text, and under \`signals.reasons\` with \`--json\`).
+
+The Agent Trust Index also reads the agent card when the domain has no usable identity. A DID the card names counts only when it belongs to the domain: a \`did:web\` on the same host, or a \`did:key\` that signed the card's \`vouchCredential\` for the card's https URL on that domain. A DID the card only mentions earns nothing.
 
 ## How the extra signals are checked
 

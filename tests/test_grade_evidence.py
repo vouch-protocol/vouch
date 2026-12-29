@@ -32,6 +32,129 @@ def test_shared_vector(case):
     assert g.score_signals(got) == case["scored"]
 
 
+@pytest.mark.parametrize(
+    "case", VECTOR["declaredCases"], ids=[c["name"] for c in VECTOR["declaredCases"]]
+)
+def test_shared_declared_vector(case):
+    asked = []
+
+    def fetch(did):
+        asked.append(did)
+        return case["documents"].get(did)
+
+    signals, reason = g.declared_did_signals(case["domain"], case["did"], case["cards"], fetch, NOW)
+    assert {"signals": signals, "reason": reason} == case["expected"]
+    # A did:web on another host is never fetched, and a did:key never is.
+    host = case["did"].split(":")[2] if case["did"].startswith("did:web:") else None
+    assert asked == ([case["did"]] if host == case["domain"] else [])
+
+
+def test_vector_is_reproducible():
+    """Every key in the vector comes from a fixed seed, so regenerating it
+    writes the same file."""
+    import contextlib
+    import io
+    import runpy
+
+    path = Path(__file__).resolve().parent.parent / "test-vectors" / "grade" / "generate.py"
+    module = runpy.run_path(str(path))
+    written = {}
+
+    class Capture:
+        def __init__(self, *_):
+            pass
+
+        def with_name(self, _name):
+            return self
+
+        def write_text(self, text):
+            written["text"] = text
+
+    module["main"].__globals__["Path"] = Capture
+    with contextlib.redirect_stdout(io.StringIO()):
+        module["main"]()
+    on_disk = (path.parent / "vector.json").read_text()
+    assert written["text"] == on_disk
+
+
+def test_reasons_never_print_hostile_text():
+    for name in (
+        "method-id-with-escape-codes",
+        "method-id-with-lone-surrogate",
+        "mldsa-id-with-escape-codes",
+        "mldsa-id-with-lone-surrogate",
+        "status-list-signed-by-id-with-escape-codes",
+        "status-list-signed-by-id-with-lone-surrogate",
+        "status-list-endpoint-unprintable",
+        "service-type-unprintable",
+        "status-list-issuer-unprintable",
+        "card-bound-to-unprintable-target",
+    ):
+        case = _case(name)
+        document = json.loads(json.dumps(case["didDocument"]))
+        got = g.did_signals(case["did"], document, case["cards"], case["documents"].get, NOW)
+        report = g.grade_signals(got, domain="grade.example")
+        for text in list(got["reasons"].values()) + report.fixes:
+            text.encode("ascii")  # no escape code, no lone surrogate
+            assert all(0x20 <= ord(ch) < 0x7F for ch in text), (name, text)
+
+
+def test_the_grade_command_prints_a_hostile_method_id_safely(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from vouch import cli
+
+    case = _case("method-id-with-lone-surrogate")
+    monkeypatch.setattr(
+        g,
+        "grade_domain",
+        lambda domain, timeout=5: g.grade_signals(
+            g.did_signals(case["did"], case["didDocument"], [], {}.get, NOW), domain=domain
+        ),
+    )
+    args = SimpleNamespace(domain="grade.example", timeout=5, badge=None, json=False)
+    assert cli._grade(args) == 0
+    out = capsys.readouterr().out
+    out.encode("ascii")
+    assert "verification method with an unprintable id holds a private key" in out
+
+
+@pytest.mark.parametrize("bits", [255, 1])
+def test_ed25519_point_check_matches_the_curve(bits):
+    """Real public keys pass; each is checked against the RFC 8032 rule."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    for _ in range(64):
+        raw = (
+            Ed25519PrivateKey.generate()
+            .public_key()
+            .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        )
+        assert g._on_edwards_curve(raw)
+    # About half of all y values have no point; none is accepted.
+    import hashlib
+
+    refused = 0
+    for i in range(256):
+        y = int.from_bytes(hashlib.sha256(bytes([i, bits])).digest(), "big") % g.ED25519_P
+        y2 = y * y % g.ED25519_P
+        x2 = (y2 - 1) * pow((g.ED25519_D * y2 + 1) % g.ED25519_P, g.ED25519_P - 2, g.ED25519_P)
+        square = pow(x2 % g.ED25519_P, (g.ED25519_P - 1) // 2, g.ED25519_P) in (0, 1)
+        ok = g._on_edwards_curve(y.to_bytes(32, "little"))
+        assert ok == square
+        refused += not ok
+    assert 64 < refused < 192
+
+
+def test_non_canonical_base64url_is_refused():
+    assert g._b64url_decode("AA") == b"\x00"
+    assert g._b64url_decode("AB") is None
+    assert g._b64url_decode("AAA") == b"\x00\x00"
+    assert g._b64url_decode("AAB") is None
+    assert g._b64url_decode("A") is None
+
+
 def test_vector_now_matches():
     assert VECTOR["now"] == "2026-11-11T00:00:00Z"
 

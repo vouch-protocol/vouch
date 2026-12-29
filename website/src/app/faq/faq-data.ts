@@ -2164,7 +2164,7 @@ On top of that:
       },
       {
         q: 'What is the Agent Trust Index?',
-        a: `An open benchmark that scans public AI agents and asks one question of each: can this agent prove who it is? That means a DID that resolves to a real public key. The DID counts only when the document a domain serves at \`/.well-known/did.json\` names that domain's own \`did:web\` as its \`id\`. The key counts only when the grader can read it: Ed25519, ML-DSA-44, SLH-DSA, P-256, P-384, secp256k1 or RSA, in its exact format.
+        a: `An open benchmark that scans public AI agents and asks one question of each: can this agent prove who it is? That means a DID that resolves to a real public key. The DID counts only when the document a domain serves at \`/.well-known/did.json\` names that domain's own \`did:web\` as its \`id\`. The key counts only when the grader can read it: Ed25519, ML-DSA-44, SLH-DSA-SHA2-128s, P-256, P-384, secp256k1 or RSA, in its exact format. A DID named in an agent card counts only when it belongs to the domain: a did:web on the same host, or a did:key that signed the card.
 
 The first sweep, from the public Model Context Protocol registry on 10 June 2026, scanned 11,680 agents. Only 157, about 1.3 percent, publish an identity that resolves. \`vouch grade\` runs the same check on your own agent.`,
         helpLinks: [

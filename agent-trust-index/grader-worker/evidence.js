@@ -41,7 +41,7 @@ const ED25519_PUB_PREFIX = multicodecVarint(0xed);
 const RSA_MODULUS_BITS = [2048, 3072, 4096];
 export const KEY_FORMATS = {
   multikey: [
-    { name: "Ed25519", base: "z", codec: 0xed, length: 32 },
+    { name: "Ed25519", base: "z", codec: 0xed, length: 32, edwards: true },
     { name: "P-256", base: "z", codec: 0x1200, length: 33, compressed: true },
     { name: "P-384", base: "z", codec: 0x1201, length: 49, compressed: true },
     { name: "secp256k1", base: "z", codec: 0xe7, length: 33, compressed: true },
@@ -49,9 +49,11 @@ export const KEY_FORMATS = {
     { name: "ML-DSA-44", base: "z", codec: 0x1210, length: 1312 },
     { name: "SLH-DSA-SHA2-128s", base: "u", codec: 0x1220, length: 32 },
   ],
-  privateCodecs: [0x1300, 0x1301, 0x1305, 0x1306, 0x1307, 0x1317, 0x131d],
+  // The private-key multicodecs, first and last: every code from ed25519-priv
+  // (0x1300) up to 0x13ff names a private key.
+  privateCodecRange: [0x1300, 0x13ff],
   jwk: [
-    { name: "Ed25519", kty: "OKP", crv: "Ed25519", members: { x: 32 } },
+    { name: "Ed25519", kty: "OKP", crv: "Ed25519", members: { x: 32 }, edwards: true },
     { name: "P-256", kty: "EC", crv: "P-256", members: { x: 32, y: 32 } },
     { name: "P-384", kty: "EC", crv: "P-384", members: { x: 48, y: 48 } },
     { name: "secp256k1", kty: "EC", crv: "secp256k1", members: { x: 32, y: 32 } },
@@ -104,6 +106,18 @@ function absolute(ref, did) {
 
 const short = (vmId, did) => (vmId.startsWith(did + "#") ? vmId.slice(did.length) : vmId);
 
+/** `value` when a reason may quote it: short, printable ASCII with no spaces.
+ * Text from a fetched document can hold terminal escape codes or lone
+ * surrogates, so anything else is never printed. */
+const shown = (value) => (typeof value === "string" && SHOWN_ID_RE.test(value) ? value : null);
+
+/** How a reason names a verification method: its short id, "with no id", or
+ * "with an unprintable id". */
+function methodName(vmId, did) {
+  if (vmId === null) return "with no id";
+  return shown(short(vmId, did)) ?? "with an unprintable id";
+}
+
 // The longest base58btc text the Rust core reads (multikey::MAX_BASE58_LEN), so
 // both graders refuse the same text.
 const MAX_BASE58_LEN = 8192;
@@ -127,19 +141,23 @@ function b58decode(s) {
   return new Uint8Array([...new Array(zeros).fill(0), ...bytes]);
 }
 
+/** Unpadded base64url, in its one canonical spelling: text whose last
+ * character carries bits past the end of the data is refused, as the Rust core
+ * refuses it, so a key has one spelling. */
 function b64urlDecode(value) {
   if (typeof value !== "string" || !B64URL_RE.test(value) || value.length % 4 === 1) return null;
   const out = [];
   let buffer = 0;
   let bits = 0;
   for (const ch of value) {
-    buffer = (buffer << 6) | B64URL_ALPHABET.indexOf(ch);
+    buffer = ((buffer << 6) | B64URL_ALPHABET.indexOf(ch)) & 0xfff;
     bits += 6;
     if (bits >= 8) {
       bits -= 8;
       out.push((buffer >> bits) & 0xff);
     }
   }
+  if (buffer & ((1 << bits) - 1)) return null;
   return new Uint8Array(out);
 }
 
@@ -178,6 +196,25 @@ function methods(doc, did) {
   return found;
 }
 
+/** Every verification method object, in the order `methods` reads them: the
+ * verificationMethod list first, then methods embedded in assertionMethod. An
+ * embedded method whose id is already listed is the same method, so it is read
+ * once. */
+function allMethods(doc, did) {
+  const found = [];
+  const seen = new Set();
+  for (const vm of list(doc, "verificationMethod").concat(list(doc, "assertionMethod"))) {
+    if (!isObject(vm)) continue;
+    const id = absolute(vm.id, did);
+    if (id !== null) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
+    found.push(vm);
+  }
+  return found;
+}
+
 function assertionIds(doc, did) {
   const ids = [];
   for (const ref of list(doc, "assertionMethod")) {
@@ -192,8 +229,37 @@ function assertionIds(doc, did) {
 export const NOT_JSON = Symbol("NOT_JSON");
 const NOT_JSON_REASON = "DID document is not valid JSON";
 
-/** The JSON value of a fetched body (bytes), or NOT_JSON. */
+// The deepest nesting of objects and lists a fetched body may have, as
+// vouch.net.ssrf.MAX_JSON_DEPTH.
+export const MAX_JSON_DEPTH = 512;
+
+/** Whether JSON text (bytes) nests objects and lists more than `limit` deep.
+ * One scan of the raw bytes, before they are parsed, as the Python grader's
+ * check: every "[" or "{" outside a string adds a level and every "]" or "}"
+ * takes one away, with escapes inside strings honoured. */
+function jsonTooDeep(body, limit) {
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < body.length; i++) {
+    const byte = body[i];
+    if (inString) {
+      if (byte === 0x5c) i++; // a backslash escapes the next byte
+      else if (byte === 0x22) inString = false;
+    } else if (byte === 0x22) {
+      inString = true;
+    } else if (byte === 0x5b || byte === 0x7b) {
+      if (++depth > limit) return true;
+    } else if (byte === 0x5d || byte === 0x7d) {
+      depth--;
+    }
+  }
+  return false;
+}
+
+/** The JSON value of a fetched body (bytes), or NOT_JSON. A body nested more
+ * than MAX_JSON_DEPTH levels deep is refused before it is parsed. */
 export function parseJson(body) {
+  if (jsonTooDeep(body, MAX_JSON_DEPTH)) return NOT_JSON;
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
   } catch {
@@ -310,6 +376,46 @@ function modPow(base, exp, mod) {
   return result;
 }
 
+/** The unsigned varint at the start of `raw` (at most three bytes, as every
+ * key multicodec is), or null. */
+function readVarint(raw) {
+  let code = 0;
+  for (let i = 0; i < Math.min(raw.length, 3); i++) {
+    code |= (raw[i] & 0x7f) << (7 * i);
+    if (!(raw[i] & 0x80)) return code;
+  }
+  return null;
+}
+
+function isPrivateCodec(raw) {
+  const [first, last] = KEY_FORMATS.privateCodecRange;
+  const code = readVarint(raw);
+  return code !== null && first <= code && code <= last;
+}
+
+// Ed25519 (RFC 8032): the field prime and the curve constant d.
+const ED25519_P = 2n ** 255n - 19n;
+const ED25519_D = (((-121665n * modPow(121666n, ED25519_P - 2n, ED25519_P)) % ED25519_P) + ED25519_P) % ED25519_P;
+
+/**
+ * Whether 32 bytes are an Ed25519 public key that decompresses to a real point
+ * (RFC 8032 section 5.1.3): y below the field prime, and
+ * x^2 = (y^2 - 1) / (d y^2 + 1) a square, with x = 0 refused when the sign bit
+ * is set. A made-up key earns nothing.
+ */
+function onEdwardsCurve(raw) {
+  if (raw.length !== ED25519_PUBLIC_KEY_LENGTH) return false;
+  const value = toBigInt([...raw].reverse());
+  const sign = value >> 255n;
+  const y = value & ((1n << 255n) - 1n);
+  const p = ED25519_P;
+  if (y >= p) return false;
+  const y2 = (y * y) % p;
+  const x2 = (((y2 - 1n + p) % p) * modPow((ED25519_D * y2 + 1n) % p, p - 2n, p)) % p;
+  if (x2 === 0n) return sign === 0n;
+  return modPow(x2, (p - 1n) / 2n, p) === 1n;
+}
+
 /**
  * Whether an elliptic-curve key is a real point on its curve: `x` alone (a
  * compressed point, which has a y when x^3 + ax + b is a square), or `x` and
@@ -331,17 +437,19 @@ function readMultikey(multibase) {
   if (multibase.startsWith("z")) raw = b58decode(multibase.slice(1));
   else if (multibase.startsWith("u")) raw = b64urlDecode(multibase.slice(1));
   if (!raw) return [null, "format"];
-  if (KEY_FORMATS.privateCodecs.some((code) => startsWith(raw, multicodecVarint(code)))) {
-    return [null, "private"];
-  }
+  if (isPrivateCodec(raw)) return [null, "private"];
   for (const form of KEY_FORMATS.multikey) {
     const prefix = multicodecVarint(form.codec);
     if (multibase[0] !== form.base || !startsWith(raw, prefix)) continue;
     const key = raw.slice(prefix.length);
-    const ok = form.rsa
-      ? RSA_MODULUS_BITS.includes(rsaModulusBits(key))
-      : key.length === form.length &&
-        (!form.compressed || ((key[0] === 2 || key[0] === 3) && onCurve(form.name, key.slice(1))));
+    let ok;
+    if (form.rsa) {
+      ok = RSA_MODULUS_BITS.includes(rsaModulusBits(key));
+    } else {
+      ok = key.length === form.length;
+      if (ok && form.compressed) ok = (key[0] === 2 || key[0] === 3) && onCurve(form.name, key.slice(1));
+      if (ok && form.edwards) ok = onEdwardsCurve(key);
+    }
     return ok ? [form.name, ""] : [null, "format"];
   }
   return [null, "format"];
@@ -367,6 +475,7 @@ function readJwk(jwk) {
       );
       ok = Object.entries(form.members).every(([member, length]) => parts[member].length === length);
       if (ok && form.kty === "EC") ok = onCurve(form.name, parts.x, parts.y);
+      if (ok && form.edwards) ok = onEdwardsCurve(parts.x);
     }
     return ok ? [form.name, ""] : [null, "format"];
   }
@@ -405,15 +514,15 @@ function readMethod(vm) {
 /**
  * The first verification method, in document order, that holds a key the
  * grader reads (see KEY_FORMATS), as [[name, key label], reason when there is
- * none]: the first method's problem, or that no method holds a key.
+ * none]: the first method's problem, or that no method holds a key. The methods
+ * are read as `methods` reads them: the verificationMethod list, then methods
+ * embedded in assertionMethod.
  */
 function keyHolder(doc, did) {
   let problem = "no JWK or Multikey verification method";
   let foundProblem = false;
-  for (const vm of list(doc, "verificationMethod")) {
-    if (!isObject(vm)) continue;
-    const id = absolute(vm.id, did);
-    const name = id ? short(id, did) : "with no id";
+  for (const vm of allMethods(doc, did)) {
+    const name = methodName(absolute(vm.id, did), did);
     const [label, why] = readMethod(vm);
     if (label) return [[name, label], ""];
     if (why && !foundProblem) {
@@ -459,16 +568,22 @@ function mldsa44Claim(vm) {
     const raw = b58decode(mb.slice(1));
     if (raw && startsWith(raw, MLDSA44_PUB_PREFIX)) {
       const size = raw.length - 2;
-      return [size === MLDSA44_PUBLIC_KEY_LENGTH, `${size} bytes, expected ${MLDSA44_PUBLIC_KEY_LENGTH}`];
+      return [
+        size === MLDSA44_PUBLIC_KEY_LENGTH,
+        `is malformed (${size} bytes, expected ${MLDSA44_PUBLIC_KEY_LENGTH})`,
+      ];
     }
   }
   const jwk = vm.publicKeyJwk;
   if (isObject(jwk) && jwk.kty === "AKP" && jwk.alg === "ML-DSA-44") {
+    if (KEY_FORMATS.jwkPrivateMembers.some((m) => Object.prototype.hasOwnProperty.call(jwk, m))) {
+      return [false, "holds a private key"];
+    }
     const raw = b64urlDecode(jwk.pub);
-    if (!raw) return [false, "unreadable pub value"];
+    if (!raw) return [false, "is malformed (unreadable pub value)"];
     return [
       raw.length === MLDSA44_PUBLIC_KEY_LENGTH,
-      `${raw.length} bytes, expected ${MLDSA44_PUBLIC_KEY_LENGTH}`,
+      `is malformed (${raw.length} bytes, expected ${MLDSA44_PUBLIC_KEY_LENGTH})`,
     ];
   }
   return null;
@@ -482,9 +597,9 @@ export function postQuantumSignal(document, did) {
   for (const [vmId, vm] of methods(doc, did)) {
     const claim = mldsa44Claim(vm);
     if (!claim) continue;
-    const [wellFormed, detail] = claim;
-    const s = short(vmId, did);
-    if (!wellFormed) problems.push(`ML-DSA-44 key ${s} is malformed (${detail})`);
+    const [usable, problem] = claim;
+    const s = methodName(vmId, did);
+    if (!usable) problems.push(`ML-DSA-44 key ${s} ${problem}`);
     else if (vm.controller !== did) problems.push(`ML-DSA-44 key ${s} is not controlled by ${did}`);
     else if (!assertion.includes(vmId)) problems.push(`ML-DSA-44 key ${s} is not in assertionMethod`);
     else return [true, `ML-DSA-44 key ${s} in assertionMethod`];
@@ -496,7 +611,7 @@ export function postQuantumSignal(document, did) {
 function ed25519Key(doc, did, ref) {
   const vmId = absolute(ref, did);
   if (vmId === null) return [null, "has a proof that names no verificationMethod"];
-  const s = short(vmId, did);
+  const s = shown(short(vmId, did)) ?? "a key with an unprintable id";
   const vm = methods(doc, did).get(vmId);
   if (!vm) return [null, `is signed by ${s}, which is not in the DID document`];
   if (vm.controller !== did) return [null, `is signed by ${s}, which is not controlled by ${did}`];
@@ -604,7 +719,8 @@ async function verifyAssertion(cred, doc, did, now) {
   let issuer = cred.issuer;
   if (isObject(issuer)) issuer = issuer.id;
   if (issuer !== did) {
-    return [false, `is issued by ${typeof issuer === "string" ? issuer : "an unnamed issuer"}, not ${did}`];
+    const named = typeof issuer === "string" ? shown(issuer) ?? "an unprintable issuer" : "an unnamed issuer";
+    return [false, `is issued by ${named}, not ${did}`];
   }
   const outside = outsideWindow(cred, now);
   if (outside) return [false, outside];
@@ -676,7 +792,9 @@ export async function revocationSignal(document, did, fetchJson, now) {
   if (!services.length) return [false, "no service in the DID document"];
   const listed = services.filter((s) => types(s.type).some((t) => STATUS_LIST_SERVICE_TYPES.includes(t)));
   if (!listed.length) {
-    const found = [...new Set(services.flatMap((s) => types(s.type)))].sort();
+    const found = [
+      ...new Set(services.flatMap((s) => types(s.type)).map((t) => shown(t) ?? "an unprintable type")),
+    ].sort();
     return [false, `no BitstringStatusList service (found ${found.join(", ") || "untyped services"})`];
   }
   let reason = "";
@@ -687,13 +805,14 @@ export async function revocationSignal(document, did, fetchJson, now) {
       reason = "BitstringStatusList service has no https endpoint";
       continue;
     }
+    const label = `status list ${shown(endpoint) ?? "with an unprintable URL"}`;
     const lst = await fetchJson(endpoint);
     if (lst === null || lst === undefined) {
-      reason = `status list ${endpoint} could not be fetched`;
+      reason = `${label} could not be fetched`;
       continue;
     }
     const [ok, why] = await statusListProblem(lst, doc, did, now);
-    reason = `status list ${endpoint} ${why}`;
+    reason = `${label} ${why}`;
     if (ok) return [true, reason];
   }
   return [false, reason];
@@ -719,7 +838,10 @@ export async function cardIdentitySignal(card, doc, did, now) {
         const intent = isObject(subject) ? subject.intent : null;
         const target = isObject(intent) ? intent.target : null;
         if (target === expected) return ["verified", `vouchCredential ${why}`];
-        why = typeof target === "string" ? `is bound to ${target}, not ${expected}` : "names no target";
+        why =
+          typeof target === "string"
+            ? `is bound to ${shown(target) ?? "an unprintable target"}, not ${shown(expected) ?? "this card"}`
+            : "names no target";
       }
       problem = `its vouchCredential ${why}`;
     }

@@ -115,7 +115,7 @@ function fixIts(s) {
     );
   if (!s.has_verification_method)
     fixes.push(
-      "Add a verificationMethod with your public key to the DID document, as a JWK or a Multikey of a type the grader reads (Ed25519, ML-DSA-44, SLH-DSA, P-256, P-384, secp256k1 or RSA), so others can verify what you sign." +
+      "Add a verificationMethod with your public key to the DID document, as a JWK or a Multikey of a type the grader reads (Ed25519, ML-DSA-44, SLH-DSA-SHA2-128s, P-256, P-384, secp256k1 or RSA), so others can verify what you sign." +
         (s.has_did ? found(s, "has_verification_method") : "")
     );
   if (!s.pq_ready)

@@ -50,7 +50,9 @@ def _card_naming(count):
 
 def test_at_most_ten_dids_from_one_card_are_checked(monkeypatch):
     checked = []
-    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig: checked.append(did))
+    monkeypatch.setattr(
+        core, "_resolve_declared_did", lambda did, sig, *_: checked.append(did) or ""
+    )
     monkeypatch.setattr(
         grade,
         "inspect_domain",
@@ -65,7 +67,9 @@ def test_at_most_ten_dids_from_one_card_are_checked(monkeypatch):
 
 def test_a_card_within_the_cap_is_checked_in_full(monkeypatch):
     checked = []
-    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig: checked.append(did))
+    monkeypatch.setattr(
+        core, "_resolve_declared_did", lambda did, sig, *_: checked.append(did) or ""
+    )
     card = _card_naming(3)
     card["self"] = "did:web:few.test"  # the bare domain DID is not counted
     monkeypatch.setattr(
@@ -76,7 +80,7 @@ def test_a_card_within_the_cap_is_checked_in_full(monkeypatch):
 
 
 def test_the_cap_is_noted_in_the_sweep_result(monkeypatch):
-    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig: None)
+    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig, *_: "")
     monkeypatch.setattr(
         grade,
         "inspect_domain",
@@ -97,7 +101,9 @@ def test_the_cap_is_noted_in_the_sweep_result(monkeypatch):
 @pytest.mark.parametrize("count", [0, 1, 10, 11])
 def test_cap_boundaries(monkeypatch, count):
     checked = []
-    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig: checked.append(did))
+    monkeypatch.setattr(
+        core, "_resolve_declared_did", lambda did, sig, *_: checked.append(did) or ""
+    )
     monkeypatch.setattr(
         grade,
         "inspect_domain",
@@ -113,7 +119,9 @@ def test_a_card_too_deep_to_search_is_passed_over(monkeypatch):
     for _ in range(3000):
         deep = [deep]
     checked = []
-    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig: checked.append(did))
+    monkeypatch.setattr(
+        core, "_resolve_declared_did", lambda did, sig, *_: checked.append(did) or ""
+    )
     cards = [{"x": deep}, _card_naming(2)]
     monkeypatch.setattr(
         grade, "inspect_domain", lambda domain, timeout=5: (grade.empty_signals(), cards)

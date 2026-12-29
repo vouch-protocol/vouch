@@ -10,9 +10,14 @@ implementation must produce: the signals
 agent-trust-index/grader-worker/evidence.js) and the score they earn. The
 reasons are part of the contract, so both implementations print the same text.
 
-Keys are derived from fixed seeds so a re-run reproduces the Ed25519 material;
-the ML-DSA-44 and SLH-DSA-SHA2-128s public keys come from fresh keypairs, so a
-re-run changes those bytes and the vector must be regenerated as a whole.
+Every key comes from a fixed seed, so a re-run writes the same vector byte for
+byte. The ML-DSA-44, SLH-DSA-SHA2-128s and RSA public keys are fixed bytes of
+the right shape: the grader reads their length and encoding, and never signs
+or verifies with them.
+
+declaredCases covers the Agent Trust Index's check of a DID an agent card
+names (`vouch.profiles.reputation.grade.declared_did_signals`): a domain, the
+DID, the documents served by DID, the cards, and the signals or the reason.
 
 Run from the repository root:
 
@@ -30,8 +35,13 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch.crypto import data_integrity, multikey
-from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair, generate_slhdsa128_keypair
-from vouch.profiles.reputation.grade import KEY_FORMATS, did_signals, parse_json, score_signals
+from vouch.profiles.reputation.grade import (
+    KEY_FORMATS,
+    declared_did_signals,
+    did_signals,
+    parse_json,
+    score_signals,
+)
 from vouch.status.list import StatusList
 from vouch.tools.onboard import build_did_document
 
@@ -61,8 +71,8 @@ def _raw_pub(key: Ed25519PrivateKey) -> bytes:
 
 KEY1 = _key("vouch-protocol grade vector key-1")
 STRANGER = _key("vouch-protocol grade vector stranger")
-MLDSA_PUB, _MLDSA_PRIV = generate_mldsa44_keypair()
-SLHDSA_PUB, _SLHDSA_PRIV = generate_slhdsa128_keypair()
+MLDSA_PUB = hashlib.shake_256(b"vouch-protocol grade vector mldsa44").digest(1312)
+SLHDSA_PUB = hashlib.shake_256(b"vouch-protocol grade vector slhdsa128").digest(32)
 
 
 def _ec_key(seed: bytes, curve: ec.EllipticCurve) -> ec.EllipticCurvePublicKey:
@@ -71,14 +81,24 @@ def _ec_key(seed: bytes, curve: ec.EllipticCurve) -> ec.EllipticCurvePublicKey:
 
 
 # Elliptic-curve and RSA keys the grader reads, besides Ed25519 and the
-# post-quantum keys. The RSA key is fresh on each run, like the ML-DSA-44 key.
+# post-quantum keys.
 EC_KEYS = {
     "P-256": (_ec_key(b"vouch-protocol grade vector p256", ec.SECP256R1()), 0x1200, 32),
     "P-384": (_ec_key(b"vouch-protocol grade vector p384", ec.SECP384R1()), 0x1201, 48),
     "secp256k1": (_ec_key(b"vouch-protocol grade vector k256", ec.SECP256K1()), 0xE7, 32),
 }
-RSA_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key()
-RSA_SHORT_KEY = rsa.generate_private_key(public_exponent=65537, key_size=1024).public_key()
+
+
+def _rsa_key(bits: int) -> rsa.RSAPublicKey:
+    """A fixed odd modulus of exactly `bits` bits: the grader reads only the
+    DER shape and the modulus size."""
+    seed = f"vouch-protocol grade vector rsa-{bits}".encode()
+    n = int.from_bytes(hashlib.shake_256(seed).digest(bits // 8), "big") | (1 << (bits - 1)) | 1
+    return rsa.RSAPublicNumbers(65537, n).public_key()
+
+
+RSA_KEY = _rsa_key(2048)
+RSA_SHORT_KEY = _rsa_key(1024)
 
 
 def _varint(code: int) -> bytes:
@@ -822,10 +842,340 @@ def cases() -> list:
     ]
 
 
+ED25519_P = 2**255 - 19
+ED25519_D = (-121665 * pow(121666, ED25519_P - 2, ED25519_P)) % ED25519_P
+
+
+def _off_edwards_curve_y() -> bytes:
+    """The first y, counting up from a fixed start, with no Ed25519 point:
+    (y^2 - 1) / (d y^2 + 1) is not a square."""
+    p = ED25519_P
+    y = int.from_bytes(hashlib.sha256(b"off curve Ed25519").digest(), "big") % p
+    while True:
+        y2 = y * y % p
+        x2 = (y2 - 1) * pow((ED25519_D * y2 + 1) % p, p - 2, p) % p
+        if x2 and pow(x2, (p - 1) // 2, p) != 1:
+            return y.to_bytes(32, "little")
+        y += 1
+
+
+def _non_canonical(text: str) -> str:
+    """The same base64url bytes with the spare low bits of the last character
+    set, a spelling the Rust core refuses."""
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    spare = {2: 4, 3: 2}[len(text) % 4]
+    last = alphabet.index(text[-1]) | ((1 << spare) - 1)
+    return text[:-1] + alphabet[last]
+
+
+def _nested(depth: int) -> str:
+    """A body: the base document with one extra member, so the whole text
+    nests `depth` levels deep."""
+    inner = "[" * (depth - 1) + "]" * (depth - 1)
+    return json.dumps(BASE_DOC)[:-1] + f', "deep": {inner}}}'
+
+
+def _named_signer(cred: dict, vm: str) -> dict:
+    """The credential with its proof naming another signing key."""
+    named = copy.deepcopy(cred)
+    named["proof"]["verificationMethod"] = vm
+    return named
+
+
+ESCAPE_ID = "#\x1b]0;pwned\x07\x1b[2J"
+SURROGATE_ID = "#\ud800"
+
+
+def hardening_cases() -> list:
+    """Hostile text in reasons, the Ed25519 point check, the private-key
+    codec range, embedded methods, canonical base64url and the nesting
+    limit."""
+    ed_pub = _raw_pub(KEY1)
+    sign_zero = (1).to_bytes(32, "little")[:31] + b"\x80"  # y = 1, x = 0, sign bit set
+    y_too_large = (ED25519_P + 1).to_bytes(32, "little")
+    slh_text = multikey.encode_slhdsa128_public(SLHDSA_PUB)
+    ed_jwk = {"kty": "OKP", "crv": "Ed25519", "x": _b64u(ed_pub)}
+    cases = []
+    for slug, vm_id in (("escape-codes", ESCAPE_ID), ("lone-surrogate", SURROGATE_ID)):
+        cases += [
+            _case(
+                f"method-id-with-{slug}",
+                f"The only key holds a private key, under a method id with {slug}.",
+                doc=_doc(
+                    [
+                        {
+                            "id": vm_id,
+                            "type": "JsonWebKey2020",
+                            "controller": DID,
+                            "publicKeyJwk": dict(ed_jwk, d=_b64u(b"\x01" * 32)),
+                        }
+                    ],
+                    [vm_id],
+                ),
+            ),
+            _case(
+                f"mldsa-id-with-{slug}",
+                f"An ML-DSA-44 key one byte short, under a method id with {slug}.",
+                doc=_doc(
+                    [_jwk_vm("key-1", KEY1), dict(_mldsa_vm(raw=MLDSA_PUB[:-1]), id=vm_id)],
+                    [f"{DID}#key-1", vm_id],
+                    SERVICE,
+                ),
+            ),
+            _case(
+                f"status-list-signed-by-id-with-{slug}",
+                f"The status list names a signing key whose id has {slug}.",
+                documents={LIST_URL: _named_signer(_status_list(), DID + vm_id)},
+            ),
+        ]
+    hostile = "https://grade.example/\x1b[2J\ud800"
+    cases += [
+        _case(
+            "status-list-endpoint-unprintable",
+            "The status list service's endpoint holds escape codes and a lone surrogate.",
+            doc=_doc(
+                [_jwk_vm("key-1", KEY1), _mldsa_vm()],
+                [f"{DID}#key-1", f"{DID}#mldsa44-1"],
+                [{"id": "#revocation", "type": "BitstringStatusList", "serviceEndpoint": hostile}],
+            ),
+            documents={},
+        ),
+        _case(
+            "service-type-unprintable",
+            "The only service has a type with escape codes.",
+            doc=_doc(
+                [_jwk_vm("key-1", KEY1)],
+                [f"{DID}#key-1"],
+                [{"id": "#x", "type": ["\x1b[2J", "LinkedDomains"], "serviceEndpoint": "x"}],
+            ),
+        ),
+        _case(
+            "status-list-issuer-unprintable",
+            "The status list's issuer holds escape codes.",
+            documents={LIST_URL: _status_list(issuer="did:web:\x1b[2J")},
+        ),
+        _case(
+            "card-bound-to-unprintable-target",
+            "A card credential bound to a target with escape codes, on a card whose "
+            "url holds a lone surrogate.",
+            cards=[
+                dict(
+                    _card(_card_credential(target="https://x.example/\x1b[2J")),
+                    url="https://agent.grade.example/\ud800",
+                )
+            ],
+        ),
+        _case(
+            "multikey-ed25519-off-curve",
+            "The only key is an Ed25519 Multikey whose y has no point on the curve.",
+            doc=_doc(
+                [_multikey_vm("key-1", multikey.ED25519_PUB_PREFIX, _off_edwards_curve_y())],
+                [f"{DID}#key-1"],
+            ),
+        ),
+        _case(
+            "jwk-ed25519-off-curve",
+            "The only key is an Ed25519 JWK whose x has no point on the curve.",
+            doc=_jwk_only(dict(ed_jwk, x=_b64u(_off_edwards_curve_y()))),
+        ),
+        _case(
+            "multikey-ed25519-zero-x-with-sign-bit",
+            "The only key is an Ed25519 Multikey with y = 1 and the sign bit set, "
+            "which asks for the negative of x = 0.",
+            doc=_doc(
+                [_multikey_vm("key-1", multikey.ED25519_PUB_PREFIX, sign_zero)],
+                [f"{DID}#key-1"],
+            ),
+        ),
+        _case(
+            "multikey-ed25519-y-too-large",
+            "The only key is an Ed25519 Multikey whose y is not below the field prime.",
+            doc=_doc(
+                [_multikey_vm("key-1", multikey.ED25519_PUB_PREFIX, y_too_large)],
+                [f"{DID}#key-1"],
+            ),
+        ),
+        _case(
+            "multikey-p521-private-codec",
+            "The only key carries the P-521 private-key multicodec (0x1308).",
+            doc=_multikey_only(_varint(0x1308) + bytes(66)),
+        ),
+        _case(
+            "multikey-x25519-private-codec",
+            "The only key carries the X25519 private-key multicodec (0x1302).",
+            doc=_multikey_only(_varint(0x1302) + bytes(32)),
+        ),
+        _case(
+            "multikey-mldsa65-private-codec",
+            "The only key carries the ML-DSA-65 private-key multicodec (0x1318).",
+            doc=_multikey_only(_varint(0x1318) + bytes(32)),
+        ),
+        _case(
+            "key-embedded-in-assertion-method",
+            "The only key is an Ed25519 JWK embedded in assertionMethod.",
+            doc=dict(
+                _doc([], [_jwk_vm("key-1", KEY1)]),
+            ),
+        ),
+        _case(
+            "slhdsa128-non-canonical-base64url",
+            "The only key is an SLH-DSA-SHA2-128s Multikey whose base64url sets spare bits.",
+            doc=_only_key(
+                "key-3", type="Multikey", publicKeyMultibase="u" + _non_canonical(slh_text[1:])
+            ),
+        ),
+        _case(
+            "jwk-ed25519-non-canonical-base64url",
+            "The only key is an Ed25519 JWK whose x sets spare base64url bits.",
+            doc=_jwk_only(dict(ed_jwk, x=_non_canonical(ed_jwk["x"]))),
+        ),
+        dict(
+            _case(
+                "document-nested-at-the-limit",
+                "The document's body nests 512 levels deep, the most that is read.",
+                doc=None,
+            ),
+            didDocumentBody=_nested(512),
+        ),
+        dict(
+            _case(
+                "document-nested-too-deep",
+                "The document's body nests 513 levels deep, one more than is read.",
+                doc=None,
+            ),
+            didDocumentBody=_nested(513),
+        ),
+    ]
+    return cases
+
+
+AGENT = "agent.grade.example"
+DID_KEY = "did:key:" + multikey.encode_ed25519_public(_raw_pub(KEY1))
+PATH_DID = f"did:web:{AGENT}:agents:one"
+
+
+def _key_card(url: str = f"https://{AGENT}/a2a", key: Ed25519PrivateKey = KEY1, **extra) -> dict:
+    multibase = DID_KEY[len("did:key:") :]
+    signer = DID_KEY if key is KEY1 else "did:key:" + multikey.encode_ed25519_public(_raw_pub(key))
+    cred = _card_credential(issuer=signer, target=url, key=key, vm=f"{signer}#{multibase}")
+    return dict(_card(cred, **extra), url=url)
+
+
+def _path_doc(did: str) -> dict:
+    return {
+        "id": did,
+        "verificationMethod": [
+            {
+                "id": f"{did}#key-1",
+                "type": "JsonWebKey2020",
+                "controller": did,
+                "publicKeyJwk": {"kty": "OKP", "crv": "Ed25519", "x": _b64u(_raw_pub(KEY1))},
+            }
+        ],
+    }
+
+
+def declared_cases() -> list:
+    """A DID an agent card names counts for the domain only when it is tied
+    to it."""
+    mention = _card(description=f"We love {DID_KEY}.")
+
+    def case(name, description, did, cards, documents=None):
+        return {
+            "name": name,
+            "description": description,
+            "domain": AGENT,
+            "did": did,
+            "documents": documents or {},
+            "cards": cards,
+        }
+
+    other_path = "did:web:other.example:agents:one"
+    return [
+        case(
+            "did-key-only-mentioned",
+            "A did:key the card's description mentions; nothing on the card is signed by it.",
+            DID_KEY,
+            [mention],
+        ),
+        case(
+            "did-key-signed-the-card",
+            "A did:key that signed the card's vouchCredential, bound to the card's url "
+            "on the domain.",
+            DID_KEY,
+            [_key_card()],
+        ),
+        case(
+            "did-key-signed-a-card-for-another-host",
+            "A did:key that signed a card copied from another host: the card's url and "
+            "the credential's target are on that host.",
+            DID_KEY,
+            [_key_card(url="https://other.example/a2a")],
+        ),
+        case(
+            "did-key-card-signed-by-another-key",
+            "The card's vouchCredential names the did:key but is signed by another key.",
+            DID_KEY,
+            [
+                _card(
+                    _card_credential(
+                        issuer=DID_KEY,
+                        target=f"https://{AGENT}/a2a",
+                        key=STRANGER,
+                        vm=f"{DID_KEY}#{DID_KEY[8:]}",
+                    ),
+                    url=f"https://{AGENT}/a2a",
+                )
+            ],
+        ),
+        case(
+            "did-key-unreadable",
+            "A did:key whose key the grader can't read.",
+            "did:key:z6MkNotAKey",
+            [mention],
+        ),
+        case(
+            "did-web-other-host",
+            "Another host's did:web, whose document really names itself.",
+            "did:web:other.example",
+            [_card(provider={"did": "did:web:other.example"})],
+            {"did:web:other.example": dict(_path_doc("did:web:other.example"))},
+        ),
+        case(
+            "did-web-path-other-host",
+            "A path did:web on another host.",
+            other_path,
+            [_card(provider={"did": other_path})],
+            {other_path: _path_doc(other_path)},
+        ),
+        case(
+            "did-web-path-same-host",
+            "A path did:web on the domain's own host, whose document names it.",
+            PATH_DID,
+            [_card(provider={"did": PATH_DID})],
+            {PATH_DID: _path_doc(PATH_DID)},
+        ),
+        case(
+            "did-web-path-same-host-other-id",
+            "A path did:web on the domain's host, whose document names another DID.",
+            PATH_DID,
+            [_card(provider={"did": PATH_DID})],
+            {PATH_DID: _path_doc(f"did:web:{AGENT}:agents:two")},
+        ),
+        case(
+            "did-web-path-same-host-without-key",
+            "A path did:web on the domain's host, whose document lists no key.",
+            PATH_DID,
+            [_card(provider={"did": PATH_DID})],
+            {PATH_DID: {"id": PATH_DID}},
+        ),
+    ]
+
+
 def main() -> None:
     now = datetime(2026, 11, 11, tzinfo=timezone.utc)
     out = []
-    for case in cases() + identity_cases() + key_format_cases():
+    for case in cases() + identity_cases() + key_format_cases() + hardening_cases():
         documents = case["documents"]
         document = case["didDocument"]
         if "didDocumentBody" in case:
@@ -834,14 +1184,24 @@ def main() -> None:
         case["expected"] = signals
         case["scored"] = score_signals(signals)
         out.append(case)
+    declared = []
+    for case in declared_cases():
+        signals, reason = declared_did_signals(
+            case["domain"], case["did"], case["cards"], case["documents"].get, now
+        )
+        case["expected"] = {"signals": signals, "reason": reason}
+        declared.append(case)
     vector = {
         "description": "Identity and evidence checks of the grader: whether the DID "
         "resolves, its verification method, post-quantum key, revocation status list and "
         "agent-card identity, with the score they earn. Fetches are replaced by the "
-        "documents map. keyFormats is the table of keys the grader reads.",
+        "documents map. keyFormats is the table of keys the grader reads. declaredCases "
+        "are the Agent Trust Index's check of a DID an agent card names, with documents "
+        "by DID.",
         "now": NOW,
         "keyFormats": KEY_FORMATS,
         "cases": out,
+        "declaredCases": declared,
     }
     path = Path(__file__).with_name("vector.json")
     path.write_text(json.dumps(vector, indent=2) + "\n")
@@ -854,6 +1214,9 @@ def main() -> None:
             f"{e['reasons']['has_verification_method']} | {e['reasons']['pq_ready']} | "
             f"{e['reasons']['has_revocation']} | {e['reasons']['card_identity']}"
         )
+    for case in declared:
+        e = case["expected"]
+        print(f"declared {case['name']:42} {e['signals'] is not None!s:5} | {e['reason']}")
 
 
 if __name__ == "__main__":
