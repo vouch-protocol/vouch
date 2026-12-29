@@ -1089,7 +1089,12 @@ def test_a_share_cut_short_or_mistyped_is_still_named_and_hidden():
 
 
 def test_a_share_wrapped_over_lines_is_found_whole():
+    # About one random share in 500 looks typed and shows no hash, by design
+    # (see looks_random). This test compares hashes, so it takes shares that
+    # show one.
     shares = _shares()
+    while not scan_text(shares[0], "f")[0].matched_hash:
+        shares = _shares()
     for width in (60, 64, 76):
         wrapped = [
             "vouch-recovery-2:"
