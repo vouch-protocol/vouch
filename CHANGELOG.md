@@ -461,7 +461,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### For people working on the SDK
 
-- **The TypeScript SDK now has a checker for common mistakes.** Run `npm run lint` in `packages/sdk-ts`. It finds things like a promise that is never awaited, or code that nothing uses. It also runs on every pull request. It is only for development, so what you install from npm stays the same.
+- **The TypeScript SDK now has a checker for common mistakes.** Run `npm run lint` in `packages/sdk-ts`. It finds things like a promise nobody waits for, or code that is left unused. It also runs on every pull request. It is only for development, so what you install from npm stays the same.
 
 ## [4.4.1] - 2026-12-24
 
