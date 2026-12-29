@@ -128,9 +128,10 @@ pub fn verify_chain_time_bound(
 // in `test-vectors/delegation-chain/vector.json` are the contract.
 
 /// Map a signed Vouch credential onto the six-dimension link shape that
-/// `attenuation::non_expansion` compares: action / target / resource from
-/// `credentialSubject.intent`, time from `validFrom` / `validUntil`, rate and
-/// policy from `intent.rate` / `intent.policy`, subject from `intent.delegatee`.
+/// `attenuation::non_expansion` compares: action / target / resource, and the
+/// amount and its currency, from `credentialSubject.intent`, time from
+/// `validFrom` / `validUntil`, rate and policy from `intent.rate` /
+/// `intent.policy`, subject from `intent.delegatee`.
 pub fn capability_view(credential: &Value, include_time: bool) -> Value {
     crate::nesting::deep_guard!(Value::Null; credential);
     let intent = credential
@@ -151,7 +152,7 @@ pub fn capability_view(credential: &Value, include_time: bool) -> Value {
         intent.get("delegatee").cloned().unwrap_or(Value::Null),
     );
     let mut dims = Map::new();
-    for k in ["action", "target", "resource", "amount"] {
+    for k in ["action", "target", "resource", "amount", "currency"] {
         if let Some(v) = intent.get(k) {
             dims.insert(k.into(), v.clone());
         }

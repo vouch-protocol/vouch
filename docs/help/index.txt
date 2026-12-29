@@ -2098,7 +2098,7 @@ Each link must be the same as, or smaller than, the one above. Here's what that 
 - **Resource:** the child's resource is the parent's, or goes further down at a `/`. So `claims` covers `claims/HC-001`. But `claims/*` is a literal name and covers nothing below it. A resource with a `.` or `..` segment, a backslash, `%2F` or `%5C` is refused.
 - **Time:** the child's validity window sits inside the parent's.
 - **Rate:** a child can't allow a burst the parent forbids. Under 10 an hour, 240 a day is refused (all 240 could land in one hour), and 2 every 12 minutes is allowed.
-- **Number limits** narrow by name. A `max*` limit can only go down, and a `min*` limit can only go up. `policy.maxSpend` caps the `amount` of every action under the grant. `vouch delegate --max-spend 100` sets it.
+- **Number limits** narrow by name. A `max` limit (`maxSpend`, `max_calls`) can only go down, and a `min` limit (`minScore`, `min_age`) can only go up. Any other number, such as `minutesPerDay`, stays the same. If the policy names a `currency`, every amount under it must name the same one. `policy.maxSpend` caps the `amount` of every action under the grant. `vouch delegate --max-spend 100` sets it.
 - **Left out:** a part a link leaves out comes from its parent. A part written as `null` is refused.
 
 ## "* means nothing special in a grant" {#grant-star}

@@ -1272,9 +1272,10 @@ The trusted roots are the DIDs a chain may start from. The first grant must be i
 
 Policy limits narrow by name:
 
-- A `max*` limit (for example `maxSpend`) can only be lowered by a sub-delegation.
-- A `min*` limit can only be raised.
-- Other numeric limits are carried unchanged.
+- A `max` limit (`maxSpend`, `max_calls`, or just `max`) can only be lowered by a sub-delegation. The name is `max` followed by a capital letter, a digit, `_` or nothing.
+- A `min` limit (`minScore`, `min_age`, or just `min`) can only be raised, by the same naming rule.
+- Every other numeric limit, such as `minutesPerDay` or `maximumSpend`, is carried unchanged.
+- If the policy names a `currency`, every amount under it states the same `intent.currency`. A missing or different one is refused (`currency_mismatch`). When you sign an amount without a currency, for example with `amount=`, the signer adds the grant's currency for you, and a sub-grant's `maxSpend` keeps it too. A call that breaks another limit first, such as an action the grant does not allow, is refused for that limit.
 
 `policy.maxSpend` caps the `amount` of every action under the grant. Set it with `vouch delegate --max-spend 100`, `max_spend=100` in Python or `maxSpend: 100` in TypeScript. A dimension a link leaves out is inherited from its parent, so a later link is held to it.
 

@@ -3,7 +3,7 @@
 //! Port of the Python reference `vouch/robotics/odd.py` and `handover.py`.
 //!
 //! An operating-domain credential, signed by the operator, certifies the zones a
-//! robot may work in, a speed cap, condition bounds (`max*` upper, `min*` lower)
+//! robot may work in, a speed cap, condition bounds (`maxWindMps` upper, `minVisibilityM` lower)
 //! and the time windows it is rated for. An ODD conformance attestation, signed
 //! by the robot, reports what it observed over an interval and whether that
 //! stayed inside the domain; a verifier recomputes the verdict against the
@@ -234,11 +234,17 @@ pub fn check_in_domain(domain: &Value, observed: &Value) -> OddResult {
             (Some(_), None) => reasons.push("not_observed: conditions".into()),
             (Some(bounds), Some(seen)) => {
                 for (key, bound) in bounds {
-                    let upper = key.starts_with("max");
-                    if !upper && !key.starts_with("min") {
-                        reasons.push(format!("domain_malformed: condition {key:?}"));
-                        continue;
-                    }
+                    // A bound's direction comes from its name, by the one
+                    // rule the delegation checks use: maxWindMps is a ceiling,
+                    // minVisibilityM a floor, and minutesAloft neither.
+                    let upper = match crate::attenuation::limit_direction(key) {
+                        crate::attenuation::LimitDirection::Ceiling => true,
+                        crate::attenuation::LimitDirection::Floor => false,
+                        crate::attenuation::LimitDirection::Fixed => {
+                            reasons.push(format!("domain_malformed: condition {key:?}"));
+                            continue;
+                        }
+                    };
                     let b = match rv::finite_number(Some(bound)) {
                         Some(b) => b,
                         None => {
@@ -1040,6 +1046,29 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_condition_bound_reads_its_direction_from_the_whole_word() {
+        let check = |key: &str, bound: f64, seen: f64| {
+            check_in_domain(
+                &json!({"conditions": {key: bound}}),
+                &json!({"conditions": {key: seen}}),
+            )
+        };
+        assert!(check("maxWindMps", 10.0, 9.0).ok);
+        assert!(!check("maxWindMps", 10.0, 11.0).ok);
+        assert!(check("minVisibilityM", 100.0, 120.0).ok);
+        assert!(!check("minVisibilityM", 100.0, 80.0).ok);
+        assert!(check("max_wind", 10.0, 9.0).ok);
+        for key in ["minutesAloft", "maximumWind", "MAXwind", "mintTemp"] {
+            let got = check(key, 10.0, 10.0);
+            assert!(!got.ok, "{key}");
+            assert!(
+                got.reasons[0].starts_with("domain_malformed"),
+                "{key}: {got:?}"
+            );
+        }
     }
 
     #[test]

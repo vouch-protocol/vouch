@@ -257,6 +257,7 @@ mod data {
         ("delegation_not_yet_valid", "A grant in the chain does not start yet. Wait until it starts, or check that the clocks are right."),
         ("scope_exceeds_parent:<value>", "A step in the chain asks for more than the grant above it gives, and the part after the colon says which limit. Narrow that step so it fits inside the grant above it."),
         ("scope_exceeds_parent", "A step in the chain asks for more than the grant above it gives. Narrow that step so it fits inside the grant above it."),
+        ("currency_mismatch", "The money limit is in one currency, and this amount names another or none. State the amount in the currency the grant or budget names, spelled the same."),
         ("delegation_parent_mismatch", "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it."),
         ("replica_chain_too_long", "A copy of an agent tried to hand its authority on, and copies may only act. Issue grants from the original identity instead."),
         ("delegation_cycle", "The grant chain hands authority back to someone already in it. Use a chain in which every holder is different."),

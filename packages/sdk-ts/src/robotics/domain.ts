@@ -2,8 +2,8 @@
  * Operating-domain (ODD) conformance and robot-to-human handover, TypeScript.
  *
  * Port of the Python reference `vouch/robotics/odd.py` and `handover.py`. An
- * operator certifies a robot's operating domain (zones, a speed cap, `max*` /
- * `min*` condition bounds, time windows); the robot self-signs what it observed
+ * operator certifies a robot's operating domain (zones, a speed cap, `maxWindMps` /
+ * `minVisibilityM` condition bounds, time windows); the robot self-signs what it observed
  * over an interval and whether that stayed inside, and a verifier recomputes
  * the verdict against the certified domain. A human handover credential records
  * the force and speed when the robot released an object to a person and
