@@ -402,6 +402,8 @@ let decision = gate.check(credential, Call("crm_lookup", resource, arguments: ar
 
 `MemoryJobStore` counts in this program. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`, or under `VOUCH_DIR`), shared by every guard on the computer. Without a `store`, `jobCard` makes a new `FileJobStore` there. `Job.rule` runs any of the core's job rules on JSON, and `Job.callResource` gives the resource a call signs. A guard refuses every call under a card when it has no `jobStore` and the card's folder is not there. Sign your yes to a waiting call with `owner.signJobApproval(card:request:)` and keep it with `store.approve`. `owner.signJobStop(card:)` signs a stop of that card, for `store.stop`.
 
+When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+
 ### More checks on a guard (new in the next release)
 
 Each is a function of yours, or a store you fill. A function that throws
@@ -814,6 +816,51 @@ let decision = try Guard(policy).check(asked, Call("read", "reports/q1"))
 print(decision.allowed, decision.detail ?? "")
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+```swift
+import Foundation
+import VouchCore
+
+// Fresh keys, for trying it out.
+let operatorKeys = try Vouch.generateEd25519()
+let robotKeys = try Vouch.generateEd25519()
+let operatorDid = "did:web:operator.example"
+let robotDid = "did:web:robot.example"
+
+// The operator signs what this robot may do, once.
+var grantOptions = RobotGrantOptions(
+    robot: robotDid, tools: ["move_arm"],
+    area: #"{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}"#, valid: 3600)
+grantOptions.limits = #"{"maxForceN": 20, "maxSpeedMps": 0.5}"#
+let grant = try VouchRobotics.issueRobotGrant(
+    operatorDid: operatorDid, operatorSeed: operatorKeys.seed, options: grantOptions)
+
+let spec = #"{"name": "move_arm", "parameters": {"x": "number", "y": "number", "z": "number", "#
+    + #""speed_mps": "number"}, "robotTool": {"force": 0}}"#
+let moveArm = RobotTool(spec: spec) { _ in "moved" }
+
+var options = RobotToolsOptions()
+options.nearHumans = { false }
+options.onRecord = { line in print(line) }   // the record sink
+
+let tools = try RobotTools(
+    tools: [moveArm], robotDid: robotDid, robotSeed: robotKeys.seed, grant: grant,
+    trust: [operatorDid: operatorKeys.publicKey.base64EncodedString()], options: options)
+
+print(tools.call("move_arm", arguments: #"{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}"#))
+// {"output":"moved"}
+```
+
+- The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations, as JSON, to hand to the model.
+- The guard's copy of the robot's seed is cleared when the guard is released.
+- For a did:web robot, give `checkMotorCommand` the robot's public key in `MotorCommand.robotKey`.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ## Interop
 
 Output is verified byte-for-byte against the shared cross-language vectors in
@@ -825,7 +872,7 @@ New in the next release. Give an agent a spending budget, keep its total across 
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.
+`FileLimitStore` keeps totals over a restart on Linux and macOS.
 
 Also new in the next release: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 

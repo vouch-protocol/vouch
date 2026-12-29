@@ -79,9 +79,15 @@ def issue(
     owner_did: str,
     agent_did: str,
     target: str,
+    mldsa44_public_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """The intent the owner signs for a card body, and its window:
-    ``{intent, validFrom, validUntil, validSeconds}``."""
+    ``{intent, validFrom, validUntil, validSeconds}``. With
+    ``mldsa44_public_key`` (the owner's ML-DSA-44 key, as a Multikey) the card
+    names that key, and the owner signs it with both proofs."""
+    extra: Dict[str, Any] = {}
+    if mldsa44_public_key is not None:
+        extra["mldsa44PublicKey"] = mldsa44_public_key
     return rule(
         "job.issue",
         body=dict(body),
@@ -91,7 +97,26 @@ def issue(
         ownerDid=owner_did,
         agentDid=agent_did,
         target=target,
+        **extra,
     )
+
+
+#: The post-quantum proof a job card, a yes and a stop carry next to the
+#: Ed25519 one, when the owner holds an ML-DSA-44 key.
+MLDSA44_SUITE = "mldsa44-jcs-2024"
+
+
+def owner_mldsa44(owner: Any) -> Optional[str]:
+    """The owner's ML-DSA-44 public key as a Multikey, when the owner holds
+    one it keeps (the same key on every run, so its yes and its stop can be
+    signed later), else None. A key held elsewhere signs Ed25519 alone."""
+    signer = getattr(owner, "_signer", owner)
+    if getattr(signer, "_raw_priv", None) is None:
+        return None
+    held = getattr(signer, "has_saved_mldsa44_key", None)
+    if held is None or not held():
+        return None
+    return signer.public_key_mldsa44_multikey()
 
 
 def check(
@@ -180,12 +205,17 @@ def issue_card(
     The owner signs the card as a root grant: never sign one under a grant
     you hold. The signer refuses a card below the first grant of a chain.
 
+    An owner that holds an ML-DSA-44 key signs the card with two proofs,
+    Ed25519 and ML-DSA-44, and the card names that key, so every yes and stop
+    for it carries both proofs too.
+
     Raises:
       ValueError: the body is not a card the core reads, or the owner and the
         agent are one identity.
     """
     signer = getattr(owner, "_signer", owner)
     owner_did = signer.get_did()
+    mldsa44 = owner_mldsa44(signer)
     issued = issue(
         body,
         card_id=card_id or new_ids()["cardId"],
@@ -194,10 +224,16 @@ def issue_card(
         owner_did=owner_did,
         agent_did=agent_did,
         target=target,
+        mldsa44_public_key=mldsa44,
     )
     from vouch._operator_grant import NO_GRANT
 
-    made = NO_GRANT.grant(signer, issued["intent"], valid_seconds=issued["validSeconds"])
+    # An owner with an ML-DSA-44 key signs the card with two proofs, Ed25519
+    # then ML-DSA-44, and the card names the key.
+    suites = None if mldsa44 is None else [MLDSA44_SUITE]
+    made = NO_GRANT.grant(
+        signer, issued["intent"], valid_seconds=issued["validSeconds"], suites=suites
+    )
     return made if isinstance(made, dict) else made[-1]
 
 

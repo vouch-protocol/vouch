@@ -12,6 +12,13 @@
 //!  "proof": {eddsa-jcs-2022}}
 //! ```
 //!
+//! When the card names the owner's ML-DSA-44 key (`mldsa44PublicKey`), the
+//! card, every yes and every stop carry two proofs: `"proof": [eddsa-jcs-2022,
+//! mldsa44-jcs-2024]`, in that order, two separate proofs over the same
+//! document, never one composite proof. Both must verify, the ML-DSA-44 one
+//! under the key the card names ([`owner_proofs`]). Everything that names a
+//! card names it by its digest, which covers both proofs.
+//!
 //! It lasts at most 15 minutes ([`crate::approval::MAX_APPROVAL_SECONDS`], the
 //! robotics approval's own limit). It is used once: the counter keeps it, and
 //! the first take of that call marks it used.
@@ -31,6 +38,143 @@ use crate::time::{epoch_seconds_to_iso, iso_to_epoch_seconds, parse_protocol_tim
 
 fn bad(message: impl Into<String>) -> CoreError {
     CoreError::Json(message.into())
+}
+
+/// The owner's ML-DSA-44 key a card names, as a Multikey, when it names one.
+fn card_mldsa44(card: &Value) -> Result<Option<String>> {
+    match crate::job::job_of(card) {
+        None => Ok(None),
+        Some(job) => Ok(crate::job::Card::read(job)?.mldsa44),
+    }
+}
+
+/// What a verifier knows of a card owner's ML-DSA-44 key apart from the card:
+/// a pinned key, and whether it requires one.
+///
+/// A key the card names for itself is signed by the Ed25519 proof alone, so
+/// someone who can forge Ed25519 can name their own ML-DSA-44 key and sign
+/// with both. Only a pin protects against that, and `require_post_quantum`
+/// refuses a card, yes or stop whose owner has none.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OwnerTrust<'a> {
+    /// The owner's ML-DSA-44 key as a Multikey, from a source the verifier
+    /// trusts. The card must name this very key.
+    pub mldsa44: Option<&'a str>,
+    /// Refuse when no key is pinned, rather than use the card's own.
+    pub require_post_quantum: bool,
+}
+
+impl<'a> OwnerTrust<'a> {
+    /// `ownerMldsa44PublicKey` and `requirePostQuantum` of a JSON request.
+    fn of(m: &'a serde_json::Map<String, Value>) -> Result<Self> {
+        let mldsa44 = match m.get("ownerMldsa44PublicKey") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(key)) => Some(key.as_str()),
+            Some(_) => return Err(bad("\"ownerMldsa44PublicKey\" must be a Multikey")),
+        };
+        let require_post_quantum = match m.get("requirePostQuantum") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(bad("\"requirePostQuantum\" must be true or false")),
+        };
+        Ok(Self {
+            mldsa44,
+            require_post_quantum,
+        })
+    }
+}
+
+/// The ML-DSA-44 key the second proof of a card, yes or stop is checked
+/// with: the pin, which the card must name; or, with no pin, the card's own
+/// key, unless `require_post_quantum` refuses it.
+fn trusted_mldsa44(card: &Value, trust: OwnerTrust<'_>) -> Result<Option<String>> {
+    let named = card_mldsa44(card)?;
+    let raw = |key: &str| crate::decision::mldsa44_key_from_json(&json!(key));
+    match trust.mldsa44 {
+        Some(pin) => {
+            let pinned = raw(pin).ok_or_else(|| bad("the pinned ML-DSA-44 key cannot be read"))?;
+            match named.as_deref().map(raw) {
+                Some(Some(key)) if key == pinned => Ok(Some(pin.to_string())),
+                Some(_) => Err(bad(
+                    "the job card names an ML-DSA-44 key other than the one pinned for its owner",
+                )),
+                None => Err(bad(
+                    "the job card names no ML-DSA-44 key, and one is pinned for its owner",
+                )),
+            }
+        }
+        None if trust.require_post_quantum => Err(bad(
+            "post-quantum proofs are required, and no ML-DSA-44 key is pinned for the job \
+             card's owner: a key the card names for itself is only as strong as its Ed25519 \
+             proof",
+        )),
+        None => Ok(named),
+    }
+}
+
+/// The proofs of `doc`, a card or a yes or stop for it, signed by the card's
+/// owner `owner`, against what the card says (`mldsa44`, the owner's
+/// ML-DSA-44 key as a Multikey, when the card names one).
+///
+/// - The card names no ML-DSA-44 key: the document carries one Ed25519 proof
+///   (an object), which the caller checks. Ok(None).
+/// - The card names one: the document carries exactly two proofs, the Ed25519
+///   proof then the ML-DSA-44 proof (`mldsa44-jcs-2024`), and both verify:
+///   the first under the owner's did:key, the second under the named key.
+///   Ok(Some(doc with its Ed25519 proof alone)), for the checks that read one
+///   proof.
+///
+/// Anything else is refused: a proof stripped, a second proof where the card
+/// names no key to check it with, proofs in another order (the card digest
+/// would change while the card stays the same), or a third proof.
+pub(crate) fn owner_proofs(
+    doc: &Value,
+    owner: &str,
+    mldsa44: Option<&str>,
+    what: &str,
+) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); doc);
+    use crate::hybrid::{Suite, MLDSA44_CRYPTOSUITE_ID};
+    let proof = doc.get("proof");
+    let Some(key) = mldsa44 else {
+        return match proof {
+            Some(Value::Array(_)) => Err(bad(format!(
+                "{what} carries a post-quantum proof, and its job card names no ML-DSA-44 key \
+                 of the owner to check it with"
+            ))),
+            _ => Ok(None),
+        };
+    };
+    let items = match proof {
+        Some(Value::Array(items)) => items,
+        _ => {
+            return Err(bad(format!(
+                "{what} has no ML-DSA-44 proof, and its job card says the owner signs with both \
+                 Ed25519 and ML-DSA-44"
+            )))
+        }
+    };
+    let in_order = items.len() == 2
+        && Suite::of_proof(&items[0]) == Some(Suite::Eddsa)
+        && items[1].get("cryptosuite").and_then(Value::as_str) == Some(MLDSA44_CRYPTOSUITE_ID);
+    if !in_order {
+        return Err(bad(format!(
+            "{what} must carry two proofs: the Ed25519 proof, then the ML-DSA-44 proof"
+        )));
+    }
+    let ed25519 = crate::authority_state::did_key_ed25519(owner).ok_or_else(|| {
+        bad("the job card's owner is not a did:key, and its key cannot be read here")
+    })?;
+    let mldsa = crate::decision::mldsa44_key_from_json(&json!(key))
+        .ok_or_else(|| bad("the job card's ML-DSA-44 key cannot be read"))?;
+    if !matches!(crate::hybrid::verify_dual(doc, &ed25519, &mldsa), Ok(true)) {
+        return Err(bad(format!(
+            "{what}'s two proofs do not both verify under the owner's keys"
+        )));
+    }
+    let mut alone = doc.clone();
+    alone["proof"] = items[0].clone();
+    Ok(Some(alone))
 }
 
 fn card_issuer(card: &Value) -> Result<String> {
@@ -82,6 +226,9 @@ pub struct Wanted<'a> {
     pub store: Option<&'a str>,
     /// The card's `validUntil`, for a yes with a `store`.
     pub card_until: Option<&'a str>,
+    /// The owner's ML-DSA-44 key the card names (a Multikey), when it names
+    /// one: the yes then carries both proofs.
+    pub mldsa44: Option<&'a str>,
 }
 
 fn wanted_subject(wanted: &Wanted<'_>) -> Value {
@@ -173,6 +320,7 @@ pub fn unsigned(card: &Value, request: &Value, now_iso: &str, seconds: i64) -> R
             caller: text(request, "caller")?,
             store,
             card_until: None,
+            mldsa44: None,
         }),
     }))
 }
@@ -180,6 +328,18 @@ pub fn unsigned(card: &Value, request: &Value, now_iso: &str, seconds: i64) -> R
 /// Check an approval against the card and the request it answers, at `now`.
 /// Every failure is an error that says what is wrong.
 pub fn verify(approval: &Value, card: &Value, request: &Value, now_iso: &str) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); approval, card, request);
+    verify_with(approval, card, request, now_iso, OwnerTrust::default())
+}
+
+/// [`verify`], with what the verifier knows of the owner's ML-DSA-44 key.
+pub fn verify_with(
+    approval: &Value,
+    card: &Value,
+    request: &Value,
+    now_iso: &str,
+    trust: OwnerTrust<'_>,
+) -> Result<()> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); approval, card, request);
     let owner = card_issuer(card)?;
     let digest = crate::job::card_digest(card)?;
@@ -191,6 +351,7 @@ pub fn verify(approval: &Value, card: &Value, request: &Value, now_iso: &str) ->
         .get("validUntil")
         .and_then(Value::as_str)
         .ok_or_else(|| bad("the job card has no validUntil"))?;
+    let mldsa44 = trusted_mldsa44(card, trust)?;
     verify_parts(
         approval,
         &Wanted {
@@ -201,6 +362,7 @@ pub fn verify(approval: &Value, card: &Value, request: &Value, now_iso: &str) ->
             caller: text(request, "caller")?,
             store: request_store(request, card)?,
             card_until: Some(until),
+            mldsa44: mldsa44.as_deref(),
         },
         now_iso,
     )
@@ -235,6 +397,10 @@ pub fn verify_parts(approval: &Value, wanted: &Wanted<'_>, now_iso: &str) -> Res
         Some(_) => crate::job::MAX_SECONDS,
         None => MAX_APPROVAL_SECONDS,
     };
+    // Both proofs when the card names the owner's ML-DSA-44 key; the one
+    // approval check then reads the Ed25519 proof.
+    let alone = owner_proofs(approval, &owner, wanted.mldsa44, "this approval")?;
+    let approval = alone.as_ref().unwrap_or(approval);
     let checked = approval::verify(approval, Keys::Pinned(&owner), Some(&owners), longest, now)
         .map_err(|why| bad(approval_words(&why, longest)))?;
     if wanted.store.is_some() {
@@ -282,13 +448,24 @@ fn approval_words(why: &str, longest: i64) -> String {
     format!("this approval does not check out: {why}")
 }
 
-/// `{card, request, now, seconds?, seed?}`: the approval of a filed request.
-/// With `seed` (the owner's Ed25519 seed, 64 hex digits) it comes back signed;
-/// without, unsigned, for the host's own signer.
+/// `{card, request, now, seconds?, seed?, mldsa44SecretKey?}`: the approval
+/// of a filed request. With `seed` (the owner's Ed25519 seed, 64 hex digits)
+/// it comes back signed; without, unsigned, for the host's own signer. When
+/// the card names the owner's ML-DSA-44 key, a signed yes carries both proofs,
+/// and `mldsa44SecretKey` (base64) must be that key's secret key. A card that
+/// names none gets the Ed25519 proof alone, whatever is given.
 pub(crate) fn build_json(request: &Value) -> Result<Value> {
     let m = object(
         request,
-        &["fn", "card", "request", "now", "seconds", "seed"],
+        &[
+            "fn",
+            "card",
+            "request",
+            "now",
+            "seconds",
+            "seed",
+            "mldsa44SecretKey",
+        ],
     )?;
     let now = m
         .get("now")
@@ -310,14 +487,23 @@ pub(crate) fn build_json(request: &Value) -> Result<Value> {
     let Some(seed) = m.get("seed").filter(|s| !s.is_null()) else {
         return Ok(json!({ "approval": doc }));
     };
-    let signed = owner_signed(&doc, card, seed, now)?;
+    let signed = owner_signed(&doc, card, seed, m.get("mldsa44SecretKey"), now)?;
     // The seed must be the owner's: the approval checks before it leaves.
     verify(&signed, card, filed, now)?;
     Ok(json!({ "approval": signed }))
 }
 
-/// `doc` signed with the owner's seed (64 hex digits), by the card's owner.
-fn owner_signed(doc: &Value, card: &Value, seed: &Value, now: &str) -> Result<Value> {
+/// `doc` signed with the owner's seed (64 hex digits), by the card's owner:
+/// with the Ed25519 proof alone, or, when the card names the owner's
+/// ML-DSA-44 key, with the Ed25519 proof and then the ML-DSA-44 proof made
+/// with `mldsa44_secret` (base64), which must be that key's.
+fn owner_signed(
+    doc: &Value,
+    card: &Value,
+    seed: &Value,
+    mldsa44_secret: Option<&Value>,
+    now: &str,
+) -> Result<Value> {
     let seed = seed
         .as_str()
         .filter(|s| s.len() == 64)
@@ -329,11 +515,71 @@ fn owner_signed(doc: &Value, card: &Value, seed: &Value, now: &str) -> Result<Va
         .map(zeroize::Zeroizing::new)
         .ok_or_else(|| bad("\"seed\" must be 64 hex digits"))?;
     let owner = card_issuer(card)?;
-    let opts = BuildProofOptions::new(
-        crate::verification_method::ed25519_method(&owner),
-        doc["validFrom"].as_str().unwrap_or(now),
-    );
-    data_integrity::sign(doc, &seed, &opts)
+    let method = crate::verification_method::ed25519_method(&owner);
+    let created = doc["validFrom"].as_str().unwrap_or(now);
+    match card_mldsa44(card)? {
+        None => data_integrity::sign(doc, &seed, &BuildProofOptions::new(method, created)),
+        Some(key) => sign_both(doc, &seed, &key, mldsa44_secret, &method, created),
+    }
+}
+
+/// `doc` with two proofs: the Ed25519 proof, then the ML-DSA-44 proof made
+/// with `secret` (base64), which must be the secret key of `key` (the
+/// Multikey the card names).
+#[cfg(feature = "std")]
+fn sign_both(
+    doc: &Value,
+    seed: &[u8],
+    key: &str,
+    secret: Option<&Value>,
+    method: &str,
+    created: &str,
+) -> Result<Value> {
+    use base64::Engine as _;
+    let secret = secret
+        .and_then(Value::as_str)
+        .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
+        .map(zeroize::Zeroizing::new)
+        .ok_or_else(|| {
+            bad(
+                "the job card names the owner's ML-DSA-44 key, so this is signed with both \
+                 keys: give \"mldsa44SecretKey\" too (base64)",
+            )
+        })?;
+    let public = crate::mldsa_check::mldsa44_public_from_secret(&secret);
+    let named = crate::decision::mldsa44_key_from_json(&json!(key));
+    let (Some(public), Some(named)) = (public, named) else {
+        return Err(bad("\"mldsa44SecretKey\" is not an ML-DSA-44 secret key"));
+    };
+    if public != named {
+        return Err(bad(
+            "this ML-DSA-44 key is not the one the job card names for its owner",
+        ));
+    }
+    let pair = crate::pq::MlDsa44KeyPair::from_bytes(&secret, &public)?;
+    crate::hybrid::sign_dual(
+        doc,
+        seed,
+        &pair,
+        method,
+        &crate::issuance::mldsa44_verification_method(method),
+        created,
+    )
+}
+
+/// This build signs no ML-DSA-44 proof: the owner's computer does.
+#[cfg(not(feature = "std"))]
+fn sign_both(
+    _doc: &Value,
+    _seed: &[u8],
+    _key: &str,
+    _secret: Option<&Value>,
+    _method: &str,
+    _created: &str,
+) -> Result<Value> {
+    Err(bad(
+        "this build signs no ML-DSA-44 proof: sign yeses and stops on the owner's computer",
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -384,9 +630,22 @@ pub fn stop_unsigned(card: &Value) -> Result<Value> {
 }
 
 /// Check a stop against its card at `now`: signed by the card's owner, for
-/// exactly this card, and inside the card's window. One Ed25519 check, so a
+/// exactly this card, and inside the card's window. One Ed25519 check, and an
+/// ML-DSA-44 check too when the card names the owner's ML-DSA-44 key, so a
 /// microcontroller runs it too.
 pub fn verify_stop(stop: &Value, card: &Value, now_iso: &str) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); stop, card);
+    verify_stop_with(stop, card, now_iso, OwnerTrust::default())
+}
+
+/// [`verify_stop`], with what the verifier knows of the owner's ML-DSA-44
+/// key.
+pub fn verify_stop_with(
+    stop: &Value,
+    card: &Value,
+    now_iso: &str,
+    trust: OwnerTrust<'_>,
+) -> Result<()> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); stop, card);
     let owner = card_issuer(card)?;
     if crate::decision::issuer_did(stop).unwrap_or_default() != owner {
@@ -402,6 +661,9 @@ pub fn verify_stop(stop: &Value, card: &Value, now_iso: &str) -> Result<()> {
     let digest = crate::job::card_digest(card)?;
     let owners: crate::collections::HashSet<String> = [owner.clone()].into_iter().collect();
     let now = parse_protocol_time_ns(now_iso)?;
+    let mldsa44 = trusted_mldsa44(card, trust)?;
+    let alone = owner_proofs(stop, &owner, mldsa44.as_deref(), "this stop")?;
+    let stop = alone.as_ref().unwrap_or(stop);
     let checked = approval::verify(
         stop,
         Keys::Pinned(&owner),
@@ -420,17 +682,19 @@ pub fn verify_stop(stop: &Value, card: &Value, now_iso: &str) -> Result<()> {
     Ok(())
 }
 
-/// `{card, seed?}`: the card's stop. With `seed` (the owner's Ed25519 seed)
-/// it comes back signed; without, unsigned, for the host's own signer.
+/// `{card, seed?, mldsa44SecretKey?}`: the card's stop. With `seed` (the
+/// owner's Ed25519 seed) it comes back signed; without, unsigned, for the
+/// host's own signer. A card that names the owner's ML-DSA-44 key gets a
+/// stop with both proofs, as for [`build_json`].
 pub(crate) fn stop_build_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "card", "seed"])?;
+    let m = object(request, &["fn", "card", "seed", "mldsa44SecretKey"])?;
     let card = m.get("card").unwrap_or(&Value::Null);
     let doc = stop_unsigned(card)?;
     let Some(seed) = m.get("seed").filter(|s| !s.is_null()) else {
         return Ok(json!({ "stop": doc }));
     };
     let from = doc["validFrom"].as_str().unwrap_or_default().to_string();
-    let signed = owner_signed(&doc, card, seed, &from)?;
+    let signed = owner_signed(&doc, card, seed, m.get("mldsa44SecretKey"), &from)?;
     // The seed must be the owner's: the stop checks before it leaves.
     verify_stop(&signed, card, &from)?;
     Ok(json!({ "stop": signed }))
@@ -444,7 +708,20 @@ pub(crate) fn stop_build_json(request: &Value) -> Result<Value> {
 /// and such a stop must end nothing but their own card.
 pub fn verify_stop_at(stop: &Value, card: &Value, store_id: &str, now_iso: &str) -> Result<()> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); stop, card);
-    verify_stop(stop, card, now_iso)?;
+    verify_stop_at_with(stop, card, store_id, now_iso, OwnerTrust::default())
+}
+
+/// [`verify_stop_at`], with what the verifier knows of the owner's ML-DSA-44
+/// key.
+pub fn verify_stop_at_with(
+    stop: &Value,
+    card: &Value,
+    store_id: &str,
+    now_iso: &str,
+    trust: OwnerTrust<'_>,
+) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); stop, card);
+    verify_stop_with(stop, card, now_iso, trust)?;
     let counted = crate::job::job_of(card)
         .map(crate::job::Card::read)
         .transpose()?
@@ -459,7 +736,19 @@ pub fn verify_stop_at(stop: &Value, card: &Value, store_id: &str, now_iso: &str)
 /// that says what is wrong. With `storeId`, the card must also be counted at
 /// that store. A store stops the card of `cardDigest`, and no other.
 pub(crate) fn stop_verify_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "stop", "card", "now", "storeId"])?;
+    let m = object(
+        request,
+        &[
+            "fn",
+            "stop",
+            "card",
+            "now",
+            "storeId",
+            "ownerMldsa44PublicKey",
+            "requirePostQuantum",
+        ],
+    )?;
+    let trust = OwnerTrust::of(m)?;
     let now = m
         .get("now")
         .and_then(Value::as_str)
@@ -467,8 +756,8 @@ pub(crate) fn stop_verify_json(request: &Value) -> Result<Value> {
     let stop = m.get("stop").unwrap_or(&Value::Null);
     let card = m.get("card").unwrap_or(&Value::Null);
     match m.get("storeId") {
-        None | Some(Value::Null) => verify_stop(stop, card, now)?,
-        Some(Value::String(store)) => verify_stop_at(stop, card, store, now)?,
+        None | Some(Value::Null) => verify_stop_with(stop, card, now, trust)?,
+        Some(Value::String(store)) => verify_stop_at_with(stop, card, store, now, trust)?,
         Some(_) => return Err(bad("\"storeId\" must be text")),
     }
     Ok(json!({"ok": true, "cardDigest": crate::job::card_digest(card)?}))
@@ -477,16 +766,78 @@ pub(crate) fn stop_verify_json(request: &Value) -> Result<Value> {
 /// `{approval, card, request, now}` to `{ok: true}`, or an error that says
 /// what is wrong.
 pub(crate) fn verify_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "approval", "card", "request", "now"])?;
+    let m = object(
+        request,
+        &[
+            "fn",
+            "approval",
+            "card",
+            "request",
+            "now",
+            "ownerMldsa44PublicKey",
+            "requirePostQuantum",
+        ],
+    )?;
+    let trust = OwnerTrust::of(m)?;
     let now = m
         .get("now")
         .and_then(Value::as_str)
         .ok_or_else(|| bad("\"now\" must be a protocol time"))?;
-    verify(
+    verify_with(
         m.get("approval").unwrap_or(&Value::Null),
         m.get("card").unwrap_or(&Value::Null),
         m.get("request").unwrap_or(&Value::Null),
         now,
+        trust,
     )?;
     Ok(json!({"ok": true}))
 }
+
+/// Check that a job card's owner signed it: `owner_proofs` (both proofs when
+/// the card names the owner's ML-DSA-44 key, under the key `trust` allows),
+/// then the Ed25519 proof under the owner's did:key, made with that DID's
+/// own key.
+pub fn verify_card_with(card: &Value, trust: OwnerTrust<'_>) -> Result<String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); card);
+    if crate::job::job_of(card).is_none() {
+        return Err(bad("this is not a job card"));
+    }
+    let owner = card_issuer(card)?;
+    let key = owner
+        .starts_with("did:key:")
+        .then(|| crate::authority_state::did_key_ed25519(&owner))
+        .flatten()
+        .filter(|key| crate::proof_json::ed25519_public_key_problem(key).is_none());
+    let Some(key) = key else {
+        return Err(bad(
+            "the job card's owner is not a did:key, and its key cannot be read here",
+        ));
+    };
+    let mldsa44 = trusted_mldsa44(card, trust)?;
+    let alone = owner_proofs(card, &owner, mldsa44.as_deref(), "the job card")?;
+    let ed = alone.as_ref().unwrap_or(card);
+    let method = crate::data_integrity::proof_verification_method(ed)?;
+    let own = method.split_once('#').is_some_and(|(did, _)| did == owner);
+    if !own || !crate::data_integrity::verify_proof(ed, &key)? {
+        return Err(bad(
+            "the job card's Ed25519 proof does not verify under its owner's key",
+        ));
+    }
+    Ok(owner)
+}
+
+/// `{card}` to `{ok: true, owner, cardDigest}` when the card's owner signed
+/// it ([`verify_card_with`]), or an error that says what is wrong.
+pub(crate) fn card_verify_json(request: &Value) -> Result<Value> {
+    let m = object(
+        request,
+        &["fn", "card", "ownerMldsa44PublicKey", "requirePostQuantum"],
+    )?;
+    let card = m.get("card").unwrap_or(&Value::Null);
+    let owner = verify_card_with(card, OwnerTrust::of(m)?)?;
+    Ok(json!({"ok": true, "owner": owner, "cardDigest": crate::job::card_digest(card)?}))
+}
+
+#[cfg(all(test, feature = "std"))]
+#[path = "job_pq_tests.rs"]
+mod pq_tests;

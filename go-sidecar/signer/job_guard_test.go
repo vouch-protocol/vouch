@@ -331,6 +331,7 @@ func TestJobCardSignsOnlyOnAYes(t *testing.T) {
 	if job["countedAt"].(map[string]any)["store"] != store.StoreID() {
 		t.Fatalf("countedAt: %v", job["countedAt"])
 	}
+	// A card with two proofs verifies plainly, with the ML-DSA-44 key it names.
 	if out, err := owner.Verify(card); err != nil || !out.Valid {
 		t.Fatalf("the card does not verify: %+v %v", out, err)
 	}
@@ -512,5 +513,137 @@ func TestJobOwnerSignsAYesAndAStop(t *testing.T) {
 	}
 	if got := f.run(t, "run_tests", map[string]any{}); got != "job_stopped" {
 		t.Fatalf("after the stop: %s", got)
+	}
+}
+
+// proofSuites are the cryptosuites of a document's proofs, in order.
+func proofSuites(doc map[string]any) string {
+	text, _ := json.Marshal(doc["proof"])
+	var many []map[string]any
+	if json.Unmarshal(text, &many) != nil {
+		var one map[string]any
+		_ = json.Unmarshal(text, &one)
+		many = []map[string]any{one}
+	}
+	var out []string
+	for _, proof := range many {
+		suite, _ := proof["cryptosuite"].(string)
+		out = append(out, suite)
+	}
+	return strings.Join(out, ",")
+}
+
+const bothSuites = "eddsa-jcs-2022,mldsa44-jcs-2024"
+
+func TestJobAPostQuantumOwnerSignsTheCardTheYesAndTheStopTwice(t *testing.T) {
+	f := newJobFamily(t, jobPrompt, true)
+	named := f.card["credentialSubject"].(map[string]any)["intent"].(map[string]any)["policy"].(map[string]any)["job"].(map[string]any)["mldsa44PublicKey"]
+	key, err := f.owner.Signer().PublicKeyMLDSA44Multikey()
+	if err != nil || named != key {
+		t.Fatalf("the card names %v, not the owner's key: %v", named, err)
+	}
+	if got := proofSuites(f.card); got != bothSuites {
+		t.Fatalf("the card's proofs: %s", got)
+	}
+	// A limited call is allowed and counted.
+	if got := f.run(t, "crm_lookup", map[string]any{"customer_id": "C1"}); got != "allowed" {
+		t.Fatalf("a limited call: %s", got)
+	}
+	if lines := f.lines(t); len(lines) != 1 || fmtNumber(lines[0]["n"]) != "1" {
+		t.Fatalf("lines: %v", lines)
+	}
+	// An ask line files a request, and the owner's yes lets it go once.
+	prod := map[string]any{"env": "prod"}
+	if got := f.run(t, "deploy", prod); got != "job_ask" {
+		t.Fatalf("deploy before the yes: %s", got)
+	}
+	held, _ := f.store.Read()
+	request := held["requests"].([]any)[0].(map[string]any)
+	yes, err := f.owner.SignJobApproval(f.card, request, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := proofSuites(yes); got != bothSuites {
+		t.Fatalf("the yes's proofs: %s", got)
+	}
+	if err := f.store.Approve(1, yes, f.card, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.run(t, "deploy", prod); got != "allowed" {
+		t.Fatalf("deploy after the yes: %s", got)
+	}
+	if got := f.run(t, "deploy", prod); got != "job_ask" {
+		t.Fatalf("deploy on a used yes: %s", got)
+	}
+	// Adversarial: the same card with its ML-DSA-44 proof removed.
+	// The agent refuses to sign under it, so it builds the chain by hand.
+	call := f.signCall(t, "run_tests", map[string]any{})
+	text, _ := json.Marshal(f.card)
+	var stripped map[string]any
+	_ = json.Unmarshal(text, &stripped)
+	stripped["proof"] = stripped["proof"].([]any)[0]
+	resource, _ := signer.JobCallResource(f.cardID, map[string]any{})
+	byHand := func(card map[string]any) map[string]any {
+		chainText, _ := json.Marshal(call["credentialSubject"].(map[string]any)["delegationChain"])
+		var chain []map[string]any
+		_ = json.Unmarshal(chainText, &chain)
+		chain[0]["parentCredential"] = card
+		made, err := f.agent.Signer().Sign(signer.SignOptions{
+			Intent:          map[string]any{"action": "run_tests", "target": guardTarget, "resource": resource},
+			DelegationChain: chain,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	if got := f.check(byHand(stripped), "run_tests", map[string]any{}); got != "link_signature_invalid" {
+		t.Fatalf("a card without its ML-DSA-44 proof: %s", got)
+	}
+	// The same hand-built call with the whole card runs, so only the proof matters.
+	if got := f.check(byHand(f.card), "run_tests", map[string]any{}); got != "allowed" {
+		t.Fatalf("the whole card: %s", got)
+	}
+	// The owner's stop, with both proofs, stops the job.
+	stop, err := f.owner.SignJobStop(f.card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := proofSuites(stop); got != bothSuites {
+		t.Fatalf("the stop's proofs: %s", got)
+	}
+	if err := f.store.Stop(stop, f.card, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.run(t, "run_tests", map[string]any{}); got != "job_stopped" {
+		t.Fatalf("after the stop: %s", got)
+	}
+}
+
+func TestJobAnEd25519OwnerSignsOneProof(t *testing.T) {
+	made, err := signer.GenerateIdentity("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := signer.LoadAgentIdentity(signer.Config{DID: made.DID, Ed25519Seed: made.Seed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, _ := signer.NewAgentIdentity("")
+	store, _ := signer.NewMemoryJobStore("")
+	card, err := owner.JobCard(jobPrompt, signer.JobCardOptions{
+		To: agent.DID(), Tools: jobTools, Target: guardTarget, Store: store,
+		Approve: func(string, map[string]any) bool { return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := card["credentialSubject"].(map[string]any)["intent"].(map[string]any)["policy"].(map[string]any)["job"].(map[string]any)
+	if _, named := job["mldsa44PublicKey"]; named || proofSuites(card) != "eddsa-jcs-2022" {
+		t.Fatalf("the card: %s %v", proofSuites(card), job)
+	}
+	stop, err := owner.SignJobStop(card)
+	if err != nil || proofSuites(stop) != "eddsa-jcs-2022" {
+		t.Fatalf("the stop: %s %v", proofSuites(stop), err)
 	}
 }

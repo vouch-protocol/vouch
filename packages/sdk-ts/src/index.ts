@@ -1201,6 +1201,7 @@ export {
   signJobApproval,
   signJobStop,
 } from './job';
+export { FileJobStore, jobsFolder } from './job-file';
 export type {
   JobCardBody,
   JobCardLine,

@@ -63,6 +63,13 @@ final class JobGuardTests: XCTestCase {
         let card = try JobGuardTests.issue(
             owner, agent.did, JobGuardTests.body, storeId: try storeId ?? store?.storeId ?? Job.newIds().storeId)
         let resource = try XCTUnwrap(JsonReader.read(card)["credentialSubject"]?["intent"]?["resource"]?.string)
+        return try family(owner: owner, agent: agent, card: card, resource: resource, store: store, audit: audit)
+    }
+
+    private func family(
+        owner: AgentIdentity, agent: AgentIdentity, card: String, resource: String, store: JobStore?,
+        audit: Audit = .off
+    ) throws -> Family {
         let policy = """
             {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"]},"checks":{"revocation":false},
              "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
@@ -70,6 +77,64 @@ final class JobGuardTests: XCTestCase {
         let gate = try Guard(
             Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: audit, jobStore: store)
         return Family(owner: owner, agent: agent, card: card, cardId: String(resource.dropFirst(4)), gate: gate)
+    }
+
+    func testAnOwnerWithAnMldsa44KeySignsTheCardTheYesAndTheStopWithTwoProofs() throws {
+        let store = try MemoryJobStore()
+        let owner = try AgentIdentity.create()
+        let agent = try AgentIdentity.create()
+        let tools = """
+            [{"name":"crm_lookup","arguments":["customer_id"]},{"name":"run_tests"},{"name":"deploy"},\
+            {"name":"send_email","arguments":["to"]}]
+            """
+        let card = try owner.jobCard(
+            "Look up 2 customers", to: agent.did, tools: tools, target: "acme-dev",
+            options: JobCardOptions(store: store, approve: { _, _ in true }, suggest: { _ in JobGuardTests.body }))
+        let parsed = try VJ.parse(card)
+        let proofs = try XCTUnwrap(parsed["proof"]).array
+        XCTAssertEqual(proofs.map { $0["cryptosuite"]?.string }, ["eddsa-jcs-2022", "mldsa44-jcs-2024"])
+        let intent = try XCTUnwrap(parsed["credentialSubject"]?["intent"])
+        let key = try XCTUnwrap(intent["policy"]?["job"]?["mldsa44PublicKey"]?.string)
+        XCTAssertEqual(try Multikey.algorithmOf(key), "ML-DSA-44")
+        let resource = try XCTUnwrap(intent["resource"]?.string)
+        let job = try family(owner: owner, agent: agent, card: card, resource: resource, store: store)
+
+        XCTAssertEqual(try job.code("crm_lookup", #"{"customer_id":"C1"}"#), "allowed")
+        XCTAssertEqual(try lines(store).first?["n"], .int(1))
+
+        let prod = #"{"env":"prod"}"#
+        XCTAssertEqual(try job.code("deploy", prod), "job_ask")
+        let request = try VJ.parse(store.read())["requests"]!.array[0]
+        let yes = try job.owner.signJobApproval(card: card, request: request.text)
+        XCTAssertEqual(try VJ.parse(yes)["proof"]?.array.count, 2)
+        try store.approve(1, approval: yes, card: card)
+        XCTAssertEqual(try job.code("deploy", prod), "allowed")
+        XCTAssertEqual(try job.code("deploy", prod), "job_ask")
+
+        // The same card with the Ed25519 proof alone is refused. An honest signer will
+        // not sign under it, so the call is put together and signed by hand.
+        var stripped = parsed.object
+        stripped["proof"] = proofs[0]
+        let second = #"{"customer_id":"C2"}"#
+        XCTAssertThrowsError(try job.sign("crm_lookup", second, card: VJ.obj(stripped).text))
+        var forged = try VJ.parse(try job.sign("crm_lookup", second)).object
+        let proof = try XCTUnwrap(forged.removeValue(forKey: "proof"))
+        var subject = try XCTUnwrap(forged["credentialSubject"]).object
+        var link = try XCTUnwrap(subject["delegationChain"]).array[0].object
+        link["parentCredential"] = .obj(stripped)
+        subject["delegationChain"] = .arr([.obj(link)])
+        forged["credentialSubject"] = .obj(subject)
+        let signed = try Vouch.sign(
+            VJ.obj(forged).text, seed: job.agent.seedData,
+            verificationMethod: try XCTUnwrap(proof["verificationMethod"]?.string),
+            created: try XCTUnwrap(proof["created"]?.string))
+        XCTAssertFalse(try job.check("crm_lookup", second, signed).allowed)
+        XCTAssertEqual(try lines(store).first?["n"], .int(1))
+
+        let stop = try job.owner.signJobStop(card: card)
+        XCTAssertEqual(try VJ.parse(stop)["proof"]?.array.count, 2)
+        try store.stop(stop, card: card, now: nil)
+        XCTAssertEqual(try job.code("run_tests", "{}"), "job_stopped")
     }
 
     private func lines(_ store: JobStore) throws -> [VJ] { try VJ.parse(store.read())["lines"]!.array }

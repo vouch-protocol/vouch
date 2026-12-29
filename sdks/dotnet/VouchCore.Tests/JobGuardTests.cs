@@ -26,6 +26,11 @@ public sealed class JobGuardTests : IDisposable
         {"action":"send_email","max":1,"where":{"to":{"value":"asha@acme.com"}}}]}
         """;
 
+    /// <summary>Every action Body has a line for.</summary>
+    private const string EveryTool = """
+        [{"name":"crm_lookup","arguments":["customer_id"]},{"name":"run_tests"},{"name":"deploy"},{"name":"send_email","arguments":["to"]}]
+        """;
+
     private readonly JobTesting.VouchDir _dir = new();
 
     public void Dispose() => _dir.Dispose();
@@ -39,9 +44,9 @@ public sealed class JobGuardTests : IDisposable
         internal readonly string CardId;
         internal readonly Guard Guard;
 
-        internal Family(string storeId, IJobStore? store, Audit? audit = null)
+        internal Family(string storeId, IJobStore? store, Audit? audit = null, Func<AgentIdentity, string, string>? signCard = null)
         {
-            Card = IssueCard(Owner, Agent.Did, Body, storeId);
+            Card = signCard?.Invoke(Owner, Agent.Did) ?? IssueCard(Owner, Agent.Did, Body, storeId);
             CardId = JobTesting.Text(JobTesting.Obj(Card)["credentialSubject"]!["intent"]!["resource"])["job:".Length..];
             Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + Owner.Did + "\"]},"
                 + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
@@ -308,6 +313,58 @@ public sealed class JobGuardTests : IDisposable
         Assert.Equal("allowed", f.Code("deploy", prod));
         Assert.Throws<VouchException>(() => store.Stop(f.Agent.SignJobStop(f.Card), f.Card));
         store.Stop(f.Owner.SignJobStop(f.Card), f.Card);
+        Assert.Equal("job_stopped", f.Code("run_tests", "{}"));
+    }
+
+    [Fact]
+    public void AnOwnerWithAnMldsa44KeySignsTheCardTheYesAndTheStopWithTwoProofs()
+    {
+        var store = new MemoryJobStore();
+        var f = new Family(store.StoreId, store, signCard: (owner, agentDid) => owner.JobCard("Look up 2 customers", new JobCardOptions
+        {
+            To = agentDid,
+            Tools = EveryTool,
+            Target = "acme-dev",
+            Store = store,
+            Suggest = _ => Body,
+            Approve = (_, _) => true,
+        }));
+        JsonObject card = JobTesting.Obj(f.Card);
+        JsonArray proofs = card["proof"]!.AsArray();
+        Assert.Equal(new[] { "eddsa-jcs-2022", "mldsa44-jcs-2024" }, proofs.Select(p => JobTesting.Text(p!["cryptosuite"])));
+        string key = JobTesting.Text(card["credentialSubject"]!["intent"]!["policy"]!["job"]!["mldsa44PublicKey"]);
+        Assert.Equal("ML-DSA-44", Multikey.AlgorithmOf(key));
+
+        Assert.Equal("allowed", f.Code("crm_lookup", """{"customer_id":"C1"}"""));
+        Assert.Equal(new[] { "1" }, Column(store, "lines", "n"));
+
+        const string prod = """{"env":"prod"}""";
+        Assert.Equal("job_ask", f.Code("deploy", prod));
+        string yes = f.Owner.SignJobApproval(f.Card, Read(store)["requests"]![0]!.ToJsonString());
+        Assert.Equal(2, JobTesting.Obj(yes)["proof"]!.AsArray().Count);
+        store.Approve(1, yes, f.Card);
+        Assert.Equal("allowed", f.Code("deploy", prod));
+        Assert.Equal("job_ask", f.Code("deploy", prod));
+
+        // The same card with the Ed25519 proof alone is refused. An honest signer will not
+        // sign under it, so the call is put together and signed by hand.
+        var stripped = (JsonObject)card.DeepClone();
+        stripped["proof"] = proofs[0]!.DeepClone();
+        const string second = """{"customer_id":"C2"}""";
+        Assert.Throws<VouchException>(() => f.Agent.Sign("crm_lookup", "acme-dev", Job.CallResource(f.CardId, second),
+            new SignOptions { ParentCredential = stripped.ToJsonString() }));
+        JsonObject forged = JobTesting.Obj(f.Sign("crm_lookup", second));
+        JsonNode proof = forged["proof"]!;
+        forged.Remove("proof");
+        forged["credentialSubject"]!["delegationChain"]![0]!["parentCredential"] = stripped;
+        Decision no = f.Tool("crm_lookup", second, Vouch.Sign(forged.ToJsonString(), f.Agent.SeedB64,
+            JobTesting.Text(proof["verificationMethod"]), JobTesting.Text(proof["created"])));
+        Assert.False(no.Allowed);
+        Assert.Equal(new[] { "1" }, Column(store, "lines", "n").Take(1));
+
+        string stop = f.Owner.SignJobStop(f.Card);
+        Assert.Equal(2, JobTesting.Obj(stop)["proof"]!.AsArray().Count);
+        store.Stop(stop, f.Card);
         Assert.Equal("job_stopped", f.Code("run_tests", "{}"));
     }
 

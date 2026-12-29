@@ -76,6 +76,7 @@ import {
 import type { RuleDecision, RuleSet } from '../policy/rules';
 import { type ReplayStore } from '../replay';
 import { jobCallResource, jobOf, jobRule, jobTime, JOB_RESOURCE_PREFIX, type JobCheck, type JobDecision, type JobStore, type JobTaken } from '../job';
+import { FileJobStore } from '../job-file';
 import {
   REASON_AUDIT_NOT_WRITTEN,
   ready as auditReady,
@@ -341,6 +342,12 @@ export interface Call {
    * lines read them.
    */
   arguments?: Record<string, unknown>;
+  /**
+   * The same arguments as the caller sent them, before the tool's defaults
+   * were filled in, set by an adapter that fills defaults. A call under a job
+   * card may sign either set; the card's lines then read the set it signed.
+   */
+  argumentsAsSent?: Record<string, unknown>;
   tier?: string;
   livePass?: unknown;
   /**
@@ -448,8 +455,10 @@ export interface GuardOptions {
   replayStore?: ReplayStore;
   /**
    * Where calls under a job card are counted, such as a `MemoryJobStore`. Its
-   * `storeId` must be the one the card names. Without one, every call under a
-   * card that needs counting is refused.
+   * `storeId` must be the one the card names. Without one, a guard in Node
+   * counts in the folder store the card names on this computer
+   * (`FileJobStore`, made by `vouch job`), shared by every guard here; where
+   * there is none, every call under a card is refused.
    */
   jobStore?: JobStore;
   statusFetch?: JsonFetcher;
@@ -781,6 +790,8 @@ export class Guard {
   // could not be written.
   private readonly marked = new WeakMap<Decision, string>();
   private readonly perHost = new Map<string, number>();
+  /** The folder stores of the cards this guard counted for, by store id (a few at most). */
+  private readonly folderStores = new Map<string, FileJobStore>();
   private readonly named: Set<string>;
   /** The log notes that name a rule of this policy with an except. */
   private readonly fenceNotes: Set<string>;
@@ -1087,11 +1098,15 @@ export class Guard {
       call = { ...call, resource: call.resourceAsSent };
     } else if (call.arguments !== undefined) {
       // A call under a job card signs the hash of its arguments, under the
-      // card's resource. Taken only when the hash is of these very arguments;
-      // the job step checks the card id against the card.
+      // card's resource. Taken only when the hash is of these very arguments
+      // (as sent, or with defaults filled in); the job step checks the card
+      // id against the card, on the set that was signed.
       const claimedResource = asObj(subject?.intent)?.resource;
-      if (jobResourceOf(claimedResource, call.arguments) !== undefined) {
-        call = { ...call, resource: claimedResource as string };
+      for (const args of [call.arguments, call.argumentsAsSent]) {
+        if (args !== undefined && jobResourceOf(claimedResource, args) !== undefined) {
+          call = { ...call, resource: claimedResource as string, arguments: args };
+          break;
+        }
       }
     }
     let refusal =
@@ -1376,14 +1391,26 @@ export class Guard {
   }
 
   /**
-   * Ask the job store what the core said to ask. This package has no folder
-   * store: without a `jobStore`, the store cannot be reached and the call is
-   * refused, with nothing counted.
+   * Ask the job store what the core said to ask. Without a `jobStore`, the
+   * folder store the card names on this computer (`$VOUCH_DIR/jobs/<store
+   * id>`, the one `vouch job` makes), as every other language does. Where
+   * there is none (a browser, or no such folder) the call is refused, with
+   * nothing counted. The guard keeps one folder store per store id, so on
+   * Windows its folder's access list is asked about once.
    */
   private jobTake(step: JobGuardStep, call: Call): JobTaken {
-    const store = this.options.jobStore;
-    if (store === undefined) return { answer: 'unavailable' };
     const check = (step.check ?? {}) as JobCheck;
+    let store = this.options.jobStore;
+    if (store === undefined) {
+      const id = String(step.storeId);
+      try {
+        store = this.folderStores.get(id) ?? new FileJobStore(id);
+      } catch {
+        return { answer: 'unavailable' };
+      }
+      if (this.folderStores.size >= 64) this.folderStores.clear();
+      this.folderStores.set(id, store as FileJobStore);
+    }
     try {
       if (step.store === 'free') return store.free(check);
       return store.take(check, call.arguments ?? {}, jobTime(this.now()));

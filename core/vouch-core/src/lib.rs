@@ -264,6 +264,8 @@ pub mod revoked_file;
 pub mod revoked_list;
 #[cfg(feature = "std")]
 pub mod revoking;
+#[cfg(feature = "std")]
+pub mod robot_tools;
 pub mod robotics;
 pub mod robotics_call;
 pub mod robotics_domain;
@@ -337,6 +339,17 @@ pub mod verification_method;
 pub mod verify_steps;
 #[cfg(feature = "std")]
 mod web_address;
+/// Who may read or change a file on Windows: a key file (the owner-only
+/// identity file), the limit file with its folders, and a job counter's
+/// folder with the folders above it. Judging a list is
+/// plain reading of its bytes, so it is built and tested on every system;
+/// only Windows calls it, and each use needs only part of it.
+#[cfg(any(feature = "identity-store", feature = "revoked-file", feature = "std"))]
+#[cfg_attr(
+    not(all(windows, feature = "identity-store", feature = "revoked-file")),
+    allow(dead_code, unused_imports)
+)]
+mod windows_acl;
 pub mod zdeflate;
 
 pub use error::{CoreError, Result};
@@ -349,11 +362,3 @@ pub use serde_json;
 #[cfg(all(doctest, feature = "sdk"))]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
-
-/// Who may read or change a key file on Windows (the owner-only identity
-/// file). Judging a list is plain reading of its bytes, so it is built and
-/// tested on every system; only Windows calls it.
-#[cfg(any(feature = "identity-store", feature = "revoked-file"))]
-#[cfg_attr(not(windows), allow(dead_code))]
-#[cfg_attr(not(feature = "identity-store"), allow(dead_code, unused_imports))]
-mod windows_acl;

@@ -41,10 +41,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from vouch.job import FileJobStore, approve_request, sign_approval
 from vouch.job._rules import card_id_of, issue_card, jobs_folder, job_of, rule
+from vouch.job._report import report_lines
 from vouch.job.store import CARD_FILE
 
 
@@ -306,6 +307,19 @@ def cmd_job_start(args: Any) -> int:
     del owner
     card_path = store.keep_card(card)
     _say(f"vouch job: signed. The job is {store.store_id}; its card is {card_path}")
+    if isinstance(card.get("proof"), list):
+        _say(
+            "vouch job: your key has an ML-DSA-44 part, so the card carries two signatures, "
+            "Ed25519 and ML-DSA-44, and so will your yes and your stop"
+        )
+        pin = _mldsa44_pin(card)
+        if pin:
+            _say(
+                "vouch job: the card names your ML-DSA-44 key itself, so on its own it is only as "
+                "strong as Ed25519. Give each guard this pin, under trust.keys in its policy, "
+                "and set credential.requirePostQuantum there to refuse cards with no pin:"
+            )
+            _say(f"  {pin}")
     _say(f"vouch job: to stop it: vouch revoke {shlex.quote(card_path)}")
     for device in (job_of(card) or {}).get("countedAt", {}).get("alone") or []:
         name = names.get(device, device)
@@ -352,17 +366,24 @@ def _card_of(store_id: str) -> Optional[Dict[str, Any]]:
     return card
 
 
-def _yours_checked(card: Any) -> Optional[Dict[str, Any]]:
-    """The card, when its proof holds and it was signed by an identity saved
-    on this computer; else None."""
-    from vouch.crypto.data_integrity import verify_proof
-    from vouch.verifier import _resolve_did_key
+def _mldsa44_pin(card: Mapping[str, Any]) -> Optional[str]:
+    """The trust.keys entry that pins the card owner's keys, as one line of
+    JSON, when the owner is a did:key and the card names an ML-DSA-44 key."""
+    owner = card.get("issuer")
+    owner = owner.get("id") if isinstance(owner, dict) else owner
+    mldsa44 = (job_of(card) or {}).get("mldsa44PublicKey")
+    if not isinstance(owner, str) or not owner.startswith("did:key:") or not mldsa44:
+        return None
+    entry = {owner: {"ed25519": owner[len("did:key:") :], "mldsa44": mldsa44}}
+    return json.dumps(entry)[1:-1]
 
+
+def _yours_checked(card: Any) -> Optional[Dict[str, Any]]:
+    """The card, when its proofs hold (both, when it names the owner's
+    ML-DSA-44 key) and it was signed by an identity saved on this computer;
+    else None."""
     try:
-        issuer = card.get("issuer")
-        issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
-        key = _resolve_did_key(issuer) if issuer in _yours() else None
-        if key is None or not verify_proof(card, key) or job_of(card) is None:
+        if rule("job.cardVerify", card=card)["owner"] not in _yours():
             return None
         return card
     except Exception:  # noqa: BLE001 - a card that cannot be read and checked is no card
@@ -384,62 +405,12 @@ def cmd_job_show(args: Any) -> int:
             print(f"{store_id}: cannot be read ({e})")
             continue
         card = _card_of(store_id)
-        title = (job_of(card) or {}).get("title", "") if card else "(its card cannot be checked)"
-        stopped = state.get("stopped") or (
+        stopped = bool(state.get("stopped")) or (
             card is not None and _card_digest(card) in (state.get("stoppedCards") or [])
         )
-        print(f"{store_id}  {title}" + ("  (stopped)" if stopped else ""))
-        family = rule("job.family", members=state.get("members") or [])
-        for line in _family_lines(family):
-            print("  " + line)
-        counted = {line["keyHex"]: line for line in state.get("lines") or []}
-        for line in rule("job.lines", card=card)["lines"] if card else []:
-            if "max" not in line and "total" not in line:
-                continue
-            got = counted.get(line["keyHex"], {})
-            limit = line.get("max") or (line.get("total") or {}).get("max")
-            used = got.get("total", 0) if "total" in line else got.get("n", 0)
-            print(f"  {line['action']}: {used} of {limit} {line['counts']} used")
-        for r in state.get("requests") or []:
-            if r.get("used"):
-                continue
-            mark = "approved" if r.get("approved") else "waiting"
-            args_text = json.dumps(r.get("arguments"), ensure_ascii=False, sort_keys=True)
-            print(f"  request {r['n']} ({mark}): {r.get('action')} {args_text}")
+        for line in report_lines(store_id, card, state, stopped=stopped):
+            print(line)
     return 0
-
-
-#: The most family members ``vouch job`` lists one by one.
-FAMILY_SHOWN = 50
-
-
-def _family_lines(family: Dict[str, Any]) -> List[str]:
-    """The family as a tree: the agent first, each helper under the agent
-    that made it."""
-    count, helpers, depth = family["count"], family["helpers"], family["depth"]
-    if not count:
-        return ["family: no calls yet"]
-    lines = [
-        f"family: the agent and {helpers} helper{'' if helpers == 1 else 's'}, "
-        f"{depth} level{'' if depth == 1 else 's'} deep"
-    ]
-    members = family.get("members") or []
-    known = {m["did"] for m in members}
-    children: Dict[Optional[str], List[str]] = {}
-    for m in members:
-        parent = m.get("parent") if m.get("parent") in known else None
-        children.setdefault(parent, []).append(m["did"])
-    shown = 0
-    todo = [(did, 0) for did in reversed(children.get(None, []))]
-    while todo and shown < FAMILY_SHOWN:
-        did, level = todo.pop()
-        role = "agent " if level == 0 else "helper"
-        lines.append(f"  {'  ' * level}{role} {did}")
-        shown += 1
-        todo.extend((kid, level + 1) for kid in reversed(children.get(did, [])))
-    if count > shown:
-        lines.append(f"  ... and {count - shown} more")
-    return lines
 
 
 def _card_digest(card: Dict[str, Any]) -> str:

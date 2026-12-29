@@ -355,6 +355,7 @@ await callMcpTool(agent, client, 'crm_lookup', { customer_id: 'C1' }, { parentCr
 - `callMcpTool` signs a call under a card for you. To sign one by hand, use `jobCallResource(cardId, arguments)` as the resource.
 - `store.read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card)`.
 - `jobCardText`, `jobCardFromText` and `showJobCard` give the card's text and the screen the owner reads.
+- When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
 ### Stop an agent from code (new in 4.5.0)
 

@@ -32,12 +32,14 @@ Example::
 
 from __future__ import annotations
 
+import base64
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
 from vouch.job._rules import RESERVED_ARGUMENT as _RESERVED_ARGUMENT
 from vouch.job._rules import issue_card as _issue_card
 from vouch.job._rules import new_ids as _new_ids
 from vouch.job._rules import now_text as _now_text
+from vouch.job._rules import owner_mldsa44 as _owner_mldsa44
 from vouch.job._rules import rule as _rule
 from vouch.job.store import FileJobStore, JobStore, MemoryJobStore
 
@@ -160,6 +162,17 @@ def _owner_seed(owner: Any) -> str:
     return key.private_bytes_raw().hex()
 
 
+def _owner_keys(owner: Any) -> Dict[str, str]:
+    """The owner's keys for the core to sign a yes or a stop with: the
+    Ed25519 seed, and the ML-DSA-44 secret key when the owner keeps one. The
+    core signs with both only when the card names the owner's ML-DSA-44 key."""
+    keys = {"seed": _owner_seed(owner)}
+    if _owner_mldsa44(owner) is not None:
+        signer = getattr(owner, "_signer", owner)
+        keys["mldsa44SecretKey"] = base64.b64encode(signer._mldsa44_secret).decode()
+    return keys
+
+
 def sign_approval(
     owner: Any,
     card: Mapping[str, Any],
@@ -173,7 +186,8 @@ def sign_approval(
     A yes to a request a device filed on its own (it names its ``store``)
     names that store, so only that device may spend it, and it lasts until the
     card ends by default. Any other yes lasts 300 seconds by default and at
-    most 900.
+    most 900. A card that names the owner's ML-DSA-44 key gets a yes with both
+    proofs, Ed25519 and ML-DSA-44.
 
     Raises:
       ValueError: the key is not the card owner's, or the request is not one
@@ -185,19 +199,20 @@ def sign_approval(
         card=dict(card),
         request=dict(request),
         now=_now_text(),
-        seed=_owner_seed(owner),
+        **_owner_keys(owner),
         **extra,
     )["approval"]
 
 
 def sign_stop(owner: Any, card: Mapping[str, Any]) -> Dict[str, Any]:
     """Sign the owner's stop of a card: a file every device that counts the
-    card honours (``store.stop(stop, card)``), for the card's whole window.
+    card honours (``store.stop(stop, card)``), for the card's whole window. A
+    card that names the owner's ML-DSA-44 key gets a stop with both proofs.
 
     Raises:
       ValueError: the key is not the card owner's.
     """
-    return _rule("job.stopBuild", card=dict(card), seed=_owner_seed(owner))["stop"]
+    return _rule("job.stopBuild", card=dict(card), **_owner_keys(owner))["stop"]
 
 
 def approve_request(

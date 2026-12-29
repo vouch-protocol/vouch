@@ -583,7 +583,8 @@ public class VouchAgent {
      * instead, and the core puts it through the same floor. The card's screen
      * goes to {@code approve}, and only true signs. Without {@code approve}
      * nothing is signed: a library never waits for someone to type. The card is
-     * a root grant, never signed under a grant this identity holds.
+     * a root grant, never signed under a grant this identity holds. An identity
+     * that keeps an ML-DSA-44 key names it in the card and signs with both proofs.
      *
      * <pre>
      *   MemoryJobStore store = new MemoryJobStore();
@@ -638,9 +639,20 @@ public class VouchAgent {
             JobStore counter = options.store != null ? options.store
                     : new FileJobStore((String) Job.newIds().get("storeId"), null, true);
             String now = iso(Instant.now());
-            Map<String, Object> issued = Job.ask("job.issue", "body", body, "cardId", Job.newIds().get("cardId"),
-                    "storeId", counter.storeId(), "nowIso", now, "ownerDid", did, "agentDid", options.to,
-                    "target", options.target);
+            Map<String, Object> issue = new LinkedHashMap<>();
+            issue.put("body", body);
+            issue.put("cardId", Job.newIds().get("cardId"));
+            issue.put("storeId", counter.storeId());
+            issue.put("nowIso", now);
+            issue.put("ownerDid", did);
+            issue.put("agentDid", options.to);
+            issue.put("target", options.target);
+            // The card names the owner's ML-DSA-44 key, so its yeses and stops need both proofs.
+            if (holdsMldsa44()) {
+                issue.put("mldsa44PublicKey", Multikey.encodeMldsa44Public(
+                        Base64.getDecoder().decode((String) extra.get("mldsa44PublicKey"))));
+            }
+            Map<String, Object> issued = Job.ask("job.issue", issue);
             String card = signCard(issued, now);
             // A folder store keeps its card beside its counts, for vouch job.
             if (counter instanceof FileJobStore) ((FileJobStore) counter).keepCard(card);
@@ -670,6 +682,7 @@ public class VouchAgent {
             ask.put("request", JsonReader.objectStrict(requestJson));
             ask.put("now", iso(Instant.now()));
             ask.put("seed", ownerSeedHex());
+            if (holdsMldsa44()) ask.put("mldsa44SecretKey", extra.get("mldsa44SecretKey"));
             if (seconds != 0) ask.put("seconds", (long) seconds);
             return GuardNative.write(Job.ask("approval.build", ask).get("approval"));
         } catch (Vouch.VouchException e) {
@@ -693,8 +706,11 @@ public class VouchAgent {
      */
     public final String signJobStop(String cardJson) {
         try {
-            return GuardNative.write(Job.ask("job.stopBuild", "card", JsonReader.objectStrict(cardJson), "seed", ownerSeedHex())
-                    .get("stop"));
+            Map<String, Object> ask = new LinkedHashMap<>();
+            ask.put("card", JsonReader.objectStrict(cardJson));
+            ask.put("seed", ownerSeedHex());
+            if (holdsMldsa44()) ask.put("mldsa44SecretKey", extra.get("mldsa44SecretKey"));
+            return GuardNative.write(Job.ask("job.stopBuild", ask).get("stop"));
         } catch (Vouch.VouchException e) {
             throw new VouchAgentException(e.getMessage());
         }
@@ -711,6 +727,12 @@ public class VouchAgent {
         return hex.toString();
     }
 
+    // True when this identity keeps an ML-DSA-44 key pair of its own. The card, the
+    // yes and the stop then carry two proofs; the core decides by the card.
+    private boolean holdsMldsa44() {
+        return backend == null && extra.get("mldsa44SecretKey") != null && extra.get("mldsa44PublicKey") != null;
+    }
+
     // The card, signed as a root grant with this identity's key or the function that holds it.
     private String signCard(Map<String, Object> issued, String now) {
         Map<String, Object> request = new LinkedHashMap<>();
@@ -721,6 +743,12 @@ public class VouchAgent {
         request.put("validSeconds", issued.get("validSeconds"));
         if (backend == null) {
             request.put("ed25519Seed", seedB64);
+            // Only the ML-DSA-44 key is given, so the proofs are Ed25519 then ML-DSA-44.
+            if (holdsMldsa44()) {
+                request.put("postQuantum", true);
+                request.put("mldsa44SecretKey", extra.get("mldsa44SecretKey"));
+                request.put("mldsa44PublicKey", extra.get("mldsa44PublicKey"));
+            }
             return GuardNative.write(call(Holder.CORE::vouch_issue_credential, request));
         }
         request.put("prepare", true);

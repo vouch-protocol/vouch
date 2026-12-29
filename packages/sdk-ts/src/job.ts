@@ -19,6 +19,7 @@
 import type { Agent } from './agent';
 import { ruleCall } from './core';
 import { attachSignature, prepareProof } from './data-integrity';
+import { MLDSA44_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import type { Signer } from './signer';
 import type { Intent } from './types';
 import type { VouchCredential } from './vc';
@@ -192,6 +193,8 @@ export function jobCardIntent(opts: {
   ownerDid: string;
   agentDid: string;
   target: string;
+  /** The owner's ML-DSA-44 public key (Multikey): the card names it, and the owner signs with both keys. */
+  mldsa44PublicKey?: string;
 }): { intent: Record<string, unknown>; validFrom: string; validUntil: string; validSeconds: number } {
   return jobRule('job.issue', {
     body: opts.body,
@@ -201,13 +204,16 @@ export function jobCardIntent(opts: {
     ownerDid: opts.ownerDid,
     agentDid: opts.agentDid,
     target: opts.target,
+    ...(opts.mldsa44PublicKey === undefined ? {} : { mldsa44PublicKey: opts.mldsa44PublicKey }),
   });
 }
 
 /**
  * Sign a job card for `agentDid` with `owner` (an `AgentIdentity` or a
  * `Signer` holding the owner's key, never the agent's). The card is a root
- * grant: never sign one under a grant you hold.
+ * grant: never sign one under a grant you hold. When the owner holds an
+ * ML-DSA-44 key, the card names it and carries two signatures, Ed25519 and
+ * ML-DSA-44.
  *
  * @throws Error the body is not a card the core reads.
  */
@@ -218,6 +224,8 @@ export async function issueJobCard(
   opts: { storeId: string; target: string; cardId?: string; now?: Date },
 ): Promise<VouchCredential> {
   const ownerDid = 'getDid' in owner ? owner.getDid() : owner.did;
+  const signer: Signer = 'signer' in owner ? owner.signer : owner;
+  const mldsa44PublicKey = signer.hasMLDSA44Key() ? signer.publicKeyMLDSA44Multikey() : undefined;
   const moment = opts.now ?? new Date();
   const issued = jobCardIntent({
     body,
@@ -227,17 +235,38 @@ export async function issueJobCard(
     ownerDid,
     agentDid,
     target: opts.target,
+    mldsa44PublicKey,
   });
-  return owner.sign({
+  const grant = {
     intent: issued.intent as unknown as Intent,
     validSeconds: issued.validSeconds,
     validFrom: new Date(issued.validFrom),
-  });
+  };
+  if (mldsa44PublicKey === undefined) return owner.sign(grant);
+  // Ed25519 and ML-DSA-44 only, whatever other keys the owner holds.
+  return signer.signPostQuantum({ ...grant, postQuantumSuites: [MLDSA44_CRYPTOSUITE_ID] });
 }
 
-/** `doc` signed by `owner` (an `AgentIdentity` or a `Signer`), its proof made at `doc.validFrom`. */
-async function ownerSigned(owner: Agent | Signer, doc: Record<string, unknown>): Promise<Record<string, unknown>> {
+/**
+ * `doc` (a yes or a stop for `card`) signed by `owner` (an `AgentIdentity` or
+ * a `Signer`), its proofs made at `doc.validFrom`: Ed25519 alone, or Ed25519
+ * then ML-DSA-44 when the card names the owner's ML-DSA-44 key.
+ */
+async function ownerSigned(
+  owner: Agent | Signer,
+  card: unknown,
+  doc: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
   const signer: Signer = 'signer' in owner ? owner.signer : owner;
+  if (jobOf(card)?.mldsa44PublicKey !== undefined) {
+    if (!signer.hasMLDSA44Key()) {
+      throw new Error("the job card names the owner's ML-DSA-44 key, and this identity holds none");
+    }
+    return signer.attachProofSet(doc, {
+      created: new Date(String(doc.validFrom)),
+      suites: [MLDSA44_CRYPTOSUITE_ID],
+    });
+  }
   const { proof, signingInput } = prepareProof(doc, {
     verificationMethod: signer.verificationMethodId(),
     created: new Date(String(doc.validFrom)),
@@ -264,7 +293,7 @@ export async function signJobApproval(
   const asked: Record<string, unknown> = { card, request, now };
   if (seconds !== undefined) asked.seconds = seconds;
   const { approval } = jobRule<{ approval: Record<string, unknown> }>('approval.build', asked);
-  const signed = await ownerSigned(owner, approval);
+  const signed = await ownerSigned(owner, card, approval);
   jobRule('approval.verify', { approval: signed, card, request, now });
   return signed;
 }
@@ -281,7 +310,7 @@ export async function signJobStop(
   card: VouchCredential | Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const { stop } = jobRule<{ stop: Record<string, unknown> }>('job.stopBuild', { card });
-  const signed = await ownerSigned(owner, stop);
+  const signed = await ownerSigned(owner, card, stop);
   jobRule('job.stopVerify', { stop: signed, card, now: String(stop.validFrom) });
   return signed;
 }

@@ -821,6 +821,11 @@ def test_setup_mistakes_are_caught_before_any_call(world):
         guard(world, hw, trust={})
     with pytest.raises(ValueError, match="threshold"):
         guard(world, hw, threshold=2)
+    # The robot signs the call before it waits, so the wait must end while
+    # that signed call still holds.
+    with pytest.raises(ValueError, match="at most 300 seconds"):
+        guard(world, hw, approval_timeout_seconds=301)
+    guard(world, hw, approval_timeout_seconds=300)
     with pytest.raises(ValueError, match="no argument"):
         guard_robot_tools(
             [robot_tool(force="grip_force")(lambda x, y, z: None)],

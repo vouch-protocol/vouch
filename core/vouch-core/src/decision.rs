@@ -2690,6 +2690,22 @@ fn read_request(
         }
     }
 
+    // A job card names its owner's ML-DSA-44 key under its Ed25519 proof.
+    // With no other key for the owner (none handed over, resolved or in a
+    // document) and no requirePostQuantum, that key checks the card's second
+    // proof, which is then required, so it cannot be stripped. It is only as
+    // strong as the Ed25519 proof over it: a pin or requirePostQuantum is
+    // what protects against a forged Ed25519 signature.
+    if input.mldsa44_public_key.is_none() && !input.require_post_quantum {
+        if let Some(owner) = issuer_did(&input.credential).map(String::from) {
+            if !input.mldsa44_keys.contains_key(&owner) && !input.documents.contains_key(&owner) {
+                if let Some(key) = crate::job::root_card_mldsa44(&input.credential) {
+                    input.mldsa44_keys.insert(owner, key);
+                }
+            }
+        }
+    }
+
     Ok((input, logs))
 }
 

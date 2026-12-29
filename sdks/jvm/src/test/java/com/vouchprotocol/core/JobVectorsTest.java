@@ -492,9 +492,30 @@ class JobVectorsTest {
         assertFalse(ids.get(0).equals(ids.get(1)));
     }
 
+    // -- two proofs: Ed25519 and ML-DSA-44 ------------------------------------
+
+    @Test
+    void everyPostQuantumCaseInTheVector() throws Exception {
+        List<Object> cases = list(map(load("edge.json").get("postQuantum")).get("cases"));
+        assertTrue(cases.size() >= 20, "only " + cases.size() + " cases");
+        for (Object c : cases) {
+            Map<String, Object> one = map(c);
+            Map<String, Object> request = new LinkedHashMap<>(map(one.get("request")));
+            String fn = (String) request.remove("fn");
+            String what = (String) one.get("what");
+            if (one.containsKey("error")) {
+                Vouch.VouchException refused =
+                        assertThrows(Vouch.VouchException.class, () -> Job.rule(fn, json(request)), what);
+                assertTrue(refused.getMessage().contains((String) one.get("error")), what + ": " + refused.getMessage());
+            } else {
+                same(one.get("answer"), Job.rule(fn, json(request)), what);
+            }
+        }
+    }
+
     // -- AgentIdentity.jobCard ------------------------------------------------
 
-    private static final String TOOLS = "[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]},{\"name\":\"deploy\"}]";
+    static final String TOOLS = "[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]},{\"name\":\"deploy\"}]";
 
     @Test
     void jobCardSignsOnlyOnAYes() {

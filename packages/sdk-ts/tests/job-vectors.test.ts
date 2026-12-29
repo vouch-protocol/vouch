@@ -361,3 +361,18 @@ describe('devices that count on their own (shared vector)', () => {
     expect(ids[0]).not.toEqual(ids[1]);
   });
 });
+
+describe('cards signed with two keys (shared vector)', () => {
+  const { cases } = EDGE.postQuantum as {
+    cases: { what: string; request: { fn: string } & Record<string, unknown>; answer?: unknown; error?: string }[];
+  };
+
+  it('answers every case as the vector says', () => {
+    expect(cases.length).toBeGreaterThanOrEqual(20);
+    for (const c of cases) {
+      const run = () => jobRule(c.request.fn, c.request);
+      if (c.error === undefined) expect(run(), c.what).toEqual(c.answer);
+      else expect(run, c.what).toThrow(c.error);
+    }
+  });
+});

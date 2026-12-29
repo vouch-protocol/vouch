@@ -194,8 +194,28 @@ def test_revoking_the_card_file_stops_every_call_under_the_card(home, monkeypatc
     assert cli.main(["init", "--yes"]) == 0
     _unfenced(monkeypatch, home, "y")
     assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
-    assert "vouch revoke " in capfd.readouterr().err
+    said = capfd.readouterr().err
+    assert "vouch revoke " in said
+    # A new identity has an ML-DSA-44 part: the card carries both signatures.
+    assert "the card carries two signatures, Ed25519 and ML-DSA-44" in said
     folder = next((home / ".vouch" / "jobs").iterdir())
+    card = json.loads((folder / "card.json").read_text("utf-8"))
+    assert [p["cryptosuite"] for p in card["proof"]] == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+    # The pin the owner gives guards: the card's own key, under the owner's DID.
+    assert "Give each guard this pin, under trust.keys" in said
+    pin = json.loads(
+        "{"
+        + said.split("requirePostQuantum there to refuse cards with no pin:\n")[1]
+        .split("\n")[0]
+        .strip()
+        + "}"
+    )
+    assert pin == {
+        card["issuer"]: {
+            "ed25519": card["issuer"][len("did:key:") :],
+            "mldsa44": card["credentialSubject"]["intent"]["policy"]["job"]["mldsa44PublicKey"],
+        }
+    }
     stopped = _vouch(home, "revoke", str(folder / "card.json"))
     assert stopped.returncode == 0, stopped.stderr
     assert f"Stopped the job {folder.name}" in stopped.stdout
@@ -346,18 +366,19 @@ def test_under_the_fence_the_agent_works_and_cannot_reach_your_key(home, tmp_pat
 def test_the_family_view_shows_each_helper_under_the_agent_that_made_it():
     import json
 
+    from vouch.job._report import family_lines
     from vouch.job._rules import rule
 
     vector = json.loads((REPO / "test-vectors" / "job" / "counter.json").read_text("utf-8"))
     family = rule("job.family", members=vector["end"]["members"])
-    lines = _job._family_lines(family)
+    lines = family_lines(family)
     assert lines[0] == "family: the agent and 3 helpers, 2 levels deep"
     assert lines[1].startswith("  agent  did:key:")
     assert lines[2].startswith("    helper did:key:")
     assert lines[3].startswith("      helper did:key:")
     assert lines[4].startswith("    helper did:key:")
     many = [{"did": f"did:key:z{i:04d}", "parent": "did:key:zlead"} for i in range(60)]
-    shown = _job._family_lines(rule("job.family", members=[{"did": "did:key:zlead"}, *many]))
+    shown = family_lines(rule("job.family", members=[{"did": "did:key:zlead"}, *many]))
     assert shown[0] == "family: the agent and 60 helpers, 1 level deep"
     assert shown[-1] == "  ... and 11 more"
 

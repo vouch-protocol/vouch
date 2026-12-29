@@ -699,7 +699,8 @@ public partial class VouchAgent
     /// instead, and the core puts it through the same floor. The card's screen goes to
     /// <see cref="JobCardOptions.Approve"/>, and only true signs. Without it nothing is
     /// signed: a library never waits for someone to type. The card is a root grant,
-    /// never signed under a grant this identity holds.
+    /// never signed under a grant this identity holds. An identity that keeps an
+    /// ML-DSA-44 key names it in the card and signs with both proofs.
     /// </remarks>
     /// <example>
     /// <code>
@@ -754,14 +755,20 @@ public partial class VouchAgent
             throw new VouchException("the owner said no, so no job card was signed");
         IJobStore counter = options.Store ?? new FileJobStore(LimitRules.Text(Job.NewIds()["storeId"]), null, create: true);
         string now = Iso(DateTimeOffset.UtcNow);
-        JsonObject issued = Job.Ask("job.issue",
+        var members = new List<(string Name, JsonNode? Value)>
+        {
             ("body", body),
             ("cardId", Job.NewIds()["cardId"]?.DeepClone()),
             ("storeId", counter.StoreId),
             ("nowIso", now),
             ("ownerDid", _did),
             ("agentDid", options.To),
-            ("target", options.Target));
+            ("target", options.Target),
+        };
+        // The card names the owner's ML-DSA-44 key, so its yeses and stops need both proofs.
+        if (OwnMldsa44() is { } own)
+            members.Add(("mldsa44PublicKey", Multikey.EncodeMldsa44Public(Convert.FromBase64String(own.Public))));
+        JsonObject issued = Job.Ask("job.issue", members.ToArray());
         string card = SignCard(issued, now);
         // A folder store keeps its card beside its counts, for vouch job.
         if (counter is FileJobStore folder) folder.KeepCard(card);
@@ -786,6 +793,7 @@ public partial class VouchAgent
             ("seed", OwnerSeedHex()),
         };
         if (seconds is int given) members.Add(("seconds", given));
+        if (OwnMldsa44() is { } own) members.Add(("mldsa44SecretKey", own.Secret));
         return LimitRules.Obj(Job.Ask("approval.build", members.ToArray())["approval"]).ToJsonString(TrustNative.Writing);
     }
 
@@ -796,8 +804,22 @@ public partial class VouchAgent
     /// </summary>
     /// <exception cref="VouchException">This identity is not the card's owner, or its key is held elsewhere.</exception>
     public string SignJobStop(string cardJson)
-        => LimitRules.Obj(Job.Ask("job.stopBuild", ("card", LimitRules.Object(cardJson, "card")), ("seed", OwnerSeedHex()))["stop"])
-            .ToJsonString(TrustNative.Writing);
+    {
+        var members = new List<(string Name, JsonNode? Value)>
+        {
+            ("card", LimitRules.Object(cardJson, "card")),
+            ("seed", OwnerSeedHex()),
+        };
+        if (OwnMldsa44() is { } own) members.Add(("mldsa44SecretKey", own.Secret));
+        return LimitRules.Obj(Job.Ask("job.stopBuild", members.ToArray())["stop"]).ToJsonString(TrustNative.Writing);
+    }
+
+    // The ML-DSA-44 key pair this identity keeps (base64), or null. With one, the
+    // card, the yes and the stop carry two proofs; the core decides by the card.
+    private (string Secret, string Public)? OwnMldsa44()
+        => _backend is null && _extra["mldsa44SecretKey"] is JsonNode secret && _extra["mldsa44PublicKey"] is JsonNode shown
+            ? (secret.GetValue<string>(), shown.GetValue<string>())
+            : null;
 
     // This identity's Ed25519 seed as hex, for the core to sign the owner's yes or stop.
     private string OwnerSeedHex()
@@ -821,6 +843,13 @@ public partial class VouchAgent
         if (_backend is null)
         {
             request["ed25519Seed"] = _seedB64;
+            // Only the ML-DSA-44 key is given, so the proofs are Ed25519 then ML-DSA-44.
+            if (OwnMldsa44() is { } own)
+            {
+                request["postQuantum"] = true;
+                request["mldsa44SecretKey"] = own.Secret;
+                request["mldsa44PublicKey"] = own.Public;
+            }
             return Vouch.IssueCredential(request.ToJsonString(TrustNative.Writing));
         }
         request["prepare"] = true;

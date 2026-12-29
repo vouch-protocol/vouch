@@ -379,6 +379,15 @@ public struct VouchAgent {
         return seed.map { String(format: "%02x", $0) }.joined()
     }
 
+    /// The ML-DSA-44 key pair this identity keeps (base64), or nil. With one, a
+    /// job card, its yes and its stop carry two proofs; the core decides by the card.
+    func ownMldsa44() -> (secret: String, publicKey: String)? {
+        guard backend == nil, let secret = extra["mldsa44SecretKey"] as? String,
+            let publicKey = extra["mldsa44PublicKey"] as? String
+        else { return nil }
+        return (secret, publicKey)
+    }
+
     /// Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked
     /// with `passphrase`. With none a random lock is made and kept in the OS
     /// vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret
@@ -585,6 +594,13 @@ public struct VouchAgent {
         ]
         guard let backend = backend else {
             request.append(Json.Member("ed25519Seed", .string(seed.base64EncodedString())))
+            // Two proofs exactly when the card names the key. Only the ML-DSA-44 key
+            // is given, so the proofs are Ed25519 then ML-DSA-44.
+            if intent["policy"]?["job"]?["mldsa44PublicKey"] != nil, let own = ownMldsa44() {
+                request.append(Json.Member("postQuantum", .bool(true)))
+                request.append(Json.Member("mldsa44SecretKey", .string(own.secret)))
+                request.append(Json.Member("mldsa44PublicKey", .string(own.publicKey)))
+            }
             return try VouchCore.issueCredential(requestJson: Json.object(request).text)
         }
         request.append(Json.Member("prepare", .bool(true)))

@@ -1370,7 +1370,7 @@ The tool has to be in the robot's signed grant, from an operator the robot trust
 
 A refused call never reaches the hardware. The model is told why in plain words, so it can plan another step, and every decision goes into a record.
 
-This is the permission and record layer. It works alongside the robot's own stop and safety controller, which stay in place. It works in Python and TypeScript, new in the next release.`,
+This is the permission and record layer. It works alongside the robot's own stop and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in the next release.`,
         helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
       },
       {
@@ -1381,7 +1381,7 @@ This is the permission and record layer. It works alongside the robot's own stop
 pip install "vouch-protocol[gemini-robotics]"
 \`\`\`
 
-In Python, \`issue_robot_grant\` makes the grant and \`guard_robot_tools\` wraps the tools. Their names, arguments and docstrings stay the same, so the model sees the same function declarations. In TypeScript the same guard is \`guardRobotTools\`.
+In Python, \`issue_robot_grant\` makes the grant and \`guard_robot_tools\` wraps the tools. Their names, arguments and docstrings stay the same, so the model sees the same function declarations. In TypeScript the same guard is \`guardRobotTools\`. Rust, Go, C++, .NET, Java and Swift have it too.
 
 For plain calls, hand \`robot_tools.tools\` to the model. For the Live API, send back what \`robot_tools.respond_async(message.tool_call)\` returns.`,
         helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
@@ -1513,6 +1513,21 @@ Its signature is large, so a credential that carries it grows by about 10.5 KB.`
 A credential that's missing any suite you name is refused before any signature is checked. The same rule covers every grant in its chain and the status lists it points to. Leave the line out and nothing changes.
 
 You can also pin an issuer's post-quantum keys in \`trust.keys\` (\`mldsa44\`, \`slhdsa128\`). That issuer's credentials must then carry those proofs.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Are job cards post-quantum too?',
+        a: `Yes, when your key has an ML-DSA-44 part. A new identity has one from the start.
+
+Then \`vouch job\` signs the card twice: once with Ed25519 and once with ML-DSA-44. They are two separate signatures, not one combined one. The card also names your ML-DSA-44 key. Your yes to a waiting call and your stop file get the same two signatures.
+
+A guard checks both. If one is missing, made with another key, or copied from another card, the card is refused. A yes or a stop like that does nothing.
+
+Now, the card names your ML-DSA-44 key under its own Ed25519 signature. So on its own, that key is only as strong as Ed25519. Someone who could forge Ed25519 could name a key of their own.
+
+So pin your key. \`vouch job\` prints the line to give each guard, under \`trust.keys\`. Then a card made with any other key is refused, and so is a card that has lost its ML-DSA-44 signature. Set \`credential.requirePostQuantum\` too, and a guard refuses any card, yes or stop whose owner has no pinned key.
+
+A key with Ed25519 alone works as before: one signature on the card, the yes and the stop.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
@@ -1814,7 +1829,7 @@ An identity like this can sign and delegate. It cannot sign post-quantum or save
       },
       {
         q: 'Do spending totals survive a restart?',
-        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. New in the next release.`,
+        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. On Windows it opens in Go, Rust, C++, .NET and Java, and makes a new file for your user only. In TypeScript it does not open on Windows. New in the next release.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
       {

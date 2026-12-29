@@ -9,6 +9,11 @@ Run from the repository root:
 
     PYTHONPATH=. python test-vectors/gemini-robotics/generate.py          # write it
     PYTHONPATH=. python test-vectors/gemini-robotics/generate.py --check  # play it
+    PYTHONPATH=. python test-vectors/gemini-robotics/generate.py --declarations
+
+--declarations writes only declarations.json: the Gemini function
+declarations Google's Gen AI SDK makes for the vector's tools, which every
+SDK's guard must give for the same tools. It needs google-genai.
 
 Writing makes new grants (they are signed now and hold for 20 years), so
 the file changes each time. --check plays the saved file against the
@@ -49,10 +54,20 @@ from vouch.status.list import StatusList
 
 HERE = Path(__file__).resolve().parent
 VECTOR = HERE / "vector.json"
+DECLARATIONS = HERE / "declarations.json"
 TWENTY_YEARS = 20 * 365 * 24 * 3600
 AREA = {"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}
 LIMITS = {"maxForceN": 20, "maxSpeedMps": 0.5}
-KINDS = {"number": float, "integer": int, "boolean": bool, "string": str, "array": list}
+KINDS = {
+    "number": float,
+    "integer": int,
+    "boolean": bool,
+    "string": str,
+    "array": list,
+    "object": dict,
+    # A kind the declaration mapping does not know: it gets no type.
+    "any": Any,
+}
 LIST_URL = "https://operator.example/status/robots/1"
 FLEET = "fleet:cell-1"
 GRANTED = ["move_arm", "grip", "open_gripper", "pick_at", "run_instruction", "drive"]
@@ -93,6 +108,16 @@ TOOLS = [
         "name": "drive",
         "parameters": {"vx": "number", "vy": "number"},
         "robotTool": {"force": 0, "speed": ["vx", "vy"]},
+    },
+    {
+        # Only declared, never granted: a description, an object argument, an
+        # argument of a kind the declaration mapping does not know, and a
+        # default of None (which the Gen AI SDK writes as no default).
+        "name": "label_item",
+        "description": "Write a label on the item the arm holds.",
+        "parameters": {"fields": "object", "style": "any", "note": "string"},
+        "defaults": {"note": None},
+        "robotTool": {"force": 0, "speed": 0},
     },
 ]
 PICK = {"point": [500, 2000], "label": "red cup"}
@@ -568,6 +593,7 @@ def make_tool(spec: Dict[str, Any], ran: List[Any]) -> Any:
         return f"{name} ran"
 
     tool.__name__ = name
+    tool.__doc__ = spec.get("description")
     tool.__signature__ = inspect.Signature(params)  # type: ignore[attr-defined]
     tool.__annotations__ = {p.name: p.annotation for p in params}
     rt = spec["robotTool"]
@@ -654,7 +680,9 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
         if entry.decision == "already_done":
             # The time of the first run is the only part that changes from run to run.
             note = response["output"]["repeat"]
-            response["output"]["repeat"] = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "<time>", note)
+            response["output"]["repeat"] = re.sub(
+                r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "<time>", note
+            )
         out.append(
             {
                 "decision": entry.decision,
@@ -666,6 +694,29 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
+def declarations() -> List[Dict[str, Any]]:
+    """The function declarations the Python guard gives for the vector's tools."""
+    parties = {"operator": Party(1), "robot": Party(2)}
+    grant = issue_robot_grant(
+        parties["operator"].signer,
+        robot=parties["robot"].did,
+        tools=GRANTED,
+        area=AREA,
+        limits=LIMITS,
+        valid_seconds=3600,
+    )
+    rt = guard_robot_tools(
+        [make_tool(spec, []) for spec in TOOLS],
+        robot=parties["robot"].signer,
+        grant=grant,
+        trust={parties["operator"].did: parties["operator"].public_jwk},
+        where=lambda: [0.5, 0.5, 0.5],
+        approve=lambda request: None,
+        approvers={parties["operator"].did: parties["operator"].public_jwk},
+    )
+    return [d.model_dump(mode="json", exclude_none=True) for d in rt.declarations()]
+
+
 def build() -> Dict[str, Any]:
     parties = {"operator": Party(1), "robot": Party(2), "person": Party(3), "stranger": Party(4)}
     vector = {
@@ -674,7 +725,8 @@ def build() -> Dict[str, Any]:
             "Ed25519 seeds (base64); grants are RobotToolGrant objects. Each tool answers "
             "'<name> ran' when it runs. 'where' is the robot's position (default [0.5, 0.5, 0.5]); "
             "'nearHumans' is what the sensor says (default false). A tool's 'defaults' are its "
-            "arguments' default values. A step's approval says what the approve function "
+            "arguments' default values and its 'description' is what its declaration says "
+            "about it. A step's approval says what the approve function "
             "returns: approve (the person approves this call), none (no answer), reject (the "
             "person says no), stranger (someone not listed approves), otherCall (an approval "
             "for another action id), otherRobot (for another robot), repeat (the approval of "
@@ -707,6 +759,10 @@ def build() -> Dict[str, Any]:
 
 
 def main() -> None:
+    if "--declarations" in sys.argv:
+        DECLARATIONS.write_text(json.dumps(declarations(), indent=1) + "\n", encoding="utf-8")
+        print(f"wrote {DECLARATIONS}")
+        return
     if "--check" in sys.argv:
         vector = json.loads(VECTOR.read_text(encoding="utf-8"))
         bad = 0
@@ -716,9 +772,12 @@ def main() -> None:
             if got != want:
                 bad += 1
                 print(f"differs: {case['name']}\n  want {want}\n  got  {got}")
+        if json.loads(DECLARATIONS.read_text(encoding="utf-8")) != declarations():
+            bad += 1
+            print("differs: the function declarations")
         if bad:
             sys.exit(1)
-        print(f"{len(vector['cases'])} cases play the same")
+        print(f"{len(vector['cases'])} cases play the same, and the declarations match")
         return
     VECTOR.write_text(json.dumps(build(), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {VECTOR}")

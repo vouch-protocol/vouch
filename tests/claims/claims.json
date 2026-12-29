@@ -5900,6 +5900,20 @@
       ]
     },
     {
+      "id": "cl-50-pq-require-refuses-unpinned",
+      "source": "CHANGELOG.md",
+      "text": "Set `credential.requirePostQuantum` and a card, yes or stop with no pinned key is refused.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop",
+        "core/vouch-core/src/job_pq_tests.rs::a_plain_verify_of_a_card_uses_the_key_it_names",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-ebpf2-signals-and-tracing-stay-in-tree",
       "source": "CHANGELOG.md",
       "text": "Signals sent any way (`kill`, `tgkill`, `rt_sigqueueinfo`, `pidfd_send_signal`, to a process group or to every process) to a process outside the agent's tree are refused, and so is tracing it; the same calls work on the agent's own children.",
@@ -8344,6 +8358,21 @@
       ]
     },
     {
+      "id": "cl-50-pq-pin-refuses-other-key",
+      "source": "CHANGELOG.md",
+      "text": "With the pin, a card that names another key is refused.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
+        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-110-with-trusted-roots-named-a-credential-that-names",
       "source": "CHANGELOG.md",
       "text": "With trusted roots named, a credential that names a parent grant by digest and carries no chain is accepted only from a root.",
@@ -9185,6 +9214,19 @@
         "core/vouch-core/src/job_tests.rs::total_lines_add_up_exactly"
       ],
       "languages": [
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-815-pq-bad-card-is-job-no-card",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card is refused with `job_no_card`.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_with_both_proofs_is_checked_with_both",
+        "tests/test_job_post_quantum.py::test_a_card_that_lost_or_changed_its_mldsa44_proof_is_refused"
+      ],
+      "languages": [
+        "python",
         "rust"
       ]
     },
@@ -10196,6 +10238,21 @@
       ]
     },
     {
+      "id": "spec-809-pq-verifier-checks-both-proofs",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier MUST check both proofs of a card, an approval or a stop that has them, and MUST refuse:",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_with_both_proofs_is_checked_with_both",
+        "core/vouch-core/src/job_pq_tests.rs::the_post_quantum_cases_play_on_the_core",
+        "tests/test_job_post_quantum.py::test_a_card_that_lost_or_changed_its_mldsa44_proof_is_refused",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-632-a-verifier-must-refuse-a-credential-that-ends-while",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A verifier MUST refuse a credential that ends while it is being checked.",
@@ -10389,6 +10446,22 @@
       ]
     },
     {
+      "id": "spec-1553-pq-pin-for-broken-ed25519",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier that needs protection against a broken Ed25519 MUST pin the owner's ML-DSA-44 key, and SHOULD set `requirePostQuantum` so a card with no pinned key is refused.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
+        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector",
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-785-a-verifier-that-refuses-reports-the-code",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A verifier that refuses a credential for a condition in this table MUST report the code, spelled exactly as above, to its relying party.",
@@ -10424,6 +10497,20 @@
       ],
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::two_names_for_one_key_in_a_chain_are_a_loop"
+      ]
+    },
+    {
+      "id": "spec-815-pq-require-refuses-unpinned",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier that sets `requirePostQuantum` MUST refuse a card, approval or stop whose owner has no pinned or published ML-DSA-44 key, even when both proofs check out under the key the card names.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop",
+        "core/vouch-core/src/job_pq_tests.rs::a_plain_verify_of_a_card_uses_the_key_it_names",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -11090,6 +11177,21 @@
       ]
     },
     {
+      "id": "spec-809-pq-yes-and-stop-carry-both-proofs",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Every approval and every stop for such a card MUST carry both proofs in that order, the second made with the key the card names.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_yes_for_a_card_with_both_proofs_carries_both",
+        "core/vouch-core/src/job_pq_tests.rs::a_stop_for_a_card_with_both_proofs_carries_both",
+        "tests/test_job_post_quantum.py::test_a_yes_or_stop_without_a_good_mldsa44_proof_counts_for_nothing",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "report-for-a-grant-revoked-by-its-status-the-ve",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "For a grant revoked by its status, the verifier MUST report `delegation_revoked`.",
@@ -11255,6 +11357,20 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-mcp-sign-under-a-job-card-checks-the-card-first",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Issue | `sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state` | `sign` issues one short-lived credential for one intent (`action`, `target`, `resource`, and `amount` when the action spends), on the signer's own authority or under the grant in `parent`. The default lifetime is `signing.defaultValidity` (5 minutes) and a caller may ask for up to `signing.maxValidity` (default 1 hour). With `post_quantum` set, the credential carries the dual-proof profile of Section 13. `delegate` issues a narrowed grant to a worker agent, and with `parent` it passes authority on and returns the grant chain (Section 9). `create_session` issues a session voucher whose trust decays (Section 11.5). `disclose_ai_origin` signs a statement that this agent produced content with a given hash. `create_authority_state` publishes an AuthorityState (Section 11.11). Under a job card (Section 9.2.1), `sign` takes the call's `arguments` in place of `resource` and signs `job:<card id>/sha256:<hex>` of their JCS form; when the card is at hand, the job check runs first and a call the card does not allow is refused with the job reason, detail and code, before anything is signed.",
+      "tests": [
+        "tests/test_mcp_signer_job.py::test_the_wire_checks_decide_before_anything_is_signed",
+        "tests/test_mcp_signer_job.py::test_a_call_off_the_card_is_never_signed",
+        "tests/test_mcp_signer_job.py::test_a_call_under_the_card_signs_the_job_resource_and_runs_once_counted",
+        "tests/test_mcp_signer_job.py::test_under_a_card_the_arguments_are_needed_and_the_resource_is_not_taken"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -12468,6 +12584,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-815-pq-pin-is-the-key",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the verifier's policy pins the owner's ML-DSA-44 key, the pin is the key: a card made with another key is refused, and so is a card with the ML-DSA-44 proof and the key name both removed, which leaves the Ed25519 proof alone.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
+        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {

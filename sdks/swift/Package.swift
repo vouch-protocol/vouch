@@ -63,7 +63,10 @@ let package = Package(
             // reputation.json links test-vectors/reputation/vector.json,
             // governor.json links test-vectors/governor/vector.json,
             // pacing.json links test-vectors/pacing/vector.json, each
-            // pacing-<part>.json links test-vectors/pacing/<part>.json and
+            // pacing-<part>.json links test-vectors/pacing/<part>.json,
+            // gemini-robotics.json links test-vectors/gemini-robotics/vector.json,
+            // gemini-robotics-declarations.json links
+            // test-vectors/gemini-robotics/declarations.json and
             // job-<name>.json links test-vectors/job/<name>.json (wire, suggest,
             // text, counter and edge).
             resources: [
@@ -102,6 +105,8 @@ let package = Package(
                 .process("Resources/pacing-oversight.json"),
                 .process("Resources/pacing-custody.json"),
                 .process("Resources/pacing-restraint.json"),
+                .process("Resources/gemini-robotics.json"),
+                .process("Resources/gemini-robotics-declarations.json"),
                 .process("Resources/job-wire.json"),
                 .process("Resources/job-suggest.json"),
                 .process("Resources/job-text.json"),

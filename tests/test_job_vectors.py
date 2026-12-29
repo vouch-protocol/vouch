@@ -289,3 +289,28 @@ def test_a_memory_store_gives_each_start_its_own_request_ids():
     approve = next(e for e in EDGE["events"] if e["kind"] == "approve")
     with pytest.raises(ValueError):
         device.approve(1, approve["approval"], EDGE["card"], approve["now"])
+
+
+POST_QUANTUM = EDGE["postQuantum"]
+
+
+@pytest.mark.parametrize("case", POST_QUANTUM["cases"], ids=lambda c: c["what"])
+def test_the_post_quantum_cases_of_the_edge_vector(case):
+    """Cards, yeses and stops with two proofs, Ed25519 then ML-DSA-44: each
+    case gives exactly its answer, or is refused with its words."""
+    request = dict(case["request"])
+    name = request.pop("fn")
+    if "answer" in case:
+        assert rule(name, **request) == case["answer"]
+    else:
+        with pytest.raises(ValueError) as refused:
+            rule(name, **request)
+        assert case["error"] in str(refused.value)
+
+
+def test_the_post_quantum_part_of_the_edge_vector_holds_every_case():
+    assert len(POST_QUANTUM["cases"]) >= 20
+    assert [p["cryptosuite"] for p in POST_QUANTUM["card"]["proof"]] == [
+        "eddsa-jcs-2022",
+        "mldsa44-jcs-2024",
+    ]

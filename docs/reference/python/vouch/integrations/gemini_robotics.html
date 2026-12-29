@@ -1038,7 +1038,8 @@ docstrings are what ER 2 sees, unchanged.</li>
 (<code>resolve(tool_name, args)</code> returns <code>{"point": [x, y, z]}</code>,
 plus <code>forceN</code> or <code>speedMps</code> when it knows them);</li>
 <li><code>approve</code>, <code>approvers</code>, <code>threshold</code>, <code>approval_timeout_seconds</code>
-(seconds, default 60): a person's approval;</li>
+(seconds, default 60, at most 300: how long the robot's signed
+call holds): a person's approval;</li>
 <li><code>stops</code> with <code>stop_authorities</code> and <code>fleet</code>: emergency stops;</li>
 <li><code>status_lists</code>: fetches a status list by its URL, for grants
 that can be revoked;</li>

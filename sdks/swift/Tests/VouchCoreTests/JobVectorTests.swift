@@ -334,6 +334,27 @@ final class JobVectorTests: XCTestCase {
         XCTAssertNotEqual(ids[0], ids[1])
     }
 
+    // MARK: Two proofs: Ed25519 and ML-DSA-44
+
+    func testEveryPostQuantumCaseInTheVector() throws {
+        let cases = try XCTUnwrap(jobVector("edge")["postQuantum"]?["cases"]).array
+        XCTAssertGreaterThanOrEqual(cases.count, 20)
+        for c in cases {
+            var request = c["request"]!.object
+            let fn = try XCTUnwrap(request.removeValue(forKey: "fn")?.string)
+            let what = c["what"]?.string ?? fn
+            if let error = c["error"]?.string {
+                XCTAssertThrowsError(try jobRule(fn, request), what) {
+                    // The message itself: printing the error escapes its quotes.
+                    guard case CoreError.Core(let message) = $0 else { return XCTFail("\(what): \($0)") }
+                    XCTAssertTrue(message.contains(error), "\(what): \(message)")
+                }
+            } else {
+                XCTAssertEqual(try jobRule(fn, request), c["answer"], what)
+            }
+        }
+    }
+
     // MARK: AgentIdentity.jobCard
 
     private let tools = #"[{"name":"crm_lookup","arguments":["customer_id"]},{"name":"deploy"}]"#

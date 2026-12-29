@@ -494,6 +494,15 @@ fn write_the_edge_vector() {
         "hub": HUB, "alone": [DEV_A, DEV_B], "other": OTHER,
         "card": card, "steps": steps, "events": events, "end": end,
     });
+    // Keep the post-quantum part, which write_the_post_quantum_cases writes.
+    let mut vector = vector;
+    if let Some(pq) = std::fs::read_to_string(edge_path())
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|old| old.get("postQuantum").cloned())
+    {
+        vector["postQuantum"] = pq;
+    }
     std::fs::write(
         edge_path(),
         serde_json::to_string_pretty(&vector).unwrap() + "\n",

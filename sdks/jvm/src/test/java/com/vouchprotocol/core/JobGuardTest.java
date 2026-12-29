@@ -35,6 +35,10 @@ class JobGuardTest {
             + "{\"action\":\"deploy\",\"ask\":true},"
             + "{\"action\":\"send_email\",\"max\":1,\"where\":{\"to\":{\"value\":\"asha@acme.com\"}}}]}";
 
+    /** Every action BODY has a line for. */
+    private static final String EVERY_TOOL = "[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]},"
+            + "{\"name\":\"run_tests\"},{\"name\":\"deploy\"},{\"name\":\"send_email\",\"arguments\":[\"to\"]}]";
+
     @TempDir
     Path temp;
 
@@ -67,7 +71,12 @@ class JobGuardTest {
         }
 
         Family(String storeId, JobStore store, Audit audit) {
-            card = issueCard(owner, agent.did(), BODY, storeId);
+            this(storeId, store, audit, (owner, agentDid) -> issueCard(owner, agentDid, BODY, storeId));
+        }
+
+        Family(String storeId, JobStore store, Audit audit,
+                java.util.function.BiFunction<AgentIdentity, String, String> signCard) {
+            card = signCard.apply(owner, agent.did());
             String resource = (String) map(map(JsonReader.objectStrict(card).get("credentialSubject")).get("intent"))
                     .get("resource");
             cardId = resource.substring("job:".length());
@@ -387,6 +396,54 @@ class JobGuardTest {
         assertEquals("allowed", f.code("deploy", prod));
         assertThrows(RuntimeException.class, () -> store.stop(f.agent.signJobStop(f.card), f.card, null));
         store.stop(f.owner.signJobStop(f.card), f.card, null);
+        assertEquals("job_stopped", f.code("run_tests", "{}"));
+    }
+
+    @Test
+    void anOwnerWithAnMldsa44KeySignsTheCardTheYesAndTheStopWithTwoProofs() throws Exception {
+        MemoryJobStore store = new MemoryJobStore();
+        Family f = new Family(store.storeId(), store, Audit.off(), (owner, agentDid) -> owner.jobCard(
+                "Look up 2 customers", new VouchAgent.JobCardOptions().to(agentDid).tools(EVERY_TOOL)
+                        .target("acme-dev").store(store).suggest(asked -> BODY).approve((screen, body) -> true)));
+        Map<String, Object> card = JsonReader.objectStrict(f.card);
+        List<Object> proofs = list(card.get("proof"));
+        assertEquals(List.of("eddsa-jcs-2022", "mldsa44-jcs-2024"),
+                proofs.stream().map(p -> (String) map(p).get("cryptosuite")).toList());
+        Map<String, Object> intent = map(map(card.get("credentialSubject")).get("intent"));
+        String key = (String) map(map(intent.get("policy")).get("job")).get("mldsa44PublicKey");
+        assertEquals("ML-DSA-44", Multikey.algorithmOf(key));
+
+        assertEquals("allowed", f.code("crm_lookup", "{\"customer_id\":\"C1\"}"));
+        assertEquals(List.of(1L), column(store, "lines", "n").subList(0, 1));
+
+        String prod = "{\"env\":\"prod\"}";
+        assertEquals("job_ask", f.code("deploy", prod));
+        String yes = f.owner.signJobApproval(f.card, json(list(read(store).get("requests")).get(0)));
+        assertEquals(2, list(JsonReader.objectStrict(yes).get("proof")).size());
+        store.approve(1, yes, f.card, null);
+        assertEquals("allowed", f.code("deploy", prod));
+        assertEquals("job_ask", f.code("deploy", prod));
+
+        // The same card with the Ed25519 proof alone is refused. An honest signer will
+        // not sign under it, so the call is put together and signed by hand.
+        Map<String, Object> stripped = new LinkedHashMap<>(card);
+        stripped.put("proof", proofs.get(0));
+        String second = "{\"customer_id\":\"C2\"}";
+        assertThrows(VouchAgent.VouchAgentException.class,
+                () -> f.agent.sign("crm_lookup", "acme-dev", Job.callResource(f.cardId, second),
+                        new VouchAgent.SignOptions().parentCredential(json(stripped))));
+        Map<String, Object> forged =
+                map(JobVectorsTest.mutable(JsonReader.objectStrict(f.sign("crm_lookup", second))));
+        Map<String, Object> proof = map(forged.remove("proof"));
+        map(list(map(forged.get("credentialSubject")).get("delegationChain")).get(0)).put("parentCredential", stripped);
+        Decision no = f.tool("crm_lookup", second, Vouch.sign(json(forged), f.agent.seedB64(),
+                (String) proof.get("verificationMethod"), (String) proof.get("created")));
+        assertFalse(no.allowed());
+        assertEquals(1L, column(store, "lines", "n").get(0));
+
+        String stop = f.owner.signJobStop(f.card);
+        assertEquals(2, list(JsonReader.objectStrict(stop).get("proof")).size());
+        store.stop(stop, f.card, null);
         assertEquals("job_stopped", f.code("run_tests", "{}"));
     }
 

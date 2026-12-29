@@ -561,7 +561,8 @@ public extension VouchAgent {
     /// arguments?, hints?}`) become the card with no model. The card's screen
     /// goes to ``JobCardOptions/approve``, and only true signs. With no
     /// `approve` nothing is signed: a library never waits for someone to type.
-    /// Returns the signed card, as JSON.
+    /// Returns the signed card, as JSON. An identity that keeps an ML-DSA-44 key
+    /// names it in the card and signs with both proofs.
     ///
     /// ```swift
     /// let store = try MemoryJobStore()
@@ -620,14 +621,20 @@ public extension VouchAgent {
         }
         let store: JobStore = try options.store ?? FileJobStore(storeId: Job.newIds().storeId, create: true)
         let now = Job.now()
-        let issued = try Job.ask(
-            "job.issue",
-            [
-                Json.Member("body", body), Json.Member("cardId", .string(try Job.newIds().cardId)),
-                Json.Member("storeId", .string(store.storeId)), Json.Member("nowIso", .string(now)),
-                Json.Member("ownerDid", .string(did)), Json.Member("agentDid", .string(to)),
-                Json.Member("target", .string(target)),
-            ])
+        var issue = [
+            Json.Member("body", body), Json.Member("cardId", .string(try Job.newIds().cardId)),
+            Json.Member("storeId", .string(store.storeId)), Json.Member("nowIso", .string(now)),
+            Json.Member("ownerDid", .string(did)), Json.Member("agentDid", .string(to)),
+            Json.Member("target", .string(target)),
+        ]
+        // The card names the owner's ML-DSA-44 key, so its yeses and stops need both proofs.
+        if let own = ownMldsa44() {
+            guard let raw = Data(base64Encoded: own.publicKey) else {
+                throw CoreError.Core(message: "the ML-DSA-44 public key cannot be read")
+            }
+            issue.append(Json.Member("mldsa44PublicKey", .string(try Multikey.encodeMldsa44Public(raw))))
+        }
+        let issued = try Job.ask("job.issue", issue)
         guard let intent = issued["intent"], let validFrom = issued["validFrom"]?.string,
             let validSeconds = issued["validSeconds"]
         else { throw CoreError.Core(message: "the core gave no card to sign") }
@@ -653,6 +660,7 @@ public extension VouchAgent {
             Json.Member("now", .string(Job.now())), Json.Member("seed", .string(try ownerSeedHex())),
         ]
         if let seconds = seconds { ask.append(Json.Member("seconds", .number(String(seconds)))) }
+        if let own = ownMldsa44() { ask.append(Json.Member("mldsa44SecretKey", .string(own.secret))) }
         guard let approval = try Job.ask("approval.build", ask)["approval"] else {
             throw CoreError.Core(message: "the core gave no approval")
         }
@@ -667,9 +675,11 @@ public extension VouchAgent {
     /// - Throws: ``CoreError`` when this identity is not the card's owner, or
     ///   its key is held elsewhere.
     public func signJobStop(card: String) throws -> String {
-        let made = try Job.ask(
-            "job.stopBuild",
-            [Json.Member("card", try Job.object(card, "the card")), Json.Member("seed", .string(try ownerSeedHex()))])
+        var ask = [
+            Json.Member("card", try Job.object(card, "the card")), Json.Member("seed", .string(try ownerSeedHex())),
+        ]
+        if let own = ownMldsa44() { ask.append(Json.Member("mldsa44SecretKey", .string(own.secret))) }
+        let made = try Job.ask("job.stopBuild", ask)
         guard let stop = made["stop"] else { throw CoreError.Core(message: "the core gave no stop") }
         return stop.text
     }

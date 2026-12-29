@@ -351,6 +351,26 @@ static void edge(const fs::path& folder) {
         "a call counted at another store is refused");
 }
 
+// The two-proof cases: an owner who signs with Ed25519 and ML-DSA-44.
+static void post_quantum_vector() {
+  const Json vector = load("edge.json");
+  const std::vector<Json>& cases = vector.at("postQuantum").at("cases").as_list();
+  check(cases.size() >= 20, "at least 20 post-quantum cases");
+  for (size_t i = 0; i < cases.size(); i++) {
+    const Json& c = cases[i];
+    const Json& request = c.at("request");
+    const std::string name = "post-quantum case " + std::to_string(i) + " (" + c.at("what").as_text() + ")";
+    std::string answer;
+    const std::string why =
+        thrown([&] { answer = vouch::job::rule(request.at("fn").as_text(), request.dump()); });
+    if (const Json* error = c.find("error")) {
+      check(!why.empty() && why.find(error->as_text()) != std::string::npos, name + " fails: " + why);
+    } else {
+      check(why.empty() && same(answer, c.at("answer")), name + " " + why);
+    }
+  }
+}
+
 // -- the guard ----------------------------------------------------------------------
 
 // A new identity, and its seed for a test that plays a dishonest agent.
@@ -600,6 +620,98 @@ static void job_card_signs_only_on_a_yes() {
   check(Json::parse(stop).at("credentialSubject").find("job") != nullptr, "the owner signs a stop of the card");
 }
 
+// The cryptosuites of a document's proofs, in order.
+static std::string suites(const std::string& document) {
+  const Json proof = Json::parse(document).at("proof");
+  if (proof.dump().front() != '[') return proof.at("cryptosuite").as_text();
+  std::string out;
+  for (const Json& each : proof.as_list()) out += (out.empty() ? "" : ",") + each.at("cryptosuite").as_text();
+  return out;
+}
+
+static void post_quantum_owner_signs_twice() {
+  const std::string both = "eddsa-jcs-2022,mldsa44-jcs-2024";
+  Family f;
+  check(suites(f.card) == "eddsa-jcs-2022", "an Ed25519 owner signs one proof");
+  // An owner who holds an ML-DSA-44 key too.
+  f.owner = vouch::Agent::create();
+  vouch::JobCardOptions options;
+  options.to = f.agent.did();
+  options.tools_json = kTools;
+  options.target = "files";
+  options.store = f.store;
+  options.approve = [](const std::string&, const std::string&) { return true; };
+  f.card = f.owner.job_card(kPrompt, options);
+  const Json intent = Json::parse(f.card).at("credentialSubject").at("intent");
+  f.card_id = intent.at("resource").as_text().substr(4);
+  check(suites(f.card) == both, "the card carries two proofs: " + suites(f.card));
+  const Json* named = intent.at("policy").at("job").find("mldsa44PublicKey");
+  check(named != nullptr && vouch::multikey::algorithm_of(named->as_text()) == "ML-DSA-44",
+        "the card names the owner's ML-DSA-44 key");
+  Json policy = Json::parse(R"({"version": 1, "target": "files", "audit": false, "checks": {"revocation": false},
+    "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
+  Json trust = Json::object();
+  Json roots = Json::array();
+  roots.push(Json::text(f.owner.did()));
+  trust.set("roots", roots);
+  policy.set("trust", trust);
+  vouch::GuardOptions guard_options;
+  guard_options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  guard_options.job_store = f.store;
+  f.guard = std::make_unique<vouch::Guard>(vouch::Policy::from_json(policy.dump()), guard_options);
+
+  // A limited call is allowed and counted.
+  check(f.run("crm_lookup", R"({"customer_id": "C1"})") == "allowed", "a limited call runs");
+  check(f.lines().as_list().size() == 1 && f.lines().as_list().at(0).at("n").dump() == "1", "and is counted");
+  // An ask line files a request, and the owner's yes lets it go once.
+  const std::string prod = R"({"env": "prod"})";
+  check(f.run("deploy", prod) == "job_ask", "deploy waits for the owner");
+  const Json request = Json::parse(f.store->read()).at("requests").as_list().at(0);
+  const std::string yes = f.owner.sign_job_approval(f.card, request.dump());
+  check(suites(yes) == both, "the yes carries two proofs: " + suites(yes));
+  f.store->approve(1, yes, f.card);
+  check(f.run("deploy", prod) == "allowed", "deploy runs after the yes");
+  check(f.run("deploy", prod) == "job_ask", "a used yes lets nothing more run");
+
+  // The same card with its ML-DSA-44 proof removed.
+  const std::string honest = f.sign("run_tests", "{}");
+  Json stripped = Json::parse(f.card);
+  const Json first = stripped.at("proof").as_list().at(0);
+  stripped.set("proof", first);
+  // The agent refuses to sign under it, so it builds the chain by hand.
+  const auto by_hand = [&](const Json& card) {
+    Json credential = Json::parse(honest);
+    Json subject = credential.at("credentialSubject");
+    Json link = subject.at("delegationChain").as_list().at(0);
+    link.set("parentCredential", card);
+    Json chain = Json::array();
+    chain.push(link);
+    subject.set("delegationChain", chain);
+    credential.set("credentialSubject", subject);
+    Json bare = Json::object();
+    for (const std::string& name : credential.names()) {
+      if (name != "proof") bare.set(name, credential.at(name));
+    }
+    // A new id, so that neither copy is taken for a replay of the other.
+    bare.set("id", Json::text("urn:uuid:by-hand-" + std::to_string(card.dump().size())));
+    const Json proof = Json::parse(honest).at("proof");
+    return vouch::attach_proof(bare.dump(), f.agent_seed, proof.at("verificationMethod").as_text(),
+                               proof.at("created").as_text());
+  };
+  const std::string refused = f.check_call(by_hand(stripped), "run_tests", "{}");
+  check(refused == "link_signature_invalid", "a card without its ML-DSA-44 proof is refused: " + refused);
+  // The same hand-built call with the whole card runs, so only the proof matters.
+  const std::string whole = f.check_call(by_hand(Json::parse(f.card)), "run_tests", "{}");
+  check(whole == "allowed", "the whole card runs: " + whole);
+  check(f.check_call(honest, "run_tests", "{}") == "allowed", "the honest call runs");
+
+  // The owner's stop, with both proofs, stops the job.
+  const std::string stop = f.owner.sign_job_stop(f.card);
+  check(suites(stop) == both, "the stop carries two proofs: " + suites(stop));
+  f.store->stop(stop, f.card);
+  check(f.run("run_tests", "{}") == "job_stopped", "after the owner's stop: job_stopped");
+}
+
 // With no store, a card is counted in a new folder store, kept beside its
 // counts, and a guard with no store of its own finds it there.
 static void job_card_without_a_store_uses_the_folder() {
@@ -703,7 +815,9 @@ int main(int argc, char** argv) {
   wire();
   counter(folder);
   edge(folder);
+  post_quantum_vector();
   guard_counts();
+  post_quantum_owner_signs_twice();
   guard_refuses_what_is_not_on_the_card();
   guard_asks_and_a_yes_is_used_once();
   guard_refuses_a_tampered_card();

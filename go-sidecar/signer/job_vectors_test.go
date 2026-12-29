@@ -454,3 +454,27 @@ func TestJobsFolderExpandsOnlyTheHomeFolder(t *testing.T) {
 		}
 	}
 }
+
+// The two-proof cases: an owner who signs with Ed25519 and ML-DSA-44.
+func TestJobPostQuantumVector(t *testing.T) {
+	cases := jobList(jobObj(jobVector(t, "edge.json")["postQuantum"])["cases"])
+	if len(cases) < 20 {
+		t.Fatalf("only %d post-quantum cases", len(cases))
+	}
+	for i, each := range cases {
+		c := jobObj(each)
+		request := jobObj(c["request"])
+		got, err := jobRule(fmt.Sprint(request["fn"]), request)
+		what := fmt.Sprintf("case %d (%v)", i, c["what"])
+		if want, fails := c["error"]; fails {
+			if err == nil || !strings.Contains(err.Error(), fmt.Sprint(want)) {
+				t.Fatalf("%s: want an error holding %q, got %v", what, want, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		jobSame(t, what, got, c["answer"])
+	}
+}

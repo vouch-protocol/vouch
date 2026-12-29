@@ -1614,6 +1614,14 @@ The verifier also stops downgrades, where someone strips the post-quantum proof 
 
 **Servers in Go** need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves.
 
+## Job cards, yeses and stops
+
+When your key has an ML-DSA-44 part, \`vouch job\` signs the job card with both proofs, Ed25519 first and then ML-DSA-44. The card names your ML-DSA-44 key in \`policy.job.mldsa44PublicKey\`. Your yes to a waiting call (\`vouch job approve\`) and your stop (\`vouch revoke <card file>\`) carry both proofs too. In code, \`job_card\`, \`sign_job_approval\` and \`sign_job_stop\` do this for you.
+
+The guard checks both proofs, the second under the key the card names. A card is refused with \`job_no_card\` when its ML-DSA-44 proof is missing, made with another key, copied from another card, or comes first. A yes or a stop like that counts for nothing.
+
+The card names your ML-DSA-44 key itself, under its Ed25519 signature. So without a pin, that key adds nothing beyond Ed25519: someone who could forge Ed25519 could name a key of their own. To be safe even then, pin your ML-DSA-44 key in each guard's policy (\`trust.keys\`, \`mldsa44\`). \`vouch job\` prints the exact pin line to copy. Then the pin is the key: a card that names another key is refused, and so is a card that lost both its ML-DSA-44 proof and the key name. Set \`credential.requirePostQuantum\` too, and a card, yes or stop whose owner has no pinned key is refused.
+
 ## Each proof names the issuer
 
 In a set of proofs, every proof must name the credential's issuer. This holds in the two checks for a set of proofs too: \`verify_proof_set\` and \`verify_dual\` in Python, \`verifyProofSet\` and \`verifyDualProof\` in TypeScript, and \`VerifyProofSet\` and \`VerifyDualProof\` in Go.
@@ -3164,9 +3172,11 @@ What to know:
   languages, can share it. Python keeps its own database file, so give Python
   and the others different files. For several computers, write a store over
   your own database: two methods, \`read\` and \`swap\`.
-- **Not on Windows.** The file store does not open there, because on Windows it
-  cannot check who else may change the file. Use a \`MemoryLimitStore\` there,
-  or keep the file on Linux or macOS.
+- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
+  folder and who may change them, and a new file is made for your user only. If
+  other users could change them, the store refuses and shows the command that
+  fixes it. In TypeScript the file store does not open on Windows, so use a
+  \`MemoryLimitStore\` there.
 - **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
@@ -9607,7 +9617,9 @@ This guide helps you put a permission check between Gemini Robotics-ER 2 and you
 
 Think of a work permit. The operator writes down which jobs the robot may do, where, and how hard. A guard reads the permit before every move.
 
-Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python and TypeScript, new in the next release.
+Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in the next release.
+
+The guard's entry point in each language: Python \`guard_robot_tools\`, TypeScript \`guardRobotTools\`, Rust \`RobotTools::new\`, Go \`robotics.GuardRobotTools\`, C++ \`vouch::robotics::RobotTools\`, and \`RobotTools\` in .NET, Java and Swift.
 
 ## Install {#robotics-gemini-install}
 

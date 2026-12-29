@@ -495,6 +495,31 @@ public class JobVectorsTests
         Assert.NotEqual(ids[0], ids[1]);
     }
 
+    // -- two proofs: Ed25519 and ML-DSA-44 ----------------------------------------------
+
+    [Fact]
+    public void EveryPostQuantumCaseInTheVector()
+    {
+        JsonArray cases = Load("edge.json")["postQuantum"]!["cases"]!.AsArray();
+        Assert.True(cases.Count >= 20, $"only {cases.Count} cases");
+        foreach (JsonNode? one in cases)
+        {
+            var request = (JsonObject)one!["request"]!.DeepClone();
+            string fn = JobTesting.Text(request["fn"]);
+            request.Remove("fn");
+            string what = JobTesting.Text(one["what"]);
+            if (one["error"] is JsonNode error)
+            {
+                VouchException refused = Assert.Throws<VouchException>(() => Job.Rule(fn, request.ToJsonString()));
+                Assert.Contains(JobTesting.Text(error), refused.Message);
+            }
+            else
+            {
+                JobTesting.Same(one["answer"], Job.Rule(fn, request.ToJsonString()), what);
+            }
+        }
+    }
+
     // -- VouchAgent.JobCard -------------------------------------------------------------
 
     internal const string Tools = """[{"name":"crm_lookup","arguments":["customer_id"]},{"name":"deploy"}]""";

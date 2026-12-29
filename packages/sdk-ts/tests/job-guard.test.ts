@@ -5,8 +5,17 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, policyFromObject, requireGuard } from '../src/index';
-import { MemoryJobStore, issueJobCard, jobCallResource } from '../src/job';
+import {
+  Agent,
+  Guard,
+  MemoryReplayStore,
+  Signer,
+  generateIdentity,
+  policyFromObject,
+  requireGuard,
+} from '../src/index';
+import { attachSignature, prepareProof } from '../src/data-integrity';
+import { MemoryJobStore, issueJobCard, jobCallResource, jobOf, newJobIds, signJobStop } from '../src/job';
 
 const BODY = {
   title: 'Look up 2 customers',
@@ -46,7 +55,7 @@ async function family(withStore = true, audit?: unknown) {
       parentCredential: card,
     });
   const tool = (action: string) => requireGuard(guard, async (a: Record<string, unknown>) => a, { action });
-  return { store, sign, tool, guard, owner, card };
+  return { store, sign, tool, guard, owner, agent, card };
 }
 
 async function code(run: Promise<unknown>): Promise<string> {
@@ -111,6 +120,82 @@ describe('the guard counts calls under a job card', () => {
     const { store, sign, tool } = await family();
     store.stop();
     expect(await code(tool('run_tests')({ credential: await sign('run_tests', {}) }))).toBe('job_stopped');
+  });
+});
+
+/** A did:key signer with an Ed25519 key and nothing else. */
+async function ed25519Only(): Promise<Signer> {
+  const keys = await generateIdentity();
+  return new Signer({ privateKey: keys.privateKeyJwk, did: `did:key:${keys.publicKeyMultikey}` });
+}
+
+describe('an owner with an ML-DSA-44 key', () => {
+  const suites = (doc: unknown) => (doc as { proof: { cryptosuite: string }[] }).proof.map((p) => p.cryptosuite);
+  const BOTH = ['eddsa-jcs-2022', 'mldsa44-jcs-2024'];
+
+  it('signs the card, the yes and the stop twice, and the guard wants both', async () => {
+    const { store, sign, tool, owner, card } = await family();
+    expect(suites(card)).toEqual(BOTH);
+    expect(jobOf(card)?.mldsa44PublicKey).toBe(owner.signer.publicKeyMLDSA44Multikey());
+
+    const args = { customer_id: 'C1' };
+    expect(await code(tool('crm_lookup')({ ...args, credential: await sign('crm_lookup', args) }))).toBe('allowed');
+    expect(store.read().lines.map((l) => l.n)).toEqual([1]);
+
+    const prod = { env: 'prod' };
+    const deploy = async () => code(tool('deploy')({ ...prod, credential: await sign('deploy', prod) }));
+    expect(await deploy()).toBe('job_ask');
+    const request = store.read().requests[0];
+    const yes = await owner.signJobApproval(card, request);
+    expect(suites(yes)).toEqual(BOTH);
+    store.approve(request.n, yes, card);
+    expect(await deploy()).toBe('allowed');
+    expect(await deploy()).toBe('job_ask');
+
+    const stop = await owner.signJobStop(card);
+    expect(suites(stop)).toEqual(BOTH);
+    store.stop(stop, card);
+    expect(await code(tool('run_tests')({ credential: await sign('run_tests', {}) }))).toBe('job_stopped');
+  });
+
+  it('is refused at the guard once the ML-DSA-44 proof is taken off the card', async () => {
+    const { store, sign, tool, agent } = await family();
+    // The agent's own SDK refuses to sign under such a card, so the agent
+    // takes the proof off the card inside a signed call and signs it again.
+    const resigned = async (change: (card: any) => any) => {
+      const call = JSON.parse(JSON.stringify(await sign('run_tests', {})));
+      delete call.proof;
+      const link = call.credentialSubject.delegationChain[0];
+      link.parentCredential = change(link.parentCredential);
+      const { proof, signingInput } = prepareProof(call, {
+        verificationMethod: agent.signer.verificationMethodId(),
+        created: new Date(String(call.validFrom)),
+      });
+      return { ...call, proof: attachSignature(proof, await agent.signer.signBytes(signingInput)) };
+    };
+    const stripped = await resigned((card) => ({ ...card, proof: card.proof[0] }));
+    // The guard says it could not check the grant's signature.
+    expect(await code(tool('run_tests')({ credential: stripped }))).toBe('link_signature_invalid');
+    expect(store.read().members).toEqual([]);
+    // The same re-signing with the card left whole passes, so the missing proof is what was refused.
+    const whole = await resigned((card) => card);
+    expect(await code(tool('run_tests')({ credential: whole }))).toBe('allowed');
+  });
+
+  it('needs that key for the yes and the stop', async () => {
+    const { card } = await family();
+    const bare = await ed25519Only();
+    await expect(signJobStop(bare, card)).rejects.toThrow(/holds none/);
+  });
+
+  it('keeps one signature for an owner with no ML-DSA-44 key of its own', async () => {
+    const owner = await ed25519Only();
+    owner.publicKeyMLDSA44(); // made on the spot, kept nowhere
+    const card = await issueJobCard(owner, 'did:web:agent.example', BODY, { storeId: newJobIds().storeId, target: 't' });
+    expect(Array.isArray(card.proof)).toBe(false);
+    expect(jobOf(card)?.mldsa44PublicKey).toBeUndefined();
+    const stop = await signJobStop(owner, card);
+    expect(Array.isArray(stop.proof)).toBe(false);
   });
 });
 

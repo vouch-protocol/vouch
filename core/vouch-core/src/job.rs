@@ -211,6 +211,27 @@ pub struct Card {
     /// The stores that count on their own, each only its share of a line and
     /// never at the hub (sorted, at most [`MAX_ALONE`]).
     pub alone: Vec<String>,
+    /// The owner's ML-DSA-44 public key, as a Multikey, when the owner signs
+    /// with one. The card then carries two proofs, Ed25519 and ML-DSA-44, and
+    /// so must every yes and stop for it.
+    pub mldsa44: Option<String>,
+}
+
+/// Where a card names its owner's ML-DSA-44 key (`policy.job`).
+pub const MLDSA44_MEMBER: &str = "mldsa44PublicKey";
+
+/// The owner's ML-DSA-44 key as a card names it: a Multikey of the
+/// ML-DSA-44 codec, the form a trust pin takes.
+fn read_mldsa44(value: Option<&Value>) -> Result<Option<String>> {
+    match value {
+        None => Ok(None),
+        Some(v) => match crate::decision::mldsa44_key_from_json(v) {
+            Some(_) => Ok(v.as_str().map(String::from)),
+            None => Err(bad(format!(
+                "\"{MLDSA44_MEMBER}\" must be the owner's ML-DSA-44 public key, as a Multikey"
+            ))),
+        },
+    }
 }
 
 fn has_control(text: &str) -> bool {
@@ -633,8 +654,13 @@ impl Card {
     /// Read a card's `policy.job` strictly.
     pub fn read(value: &Value) -> Result<Card> {
         crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
-        let members = object(value, &["format", "title", "lines", "countedAt"])
-            .map_err(|_| bad("a job card holds only: format, title, lines, countedAt"))?;
+        let members = object(
+            value,
+            &["format", "title", "lines", "countedAt", MLDSA44_MEMBER],
+        )
+        .map_err(|_| {
+            bad("a job card holds only: format, title, lines, countedAt, mldsa44PublicKey")
+        })?;
         if members.get("format").and_then(Value::as_u64) != Some(FORMAT) {
             return Err(bad(
                 "this job card's \"format\" is not 1, the one this build reads",
@@ -662,17 +688,22 @@ impl Card {
             lines,
             store,
             alone,
+            mldsa44: read_mldsa44(members.get(MLDSA44_MEMBER))?,
         })
     }
 
     /// The card as `policy.job` writes it.
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut out = json!({
             "format": FORMAT,
             "title": self.title,
             "lines": self.lines.iter().map(Line::to_json).collect::<Vec<_>>(),
             "countedAt": self.counted_at(),
-        })
+        });
+        if let Some(key) = &self.mldsa44 {
+            out[MLDSA44_MEMBER] = json!(key);
+        }
+        out
     }
 
     /// `countedAt`: the hub, and the stores that count on their own.
@@ -742,6 +773,26 @@ pub fn issue(
     target: &str,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); body);
+    issue_signed_by(
+        body, card_id, store_id, now_iso, owner_did, agent_did, target, None,
+    )
+}
+
+/// [`issue`] for an owner who signs with an ML-DSA-44 key too: the card names
+/// that key (`mldsa44`, a Multikey), so the owner signs it with both proofs,
+/// and every yes and stop for it carries both as well.
+#[allow(clippy::too_many_arguments)]
+pub fn issue_signed_by(
+    body: &Value,
+    card_id: &str,
+    store_id: &str,
+    now_iso: &str,
+    owner_did: &str,
+    agent_did: &str,
+    target: &str,
+    mldsa44: Option<&str>,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); body);
     let (title, ends_in, lines) = read_body(body)?;
     // The devices that count on their own: those the body lists, and every
     // store a line gives a share to.
@@ -789,6 +840,7 @@ pub fn issue(
         lines,
         store: store_id.into(),
         alone,
+        mldsa44: read_mldsa44(mldsa44.map(|k| json!(k)).as_ref())?,
     };
     let job = card.to_json();
     // What is issued reads back as the same card.
@@ -969,6 +1021,24 @@ pub fn card_digest(card: &Value) -> Result<String> {
 pub fn placement_problem(views: &[Value]) -> Option<&'static str> {
     crate::nesting::deep_guard!(Some(CODE_MISPLACED); views);
     crate::attenuation::job_misplaced(views).then_some(CODE_MISPLACED)
+}
+
+/// The owner's ML-DSA-44 key (raw bytes) a root grant names, when it is a
+/// job card that names one. A grant under another grant is never a card, so
+/// a helper's grant that carries the card along names no key of its own.
+pub fn root_card_mldsa44(grant: &Value) -> Option<Vec<u8>> {
+    crate::nesting::deep_guard!(None; grant);
+    let subject = grant.get("credentialSubject")?;
+    let under_another = subject.get("parentGrantDigest").is_some()
+        || subject
+            .get("delegationChain")
+            .and_then(Value::as_array)
+            .is_some_and(|links| !links.is_empty());
+    if under_another {
+        return None;
+    }
+    let key = Card::read(job_of(grant)?).ok()?.mldsa44?;
+    crate::decision::mldsa44_key_from_json(&json!(key))
 }
 
 /// The grants of a credential's embedded chain, root first.
@@ -1204,6 +1274,16 @@ pub fn check(
             "the job card's resource is not job:<card id>",
         ));
     }
+    // A card that names the owner's ML-DSA-44 key carries both proofs, in
+    // the order the owner signs them, and both verify here: its yeses and its
+    // stop are checked under that key. One with the Ed25519 proof alone was
+    // checked with the chain.
+    let owner = issuer_of(root).unwrap_or_default();
+    match crate::job_approval::owner_proofs(root, &owner, card.mldsa44.as_deref(), "the job card") {
+        Ok(_) => {}
+        Err(CoreError::Json(why)) => return Ok(refusal(CODE_NO_CARD, why)),
+        Err(e) => return Ok(refusal(CODE_NO_CARD, e.to_string())),
+    }
     // The call signs its own arguments.
     let members = match arguments_object(arguments) {
         Ok(members) => members,
@@ -1263,7 +1343,6 @@ pub fn check(
             .unwrap_or(Value::Null);
         family.push(json!({"did": caller, "parent": parent}));
     }
-    let owner = issuer_of(root).unwrap_or_default();
     // A device that counts on its own counts only its shares, at its own
     // store; every other device counts at the hub.
     let alone: Option<&str> = store_id.filter(|s| card.alone.iter().any(|a| a == s));
@@ -1287,6 +1366,10 @@ pub fn check(
         if let Some(store) = alone {
             out["countStore"] = json!(store);
             out["cardUntil"] = card_until.clone();
+        }
+        // A yes for this card carries both proofs, the second under this key.
+        if let Some(key) = &card.mldsa44 {
+            out["cardMldsa44PublicKey"] = json!(key);
         }
         out
     };
@@ -1541,6 +1624,7 @@ pub fn take_step(request: &Value) -> Result<Value> {
             caller: field("caller"),
             store: check.get("countStore").and_then(Value::as_str),
             card_until: check.get("cardUntil").and_then(Value::as_str),
+            mldsa44: check.get("cardMldsa44PublicKey").and_then(Value::as_str),
         };
         if crate::job_approval::verify_parts(approval, &wanted, now).is_ok() {
             return Ok(json!({"answer": "allowed", "writes": writes, "useApproval": request_id}));
@@ -1696,6 +1780,7 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
         ("approval.verify", crate::job_approval::verify_json),
         ("job.stopBuild", crate::job_approval::stop_build_json),
         ("job.stopVerify", crate::job_approval::stop_verify_json),
+        ("job.cardVerify", crate::job_approval::card_verify_json),
     ];
     // The words and the suggester are for the owner's computer; a chip that
     // counts calls needs only the rules above.
@@ -1708,6 +1793,16 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
         ("job.show", crate::job_text::show),
         ("job.family", crate::job_text::family),
         ("job.lookAlike", crate::job_text::look_alike_json),
+        // A job counter folder on Windows, for a package that cannot ask
+        // Windows itself (the core in WebAssembly, under Node).
+        (
+            "job.windowsFolderRule",
+            crate::windows_acl::jobs_folder_json,
+        ),
+        (
+            "job.windowsFolderCheck",
+            crate::windows_acl::jobs_folder_json,
+        ),
     ]);
     #[cfg(feature = "revoked-file")]
     table.extend_from_slice(crate::job_store::RULES);
@@ -1757,10 +1852,27 @@ fn issue_json(request: &Value) -> Result<Value> {
     let m = object(
         request,
         &[
-            "fn", "body", "cardId", "storeId", "nowIso", "ownerDid", "agentDid", "target",
+            "fn",
+            "body",
+            "cardId",
+            "storeId",
+            "nowIso",
+            "ownerDid",
+            "agentDid",
+            "target",
+            MLDSA44_MEMBER,
         ],
     )?;
-    issue(
+    let mldsa44 = match m.get(MLDSA44_MEMBER) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(key)) => Some(key.as_str()),
+        Some(_) => {
+            return Err(bad(format!(
+                "\"{MLDSA44_MEMBER}\" must be the owner's ML-DSA-44 public key, as a Multikey"
+            )))
+        }
+    };
+    issue_signed_by(
         m.get("body").unwrap_or(&Value::Null),
         text(m, "cardId")?,
         text(m, "storeId")?,
@@ -1768,6 +1880,7 @@ fn issue_json(request: &Value) -> Result<Value> {
         text(m, "ownerDid")?,
         text(m, "agentDid")?,
         text(m, "target")?,
+        mldsa44,
     )
 }
 

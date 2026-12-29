@@ -26,6 +26,7 @@
 #include "vouch_pacing_restraint.hpp"
 #include "vouch_replay.hpp"
 #include "vouch_reputation.hpp"
+#include "vouch_robot_tools.hpp"
 #include "vouch_sidecar.hpp"
 #include "vouch_trust.hpp"
 

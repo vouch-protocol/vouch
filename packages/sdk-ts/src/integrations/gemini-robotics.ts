@@ -175,7 +175,10 @@ export interface GuardRobotToolsOptions {
   approvers?: Record<string, unknown>;
   /** How many approvers must agree (default 1). */
   threshold?: number;
-  /** How long to wait for an approval, in seconds (default 60). */
+  /**
+   * How long to wait for an approval, in seconds (default 60, at most 300:
+   * how long the robot's signed call holds).
+   */
   approvalTimeoutSeconds?: number;
   /** Returns the emergency stops seen so far. Give it with `stopAuthorities`. */
   stops?: () => Obj[] | Promise<Obj[]>;
@@ -881,6 +884,9 @@ export class RobotTools {
     if (!Number.isInteger(threshold) || threshold < 1) throw new Error('threshold must be a whole number of at least 1');
     const timeout = opts.approvalTimeoutSeconds ?? 60;
     if (!finite(timeout) || timeout <= 0) throw new Error('approvalTimeoutSeconds must be a positive number of seconds');
+    if (timeout > ORDER_SECONDS) {
+      throw new Error(`approvalTimeoutSeconds must be at most ${ORDER_SECONDS} seconds, how long the robot's signed call holds`);
+    }
     if (opts.trail === undefined || opts.trail === null) throw new Error('trail must name the audit trail file');
     checkStopOptions(opts.stops, opts.stopAuthorities, opts.fleet);
     const peerStore = opts.peerReplayStore ?? new MemoryReplayStore();
@@ -1128,7 +1134,12 @@ export class RobotTools {
       this.tryPeerRecord(sender, 'refused', text);
       return undefined;
     }
-    this.tryPeerRecord(sender, 'accepted', text);
+    try {
+      this.peerRecord(sender, 'accepted', text);
+    } catch {
+      // A message whose record is not written is refused.
+      return undefined;
+    }
     return text as string;
   }
 
@@ -1529,15 +1540,19 @@ export class RobotTools {
     }
   }
 
+  private peerRecord(sender: unknown, decision: string, text: unknown): void {
+    this.trail.append({
+      action: 'peer_message',
+      actor: this.robotDid,
+      resource: typeof sender === 'string' ? sender : undefined,
+      decision,
+      metadata: { textSha256: sha256Jcs(typeof text === 'string' ? text : '') },
+    });
+  }
+
   private tryPeerRecord(sender: unknown, decision: string, text: unknown): void {
     try {
-      this.trail.append({
-        action: 'peer_message',
-        actor: this.robotDid,
-        resource: typeof sender === 'string' ? sender : undefined,
-        decision,
-        metadata: { textSha256: sha256Jcs(typeof text === 'string' ? text : '') },
-      });
+      this.peerRecord(sender, decision, text);
     } catch {
       // A dropped message stays dropped.
     }

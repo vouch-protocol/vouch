@@ -41,6 +41,7 @@
 
 #include "vouch.hpp"
 #include "vouch_core.h"
+#include "vouch_trust.hpp"  // multikey
 
 namespace vouch {
 namespace job {
@@ -136,6 +137,11 @@ inline std::string seed_hex(const std::string& b64) {
   }
   std::fill(bytes.begin(), bytes.end(), '\0');
   return out;
+}
+
+// Whether an identity's post-quantum keys hold an ML-DSA-44 pair.
+inline bool has_mldsa44(const Json& keys) {
+  return !text_member(keys, "mldsa44SecretKey").empty() && !text_member(keys, "mldsa44PublicKey").empty();
 }
 
 }  // namespace detail
@@ -644,6 +650,13 @@ inline std::string Agent::sign_job_card(const std::string& prompt, const JobCard
   issue.set("ownerDid", Json::text(did_));
   issue.set("agentDid", Json::text(options.to));
   issue.set("target", Json::text(options.target));
+  // With an ML-DSA-44 key of its own, the owner names it on the card, and the
+  // card carries two proofs. A key held elsewhere signs with Ed25519 alone.
+  const bool post_quantum = !backend_ && job::detail::has_mldsa44(*extra_);
+  if (post_quantum) {
+    const std::vector<uint8_t> key = detail::base64_bytes(extra_->at("mldsa44PublicKey").as_text());
+    issue.set("mldsa44PublicKey", Json::text(multikey::encode_mldsa44_public(key)));
+  }
   const Json issued = job::detail::ask("job.issue", std::move(issue));
 
   // Signed by this identity alone: a card is the first grant of a chain.
@@ -668,6 +681,12 @@ inline std::string Agent::sign_job_card(const std::string& prompt, const JobCard
     return rules(attach).at("credential").dump();
   }
   sign.set("ed25519Seed", Json::text(seed_b64_));
+  if (post_quantum) {
+    // The core makes one proof per key given, so an SLH-DSA key stays out.
+    sign.set("postQuantum", Json::boolean(true));
+    sign.set("mldsa44SecretKey", extra_->at("mldsa44SecretKey"));
+    sign.set("mldsa44PublicKey", extra_->at("mldsa44PublicKey"));
+  }
   std::string text = sign.dump();
   char* err = nullptr;
   char* answer = vouch_issue_credential(text.c_str(), &err);
@@ -689,6 +708,8 @@ inline std::string Agent::sign_job_approval(const std::string& card_json, const 
   std::string seed = job::detail::seed_hex(seed_b64_);
   request.set("seed", Json::text(seed));
   std::fill(seed.begin(), seed.end(), '\0');
+  // The core uses this only when the card names the owner's ML-DSA-44 key.
+  if (job::detail::has_mldsa44(*extra_)) request.set("mldsa44SecretKey", extra_->at("mldsa44SecretKey"));
   return job::detail::ask("approval.build", std::move(request)).at("approval").dump();
 }
 
@@ -702,6 +723,7 @@ inline std::string Agent::sign_job_stop(const std::string& card_json) const {
   std::string seed = job::detail::seed_hex(seed_b64_);
   request.set("seed", Json::text(seed));
   std::fill(seed.begin(), seed.end(), '\0');
+  if (job::detail::has_mldsa44(*extra_)) request.set("mldsa44SecretKey", extra_->at("mldsa44SecretKey"));
   return job::detail::ask("job.stopBuild", std::move(request)).at("stop").dump();
 }
 
