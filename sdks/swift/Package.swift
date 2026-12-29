@@ -55,6 +55,7 @@ let package = Package(
             // budget.json links test-vectors/limits/budget.json,
             // reputation.json links test-vectors/reputation/vector.json,
             // governor.json links test-vectors/governor/vector.json,
+            // pacing.json links test-vectors/pacing/vector.json,
             // gemini-robotics.json links test-vectors/gemini-robotics/vector.json and
             // gemini-robotics-declarations.json links
             // test-vectors/gemini-robotics/declarations.json.
@@ -83,6 +84,7 @@ let package = Package(
                 .process("Resources/budget.json"),
                 .process("Resources/reputation.json"),
                 .process("Resources/governor.json"),
+                .process("Resources/pacing.json"),
                 .process("Resources/gemini-robotics.json"),
                 .process("Resources/gemini-robotics-declarations.json"),
             ]

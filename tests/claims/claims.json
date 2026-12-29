@@ -515,6 +515,20 @@
       ]
     },
     {
+      "id": "cl-sealed-amount-one-form",
+      "source": "CHANGELOG.md",
+      "text": "**Python reads a sealed amount in one form only, like the other languages.** In the pacing profile, a sealed amount or its secret written with padding or an extra zero in front is refused.",
+      "tests": [
+        "tests/test_pacing_hardening.py::test_a_sealed_number_reads_only_in_its_shortest_form",
+        "core/vouch-core/src/group_commit.rs::decode_reads_only_the_shortest_form",
+        "core/vouch-core/src/group_commit.rs::the_shared_vectors"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-delib-a-second-announcement-taking-less-care-is-refused",
       "source": "CHANGELOG.md",
       "text": "**Python: keep the announcements you saw.** Pass them as `other_intents`, and the exact same action announced again with a safer-looking class, a shorter wait or fewer people who may object is refused (`intent_weakened`).",
@@ -2312,6 +2326,28 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-census-refuses-bad-records",
+      "source": "CHANGELOG.md",
+      "text": "A record that was changed, signed by another key, or given twice is refused.",
+      "tests": [
+        "tests/test_pacing.py::TestCensusAndRestraint::test_duplicate_enrollment_is_refused",
+        "tests/test_pacing_vectors.py::test_the_shared_pacing_vectors_are_current",
+        "core/vouch-core/src/sdk/pacing.rs::the_shared_census_vectors",
+        "go-sidecar/signer::TestCensusVectors",
+        "sdks/dotnet/VouchCore.Tests/LimitCensusTests.cs::TheSharedCensusCasesHold",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitCensusTest.java::theSharedCensusCasesHold",
+        "sdks/swift/Tests/VouchCoreTests/LimitCensusTests.swift::testSharedCensusCases"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
       ]
     },
     {

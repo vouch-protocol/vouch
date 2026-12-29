@@ -29,6 +29,8 @@ use vouch_core::recovery::split_identity as _;
 use vouch_core::robotics::mint_robot_identity as _;
 use vouch_core::root_of_trust::verify_identity_chain as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::build_census as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_intent as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_outcome as _;

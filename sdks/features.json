@@ -1759,6 +1759,29 @@
       ]
     },
     {
+      "id": "profile.pacing.census",
+      "what": "Keep a signed list of every device, so none can appear or vanish from the count.",
+      "names": {
+        "python": "vouch.profiles.pacing.census.build_census",
+        "typescript": "buildCensus",
+        "go": "signer.BuildCensus",
+        "rust": "sdk::build_census",
+        "cpp": "vouch::pacing::build_census",
+        "dotnet": "Pacing.BuildCensus",
+        "java": "Pacing.buildCensus",
+        "swift": "Pacing.buildCensus(_:enrollments:publicKeys:)"
+      },
+      "also": [
+        "Census", "Census.contains", "Census.commitment", "Census.commitment_json",
+        "Census.commitmentJson", "Census.cardinality", "Census.commitmentDigest",
+        "Census.deviceDids", "Census.operator", "Census.root", "CensusAnswer",
+        "CensusAnswer.census", "CensusAnswer.reasons", "pacing.Census", "pacing.Census.contains",
+        "pacing.Census.commitment_json", "enrollCensusDevice", "decommissionCensusDevice",
+        "chainCensus", "censusDeviceDids", "pacing.enroll_census_device",
+        "pacing.decommission_census_device", "pacing.chain_census", "pacing.census_device_dids"
+      ]
+    },
+    {
       "id": "profile.governor",
       "what": "Decide each tool call of a worker agent from what its owner signed.",
       "names": {

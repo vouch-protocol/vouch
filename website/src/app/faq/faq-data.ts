@@ -1122,7 +1122,9 @@ There's no central root. Anyone can run one with \`vouch root init\`: a company 
 
 For example: did anyone go over a compute limit? Were safety thresholds fixed before the results came in? Did oversight grow with capability?
 
-Every record is an ordinary signed credential, so it checks like any other.`,
+Every record is an ordinary signed credential, so it checks like any other.
+
+The pace records, load permission and the device census are in every language from the next release.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
       {
@@ -1776,7 +1778,7 @@ An identity like this can sign and delegate. It cannot sign post-quantum or save
       },
       {
         q: 'Which languages have budgets, pacing, reputation and task limits?',
-        a: `All eight, from the next release: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. They use the same names and the same refusal words. A budget is a \`BudgetVerifier\`, a score is a \`ReputationEngine\`, a training pace starts at \`paceEpoch\`, and a task's limits start at \`compileTask\`.`,
+        a: `All eight, from the next release: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. They use the same names and the same refusal words. A budget is a \`BudgetVerifier\`, a score is a \`ReputationEngine\`, a training pace starts at \`paceEpoch\`, a list of devices at \`enrollCensusDevice\`, and a task's limits start at \`compileTask\`.`,
         helpLinks: [{ label: 'Limits in every language', href: '/help/#limits-every-language' }],
       },
       {
