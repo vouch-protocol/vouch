@@ -163,7 +163,7 @@ body { font-family: var(--serif); line-height: 1.4; overflow: hidden; -webkit-fo
         <div class="totals">
           <div><div class="n" id="t-agents">0</div><div class="l">agents</div></div>
           <div><div class="n" id="t-helpers">0</div><div class="l">helpers</div></div>
-          <div><div class="n" id="t-levels">0</div><div class="l">levels</div></div>
+          <div><div class="n" id="t-levels">0</div><div class="l">levels deep</div></div>
         </div>
         <div class="states">
           <div><div class="n"><i class="sw"></i><span id="s-running">0</span></div><div class="l">running</div></div>
@@ -1089,13 +1089,15 @@ body { font-family: var(--serif); line-height: 1.4; overflow: hidden; -webkit-fo
       count++; if (m.isRoot) leads++; if (m.replica) replicas++;
       if (m.depth > maxDepth) maxDepth = m.depth; st[m.state] = (st[m.state] || 0) + 1;
     });
-    var helpers = count - leads, levels = maxDepth + 1;
+    // Levels of helpers below the lead, as the note counts them: a lead with
+    // helpers of its own is 1 level deep.
+    var helpers = count - leads, levels = Math.max(0, maxDepth);
     $("t-agents").textContent = count; $("t-helpers").textContent = helpers; $("t-levels").textContent = levels;
     $("s-running").textContent = st.running; $("s-quiet").textContent = st.quiet;
     $("s-paused").textContent = st.paused; $("s-stopped").textContent = st.stopped;
     var sum;
     if (!count) sum = "No agents yet";
-    else sum = plural(leads, "lead", "leads") + ", " + plural(helpers, "helper", "helpers") + (replicas ? " (" + plural(replicas, "replica", "replicas") + ")" : "") + ", " + plural(levels, "level", "levels");
+    else sum = plural(leads, "lead", "leads") + ", " + plural(helpers, "helper", "helpers") + (replicas ? " (" + plural(replicas, "replica", "replicas") + ")" : "") + ", " + plural(levels, "level deep", "levels deep");
     $("summary").textContent = sum;
     $("empty").hidden = !(hasSnapshot && count === 0);
     $("banner").hidden = !S.stopped;

@@ -1171,6 +1171,7 @@ def create_vitals_app(
         add_routes(app, watch, count_token)
 
     # Expose the wiring for tests and embedding.
+    app.state.family = getattr(counter, "family", None) if counter is not None else None
     app.state.coordinator = coordinator
     app.state.revocation = revocation
     app.state.counter = counter
@@ -2381,7 +2382,7 @@ def run(args: Any) -> int:
     import sys
 
     try:
-        import uvicorn
+        import uvicorn  # noqa: F401 - vitals_server needs it
     except ImportError:
         print(
             'vouch vitals needs the server packages: pip install "vouch-protocol[vitals]"',
@@ -2430,8 +2431,42 @@ def run(args: Any) -> int:
         ),
         flush=True,
     )
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    vitals_server(app, args.host, args.port, log_level="warning").run()
     return 0
+
+
+#: Seconds a stop waits for open requests before it ends them.
+SHUTDOWN_SECONDS = 2
+
+
+def vitals_server(app: Any, host: str, port: int, log_level: str = "warning") -> Any:
+    """A uvicorn server for the vitals ``app`` that stops promptly: a stop
+    (Ctrl-C, SIGTERM, or ``server.stop()``) ends every open family stream at
+    once, and ends any other open request after ``SHUTDOWN_SECONDS``."""
+    import uvicorn
+
+    class VitalsServer(uvicorn.Server):
+        def _close_streams(self) -> None:
+            family = getattr(app.state, "family", None)
+            if family is not None:
+                family.close_streams()
+
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            self._close_streams()
+            super().handle_exit(sig, frame)
+
+        def stop(self) -> None:
+            self._close_streams()
+            self.should_exit = True
+
+    config = uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_level=log_level,
+        timeout_graceful_shutdown=SHUTDOWN_SECONDS,
+    )
+    return VitalsServer(config)
 
 
 __all__ = [

@@ -80,15 +80,15 @@ class Demo:
         self.customer = 0
 
     def start(self) -> str:
-        import uvicorn
-
         from vouch import Guard
         from vouch.job.vitals import VitalsJobStore
         from vouch.policy import Rules
         from vouch.replay import MemoryNonceTracker
 
-        config = uvicorn.Config(self.app, host="127.0.0.1", port=self.port, log_level="error")
-        self.server = uvicorn.Server(config)
+        from vouch.servers.vitals.server import vitals_server
+
+        # It stops at once on Ctrl-C, even with the live page open.
+        self.server = vitals_server(self.app, "127.0.0.1", self.port, log_level="error")
         threading.Thread(target=self.server.run, daemon=True).start()
         while not self.server.started:
             time.sleep(0.05)

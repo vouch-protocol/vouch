@@ -914,3 +914,85 @@ def test_after_a_pause_the_watch_reads_the_family_again_by_itself(swarm):
     assert result == [0], text
     assert "Catching up" in text and "NOT confirmed" not in text
     assert len(opened) == 2
+
+
+_SERVE = """
+import sys, threading, time
+sys.path.insert(0, sys.argv[1])
+from harness import Settings, Swarm, signers_on
+from test_family_view import _call, _owner_store
+from vouch.job.family import family_code_as
+from vouch.servers.vitals.server import vitals_server
+
+s = Swarm(Settings(seed=21, helpers=1, guards=1))
+server = vitals_server(s.app, "127.0.0.1", 0, log_level="error")
+
+
+def ready():
+    while not server.started:
+        time.sleep(0.02)
+    s.port = server.servers[0].sockets[0].getsockname()[1]
+    s.make_guards()
+    _call(s, s.agents[0], "read_file", {"path": "acme-app/a.py"})
+    with signers_on(s.clock):
+        code = family_code_as(_owner_store(s), s.owner, s.card)
+    print(s.port, code, flush=True)
+
+
+threading.Thread(target=ready, daemon=True).start()
+server.run()
+print("exited", flush=True)
+"""
+
+
+def test_a_stop_ends_an_open_page_stream_and_the_service_exits_at_once(tmp_path):
+    """With the live page open, Ctrl-C stops the vitals service within
+    3 seconds: every open family stream ends at once."""
+    import signal
+    import subprocess
+    import sys
+
+    script = tmp_path / "serve.py"
+    script.write_text(_SERVE, "utf-8")
+    here = str(Path(__file__).resolve().parent)
+    import os
+
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([here, os.environ.get("PYTHONPATH", "")])}
+    proc = subprocess.Popen(
+        [sys.executable, str(script), here],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        env=env,
+    )
+    try:
+        port_text, code = proc.stdout.readline().split()
+        port = int(port_text)
+        swarm = type("S", (), {"port": port})()
+        status, token, cookie, _ = _session(swarm, code)
+        assert status == 200
+        conn = __import__("http.client").client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request(
+            "GET",
+            "/family/events",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Cookie": cookie,
+                "X-Family-Nonce": "n" * 24,
+            },
+        )
+        stream = conn.getresponse()
+        assert stream.status == 200
+        assert stream.readline().startswith(b"id: ")  # the page is following the stream
+        started = time.monotonic()
+        proc.send_signal(signal.SIGINT)
+        proc.wait(timeout=10)
+        took = time.monotonic() - started
+        assert took < 3, f"the vitals service took {took:.1f} s to stop"
+        # It shut down whole: uvicorn hands Ctrl-C back to Python once it has.
+        assert proc.returncode in (0, -signal.SIGINT)
+        conn.close()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()

@@ -175,6 +175,20 @@ class Family:
             kids.setdefault(parent if parent in self.members else None, []).append(did)
         return kids
 
+    def depth(self) -> int:
+        """Levels of helpers below the lead, as the page and the note count
+        them: a lead with helpers of its own is 1 level deep."""
+        kids = self._children()
+        deepest, todo, seen = 0, [(d, 0) for d in kids.get(None, [])], set()
+        while todo:
+            did, level = todo.pop()
+            if did in seen:
+                continue
+            seen.add(did)
+            deepest = max(deepest, level)
+            todo.extend((k, level + 1) for k in kids.get(did, []))
+        return deepest
+
     def render(self, colour: bool, rows: int = DEFAULT_ROWS) -> List[str]:
         """The tree as lines of text."""
 
@@ -193,6 +207,7 @@ class Family:
             ""
             if not self.order
             else f"{leads} lead{'' if leads == 1 else 's'}, {helpers} helper{'' if helpers == 1 else 's'}"
+            + f", {self.depth()} level{'' if self.depth() == 1 else 's'} deep"
             + "  "
             + "  ".join(
                 f"{c(s, s)} {states[s]}"

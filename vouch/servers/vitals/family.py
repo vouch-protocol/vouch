@@ -350,6 +350,8 @@ class FamilyWatch:
         self._reader: Any = None
         self._digests: Dict[str, str] = {}
         self._used_codes: "OrderedDict[str, Tuple[str, float]]" = OrderedDict()
+        #: Set when the vitals service shuts down: every open stream ends.
+        self.closing = threading.Event()
         # The vitals service's own key signs each line of the record and each
         # answer, so a record or an answer that is not its own never checks out.
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -1187,6 +1189,10 @@ class FamilyWatch:
             else:
                 self._per_card.pop(digest, None)
 
+    def close_streams(self) -> None:
+        """End every open stream at once, as the vitals service shuts down."""
+        self.closing.set()
+
     def owner_revoked(self, digest: str) -> bool:
         """True when the owner of the card is revoked at this vitals service."""
         fam = self._family(digest, None)
@@ -1248,7 +1254,7 @@ async def stream(
                 cursor = last
         last_sweep = last_check = 0.0
         last_sent = time.monotonic()
-        while time.monotonic() - opened < MAX_STREAM_SECONDS:
+        while time.monotonic() - opened < MAX_STREAM_SECONDS and not watch.closing.is_set():
             if still_ok is not None and time.monotonic() - last_check >= CHECK_SECONDS:
                 last_check = time.monotonic()
                 if not await run_in_threadpool(still_ok):
