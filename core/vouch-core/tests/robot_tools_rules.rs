@@ -315,7 +315,7 @@ fn shift_windows_need_the_offset_from_utc() {
 fn the_wait_for_a_person_ends_while_the_signed_call_holds() {
     let v = vector();
     let person = &v["parties"]["person"]["did"];
-    let start = |seconds: f64| {
+    let start = |seconds: Value| {
         rules_json(&json!({
             "fn": "start",
             "robot": {"did": v["parties"]["robot"]["did"]},
@@ -328,8 +328,18 @@ fn the_wait_for_a_person_ends_while_the_signed_call_holds() {
             "approvalTimeoutSeconds": seconds,
         }))
     };
-    assert!(start(300.0).is_ok());
-    let err = start(301.0).unwrap_err().to_string();
+    assert!(start(json!(300.0)).is_ok());
+    let err = start(json!(301.0)).unwrap_err().to_string();
     assert!(err.contains("at most 300 seconds"), "{err}");
-    assert!(start(0.0).unwrap_err().to_string().contains("positive"));
+    assert!(start(json!(0.0))
+        .unwrap_err()
+        .to_string()
+        .contains("positive"));
+    // A timeout given as null (what a number that is not finite turns into)
+    // is refused, not read as the default.
+    let err = start(Value::Null).unwrap_err().to_string();
+    assert!(
+        err.contains("approval_timeout_seconds must be a positive number of seconds"),
+        "{err}"
+    );
 }

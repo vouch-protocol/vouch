@@ -825,7 +825,9 @@ fn start(request: &Value) -> Result<Value> {
             .filter(|t| *t >= 1)
             .ok_or_else(|| bad("threshold must be a whole number of at least 1"))?,
     };
-    match given(o, "approvalTimeoutSeconds").map(number_of) {
+    // An explicit null is refused too, so a timeout that became null on the
+    // way (a number that is not finite) is never read as "use the default".
+    match o.get("approvalTimeoutSeconds").map(number_of) {
         None => {}
         Some(Some(s)) if s > 0.0 && s <= ORDER_SECONDS as f64 => {}
         Some(Some(s)) if s > ORDER_SECONDS as f64 => {

@@ -279,6 +279,9 @@ public final class RobotTools: @unchecked Sendable {
         guard let grantValue = try? JsonReader.read(grant) else {
             throw RequestRefused(description: "the grant must be JSON")
         }
+        if let timeout = options.approvalTimeout, !timeout.isFinite {
+            throw RequestRefused(description: "approval_timeout_seconds must be a positive number of seconds")
+        }
         self.robotDid = robotDid
         self.seed = robotSeed
         self.grant = grantValue

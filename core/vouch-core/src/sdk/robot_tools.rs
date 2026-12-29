@@ -271,6 +271,14 @@ impl RobotTools {
         if options.utc_offset_minutes.is_none() && has_shift_windows(&grant["areaGrant"]) {
             return Err(crate::rule_request::refused(GIVE_OFFSET));
         }
+        if options
+            .approval_timeout_seconds
+            .is_some_and(|s| !s.is_finite())
+        {
+            return Err(crate::rule_request::refused(
+                "approval_timeout_seconds must be a positive number of seconds",
+            ));
+        }
         let seed = Zeroizing::new(robot.seed()?);
         let seed_b64 = Zeroizing::new(STANDARD.encode(seed.as_slice()));
         let mut request = json!({

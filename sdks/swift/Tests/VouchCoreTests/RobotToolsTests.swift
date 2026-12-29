@@ -714,6 +714,17 @@ final class RobotToolsTests: XCTestCase {
         XCTAssertEqual(ran.count, 0, "the hardware was called")
     }
 
+    func testApprovalTimeoutThatIsNotAFiniteNumberIsRefused() throws {
+        for timeout in [Double.nan, Double.infinity, -Double.infinity] {
+            var opts = try plainOptions()
+            opts.approvalTimeout = timeout
+            XCTAssertThrowsError(try mainGuard(opts, vectorTools(RanLog()))) { error in
+                XCTAssert("\(error)".contains("approval_timeout_seconds must be a positive number of seconds"),
+                          "\(error)")
+            }
+        }
+    }
+
     func testCheckAgainIsBoundToTheSignedCall() throws {
         let robot = try vectorParty("robot")
         let robotOnly = object([("did", .string(robot.did))])

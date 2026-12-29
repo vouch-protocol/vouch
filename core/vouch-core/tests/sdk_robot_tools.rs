@@ -1060,3 +1060,33 @@ fn the_guard_gives_the_function_declarations_python_gives() {
     .unwrap();
     assert_eq!(Value::Array(guard.declarations()), want);
 }
+
+#[test]
+fn an_approval_timeout_that_is_not_a_finite_number_is_refused() {
+    let v = vector();
+    let robot = party(&v, "robot");
+    let person = party(&v, "person");
+    let ran: Ran = Arc::default();
+    for timeout in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut options = RobotToolsOptions::default();
+        options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+        options.near_humans = Some(Arc::new(|| Ok(Some(false))));
+        options.approvers = Some(json!({person.did.clone(): person.key.clone()}));
+        options.approve = Some(Arc::new(|_| Ok(None)));
+        options.approval_timeout_seconds = Some(timeout);
+        let err = RobotTools::new(
+            tools(&v, &ran),
+            &robot.identity,
+            v["grants"]["main"].clone(),
+            operator_trust(),
+            options,
+        )
+        .err()
+        .expect("a timeout that is not finite is refused")
+        .to_string();
+        assert!(
+            err.contains("approval_timeout_seconds must be a positive number of seconds"),
+            "{err}"
+        );
+    }
+}
