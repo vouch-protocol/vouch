@@ -307,7 +307,7 @@ def test_no_pass_is_minted_after_the_stop_and_a_pass_from_before_is_no_good():
             card=pass_context(w.card)["cardDigest"],
             created=now_text(),
         )["request"]
-        answer = httpx.post(f"{w.url}/job-pass", json=request)
+        answer = httpx.post(f"{w.url}/job-pass", json={"request": request, "jobCard": w.card})
         assert answer.status_code in (403, 503) and answer.json()["ok"] is False, answer.json()
         assert w.counts() == 0
 
@@ -339,7 +339,7 @@ def test_a_pass_request_replayed_later_is_refused():
         request = _pass_request(
             w, w.lead, beats.session.session_id, beats.session_seed, created=old
         )
-        answer = httpx.post(f"{w.url}/job-pass", json=request)
+        answer = httpx.post(f"{w.url}/job-pass", json={"request": request, "jobCard": w.card})
         assert answer.status_code == 400 and answer.json()["ok"] is False, answer.json()
 
 
@@ -355,7 +355,7 @@ def test_a_pass_request_cannot_ask_for_more_time():
             _pass_request(w, w.lead, beats.session.session_id, beats.session_seed),
             validSeconds=3600,
         )
-        answer = httpx.post(f"{w.url}/job-pass", json=request)
+        answer = httpx.post(f"{w.url}/job-pass", json={"request": request, "jobCard": w.card})
         assert answer.status_code == 400 and answer.json()["ok"] is False, answer.json()
 
 
@@ -405,7 +405,10 @@ def test_the_old_sessions_seed_gets_no_pass_under_the_new_session():
         (_, old_seed, _), second = _restart(w)
         answer = httpx.post(
             f"{w.url}/job-pass",
-            json=_pass_request(w, w.lead, second.session.session_id, old_seed),
+            json={
+                "request": _pass_request(w, w.lead, second.session.session_id, old_seed),
+                "jobCard": w.card,
+            },
         )
         assert answer.status_code in (403, 409) and answer.json()["ok"] is False, answer.json()
 
@@ -432,7 +435,8 @@ def test_a_stolen_did_key_cannot_claim_the_session_key_of_a_live_session():
         session_id = _beats._beats[w.lead.did].session.session_id
         thief_seed = os.urandom(32)
         answer = httpx.post(
-            f"{w.url}/job-pass", json=_pass_request(w, w.lead, session_id, thief_seed)
+            f"{w.url}/job-pass",
+            json={"request": _pass_request(w, w.lead, session_id, thief_seed), "jobCard": w.card},
         )
         stolen = answer.json().get("jobPass") if answer.status_code == 200 else None
         allowed = 0

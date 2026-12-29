@@ -39,7 +39,7 @@ def _ask(w: PassWorld, session: Any) -> Tuple[int, Any, Optional[dict]]:
         card=pass_context(w.card)["cardDigest"],
         created=now_text(),
     )["request"]
-    answer = httpx.post(f"{w.url}/job-pass", json=request)
+    answer = httpx.post(f"{w.url}/job-pass", json={"request": request, "jobCard": w.card})
     body = answer.json()
     return answer.status_code, body.get("reasons"), body.get("jobPass")
 
