@@ -875,11 +875,15 @@ fn arguments_object(arguments: &Value) -> Result<&Map<String, Value>> {
 /// languages (Go's encoding/json, for one) fill one field from any spelling,
 /// so a tool could run with the one nobody checked.
 fn alike_names(members: &Map<String, Value>) -> Option<(&str, &str)> {
+    // In JCS order (UTF-16 code units), so the two names come out the same
+    // whatever order the caller wrote them in.
+    let mut names: Vec<&str> = members.keys().map(String::as_str).collect();
+    names.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     let mut seen: crate::collections::HashMap<String, &str> = Default::default();
-    for name in members.keys() {
+    for name in names {
         let folded = name.to_uppercase().to_lowercase();
-        if let Some(first) = seen.insert(folded, name.as_str()) {
-            return Some((first, name.as_str()));
+        if let Some(first) = seen.insert(folded, name) {
+            return Some((first, name));
         }
     }
     None

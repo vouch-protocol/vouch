@@ -1100,6 +1100,12 @@ fn argument_names_alike_but_for_letter_case_are_refused() {
     let out = check(&cred, None, &call, Some(STORE_ID)).unwrap();
     assert_eq!(code(&out), CODE_ARGUMENTS, "{out}");
     assert!(detail(&out).contains("letter case"), "{out}");
+    // The names come out in one order, whichever order they were written in.
+    let mut written = serde_json::Map::new();
+    written.insert("customerid".into(), json!("C9"));
+    written.insert("customerId".into(), json!("C1"));
+    let why = arguments_object(&Value::Object(written)).unwrap_err().to_string();
+    assert!(why.contains("'customerId' and 'customerid'"), "{why}");
     // Other spellings Unicode folds alike: the long s and the Kelvin sign.
     assert!(call_resource(CARD_ID, &json!({"s": 1, "\u{17f}": 2})).is_err());
     assert!(call_resource(CARD_ID, &json!({"k": 1, "\u{212a}": 2})).is_err());
