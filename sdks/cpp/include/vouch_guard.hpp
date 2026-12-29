@@ -1955,10 +1955,16 @@ class Guard {
       const Json* then = step.find("then");
       const bool job_mark = next == "mark" && then != nullptr && then->is_text() && then->as_text() == "step";
       // A call that uses its credential up is allowed by "mark" and never here.
+      // The last check runs once, before the mark and, for a call under a job
+      // card, before any job store is asked: a call it refuses uses no slot,
+      // no request and no yes. A job call that does not use its credential
+      // up (consume false) is never marked, so it has no last check, as
+      // before.
       if (next == "mark" && last != nullptr && !judged) {
         judged = true;
         // A job call's mark allows nothing yet: the check sees the call as the
-        // core knows it so far, and can only refuse.
+        // core knows it so far (the issuer and passport of the core's ifUsed
+        // answer), and can only refuse.
         Decision first(step.at(job_mark ? "ifUsed" : "ifFirst"), !job_mark);
         first.allowed_ = true;
         std::optional<Decision> refusal = (*last)(first);

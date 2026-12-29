@@ -16,6 +16,7 @@
 #include <sstream>
 #include <string>
 
+#include "vouch_governor.hpp"
 #include "vouch_guard.hpp"
 #include "vouch_job.hpp"
 
@@ -475,6 +476,42 @@ static void guard_counts_a_tool_call() {
   check(f.lines().as_list().size() == 1, "the tool call is counted");
 }
 
+// A last check (the hook a governor gives the guard) that refuses runs before
+// any job store is asked: nothing is counted and no request is filed.
+static void guard_last_check_refusal_uses_no_slot() {
+  Family f;
+  int asked = 0;
+  bool saw_the_call = true;
+  const vouch::guard_detail::GuardAccess::LastCheck refuse =
+      [&](const vouch::Decision& first) -> std::optional<vouch::Decision> {
+    asked++;
+    saw_the_call = saw_the_call && first.allowed() && first.issuer() == f.agent.did() && !first.passport_json().empty();
+    return vouch::guard_detail::GuardAccess::named(vouch::guard_detail::GuardAccess::denied("not a trusted input"),
+                                                    first);
+  };
+  const auto hooked = [&](const std::string& action, const std::string& arguments) {
+    vouch::Call call(action, vouch::job::call_resource(f.card_id, arguments));
+    call.arguments = arguments;
+    return vouch::guard_detail::GuardAccess::check(*f.guard, f.sign(action, arguments), call, refuse);
+  };
+  const auto requests = [&]() { return Json::parse(f.store->read()).at("requests").as_list().size(); };
+  const std::string args = R"({"customer_id": "C1"})";
+  const vouch::Decision d = hooked("crm_lookup", args);
+  check(!d.allowed() && d.reason() == "not a trusted input", "the last check refuses the lookup: " + d.reason());
+  check(asked == 1, "the last check runs once");
+  check(saw_the_call, "the last check sees the would-be yes, its issuer and passport");
+  check(f.lines().as_list().empty() && requests() == 0, "a refused lookup uses nothing of the store");
+  // A later good call, with a fresh credential, still gets the slot.
+  check(f.run("crm_lookup", args) == "allowed", "a later good lookup runs");
+  check(f.lines().as_list().size() == 1 && f.lines().as_list().at(0).at("n").dump() == "1",
+        "the good lookup takes the slot: n = 1");
+  // A refused call on an ask line files no request.
+  const vouch::Decision deploy = hooked("deploy", R"({"env": "prod"})");
+  check(!deploy.allowed() && deploy.reason() == "not a trusted input", "the last check refuses the deploy");
+  check(requests() == 0, "a refused deploy files no request");
+  check(asked == 2, "the last check ran once for each call");
+}
+
 static void job_card_signs_only_on_a_yes() {
   const vouch::Agent owner = new_agent();
   const vouch::Agent agent = new_agent();
@@ -520,6 +557,7 @@ int main(int argc, char** argv) {
   guard_refuses_a_tampered_card();
   guard_without_a_store_and_after_a_stop();
   guard_counts_a_tool_call();
+  guard_last_check_refusal_uses_no_slot();
   job_card_signs_only_on_a_yes();
   fs::remove_all(folder);
   std::printf("job cards: %d passed, %d failed\n", passed, failures);

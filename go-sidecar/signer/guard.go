@@ -947,6 +947,9 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		}
 	}
 
+	// The last check runs once, before the mark and, for a call under a job
+	// card, before any job store is asked: a call it refuses uses no slot, no
+	// request and no yes.
 	if call.then != nil {
 		if d := call.then(GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}); d != nil {
 			return *d

@@ -331,3 +331,58 @@ func TestJobCardSignsOnlyOnAYes(t *testing.T) {
 		t.Fatalf("the card does not verify: %+v %v", out, err)
 	}
 }
+
+func TestJobGuardLastCheckRefusalUsesNoSlotAndNoRequest(t *testing.T) {
+	f := newJobFamily(t, jobPrompt, true)
+	asked := 0
+	refuse := func(allowed signer.GuardDecision) *signer.GuardDecision {
+		asked++
+		if !allowed.Allowed || allowed.Issuer != f.agent.DID() || allowed.Passport == nil {
+			t.Fatalf("the last check saw: %+v", allowed)
+		}
+		return &signer.GuardDecision{Reason: "not a trusted input", Issuer: allowed.Issuer, Passport: allowed.Passport}
+	}
+	hooked := func(action string, arguments map[string]any) signer.GuardDecision {
+		resource, _ := signer.JobCallResource(f.cardID, arguments)
+		call := signer.GuardCall{Action: action, Resource: resource, Arguments: arguments}
+		return signer.CheckWithLastCheck(f.guard, f.signCall(t, action, arguments), call, refuse)
+	}
+	held := func() (int, int) {
+		read, err := f.store.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines, _ := read["lines"].([]any)
+		requests, _ := read["requests"].([]any)
+		return len(lines), len(requests)
+	}
+	// Adversarial: the last check refuses the first lookup. The store is never
+	// asked, so nothing is counted.
+	args := map[string]any{"customer_id": "C1"}
+	if d := hooked("crm_lookup", args); d.Allowed || d.Reason != "not a trusted input" {
+		t.Fatalf("the refused lookup: %+v", d)
+	}
+	if asked != 1 {
+		t.Fatalf("the last check ran %d times", asked)
+	}
+	if lines, requests := held(); lines != 0 || requests != 0 {
+		t.Fatalf("a refused call used the store: %d lines, %d requests", lines, requests)
+	}
+	// A later good call, with a fresh credential, still gets the slot.
+	if got := f.run(t, "crm_lookup", args); got != "allowed" {
+		t.Fatalf("the good lookup: %s", got)
+	}
+	if lines := f.lines(t); len(lines) != 1 || fmtNumber(lines[0]["n"]) != "1" {
+		t.Fatalf("lines: %v", lines)
+	}
+	// Adversarial: a refused call on an ask line files no request.
+	if d := hooked("deploy", map[string]any{"env": "prod"}); d.Allowed || d.Reason != "not a trusted input" {
+		t.Fatalf("the refused deploy: %+v", d)
+	}
+	if _, requests := held(); requests != 0 {
+		t.Fatalf("a refused deploy filed %d requests", requests)
+	}
+	if asked != 2 {
+		t.Fatalf("the last check ran %d times", asked)
+	}
+}
