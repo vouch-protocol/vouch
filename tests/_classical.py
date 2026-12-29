@@ -86,6 +86,16 @@ DEFAULTS: List[Tuple[str, str, str]] = [
         "verify_robot_identity_chain",
         "require_post_quantum",
     ),
+    ("vouch.profiles.reasoning", "sign_reasoned_action", "post_quantum"),
+    ("vouch.profiles.reasoning", "build_escrow_receipt", "post_quantum"),
+    ("vouch.profiles.reasoning", "reseal_intent", "post_quantum"),
+    ("vouch.profiles.reasoning", "LocalEscrow.__init__", "post_quantum"),
+    ("vouch.profiles.reasoning", "_attach_proof", "post_quantum"),
+    ("vouch.profiles.reasoning", "check_reasoned_action", "require_post_quantum"),
+    ("vouch.profiles.reasoning", "verify_reasoned_action", "require_post_quantum"),
+    ("vouch.heartbeat.intent", "verify_escrow_receipt", "require_post_quantum"),
+    ("vouch.heartbeat.intent", "verify_intent_freshness", "require_post_quantum"),
+    ("vouch.guard._freshness", "intent_refusal", "require_post_quantum"),
     ("vouch.did.webvh", "create_log", "post_quantum"),
 ]
 

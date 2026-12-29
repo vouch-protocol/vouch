@@ -101,15 +101,15 @@
           "members": [
             {
               "signature": "public static string SignReasonedAction(string paramsJson)",
-              "summary": "sign an action together with its reason."
+              "summary": "sign an action together with its reason. With a \"seed\" it signs two proofs, Ed25519 and ML-DSA, and needs \"mldsaSecretKey\" and \"mldsaPublicKey\"; \"postQuantum\": false signs with the Ed25519 key alone."
             },
             {
               "signature": "public static string CheckReasonedAction(string paramsJson)",
-              "summary": "why a reasoned action is refused, if it is."
+              "summary": "why a reasoned action is refused, if it is. \"mldsaPublicKey\" (a Multikey) is the agent's ML-DSA key; the Ed25519 proof alone is refused unless \"requirePostQuantum\" is false and no ML-DSA key is given."
             },
             {
               "signature": "public static string VerifyJustification(string paramsJson)",
-              "summary": "{\"justification\", \"credential\", \"publicKey\", \"artifacts\"?}: does the shown reason match the sealed one?"
+              "summary": "{\"justification\", \"credential\", \"publicKey\", \"mldsaPublicKey\"?, \"requirePostQuantum\"?, \"artifacts\"?}: does the shown reason match the sealed one?"
             },
             {
               "signature": "public static string BuildCapability(string paramsJson)",
@@ -6241,15 +6241,15 @@
           "members": [
             {
               "signature": "public static String signReasonedAction(String paramsJson)",
-              "summary": "sign an action together with its reason."
+              "summary": "sign an action together with its reason. With a \"seed\" it signs two proofs, Ed25519 and ML-DSA, and needs \"mldsaSecretKey\" and \"mldsaPublicKey\"; \"postQuantum\": false signs with the Ed25519 key alone."
             },
             {
               "signature": "public static String checkReasonedAction(String paramsJson)",
-              "summary": "why a reasoned action is refused, if it is."
+              "summary": "why a reasoned action is refused, if it is. \"mldsaPublicKey\" (a Multikey) is the agent's ML-DSA key; the Ed25519 proof alone is refused unless \"requirePostQuantum\" is false and no ML-DSA key is given."
             },
             {
               "signature": "public static String verifyJustification(String paramsJson)",
-              "summary": "{\"justification\", \"credential\", \"publicKey\", \"artifacts\"?}: does the shown reason match the sealed one?"
+              "summary": "{\"justification\", \"credential\", \"publicKey\", \"mldsaPublicKey\"?, \"requirePostQuantum\"?, \"artifacts\"?}: does the shown reason match the sealed one?"
             },
             {
               "signature": "public static String buildCapability(String paramsJson)",
@@ -8869,15 +8869,15 @@
           "members": [
             {
               "signature": "public static func signReasonedAction(_ paramsJson: String) throws -> String",
-              "summary": "sign an action together with its reason."
+              "summary": "sign an action together with its reason. With a \"seed\" it signs two proofs, Ed25519 and ML-DSA, and needs \"mldsaSecretKey\" and \"mldsaPublicKey\"; \"postQuantum\": false signs with the Ed25519 key alone."
             },
             {
               "signature": "public static func checkReasonedAction(_ paramsJson: String) throws -> String",
-              "summary": "why a reasoned action is refused, if it is."
+              "summary": "why a reasoned action is refused, if it is. \"mldsaPublicKey\" (a Multikey) is the agent's ML-DSA key; the Ed25519 proof alone is refused unless \"requirePostQuantum\" is false and no ML-DSA key is given."
             },
             {
               "signature": "public static func verifyJustification(_ paramsJson: String) throws -> String",
-              "summary": "{\"justification\", \"credential\", \"publicKey\", \"artifacts\"?}: does the shown reason match the sealed one?"
+              "summary": "{\"justification\", \"credential\", \"publicKey\", \"mldsaPublicKey\"?, \"requirePostQuantum\"?, \"artifacts\"?}: does the shown reason match the sealed one?"
             },
             {
               "signature": "public static func buildCapability(_ paramsJson: String) throws -> String",

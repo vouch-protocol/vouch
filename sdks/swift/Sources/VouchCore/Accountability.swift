@@ -139,17 +139,19 @@ public enum Accountability {
 
 /// Reasoned actions, limits on a permission, and actions that wait. Each function takes one JSON object and answers in JSON text; a refusal to run throws.
 public enum Reasoning {
-    /// sign an action together with its reason.
+    /// sign an action together with its reason. With a "seed" it signs two proofs, Ed25519 and ML-DSA,
+    /// and needs "mldsaSecretKey" and "mldsaPublicKey"; "postQuantum": false signs with the Ed25519 key alone.
     public static func signReasonedAction(_ paramsJson: String) throws -> String {
         try VouchCore.reasoningRules(requestJson: ruleRequest("signReasonedAction", paramsJson))
     }
 
-    /// why a reasoned action is refused, if it is.
+    /// why a reasoned action is refused, if it is. "mldsaPublicKey" (a Multikey) is the agent's ML-DSA key;
+    /// the Ed25519 proof alone is refused unless "requirePostQuantum" is false and no ML-DSA key is given.
     public static func checkReasonedAction(_ paramsJson: String) throws -> String {
         try VouchCore.reasoningRules(requestJson: ruleRequest("checkReasonedAction", paramsJson))
     }
 
-    /// {"justification", "credential", "publicKey", "artifacts"?}: does the shown reason match the sealed one?
+    /// {"justification", "credential", "publicKey", "mldsaPublicKey"?, "requirePostQuantum"?, "artifacts"?}: does the shown reason match the sealed one?
     public static func verifyJustification(_ paramsJson: String) throws -> String {
         try VouchCore.reasoningRules(requestJson: ruleRequest("verifyJustification", paramsJson))
     }

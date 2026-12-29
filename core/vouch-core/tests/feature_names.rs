@@ -7,6 +7,7 @@
 use vouch_core::attenuation::validate_chain as _;
 use vouch_core::authority_state::build_live_cosign as _;
 use vouch_core::authority_state::verify as _;
+use vouch_core::canary::CanaryChain as _;
 use vouch_core::credentials::sign_sub_grant as _;
 use vouch_core::credentials::sign_vouch_credential as _;
 use vouch_core::data_integrity::build_proof as _;
@@ -27,6 +28,8 @@ use vouch_core::reasoning::sign_reasoned_action as _;
 use vouch_core::recovery::split_identity as _;
 use vouch_core::robotics::mint_robot_identity as _;
 use vouch_core::root_of_trust::verify_identity_chain as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::build_census as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_intent as _;
 #[cfg(feature = "sdk")]
@@ -70,6 +73,8 @@ use vouch_core::sdk::GuardOptions as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::HasuraWebhook as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::HeartbeatSession as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::MemoryReplayStore as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::ReputationEngine as _;
@@ -83,6 +88,8 @@ use vouch_core::sdk::SpiffeBindings as _;
 use vouch_core::sdk::StatusList as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::TransportManager as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::Vitals as _;
 use vouch_core::status_list::check_credential_status as _;
 use vouch_core::threshold::sign_share as _;
 use vouch_core::time::parse_protocol_time_ns as _;

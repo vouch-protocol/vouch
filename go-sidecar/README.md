@@ -796,18 +796,21 @@ fmt.Println(must(signer.CheckExecution(ask)))
 
 ### Sealed reasons
 
+A reasoned action and an escrow receipt carry two separate proofs, Ed25519 and ML-DSA, and each check needs both. `PostQuantum: signer.Bool(false)` signs with Ed25519 alone, and `RequirePostQuantum: signer.Bool(false)` accepts such a record when you hold no ML-DSA key for its signer.
+
 ```go
 // import: crypto/ed25519, fmt, time, signer
 pub, priv, _ := ed25519.GenerateKey(nil)
 did := "did:web:agent.example"
+mlPub, mlKey, _ := signer.GenerateMLDSAKey("") // ML-DSA-44, for the second proof
 // Seal the reason for an action when you sign it, and check the seal later
 intent := map[string]any{"action": "pay", "target": "billing", "resource": "invoice/7"}
 anchor := must(signer.EvidenceAnchor("the invoice is due", "invoice-7", map[string]any{"due": true}, "", ""))
 why := must(signer.BuildJustification(intent, []map[string]any{anchor}, nil))
 cred := must(signer.SignReasonedAction(priv, did, did+"#key-1", intent, why,
     time.Now().UTC().Format(time.RFC3339), "urn:uuid:1d4b9c1e-0000-4000-8000-000000000001",
-    signer.SignReasonedActionOptions{}))
-ok, subject := signer.VerifyReasonedAction(cred, pub, nil, false)
+    signer.SignReasonedActionOptions{MLDSAKey: mlKey}))
+ok, subject := signer.VerifyReasonedAction(cred, pub, nil, false, signer.RecordCheckOptions{MLDSAKey: mlPub})
 fmt.Println(ok)
 fmt.Printf("%q\n", signer.VerifyJustification(why, subject, func(ref string) any {
     return map[string]any{"due": true}

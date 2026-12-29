@@ -569,7 +569,18 @@ def _escrow_time(receipt: Any, public_key: Any, intent_credential: Dict[str, Any
 
     if public_key is None:
         return None, REASON_ESCROW_INVALID
-    ok, subject = verify_escrow_receipt(receipt, public_key)
+    # A deliberation checks the Ed25519 proofs of its records, a member of a
+    # proof set on a copy that carries it alone, and the escrow's receipt the
+    # same way.
+    proof = receipt.get("proof") if isinstance(receipt, dict) else None
+    if isinstance(proof, list):
+        from vouch.crypto.data_integrity_hybrid import proof_suites
+
+        if len(proof_suites(receipt)) < 2:
+            return None, REASON_ESCROW_INVALID
+        eddsa = [p for p in proof if p.get("cryptosuite") == "eddsa-jcs-2022"]
+        receipt = dict(receipt, proof=eddsa[0])
+    ok, subject = verify_escrow_receipt(receipt, public_key, require_post_quantum=False)
     if not ok or subject is None:
         return None, REASON_ESCROW_INVALID
     if subject.get("agent") != _issuer(intent_credential):

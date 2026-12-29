@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	neturl "net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1141,6 +1142,23 @@ func (g *Guard) pinnedKey(did string) (ed25519.PublicKey, bool) {
 	return ed25519.PublicKey(raw), true
 }
 
+// pinnedEscrowMLDSA is the ML-DSA key a pin of this Ed25519 key names, or nil.
+// With several such pins the first DID in order wins.
+func (g *Guard) pinnedEscrowMLDSA(ed25519Key string) sign.PublicKey {
+	ml, _ := g.pinnedPostQuantum()
+	dids := make([]string, 0, len(ml))
+	for did := range ml {
+		if g.policy.Keys[did].Ed25519 == ed25519Key {
+			dids = append(dids, did)
+		}
+	}
+	if len(dids) == 0 {
+		return nil
+	}
+	sort.Strings(dids)
+	return ml[dids[0]]
+}
+
 // pinnedPostQuantum reads the pinned ML-DSA (any level) and
 // SLH-DSA-SHA2-128s keys, by DID. A key that does not decode is left out.
 func (g *Guard) pinnedPostQuantum() (map[string]sign.PublicKey, map[string][]byte) {
@@ -1702,14 +1720,20 @@ func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer strin
 		last = noPulseKnown
 	}
 	req := FreshnessRequirement{RequireFreshSeal: true, MaxAgeSeconds: *settings.IntentSealMaxAge}
-	reason, err := VerifyIntentFreshness(credential, guardSealTier[name], last, req, g.escrowKey, formatProtocolTime(g.now()), g.skew)
+	// The receipt follows the policy's post-quantum rule; the escrow's ML-DSA
+	// key is the one a pin of its Ed25519 key names.
+	own, keyErr := EncodeEd25519Public(g.escrowKey)
+	check := RecordCheckOptions{RequirePostQuantum: Bool(g.policy.requirePostQuantum())}
+	if keyErr == nil {
+		check.EscrowMLDSAKey = g.pinnedEscrowMLDSA(own)
+	}
+	reason, err := VerifyIntentFreshness(credential, guardSealTier[name], last, req, g.escrowKey, formatProtocolTime(g.now()), g.skew, check)
 	if err != nil {
 		return "intent_recheck_error"
 	}
 	if reason != "" || !listed.there {
 		return reason
 	}
-	own, keyErr := EncodeEd25519Public(g.escrowKey)
 	if keyErr != nil {
 		return "escrow_receipt_invalid"
 	}

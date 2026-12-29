@@ -44,7 +44,9 @@ use crate::live_pass::{self, key_from_json};
 use crate::nesting::text_too_deep;
 use crate::policy::{self, grant_too_long, ChainCheck, Policy, TierPolicy};
 use crate::py_printable::is_printable;
-use crate::reasoning::{recheck_intent_freshness, FreshnessRequirement, TIER_CRITICAL, TIER_HIGH};
+use crate::reasoning::{
+    recheck_intent_freshness_with, FreshnessRequirement, TIER_CRITICAL, TIER_HIGH,
+};
 use crate::revoked_list::RevokedList;
 use crate::rule_request::{object, rule_name, unknown_rule};
 use crate::rules::{self, RuleDecision};
@@ -2006,7 +2008,14 @@ impl<'a> Check<'a> {
         };
         // No key verifies nothing: then every receipt is refused.
         let key = self.escrow_key.and_then(key_from_json).map(|(key, _)| key);
-        let checked = recheck_intent_freshness(
+        // The receipt follows the policy's post-quantum rule. The escrow's
+        // ML-DSA key is the one a pin of its Ed25519 key names.
+        let escrow_mldsa = key.as_deref().and_then(|k| self.pinned_mldsa(k));
+        let rule = crate::hybrid::RecordRule {
+            require_post_quantum: self.policy.credential.require_post_quantum,
+            mldsa_public: escrow_mldsa.as_deref(),
+        };
+        let checked = recheck_intent_freshness_with(
             credential,
             number,
             last_pulse,
@@ -2014,6 +2023,8 @@ impl<'a> Check<'a> {
             &self.now,
             i64::try_from(self.policy.credential.clock_skew).unwrap_or(-1),
             Some(key.as_deref().unwrap_or_default()),
+            false,
+            rule,
         );
         match checked {
             Err(_) => not_fresh("intent_recheck_error"),
@@ -2023,6 +2034,18 @@ impl<'a> Check<'a> {
                 false => Ok(()),
             },
         }
+    }
+
+    /// The ML-DSA key (raw) a pin of this Ed25519 key names, if one does.
+    fn pinned_mldsa(&self, key: &[u8]) -> Option<Vec<u8>> {
+        let own = crate::multikey::encode_ed25519_public(key).ok()?;
+        self.policy
+            .trust
+            .keys
+            .iter()
+            .filter(|(_, pin)| pin.ed25519 == own)
+            .find_map(|(_, pin)| pin.mldsa.as_ref())
+            .and_then(|ml| crate::decision::mldsa_key_from_json(&Value::String(ml.clone())))
     }
 
     /// Whether this server revoked the escrow, by any name it knows it by: the

@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
@@ -132,6 +133,7 @@ class AccountabilityTest {
             request.put("justification", write(c.get("justification")));
             request.put("credential", write(c.get("credential")));
             request.put("publicKey", vector.get("public_key_b64"));
+            request.put("mldsaPublicKey", vector.get("mldsa_public_multikey"));
             if (c.get("records") != null) {
                 Map<String, Object> artifacts = new LinkedHashMap<>();
                 map(c.get("records")).forEach((ref, record) -> artifacts.put(ref,
@@ -140,6 +142,117 @@ class AccountabilityTest {
             }
             Object reason = field(Reasoning.verifyJustification(write(request)), "reason");
             assertEquals(c.get("expected_reason"), reason, (String) c.get("name"));
+        }
+    }
+
+    private static Map<String, Object> with(Map<String, Object> request, String name, Object value) {
+        Map<String, Object> out = new LinkedHashMap<>(request);
+        out.put(name, value);
+        return out;
+    }
+
+    /** The Ed25519 proof of a record with two, as someone who strips one leaves it. */
+    private static String stripped(String record) {
+        Map<String, Object> out = JsonReader.object(record);
+        out.put("proof", ((List<?>) out.get("proof")).get(0));
+        return write(out);
+    }
+
+    private static String rules(String rule, Map<String, Object> request) {
+        return Vouch.reasoningRules(write(with(request, "fn", rule)));
+    }
+
+    private static void needsKey(org.junit.jupiter.api.function.Executable sign) {
+        Vouch.VouchException refused = assertThrows(Vouch.VouchException.class, sign);
+        assertTrue(refused.getMessage().contains("holds no post-quantum key"), refused.getMessage());
+    }
+
+    /** Reasoned actions and escrow receipts carry two proofs unless the caller opts out on both sides. */
+    @Test
+    void reasonedRecordsNeedBothProofs() throws IOException {
+        Map<String, Object> vector = vectors("justification/vector.json");
+        Map<String, Object> first = map(((List<?>) vector.get("sign")).get(0));
+
+        Map<String, Object> action = new LinkedHashMap<>();
+        action.put("seed", vector.get("seed_b64"));
+        action.put("issuerDid", vector.get("did"));
+        action.put("verificationMethod", vector.get("verification_method"));
+        action.put("intent", first.get("intent"));
+        action.put("justification", first.get("justification"));
+        action.put("validFrom", vector.get("signed_at"));
+        action.put("credentialId", "urn:uuid:1");
+        needsKey(() -> Reasoning.signReasonedAction(write(action)));
+        Map<String, Object> half = with(action, "mldsaPublicKey", vector.get("mldsa_public_key_b64"));
+        assertThrows(Vouch.VouchException.class, () -> Reasoning.signReasonedAction(write(half)));
+        String both = Reasoning.signReasonedAction(
+                write(with(half, "mldsaSecretKey", vector.get("mldsa_secret_key_b64"))));
+        assertEquals(2, ((List<?>) field(both, "proof")).size());
+        String one = Reasoning.signReasonedAction(write(with(action, "postQuantum", false)));
+        assertTrue(field(one, "proof") instanceof Map);
+
+        BiFunction<String, Map<String, Object>, Object> reason = (credential, extra) -> {
+            Map<String, Object> request = new LinkedHashMap<>(extra);
+            request.put("credential", JsonReader.object(credential));
+            request.put("publicKey", vector.get("public_key_b64"));
+            request.put("requireEscrow", false);
+            return field(Reasoning.checkReasonedAction(write(request)), "reason");
+        };
+        Object ml = vector.get("mldsa_public_multikey");
+        assertEquals(null, reason.apply(both, Map.of("mldsaPublicKey", ml)));
+        for (String alone : List.of(one, stripped(both))) {
+            assertEquals("invalid_proof", reason.apply(alone, Map.of()));
+            assertEquals(null, reason.apply(alone, Map.of("requirePostQuantum", false)));
+            assertEquals("invalid_proof",
+                    reason.apply(alone, Map.of("requirePostQuantum", false, "mldsaPublicKey", ml)));
+        }
+        assertEquals("invalid_proof", reason.apply(both, Map.of("requirePostQuantum", false)));
+
+        Map<String, Object> shown = new LinkedHashMap<>();
+        shown.put("justification", write(first.get("justification")));
+        shown.put("credential", stripped(both));
+        shown.put("publicKey", vector.get("public_key_b64"));
+        assertEquals("invalid_proof", field(Reasoning.verifyJustification(write(shown)), "reason"));
+        shown.put("requirePostQuantum", false);
+        assertFalse("invalid_proof".equals(field(Reasoning.verifyJustification(write(shown)), "reason")));
+        shown.put("mldsaPublicKey", ml);
+        assertEquals("invalid_proof", field(Reasoning.verifyJustification(write(shown)), "reason"));
+
+        Map<String, Object> reseal = new LinkedHashMap<>(action);
+        reseal.remove("justification");
+        reseal.remove("validFrom");
+        reseal.put("anchors", map(first.get("justification")).get("evidenceAnchors"));
+        reseal.put("now", vector.get("signed_at"));
+        needsKey(() -> rules("resealIntent", reseal));
+        Map<String, Object> resealWithKeys = with(with(reseal, "mldsaPublicKey", vector.get("mldsa_public_key_b64")),
+                "mldsaSecretKey", vector.get("mldsa_secret_key_b64"));
+        assertTrue(field(rules("resealIntent", resealWithKeys), "proof") instanceof List);
+        assertTrue(field(rules("resealIntent", with(reseal, "postQuantum", false)), "proof") instanceof Map);
+
+        // The vector's keys stand in for the escrow's.
+        Map<String, Object> receipt = new LinkedHashMap<>();
+        receipt.put("escrowSeed", vector.get("seed_b64"));
+        receipt.put("escrowDid", vector.get("did"));
+        receipt.put("escrowVerificationMethod", vector.get("verification_method"));
+        receipt.put("agentDid", vector.get("did"));
+        receipt.put("committedDigest", first.get("expected_digest"));
+        receipt.put("depositedAt", vector.get("signed_at"));
+        receipt.put("credentialId", "urn:uuid:3");
+        needsKey(() -> rules("buildEscrowReceipt", receipt));
+        String full = rules("buildEscrowReceipt",
+                with(with(receipt, "mldsaPublicKey", vector.get("mldsa_public_key_b64")),
+                        "mldsaSecretKey", vector.get("mldsa_secret_key_b64")));
+        BiFunction<String, Map<String, Object>, Object> valid = (signed, extra) -> {
+            Map<String, Object> request = new LinkedHashMap<>(extra);
+            request.put("receipt", JsonReader.object(signed));
+            request.put("escrowPublicKey", vector.get("public_key_b64"));
+            return field(rules("verifyEscrowReceipt", request), "valid");
+        };
+        assertEquals(Boolean.TRUE, valid.apply(full, Map.of("escrowMldsaPublicKey", ml)));
+        for (String alone : List.of(rules("buildEscrowReceipt", with(receipt, "postQuantum", false)), stripped(full))) {
+            assertEquals(Boolean.FALSE, valid.apply(alone, Map.of()));
+            assertEquals(Boolean.TRUE, valid.apply(alone, Map.of("requirePostQuantum", false)));
+            assertEquals(Boolean.FALSE,
+                    valid.apply(alone, Map.of("requirePostQuantum", false, "escrowMldsaPublicKey", ml)));
         }
     }
 

@@ -220,6 +220,7 @@ pub(crate) fn prepare_call_json(request: &Value) -> Result<Value> {
         &act_at,
         &crate::issuance::new_credential_id()?,
         &options,
+        None,
     )?;
     out["reasonedAction"] = to_sign(reasoned, &by.method, &by.created()?)?;
     out["intent"] = intent;

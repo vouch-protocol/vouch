@@ -503,6 +503,8 @@ def build() -> Dict[str, Any]:
             committed_digest=d.announcement_digest(announcement or risky),
             deposited_at=at,
             credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{tag}",
+            # A deliberation checks the Ed25519 proofs of its records.
+            post_quantum=False,
         )
         return _fixed(receipt, by, at)
 

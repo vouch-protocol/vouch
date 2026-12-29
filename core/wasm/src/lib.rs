@@ -2337,98 +2337,6 @@ pub fn reasoning_justification_digest(justification_json: &str) -> Result<String
     reasoning::justification_digest(&parse(justification_json)?).map_err(jerr)
 }
 
-/// Sign a ReasonedActionCredential. Pass null for the optional sealed_at and
-/// escrow_receipt_json. Returns the signed credential as a JSON string.
-#[wasm_bindgen(js_name = reasoningSignReasonedAction)]
-pub fn reasoning_sign_reasoned_action(
-    seed_b64: &str,
-    issuer_did: &str,
-    verification_method: &str,
-    intent_json: &str,
-    justification_json: &str,
-    valid_from: &str,
-    credential_id: &str,
-    include_reasoning: JsValue,
-    sealed_at: Option<String>,
-    escrow_receipt_json: Option<String>,
-) -> Result<String, JsError> {
-    let include_reasoning = bool_arg(&include_reasoning, "includeReasoning")?;
-    let escrow_receipt = match escrow_receipt_json {
-        Some(s) => Some(parse(&s)?),
-        None => None,
-    };
-    let opts = reasoning::SignReasonedActionOptions {
-        include_reasoning,
-        escrow_receipt,
-        sealed_at,
-        // The time of signing, as the reference stamps the proof.
-        created: Some(host_now_iso()),
-    };
-    let cred = reasoning::sign_reasoned_action(
-        &b64d(seed_b64)?,
-        issuer_did,
-        verification_method,
-        &parse(intent_json)?,
-        &parse(justification_json)?,
-        valid_from,
-        credential_id,
-        &opts,
-    )
-    .map_err(jerr)?;
-    Ok(cred.to_string())
-}
-
-/// Verify a ReasonedActionCredential. Returns null on success, else the stable
-/// reason string. Pass null for escrow_public_b64 when no escrow is required.
-#[wasm_bindgen(js_name = reasoningCheckReasonedAction)]
-pub fn reasoning_check_reasoned_action(
-    credential_json: &str,
-    public_b64: &str,
-    escrow_public_b64: Option<String>,
-    require_escrow: JsValue,
-) -> Result<Option<String>, JsError> {
-    let require_escrow = bool_arg(&require_escrow, "requireEscrow")?;
-    let escrow_key = match escrow_public_b64 {
-        Some(s) => Some(b64d(&s)?),
-        None => None,
-    };
-    Ok(reasoning::check_reasoned_action(
-        &parse_credential(credential_json)?,
-        &b64d(public_b64)?,
-        escrow_key.as_deref(),
-        require_escrow,
-    ))
-}
-
-/// Verify a ReasonedActionCredential against the verifier's clock: also
-/// refuses a sealedAt or depositedAt later than `now` plus the skew
-/// ("seal_in_future"). Returns null on success, else the stable reason string.
-#[wasm_bindgen(js_name = reasoningCheckReasonedActionAt)]
-pub fn reasoning_check_reasoned_action_at(
-    credential_json: &str,
-    public_b64: &str,
-    escrow_public_b64: Option<String>,
-    require_escrow: JsValue,
-    now_iso: &str,
-    clock_skew_seconds: JsValue,
-) -> Result<Option<String>, JsError> {
-    let require_escrow = bool_arg(&require_escrow, "requireEscrow")?;
-    let skew = skew_arg(&clock_skew_seconds)?;
-    let escrow_key = match escrow_public_b64 {
-        Some(s) => Some(b64d(&s)?),
-        None => None,
-    };
-    reasoning::check_reasoned_action_at(
-        &parse_credential(credential_json)?,
-        &b64d(public_b64)?,
-        escrow_key.as_deref(),
-        require_escrow,
-        now_iso,
-        skew,
-    )
-    .map_err(jerr)
-}
-
 /// Classify an execution time against the pulse schedule. Returns
 /// {in_window, in_gap, seconds_into_window} as a JSON string.
 #[wasm_bindgen(js_name = reasoningPulseWindow)]
@@ -2450,8 +2358,8 @@ pub fn reasoning_pulse_window(
 /// Verify intent freshness for a credential at a consequence tier, using the
 /// reference tier policy, without an escrow key or a clock: a tier that needs a
 /// fresh seal is refused (it needs a verified escrow receipt). A verifier
-/// calls reasoningRecheckIntentFreshness, which verifies the escrow receipt
-/// and uses the verifier's clock.
+/// calls reasoningRules with "recheckIntentFreshness", which verifies the
+/// escrow receipt and uses the verifier's clock.
 #[wasm_bindgen(js_name = reasoningVerifyIntentFreshness)]
 pub fn reasoning_verify_intent_freshness(
     credential_json: &str,
@@ -2465,73 +2373,6 @@ pub fn reasoning_verify_intent_freshness(
         reasoning::default_requirement(tier as i64),
     )
     .map_err(jerr)
-}
-
-/// The intent recheck a verifier runs at a consequence tier (reference tier
-/// policy): the seal time comes from the escrow receipt, verified with
-/// `escrow_public_b64`, and is compared with the verifier's own clock `now`.
-/// Returns null when accepted, else the stable reason string.
-#[wasm_bindgen(js_name = reasoningRecheckIntentFreshness)]
-pub fn reasoning_recheck_intent_freshness(
-    credential_json: &str,
-    tier: i32,
-    last_pulse: &str,
-    now_iso: &str,
-    clock_skew_seconds: JsValue,
-    escrow_public_b64: Option<String>,
-) -> Result<Option<String>, JsError> {
-    let skew = skew_arg(&clock_skew_seconds)?;
-    let escrow_key = match escrow_public_b64 {
-        Some(s) => Some(b64d(&s)?),
-        None => None,
-    };
-    reasoning::recheck_intent_freshness(
-        &parse_credential(credential_json)?,
-        tier as i64,
-        last_pulse,
-        reasoning::default_requirement(tier as i64),
-        now_iso,
-        skew,
-        escrow_key.as_deref(),
-    )
-    .map_err(jerr)
-}
-
-/// Execution-time reseal: seal the intent at `now` and issue a fresh
-/// ReasonedActionCredential whose sealedAt and validFrom are both `now`.
-#[wasm_bindgen(js_name = reasoningResealIntent)]
-pub fn reasoning_reseal_intent(
-    seed_b64: &str,
-    issuer_did: &str,
-    verification_method: &str,
-    intent_json: &str,
-    anchors_json: &str,
-    commitment_level: Option<i32>,
-    now: &str,
-    credential_id: &str,
-    include_reasoning: JsValue,
-) -> Result<String, JsError> {
-    let include_reasoning = bool_arg(&include_reasoning, "includeReasoning")?;
-    let anchors = match parse(anchors_json)? {
-        Value::Array(a) => a,
-        _ => return Err(JsError::new("anchors must be a JSON array")),
-    };
-    let seed = b64d(seed_b64)?;
-    let cred = reasoning::reseal_intent_with(
-        Some(&seed),
-        issuer_did,
-        verification_method,
-        &parse(intent_json)?,
-        &anchors,
-        commitment_level.map(|l| l as i64),
-        now,
-        credential_id,
-        include_reasoning,
-        // The proof is stamped with the time of signing, as the reference.
-        Some(&host_now_iso()),
-    )
-    .map_err(jerr)?;
-    Ok(cred.to_string())
 }
 
 // --------------------------------------------------------------------------

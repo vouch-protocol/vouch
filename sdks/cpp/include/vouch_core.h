@@ -2239,26 +2239,39 @@ char *vouch_live_pass_authority_problem(const char *subject_json, char **err_out
  * - "justificationDigest" {justification} to {digest};
  * - "buildEscrowReceipt" {escrowSeed (base64), escrowDid,
  *   escrowVerificationMethod, agentDid, committedDigest, depositedAt,
- *   credentialId} to the signed receipt;
- * - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64)} to {valid,
- *   subject};
+ *   credentialId, mldsaSecretKey?, mldsaPublicKey?, postQuantum?} to the
+ *   signed receipt;
+ * - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64),
+ *   escrowMldsaPublicKey?, requirePostQuantum?} to {valid, subject};
+ * - every builder with a seed signs post-quantum by default: it needs the
+ *   signer's "mldsaSecretKey" and "mldsaPublicKey" (standard base64, both
+ *   or neither) and adds the ML-DSA proof beside the Ed25519 one;
+ *   "postQuantum": false signs with the Ed25519 key alone;
+ * - every check needs the ML-DSA proofs by default: "mldsaPublicKey" and
+ *   "escrowMldsaPublicKey" are the agent's and the escrow's ML-DSA keys
+ *   (Multikey, "u" base64url), and a record whose ML-DSA key is given always
+ *   needs its proof; "requirePostQuantum": false accepts a record with the
+ *   Ed25519 proof alone from a signer whose ML-DSA key is not given;
  * - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
  *   intent, justification, validFrom, credentialId, includeReasoning?,
- *   sealedAt?, escrowReceipt?} to the credential (the justification's
- *   "intent" must be this intent, else an error whose message names
+ *   sealedAt?, escrowReceipt?, mldsaSecretKey?, mldsaPublicKey?,
+ *   postQuantum?} to the credential (the justification's "intent" must be
+ *   this intent, else an error whose message names
  *   "justification_intent_mismatch");
  * - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
- *   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
+ *   requireEscrow, now?, clockSkewSeconds?, mldsaPublicKey?,
+ *   escrowMldsaPublicKey?, requirePostQuantum?} to {reason} (null when it
  *   verifies; with "now" the seal times are also checked against it);
  * - "pulseWindow" {lastPulse, intervalSeconds, execTime} to {inWindow,
  *   inGap, secondsIntoWindow};
  * - "defaultRequirement" {tier} to {requireFreshSeal, maxAgeSeconds};
  * - "verifyIntentFreshness" {credential, tier, lastPulse} to {reason};
  * - "recheckIntentFreshness" {credential, tier, lastPulse, now,
- *   clockSkewSeconds, escrowPublicKey?} to {reason};
+ *   clockSkewSeconds, escrowPublicKey?, escrowMldsaPublicKey?,
+ *   requirePostQuantum?} to {reason};
  * - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
- *   commitmentLevel?, now, credentialId, includeReasoning?} to the
- *   credential.
+ *   commitmentLevel?, now, credentialId, includeReasoning?,
+ *   mldsaSecretKey?, mldsaPublicKey?, postQuantum?} to the credential.
  *
  * NULL (with *err_out set) on a malformed request.
  */

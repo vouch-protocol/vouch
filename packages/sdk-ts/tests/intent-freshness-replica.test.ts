@@ -22,6 +22,8 @@ const VECTOR = JSON.parse(
 ) as {
   public_key_hex: string;
   escrow_public_key_hex: string;
+  mldsa_public_key: string;
+  escrow_mldsa_public_key: string;
   cases: Array<{ name: string; tier: number; last_pulse: string; now: string; credential: Record<string, unknown> }>;
 };
 
@@ -51,6 +53,8 @@ const PYTHON: Record<string, string | null> = {
   reject_null_escrow_receipt: 'escrow_receipt_invalid',
   reject_receipt_with_partial_proof_context: 'escrow_receipt_invalid',
   accept_receipt_without_proof_context: null,
+  reject_receipt_with_the_ed25519_proof_alone: 'escrow_receipt_invalid',
+  reject_action_with_the_ed25519_proof_alone: 'invalid_proof',
 };
 
 const TIER_NAMES = Object.fromEntries(Object.entries(INTENT_TIERS).map(([k, v]) => [v, k])) as Record<
@@ -59,6 +63,12 @@ const TIER_NAMES = Object.fromEntries(Object.entries(INTENT_TIERS).map(([k, v]) 
 >;
 const AGENT = Uint8Array.from(Buffer.from(VECTOR.public_key_hex, 'hex'));
 const ESCROW = Uint8Array.from(Buffer.from(VECTOR.escrow_public_key_hex, 'hex'));
+// Every record of the vector carries both proofs.
+const PQ = {
+  agentMldsaPublicKey: VECTOR.mldsa_public_key,
+  escrowMldsaPublicKey: VECTOR.escrow_mldsa_public_key,
+  requirePostQuantum: true,
+};
 
 describe('checkIntentFreshness', () => {
   test('every vector case has a Python answer', () => {
@@ -72,6 +82,7 @@ describe('checkIntentFreshness', () => {
       tier: TIER_NAMES[c.tier],
       lastPulse: c.last_pulse,
       agentPublicKey: AGENT,
+      ...PQ,
       escrowPublicKey: ESCROW,
       now: new Date(c.now),
       clockSkewSeconds: 30,
@@ -92,6 +103,7 @@ describe('checkIntentFreshness', () => {
       tier: TIER_NAMES[c.tier],
       lastPulse: c.last_pulse,
       agentPublicKey: AGENT,
+      ...PQ,
       escrowPublicKey: ESCROW,
       now: new Date(c.now),
       clockSkewSeconds: 30,
@@ -121,7 +133,7 @@ describe('checkIntentFreshness', () => {
     const changed = JSON.parse(JSON.stringify(c.credential));
     changed.credentialSubject.intent.resource = 'https://bank.example/v1/other';
     expect(
-      checkIntentFreshness(changed, { lastPulse: c.last_pulse, agentPublicKey: AGENT, escrowPublicKey: ESCROW, now: new Date(c.now) }),
+      checkIntentFreshness(changed, { ...PQ, lastPulse: c.last_pulse, agentPublicKey: AGENT, escrowPublicKey: ESCROW, now: new Date(c.now) }),
     ).not.toBeNull();
   });
 
@@ -134,7 +146,7 @@ describe('checkIntentFreshness', () => {
 
   test('bad inputs are errors or refusals, never a pass', () => {
     const c = VECTOR.cases[0];
-    const base = { lastPulse: c.last_pulse, agentPublicKey: AGENT, escrowPublicKey: ESCROW, now: new Date(c.now) };
+    const base = { ...PQ, lastPulse: c.last_pulse, agentPublicKey: AGENT, escrowPublicKey: ESCROW, now: new Date(c.now) };
     expect(() => checkIntentFreshness(c.credential, { ...base, tier: 'urgent' as never })).toThrow(/tier must be one of/);
     expect(() => checkIntentFreshness(c.credential, { ...base, agentPublicKey: new Uint8Array(31) })).toThrow(/32-byte/);
     expect(() => checkIntentFreshness(c.credential, { ...base, agentPublicKey: 'nope' })).toThrow(/neither a Multikey nor a JWK/);

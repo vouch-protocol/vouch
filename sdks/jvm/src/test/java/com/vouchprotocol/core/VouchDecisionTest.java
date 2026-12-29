@@ -131,14 +131,24 @@ class VouchDecisionTest {
     void reasoningMatchesTheSharedVector() throws Exception {
         Map<String, Object> v = Json.parseObject(Files.readString(Path.of("../../test-vectors/intent-recheck/vector.json")));
         String escrow = Base64.getEncoder().encodeToString(HexFormat.of().parseHex((String) v.get("escrow_public_key_hex")));
+        String agent = Base64.getEncoder().encodeToString(HexFormat.of().parseHex((String) v.get("public_key_hex")));
+        String agentMl = Json.write(v.get("mldsa_public_key"));
+        String escrowMl = Json.write(v.get("escrow_mldsa_public_key"));
         for (Object c : (List<Object>) v.get("cases")) {
             Map<String, Object> cs = (Map<String, Object>) c;
             String request = "{\"fn\":\"recheckIntentFreshness\",\"credential\":" + Json.write(cs.get("credential"))
                     + ",\"tier\":" + Json.write(cs.get("tier")) + ",\"lastPulse\":" + Json.write(cs.get("last_pulse"))
                     + ",\"now\":" + Json.write(cs.get("now")) + ",\"clockSkewSeconds\":30,\"escrowPublicKey\":\"" + escrow + "\""
+                    + ",\"escrowMldsaPublicKey\":" + escrowMl
                     + reference(((Number) cs.get("tier")).intValue()) + "}";
             Map<String, Object> got = Json.parseObject(Vouch.reasoningRules(request));
             assertEquals(cs.get("expected_reason"), got.get("reason"), (String) cs.get("name"));
+            String check = "{\"credential\":" + Json.write(cs.get("credential")) + ",\"publicKey\":\"" + agent
+                    + "\",\"escrowPublicKey\":\"" + escrow + "\",\"mldsaPublicKey\":" + agentMl
+                    + ",\"escrowMldsaPublicKey\":" + escrowMl + ",\"requireEscrow\":false,\"now\":"
+                    + Json.write(cs.get("now")) + ",\"clockSkewSeconds\":30}";
+            assertEquals(cs.get("expected_check_reason"),
+                    Json.parseObject(Reasoning.checkReasonedAction(check)).get("reason"), (String) cs.get("name"));
         }
     }
 
@@ -154,10 +164,13 @@ class VouchDecisionTest {
                     + ",\"verificationMethod\":" + Json.write(v.get("verification_method"))
                     + ",\"validFrom\":" + Json.write(v.get("signed_at")) + ",\"credentialId\":\"urn:uuid:1\""
                     + ",\"intent\":" + Json.write(cs.get("intent"))
-                    + ",\"justification\":" + Json.write(cs.get("justification")) + "}";
+                    + ",\"justification\":" + Json.write(cs.get("justification"))
+                    + ",\"mldsaSecretKey\":" + Json.write(v.get("mldsa_secret_key_b64"))
+                    + ",\"mldsaPublicKey\":" + Json.write(v.get("mldsa_public_key_b64")) + "}";
             String reason = (String) cs.get("expected_reason");
             if (reason == null) {
                 Map<String, Object> signed = Json.parseObject(Vouch.reasoningRules(request));
+                assertEquals(2, ((List<Object>) signed.get("proof")).size(), name);
                 Map<String, Object> subject = (Map<String, Object>) signed.get("credentialSubject");
                 Map<String, Object> block = (Map<String, Object>) subject.get("justification");
                 assertEquals(cs.get("expected_digest"), ((Map<String, Object>) block.get("commitment")).get("digest"), name);

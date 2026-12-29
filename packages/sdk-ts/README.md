@@ -485,7 +485,7 @@ Say what you expect before an action, and sign what came of it after. A reasoned
 (`commitOutcome`, `signReasonedAction` and `commitIntent` are new in the next release)
 
 ```typescript
-import { generateDidKeyIdentity, commitOutcome, signReasonedAction, commitIntent } from '@vouch-protocol-official/sdk';
+import { generateDidKeyIdentity, decodeMultikey, commitOutcome, signReasonedAction, commitIntent } from '@vouch-protocol-official/sdk';
 
 const keys = await generateDidKeyIdentity();
 const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
@@ -496,8 +496,11 @@ const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { metho
 console.log(Object.keys(commit));
 
 const intent = { action: 'pay', target: 'account:9911' };
+// A reasoned action carries two proofs, Ed25519 and ML-DSA, so it takes the identity's ML-DSA key too.
+const mldsa = keys.additionalKeys[0];
 const reasoned = signReasonedAction({
   seed, issuerDid: keys.did!, verificationMethod, intent,
+  mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: decodeMultikey(mldsa.publicKey).rawKey,
   justification: { intent, evidenceAnchors: [], commitmentLevel: 1 },
   validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1',
 });

@@ -6152,26 +6152,39 @@ pub extern "C" fn vouch_live_pass_authority_problem(
 /// - "justificationDigest" {justification} to {digest};
 /// - "buildEscrowReceipt" {escrowSeed (base64), escrowDid,
 ///   escrowVerificationMethod, agentDid, committedDigest, depositedAt,
-///   credentialId} to the signed receipt;
-/// - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64)} to {valid,
-///   subject};
+///   credentialId, mldsaSecretKey?, mldsaPublicKey?, postQuantum?} to the
+///   signed receipt;
+/// - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64),
+///   escrowMldsaPublicKey?, requirePostQuantum?} to {valid, subject};
+/// - every builder with a seed signs post-quantum by default: it needs the
+///   signer's "mldsaSecretKey" and "mldsaPublicKey" (standard base64, both
+///   or neither) and adds the ML-DSA proof beside the Ed25519 one;
+///   "postQuantum": false signs with the Ed25519 key alone;
+/// - every check needs the ML-DSA proofs by default: "mldsaPublicKey" and
+///   "escrowMldsaPublicKey" are the agent's and the escrow's ML-DSA keys
+///   (Multikey, "u" base64url), and a record whose ML-DSA key is given always
+///   needs its proof; "requirePostQuantum": false accepts a record with the
+///   Ed25519 proof alone from a signer whose ML-DSA key is not given;
 /// - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
 ///   intent, justification, validFrom, credentialId, includeReasoning?,
-///   sealedAt?, escrowReceipt?} to the credential (the justification's
-///   "intent" must be this intent, else an error whose message names
+///   sealedAt?, escrowReceipt?, mldsaSecretKey?, mldsaPublicKey?,
+///   postQuantum?} to the credential (the justification's "intent" must be
+///   this intent, else an error whose message names
 ///   "justification_intent_mismatch");
 /// - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
-///   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
+///   requireEscrow, now?, clockSkewSeconds?, mldsaPublicKey?,
+///   escrowMldsaPublicKey?, requirePostQuantum?} to {reason} (null when it
 ///   verifies; with "now" the seal times are also checked against it);
 /// - "pulseWindow" {lastPulse, intervalSeconds, execTime} to {inWindow,
 ///   inGap, secondsIntoWindow};
 /// - "defaultRequirement" {tier} to {requireFreshSeal, maxAgeSeconds};
 /// - "verifyIntentFreshness" {credential, tier, lastPulse} to {reason};
 /// - "recheckIntentFreshness" {credential, tier, lastPulse, now,
-///   clockSkewSeconds, escrowPublicKey?} to {reason};
+///   clockSkewSeconds, escrowPublicKey?, escrowMldsaPublicKey?,
+///   requirePostQuantum?} to {reason};
 /// - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
-///   commitmentLevel?, now, credentialId, includeReasoning?} to the
-///   credential.
+///   commitmentLevel?, now, credentialId, includeReasoning?,
+///   mldsaSecretKey?, mldsaPublicKey?, postQuantum?} to the credential.
 ///
 /// NULL (with *err_out set) on a malformed request.
 #[no_mangle]
@@ -7144,12 +7157,15 @@ mod wave4_abi_tests {
         };
         let agent = STANDARD.encode(hex(vector["public_key_hex"].as_str().unwrap()));
         let escrow = STANDARD.encode(hex(vector["escrow_public_key_hex"].as_str().unwrap()));
+        // Each record carries two proofs: Ed25519 and ML-DSA-44.
+        let (agent_ml, escrow_ml) = (&vector["mldsa_public_key"], &vector["escrow_mldsa_public_key"]);
         for case in vector["cases"].as_array().unwrap() {
             let fresh = one(
                 vouch_reasoning_rules,
                 &serde_json::json!({"fn": "recheckIntentFreshness", "credential": case["credential"],
                     "tier": case["tier"], "lastPulse": case["last_pulse"], "now": case["now"],
                     "clockSkewSeconds": 30, "escrowPublicKey": escrow,
+                    "escrowMldsaPublicKey": escrow_ml,
                     // The vector's ages are the reference ones, opted into.
                     "requirement": one(vouch_reasoning_rules, &serde_json::json!(
                         {"fn": "referenceRequirement", "tier": case["tier"]}).to_string())
@@ -7167,6 +7183,7 @@ mod wave4_abi_tests {
                 vouch_reasoning_rules,
                 &serde_json::json!({"fn": "checkReasonedAction", "credential": case["credential"],
                     "publicKey": agent, "escrowPublicKey": escrow, "requireEscrow": false,
+                    "mldsaPublicKey": agent_ml, "escrowMldsaPublicKey": escrow_ml,
                     "now": case["now"], "clockSkewSeconds": 30})
                 .to_string(),
             )
@@ -7203,12 +7220,15 @@ mod wave4_abi_tests {
                 &serde_json::json!({"fn": "signReasonedAction", "seed": vector["seed_b64"],
                     "issuerDid": vector["did"], "verificationMethod": vector["verification_method"],
                     "intent": case["intent"], "justification": case["justification"],
-                    "validFrom": vector["signed_at"], "credentialId": "urn:uuid:1"})
+                    "validFrom": vector["signed_at"], "credentialId": "urn:uuid:1",
+                    "mldsaSecretKey": vector["mldsa_secret_key_b64"],
+                    "mldsaPublicKey": vector["mldsa_public_key_b64"]})
                 .to_string(),
             );
             match case["expected_reason"].as_str() {
                 None => {
                     let signed = json(&signed.unwrap());
+                    assert_eq!(signed["proof"].as_array().map(Vec::len), Some(2), "{name}");
                     let block = &signed["credentialSubject"]["justification"];
                     assert_eq!(
                         block["commitment"]["digest"], case["expected_digest"],
@@ -7222,7 +7242,7 @@ mod wave4_abi_tests {
 
     #[test]
     fn reasoning_rules_sign_reseal_and_refuse_malformed_requests() {
-        let (ed, _) = keys();
+        let (ed, ml) = keys();
         let did = ed["did_key"].as_str().unwrap();
         let intent =
             serde_json::json!({"action": "transfer", "target": "bank", "resource": "acct/1"});
@@ -7235,7 +7255,8 @@ mod wave4_abi_tests {
             vouch_reasoning_rules,
             &serde_json::json!({"fn": "resealIntent", "seed": ed["seed_b64"], "issuerDid": did,
                 "verificationMethod": format!("{did}#key-1"), "intent": intent, "anchors": [json(&anchor)],
-                "now": "2026-12-04T00:00:00Z", "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000002"})
+                "now": "2026-12-04T00:00:00Z", "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000002",
+                "mldsaSecretKey": ml["secret_b64"], "mldsaPublicKey": ml["public_b64"]})
             .to_string(),
         )
         .unwrap();
@@ -7243,12 +7264,22 @@ mod wave4_abi_tests {
             one(
                 vouch_reasoning_rules,
                 &serde_json::json!({"fn": "checkReasonedAction", "credential": json(cred),
-                    "publicKey": ed["public_b64"], "requireEscrow": false})
+                    "publicKey": ed["public_b64"], "requireEscrow": false,
+                    "mldsaPublicKey": ml["multikey"]})
                 .to_string(),
             )
             .unwrap()
         };
         assert!(json(&check(&resealed))["reason"].is_null());
+        // The Ed25519 proof alone is refused by default.
+        let mut alone = json(&resealed);
+        alone["proof"] = alone["proof"][0].clone();
+        assert_eq!(json(&check(&alone.to_string()))["reason"], "invalid_proof");
+        // Signing with no ML-DSA key is refused unless the caller opts out.
+        let unsigned = serde_json::json!({"fn": "resealIntent", "seed": ed["seed_b64"],
+            "issuerDid": did, "verificationMethod": format!("{did}#key-1"), "intent": intent,
+            "anchors": [json(&anchor)], "now": "2026-12-04T00:00:00Z", "credentialId": "urn:uuid:3"});
+        assert!(one(vouch_reasoning_rules, &unsigned.to_string()).is_err());
         let tampered = resealed.replace("acct/1", "acct/2");
         assert!(json(&check(&tampered))["reason"].is_string());
         let window = one(

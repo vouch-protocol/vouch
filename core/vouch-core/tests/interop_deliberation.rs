@@ -778,6 +778,8 @@ fn escrow_receipt(by: &Party, agent: &str, digest: &str, when: &str) -> Value {
         "fn": "buildEscrowReceipt", "escrowSeed": by.seed(), "escrowDid": by.did,
         "escrowVerificationMethod": by.vm(), "agentDid": agent, "committedDigest": digest,
         "depositedAt": when, "credentialId": "urn:uuid:escrow-1", "created": when,
+        // A deliberation checks the Ed25519 proofs of its records.
+        "postQuantum": false,
     }))
     .unwrap()
 }
@@ -1097,6 +1099,7 @@ fn reasoned(intent: &Value, justified: &Value) -> (Value, Value) {
         "fn": "signReasonedAction", "seed": AGENT.seed(), "issuerDid": AGENT.did,
         "verificationMethod": AGENT.vm(), "intent": intent, "justification": same,
         "validFrom": NOW, "credentialId": "urn:uuid:r-1", "created": NOW,
+        "postQuantum": false,
     }))
     .unwrap();
     // Commit to the justification given, signed as the agent.
@@ -1111,6 +1114,8 @@ fn justify(credential: &Value, justification: &Value, artifacts: Value) -> Value
     call(&json!({
         "fn": "verifyJustification", "justification": justification, "credential": credential,
         "publicKey": AGENT.key(), "artifacts": artifacts,
+        // These records carry the Ed25519 proof alone: the verifier opts out.
+        "requirePostQuantum": false,
     }))
     .unwrap_or_else(|e| json!({"error": e}))
 }

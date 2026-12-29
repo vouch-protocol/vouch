@@ -123,6 +123,7 @@ def reasoned_action(
         escrow_receipt=receipt,
         valid_from=act_at,
         sealed_at=sealed,
+        post_quantum=False,
     )
     return reasoned, act_at
 

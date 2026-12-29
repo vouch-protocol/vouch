@@ -3391,7 +3391,7 @@ Identity and permission chains prove who acted and with whose permission. Five P
 - proof of how an output was made
 - a public, add-only log of what happened
 
-Each one is an ordinary \`eddsa-jcs-2022\` Verifiable Credential, so it checks out in every language SDK. Each has a runnable example in the repo and a live section on the [interactive demos](/demos/).
+Each one is a Verifiable Credential that checks out in every language SDK. Reasoned actions and escrow receipts carry two signatures by default, Ed25519 and ML-DSA-44, and a check refuses one that carries Ed25519 alone. Each has a runnable example in the repo and a live section on the [interactive demos](/demos/).
 
 ## Reasoned Action Proofs
 
@@ -3407,8 +3407,8 @@ Later, an auditor can prove the reasons weren't made up (\`evidence_unresolved\`
 from vouch.profiles.reasoning import build_justification, evidence_anchor, sign_reasoned_action, verify_justification
 
 just = build_justification(intent, [evidence_anchor("user asked", ref="msg:1", evidence=user_message)])
-cred = sign_reasoned_action(agent, intent=intent, justification=just)
-ok, subject = verify_reasoned_action(cred, agent_pub)
+cred = sign_reasoned_action(agent, intent=intent, justification=just)  # Ed25519 and ML-DSA
+ok, subject = verify_reasoned_action(cred, agent_pub, mldsa_public_key=agent.public_key_mldsa_multikey())
 good, reason = verify_justification(just, subject, resolver=lookup)
 \`\`\`
 

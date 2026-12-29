@@ -1065,6 +1065,7 @@ class Guard:
             "clock_skew": p.credential.clock_skew,
             "pins": p.trust.keys,
             "revoked_list": listed,
+            "require_post_quantum": p.credential.require_post_quantum,
         }
         if problem2 is None:
             if self._last_pulse is not None:

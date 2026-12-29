@@ -1583,7 +1583,12 @@ def test_signed_records_of_4_4_1_still_verify(made):
     from vouch.verifier import _coerce_ed25519_public_key
 
     assert data_integrity.verify_proof(made["document"], _coerce_ed25519_public_key(key)) is True
-    assert reasoning.check_reasoned_action(made["reasonedAction"], key) is None
+    # A 4.4.1 reasoned action carries the Ed25519 proof alone: refused by
+    # default, taken with the opt-out.
+    action = made["reasonedAction"]
+    refused = reasoning.check_reasoned_action(action, key, require_post_quantum=True)
+    assert refused == "invalid_proof"
+    assert reasoning.check_reasoned_action(action, key, require_post_quantum=False) is None
     got = caveats.verify_capability(
         made["capability"],
         made["capabilityKeys"].get,

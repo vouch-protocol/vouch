@@ -783,6 +783,7 @@ pub(crate) fn justification_block(
         valid_from,
         "urn:unsigned",
         &options,
+        None,
     )?;
     Ok(reasoned["credentialSubject"]["justification"].take())
 }

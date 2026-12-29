@@ -601,7 +601,25 @@ fn escrow_time(receipt: &Value, key: Option<&Key>, intent: &Value) -> Witness {
     if !receipt.is_object() || too_deep(receipt) {
         return no(REASON_ESCROW_INVALID);
     }
-    let (ok, subject) = crate::reasoning::verify_escrow_receipt(receipt, raw);
+    // A deliberation checks the Ed25519 proofs of its records, a member of a
+    // proof set on a copy that carries it alone, and the escrow's receipt
+    // the same way.
+    let ed25519_only = crate::hybrid::RecordRule {
+        require_post_quantum: false,
+        mldsa_public: None,
+    };
+    let single = match receipt.get("proof") {
+        Some(Value::Array(items)) => match crate::hybrid::set_members(items) {
+            Some(members) => {
+                let mut one = receipt.clone();
+                one["proof"] = members.eddsa.clone();
+                one
+            }
+            None => return no(REASON_ESCROW_INVALID),
+        },
+        _ => receipt.clone(),
+    };
+    let (ok, subject) = crate::reasoning::verify_escrow_receipt_with(&single, raw, ed25519_only);
     let Some(subject) = subject.filter(|_| ok) else {
         return no(REASON_ESCROW_INVALID);
     };

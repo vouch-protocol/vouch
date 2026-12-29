@@ -228,59 +228,88 @@ ok(
     intent.expected_justification_digest,
 );
 const escrowPubB64 = Buffer.from(intent.escrow_public_key_hex, 'hex').toString('base64');
+const rules = (request) => JSON.parse(core.reasoningRules(JSON.stringify(request)));
+// Every record of the vector carries both proofs, Ed25519 and ML-DSA-44.
+const escrowKeys = { escrowPublicKey: escrowPubB64, escrowMldsaPublicKey: intent.escrow_mldsa_public_key };
+const actionKeys = { publicKey: intentPubB64, mldsaPublicKey: intent.mldsa_public_key, ...escrowKeys };
 for (const c of intent.cases) {
-  const cj = JSON.stringify(c.credential);
-  ok(`intent-recheck signature verifies: ${c.name}`, core.verifyProof(cj, intentPubB64) === true);
   // The vector's max ages are the reference ones, which a deployment opts into.
-  const requirement = JSON.parse(core.reasoningRules(JSON.stringify({ fn: 'referenceRequirement', tier: c.tier })));
-  const reason = JSON.parse(core.reasoningRules(JSON.stringify({
+  const requirement = rules({ fn: 'referenceRequirement', tier: c.tier });
+  const recheck = {
     fn: 'recheckIntentFreshness', credential: c.credential, tier: c.tier, lastPulse: c.last_pulse,
-    now: c.now, clockSkewSeconds: intent.clock_skew_seconds, escrowPublicKey: escrowPubB64, requirement,
-  }))).reason ?? null;
+    now: c.now, clockSkewSeconds: intent.clock_skew_seconds, ...escrowKeys,
+  };
+  const reason = rules({ ...recheck, requirement }).reason ?? null;
   ok(`intent-recheck verdict matches: ${c.name}`, reason === c.expected_reason);
   if (c.expected_reason?.startsWith('intent_seal_expired')) {
     // With no max age set, the age alone refuses nothing.
-    const plain = core.reasoningRecheckIntentFreshness(cj, c.tier, c.last_pulse, c.now, intent.clock_skew_seconds, escrowPubB64) ?? null;
-    ok(`intent-recheck max age is opt-in: ${c.name}`, plain === null);
+    ok(`intent-recheck max age is opt-in: ${c.name}`, (rules(recheck).reason ?? null) === null);
   }
-  const check = core.reasoningCheckReasonedActionAt(cj, intentPubB64, escrowPubB64, false, c.now, intent.clock_skew_seconds) ?? null;
+  const check = rules({
+    fn: 'checkReasonedAction', credential: c.credential, requireEscrow: false,
+    now: c.now, clockSkewSeconds: intent.clock_skew_seconds, ...actionKeys,
+  }).reason ?? null;
   ok(`intent-recheck action check matches: ${c.name}`, check === (c.expected_check_reason ?? null));
 }
-// Execution-time reseal produces an accepted fresh seal in a later interval.
-const irSeed = Buffer.from(new Uint8Array(32).fill(7)).toString('base64');
-const irIntent = JSON.stringify({ action: 'transfer_funds', target: 'account:9911', resource: 'https://bank.example/v1/xfer' });
-const irHash = core.reasoningArtifactDigest(JSON.stringify({ text: 'please move $500 to savings' }));
-const irAnchors = JSON.stringify([{ type: 'user_message', claim: 'user asked', ref: 'urn:msg:42', evidenceHash: irHash }]);
-const resealed = core.reasoningResealIntent(irSeed, 'did:web:agent.example', 'did:web:agent.example#key-1', irIntent, irAnchors, 3, '2026-08-02T10:05:00Z', 'urn:uuid:aaaa', true);
-ok('intent-recheck reseal signature verifies', core.verifyProof(resealed, intentPubB64) === true);
-ok('intent-recheck reseal is a valid action', (core.reasoningCheckReasonedAction(resealed, intentPubB64, null, false) ?? null) === null);
-ok('intent-recheck high tier needs a witnessed seal',
-  core.reasoningRecheckIntentFreshness(resealed, 3, '2026-08-02T10:05:00Z', '2026-08-02T10:05:00Z', 30, null) === 'intent_seal_missing:tier=3');
 
-// A justification is signed only for the action it names.
+// A justification is signed only for the action it names, with both proofs.
 const justified = rd('../../test-vectors/justification/vector.json');
+const signing = {
+  fn: 'signReasonedAction', seed: justified.seed_b64, issuerDid: justified.did,
+  verificationMethod: justified.verification_method, validFrom: justified.signed_at, credentialId: 'urn:uuid:1',
+};
+const mldsaPair = { mldsaSecretKey: justified.mldsa_secret_key_b64, mldsaPublicKey: justified.mldsa_public_key_b64 };
 for (const c of justified.sign) {
-  const sign = [
-    () => core.reasoningRules(JSON.stringify({
-      fn: 'signReasonedAction', seed: justified.seed_b64, issuerDid: justified.did,
-      verificationMethod: justified.verification_method, intent: c.intent, justification: c.justification,
-      validFrom: justified.signed_at, credentialId: 'urn:uuid:1',
-    })),
-    () => core.reasoningSignReasonedAction(justified.seed_b64, justified.did, justified.verification_method,
-      JSON.stringify(c.intent), JSON.stringify(c.justification), justified.signed_at, 'urn:uuid:1', true),
-  ];
-  for (const one of sign) {
-    let digest = null;
-    let error = '';
-    try {
-      digest = JSON.parse(one()).credentialSubject.justification.commitment.digest;
-    } catch (e) {
-      error = String(e?.message ?? e);
-    }
-    ok(`justification signing matches: ${c.name}`,
-      digest === c.expected_digest && error.includes(c.expected_reason ?? ''));
+  let digest = null;
+  let proofs = 0;
+  let error = '';
+  try {
+    const signed = rules({ ...signing, ...mldsaPair, intent: c.intent, justification: c.justification });
+    digest = signed.credentialSubject.justification.commitment.digest;
+    proofs = signed.proof.length;
+  } catch (e) {
+    error = String(e?.message ?? e);
   }
+  ok(`justification signing matches: ${c.name}`,
+    digest === c.expected_digest && error.includes(c.expected_reason ?? '') && (digest === null || proofs === 2));
 }
+
+// Execution-time reseal produces an accepted fresh seal in a later interval.
+const irIntent = { action: 'transfer_funds', target: 'account:9911', resource: 'https://bank.example/v1/xfer' };
+const irHash = core.reasoningArtifactDigest(JSON.stringify({ text: 'please move $500 to savings' }));
+const reseal = {
+  fn: 'resealIntent', seed: justified.seed_b64, issuerDid: justified.did,
+  verificationMethod: justified.verification_method, intent: irIntent,
+  anchors: [{ type: 'user_message', claim: 'user asked', ref: 'urn:msg:42', evidenceHash: irHash }],
+  commitmentLevel: 3, now: '2026-08-02T10:05:00Z', credentialId: 'urn:uuid:aaaa',
+};
+const resealed = rules({ ...reseal, ...mldsaPair });
+const resealedCheck = (credential, extra) => rules({
+  fn: 'checkReasonedAction', credential, publicKey: justified.public_key_b64, requireEscrow: false, ...extra,
+}).reason ?? null;
+const resealKeys = { mldsaPublicKey: justified.mldsa_public_multikey };
+ok('intent-recheck reseal is a valid action', resealedCheck(resealed, resealKeys) === null);
+ok('intent-recheck high tier needs a witnessed seal',
+  rules({
+    fn: 'recheckIntentFreshness', credential: resealed, tier: 3, lastPulse: reseal.now, now: reseal.now,
+    clockSkewSeconds: 30,
+  }).reason === 'intent_seal_missing:tier=3');
+
+// The post-quantum default: both proofs to sign and to check.
+let noKey = '';
+try {
+  rules(reseal);
+} catch (e) {
+  noKey = String(e?.message ?? e);
+}
+ok('signing with no ML-DSA key is refused', noKey.includes('holds no post-quantum key'));
+const alone = rules({ ...reseal, postQuantum: false });
+ok('an Ed25519-only action is refused by default', resealedCheck(alone, {}) === 'invalid_proof');
+ok('an Ed25519-only action passes when opted out', resealedCheck(alone, { requirePostQuantum: false }) === null);
+ok('a known ML-DSA key always needs its proof',
+  resealedCheck(alone, { requirePostQuantum: false, ...resealKeys }) === 'invalid_proof');
+ok('a stripped ML-DSA proof is refused',
+  resealedCheck({ ...resealed, proof: resealed.proof[0] }, resealKeys) === 'invalid_proof');
 
 // Trusted roots: a credential without a chain needs none; the strict status check.
 const vrr = JSON.parse(core.verifyWithRoots(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '[]'));

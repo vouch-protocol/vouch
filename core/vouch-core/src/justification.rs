@@ -6,7 +6,10 @@
 //! in order:
 //!
 //! 1. The credential is a `ReasonedActionCredential` (`not_reasoned_action`)
-//!    signed under the key given by its own issuer (`invalid_proof`). Its
+//!    signed under the key given by its own issuer (`invalid_proof`), with
+//!    two proofs: Ed25519 under `publicKey` and ML-DSA under
+//!    `mldsaPublicKey`. A credential with the Ed25519 proof alone is refused
+//!    unless `requirePostQuantum` is false and no ML-DSA key is given. Its
 //!    times and any escrow receipt are checked by `checkReasonedAction`.
 //! 2. It carries a commitment (`missing_commitment`), and the justification
 //!    shown hashes to it (`justification_digest_mismatch`).
@@ -47,9 +50,13 @@ enum Outcome {
     Ask(Vec<String>),
 }
 
-/// The credential is a reasoned action whose proof names a key of its issuer
+/// The credential is a reasoned action whose proofs name a key of its issuer
 /// and holds under `key`. A did:key issuer signs only with its own key.
-fn signed(credential: &Value, key: &Key) -> core::result::Result<(), &'static str> {
+fn signed(
+    credential: &Value,
+    key: &Key,
+    rule: crate::hybrid::RecordRule<'_>,
+) -> core::result::Result<(), &'static str> {
     if !has_type(credential, REASONED_ACTION_TYPE) {
         return Err(REASON_NOT_REASONED_ACTION);
     }
@@ -60,8 +67,8 @@ fn signed(credential: &Value, key: &Key) -> core::result::Result<(), &'static st
         crate::credentials::issuer_did(credential),
         credential.get("proof"),
     ) {
-        (Some(did), Some(proof)) => {
-            crate::credentials::proof_bound_to_issuer(proof, did)
+        (Some(did), Some(_)) => {
+            crate::reasoning::proofs_bound(credential)
                 && crate::signed_record::did_key_allows(did, raw)
         }
         _ => false,
@@ -69,7 +76,7 @@ fn signed(credential: &Value, key: &Key) -> core::result::Result<(), &'static st
     if !named
         || too_deep(credential)
         || !matches!(
-            crate::data_integrity::verify_proof(credential, raw.as_slice()),
+            crate::hybrid::verify_record(credential, raw.as_slice(), rule),
             Ok(true)
         )
     {
@@ -108,9 +115,10 @@ fn check(
     justification: &Value,
     credential: &Value,
     key: &Key,
+    rule: crate::hybrid::RecordRule<'_>,
     artifacts: Option<&Map<String, Value>>,
 ) -> Result<Outcome> {
-    if let Err(reason) = signed(credential, key) {
+    if let Err(reason) = signed(credential, key, rule) {
         return Ok(Outcome::Done(Some(reason)));
     }
     let subject = obj(credential, &["credentialSubject"]);
@@ -170,8 +178,8 @@ fn check(
     Ok(Outcome::Done(None))
 }
 
-/// `{"justification": text, "credential": text, "publicKey", "artifacts"?
-/// {ref: form | null}}` to `{"ask": {"refs"}}` or `{"ok", "reason"}`. See the
+/// `{"justification": text, "credential": text, "publicKey",
+/// "mldsaPublicKey"?, "requirePostQuantum"?, "artifacts"? {ref: form | null}}` to `{"ask": {"refs"}}` or `{"ok", "reason"}`. See the
 /// module text for the checks and the forms. `ok` is true only when there is
 /// no reason. A request that cannot be used is an error.
 pub(crate) fn verify_justification_json(request: &Value) -> Result<Value> {
@@ -183,6 +191,8 @@ pub(crate) fn verify_justification_json(request: &Value) -> Result<Value> {
             "justification",
             "credential",
             "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
             "artifacts",
         ],
     )?;
@@ -191,6 +201,11 @@ pub(crate) fn verify_justification_json(request: &Value) -> Result<Value> {
     let credential =
         record_text(r, "credential")?.ok_or_else(|| refused("credential is required"))?;
     let key = required_key(r, "publicKey")?;
+    let mldsa = crate::hybrid::mldsa_public_of(request, "mldsaPublicKey")?;
+    let rule = crate::hybrid::RecordRule {
+        require_post_quantum: crate::hybrid::require_post_quantum_of(request)?,
+        mldsa_public: mldsa.as_deref(),
+    };
     let artifacts = match present(r, "artifacts") {
         None => None,
         Some(Value::Object(artifacts)) => Some(artifacts),
@@ -200,7 +215,7 @@ pub(crate) fn verify_justification_json(request: &Value) -> Result<Value> {
             ))
         }
     };
-    Ok(match check(&justification, &credential, &key, artifacts)? {
+    Ok(match check(&justification, &credential, &key, rule, artifacts)? {
         Outcome::Ask(refs) => json!({"ask": {"refs": refs}}),
         Outcome::Done(reason) => {
             let ok = reason.is_none();
@@ -215,6 +230,15 @@ mod tests {
     use base64::{engine::general_purpose::STANDARD, Engine};
 
     const AGENT: &str = "did:web:agent.example";
+
+    fn ml() -> &'static crate::pq::MlDsaKeyPair {
+        static KEY: std::sync::OnceLock<crate::pq::MlDsaKeyPair> = std::sync::OnceLock::new();
+        KEY.get_or_init(|| crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap())
+    }
+
+    fn ml_key() -> String {
+        crate::multikey::encode_mldsa_public(&ml().public_key()).unwrap()
+    }
 
     fn reasoning(request: Value) -> Value {
         crate::reasoning_json::rules_at(&request, "2026-12-24T10:00:00Z").unwrap()
@@ -245,6 +269,8 @@ mod tests {
             "verificationMethod": format!("{AGENT}#key-1"), "intent": intent,
             "justification": justification, "validFrom": "2026-12-24T10:00:00Z",
             "credentialId": "urn:uuid:1",
+            "mldsaSecretKey": STANDARD.encode(&*ml().secret_key()),
+            "mldsaPublicKey": STANDARD.encode(ml().public_key()),
         }));
         let artifacts = json!({"urn:msg:42": {"json": {"text": "pay it"}},
                                "urn:note:7": {"text": "invoice 7 is due"}});
@@ -259,6 +285,7 @@ mod tests {
         verify_justification_json(&json!({
             "fn": "verifyJustification", "justification": justification.to_string(),
             "credential": credential.to_string(), "publicKey": key(), "artifacts": artifacts,
+            "mldsaPublicKey": ml_key(),
         }))
         .unwrap_or_else(|e| json!({"error": e.to_string()}))
     }
@@ -308,6 +335,49 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(reason(&other), json!(REASON_INVALID_PROOF));
+    }
+
+    #[test]
+    fn both_proofs_are_needed_by_default() {
+        let (j, c, artifacts) = case();
+        let without = |extra: Value| {
+            let mut request = json!({
+                "fn": "verifyJustification", "justification": j.to_string(),
+                "credential": c.to_string(), "publicKey": key(), "artifacts": artifacts,
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                request[k] = v.clone();
+            }
+            reason(&verify_justification_json(&request).unwrap())
+        };
+        // No ML-DSA key: the proof set cannot be checked.
+        assert_eq!(without(json!({})), json!(REASON_INVALID_PROOF));
+        // The Ed25519 proof alone is refused, unless the verifier opts out.
+        let mut alone = c.clone();
+        alone["proof"] = c["proof"][0].clone();
+        let request = |cred: &Value, extra: Value| {
+            let mut r = json!({
+                "fn": "verifyJustification", "justification": j.to_string(),
+                "credential": cred.to_string(), "publicKey": key(), "artifacts": artifacts,
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                r[k] = v.clone();
+            }
+            reason(&verify_justification_json(&r).unwrap())
+        };
+        assert_eq!(request(&alone, json!({})), json!(REASON_INVALID_PROOF));
+        assert_eq!(
+            request(&alone, json!({"requirePostQuantum": false})),
+            Value::Null
+        );
+        // A known ML-DSA key always needs its proof.
+        assert_eq!(
+            request(
+                &alone,
+                json!({"requirePostQuantum": false, "mldsaPublicKey": ml_key()})
+            ),
+            json!(REASON_INVALID_PROOF)
+        );
     }
 
     #[test]

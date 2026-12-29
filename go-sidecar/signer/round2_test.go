@@ -332,7 +332,7 @@ func TestNullEscrowReceiptIsInvalid(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, escrowPub := testEscrowKey()
-	if r, _ := CheckReasonedActionAt(cred, pub, escrowPub, false, "2026-08-02T10:00:20Z", 30); r != ReasonEscrowInvalid {
+	if r, _ := CheckReasonedActionAt(cred, pub, escrowPub, false, "2026-08-02T10:00:20Z", 30, RecordCheckOptions{}); r != ReasonEscrowInvalid {
 		t.Fatalf("check: %q", r)
 	}
 	if r := freshness(t, cred, TierHigh, testPulse, "2026-08-02T10:00:20Z"); r != ReasonEscrowInvalid {

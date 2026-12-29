@@ -112,10 +112,13 @@ final class VouchDecisionTests: XCTestCase {
     /// A justification is signed only for the action it names.
     func testAJustificationIsSignedOnlyForItsAction() throws {
         let kp = try Vouch.generateEd25519()
+        let ml = try Vouch.generateMldsa()
         func sign(_ named: String) throws -> String {
             try Vouch.reasoningRules("""
                 {"fn":"signReasonedAction","seed":"\(kp.seed.base64EncodedString())",\
                 "issuerDid":"\(kp.didKey)","verificationMethod":"\(kp.didKey)#key-1",\
+                "mldsaSecretKey":"\(ml.secretKey.base64EncodedString())",\
+                "mldsaPublicKey":"\(ml.publicKey.base64EncodedString())",\
                 "validFrom":"2026-12-24T10:00:00Z","credentialId":"urn:uuid:1",\
                 "intent":{"action":"pay","target":"acme","resource":"invoice/7"},\
                 "justification":{"intent":\(named),"evidenceAnchors":[{"claim":"it is due"}]}}

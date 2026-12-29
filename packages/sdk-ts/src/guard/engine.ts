@@ -1543,7 +1543,9 @@ export class Guard {
   /**
    * The intent seal check, for a tier whose policy sets intentSealMaxAge
    * (Section 11.9): the credential's escrow receipt must verify under the
-   * escrowKey option, and its depositedAt must be after the last pulse (when
+   * escrowKey option (with the ML-DSA proof of the key a pin of that key
+   * names, unless the policy turns requirePostQuantum off), and its
+   * depositedAt must be after the last pulse (when
    * known) and no older than the tier allows. The refusal is "intent not
    * fresh" with the core's intent recheck reason as its note, or
    * `escrow_revoked` for an escrow this server revoked: by the did:key of its
@@ -1564,8 +1566,14 @@ export class Guard {
       const key = this.options.escrowKey;
       // No key verifies nothing: the core refuses every receipt.
       const escrow = key === undefined ? '' : Buffer.from(rawEd25519(key, 'escrowKey')).toString('base64');
+      // The receipt follows the policy's post-quantum rule; the escrow's
+      // ML-DSA key is the one a pin of its Ed25519 key names.
+      const own = escrow === '' ? '' : encodeEd25519Public(Buffer.from(escrow, 'base64'));
+      const escrowMldsa = [...this.policy.trust.keys.values()].find((pin) => pin.ed25519 === own && pin.mldsa)?.mldsa;
       const reason = ruleCall<{ reason: string | null }>('reasoningRules', {
         fn: 'recheckIntentFreshness',
+        requirePostQuantum: this.policy.credential.requirePostQuantum,
+        ...(escrowMldsa === undefined ? {} : { escrowMldsaPublicKey: escrowMldsa }),
         credential,
         tier: SEAL_TIER[tier] ?? 4,
         lastPulse: this.lastPulseOnce(issuer, pulse) || NO_PULSE,
@@ -1575,7 +1583,6 @@ export class Guard {
         escrowPublicKey: escrow,
       }).reason;
       if (reason) return [REASON_INTENT, note(reason)];
-      const own = encodeEd25519Public(Buffer.from(escrow, 'base64'));
       const named = [...this.policy.trust.keys].filter(([, pin]) => pin.ed25519 === own).map(([did]) => did);
       const subject = credential.credentialSubject as { justification?: { escrowReceipt?: unknown } } | undefined;
       const receipt = subject?.justification?.escrowReceipt;

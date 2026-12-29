@@ -2037,21 +2037,35 @@ def check_intent_freshness(
     if escrow_refusal is not None:
         return _answer(f"REJECTED (tier={tier}): {escrow_refusal}{note}", escrow_refusal)
     # The reasoned-action checks read the Ed25519 proof; a proof set's
-    # post-quantum members were checked above.
+    # post-quantum members were checked above. The escrow's receipt needs
+    # the ML-DSA proof of the key its pin names, which the policy's
+    # post-quantum rule needs it to have.
     credential = dict(credential, proof=ed_member)
+    escrow_mldsa = _escrow_mldsa(escrow_public_key)
+    if escrow_mldsa is None and escrow_public_key and _policy().credential.require_post_quantum:
+        refusal = "the escrow's ML-DSA key is not pinned: pin it in trust.keys"
+        return _answer(f"REJECTED (tier={tier}): {refusal}{note}", refusal)
 
     try:
         reason = check_reasoned_action(
             credential,
             agent_key,
             escrow_public_key=escrow_public_key,
+            escrow_mldsa_public_key=escrow_mldsa,
+            require_post_quantum=False,
             require_escrow=tier_value >= TIER_HIGH,
             now=now,
         )
         if reason is not None:
             return _answer(f"REJECTED (tier={tier}): {reason}{note}", reason)
         reason = verify_intent_freshness(
-            credential, tier_value, last_pulse, escrow_public_key=escrow_public_key, now=now
+            credential,
+            tier_value,
+            last_pulse,
+            escrow_public_key=escrow_public_key,
+            escrow_mldsa_public_key=escrow_mldsa,
+            require_post_quantum=False,
+            now=now,
         )
     except (ReasonedActionError, ValueError):
         return "Error: last_pulse must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
@@ -2127,6 +2141,18 @@ def _escrow_refusal(
             return "this server revoked the escrow this key belongs to"
         return None
     return "the escrow key is not one the policy trusts: pin the escrow's key in trust.keys"
+
+
+def _escrow_mldsa(escrow_public_key: Optional[str]) -> Optional[str]:
+    """The ML-DSA key the policy pins next to this escrow key, if any."""
+    if not escrow_public_key:
+        return None
+    from vouch.verifier import _same_ed25519
+
+    for key in _policy().trust.keys.values():
+        if key.mldsa and _same_ed25519(escrow_public_key, key.ed25519):
+            return key.mldsa
+    return None
 
 
 #: Why check_intent_freshness has no key for the credential's issuer.

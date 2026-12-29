@@ -279,6 +279,7 @@ server.trust(partner_did, partner_public_key_b64, partner_mldsa_public_key_b64);
 - `AgentIdentity::create` makes an ML-DSA-44 key. `AgentIdentity::create("", 300, "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `vouch::generate_mldsa("ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
 - To sign with the Ed25519 key alone, set `post_quantum = false` in `SignOptions`, `DelegateOptions`, `ReplicaOptions`, `CallOptions`, `SignToolsOptions` or `TrustBuildOptions`, or pass `false` to `media::bind_media_identity(identity, members, false)`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone or one whose key is held elsewhere, has to do this.
 - To accept a credential with the Ed25519 proof alone, set `require_post_quantum = false` in `AgentVerifyOptions`, `VerifyOptions` or `IdentityChainOptions`, or `"requirePostQuantum": false` in the options of `verify_delegated_chain` and `media::c2pa_step`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed.
+- Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
 ## Audit trail, history and actions that wait
@@ -749,8 +750,11 @@ auto key = vouch::root_of_trust::generate_did_key_identity();
 
 // Seal the reason for an action when you sign it.
 std::string intent = R"({"action":"pay","target":"bank","resource":"accounts/7"})";
+const Json pq = Json::parse(vouch::generate_mldsa());  // the signer's ML-DSA key pair
 std::string reasoned = vouch::sign_reasoned_action(
-    "{\"seed\":\"" + key.seed_b64 + "\",\"issuerDid\":\"" + key.did +
+    "{\"mldsaSecretKey\":\"" + pq.at("secret_b64").as_text() +
+    "\",\"mldsaPublicKey\":\"" + pq.at("public_b64").as_text() +
+    "\",\"seed\":\"" + key.seed_b64 + "\",\"issuerDid\":\"" + key.did +
     "\",\"verificationMethod\":\"" + key.did + "#key-1\",\"intent\":" + intent +
     ",\"justification\":{\"intent\":" + intent +
     R"(,"evidenceAnchors":[{"type":"tool_result","claim":"invoice approved",)"

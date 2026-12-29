@@ -148,6 +148,7 @@ def intent_refusal(
     clock_skew: int,
     pins: Mapping[str, Any],
     revoked_list: Optional[str],
+    require_post_quantum: bool = True,
 ) -> Refusal:
     """The intent seal check, for a tier whose policy sets
     ``intentSealMaxAge``: None when the seal is fresh enough, else
@@ -158,7 +159,9 @@ def intent_refusal(
     without that key no receipt verifies, so the call is refused. So is every
     call when the escrow is on this server's ``revoked_list``, by the did:key
     of that key, by the DID its receipt names, or by a DID the policy ``pins``
-    the key for (``escrow_revoked``)."""
+    the key for (``escrow_revoked``). The receipt follows the policy's
+    post-quantum rule (``require_post_quantum``); the escrow's ML-DSA key is
+    the one a pin of its Ed25519 key names."""
     max_age = getattr(tier, "intent_seal_max_age", None)
     if max_age is None:
         return None
@@ -173,6 +176,8 @@ def intent_refusal(
             requirement,
             # No key verifies nothing: the core refuses every receipt.
             escrow_public_key=escrow_key if escrow_key is not None else b"",
+            escrow_mldsa_public_key=_pinned_mldsa(escrow_key, pins),
+            require_post_quantum=require_post_quantum,
             now=now,
             clock_skew_seconds=clock_skew,
         )
@@ -200,6 +205,17 @@ def escrow_revoked(
     if isinstance(receipt, dict):
         who.append(receipt)
     return refused_by(revoked_list, *who) is not None
+
+
+def _pinned_mldsa(key: Any, pins: Mapping[str, Any]) -> Optional[str]:
+    """The ML-DSA Multikey a pin of this Ed25519 key names, if one does."""
+    text = (_key_text(key) or "").replace("did:key:", "")
+    if not text:
+        return None
+    for pin in pins.values():
+        if pin.ed25519 == text and pin.mldsa:
+            return pin.mldsa
+    return None
 
 
 def _key_text(key: Any) -> Optional[str]:

@@ -537,11 +537,11 @@ fn reasoning_rules_refuse_deep_values() {
         format!(
             "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
             r::sign_reasoned_action(
-                &[1u8; 32], "did:x", "did:x#k", &intent, &shallow, NOW, "urn:x", &opts
+                &[1u8; 32], None, "did:x", "did:x#k", &intent, &shallow, NOW, "urn:x", &opts
             )
             .map(|_| ()),
             r::sign_reasoned_action_with(
-                None, "did:x", "did:x#k", &shallow, &intent, NOW, "urn:x", &opts
+                None, "did:x", "did:x#k", &shallow, &intent, NOW, "urn:x", &opts, None
             )
             .map(|_| ()),
             r::recheck_intent_freshness(&cred, 3, NOW, r::default_requirement(3), NOW, 30, None),
@@ -553,7 +553,8 @@ fn reasoning_rules_refuse_deep_values() {
                 NOW,
                 30,
                 None,
-                false
+                false,
+                r::RecordRule::default()
             ),
             r::reseal_intent(
                 &[1u8; 32],
@@ -564,11 +565,12 @@ fn reasoning_rules_refuse_deep_values() {
                 None,
                 NOW,
                 "urn:x",
-                true
+                true,
+                None
             )
             .map(|_| ()),
             r::reseal_intent_with(
-                None, "did:x", "did:x#k", &shallow, &anchors, None, NOW, "urn:x", true, None
+                None, "did:x", "did:x#k", &shallow, &anchors, None, NOW, "urn:x", true, None, None
             )
             .map(|_| ()),
             r::check_unreadable_reasoned_action(&cred),

@@ -273,6 +273,7 @@ server.Trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
 - `AgentIdentity.Create()` makes an ML-DSA-44 key. `AgentIdentity.Create(postQuantumSuite: "mldsa65-jcs-2024")` makes an ML-DSA-65 key instead. `Vouch.GenerateMldsa("ML-DSA-87")` makes an ML-DSA-87 key, but nothing signs or verifies with ML-DSA-87 yet.
 - To sign with the Ed25519 key alone, set `PostQuantum = false` in `SignOptions`, `DelegateOptions`, `ReplicaOptions`, `CallOptions`, `SignToolsOptions` or `RootOfTrust.BuildOptions`, or pass `postQuantum: false` to `VouchFleet.EnrollDevice` and `VouchMedia.BindMediaIdentity`. An identity with no ML-DSA key, such as one loaded from an Ed25519 key alone or one whose key is held elsewhere, has to do this.
 - To accept a credential with the Ed25519 proof alone, set `RequirePostQuantum = false` in `AgentVerifyOptions`, `VerifyOptions`, `VerifyDelegatedChainOptions` or `RootOfTrust.ChainOptions`. This works only while you know no ML-DSA key for that issuer. Once you know one, its proof is always needed. Pin a did:key issuer's ML-DSA key with `MldsaKeys` in those options.
+- Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
 ## Audit trail, history and actions that wait (new in the next release)
@@ -540,7 +541,9 @@ string anchor = Vouch.ReasoningRules("{\"fn\":\"evidenceAnchor\",\"claim\":\"the
     + "\"reference\":\"urn:msg:42\",\"evidence\":{\"text\":\"pay it\"},\"anchorType\":\"record\"}");
 string why = Vouch.ReasoningRules("{\"fn\":\"buildJustification\",\"intent\":" + intent
     + ",\"anchors\":[" + anchor + "]}");
-string reasoned = Reasoning.SignReasonedAction("{\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
+var pq = System.Text.Json.Nodes.JsonNode.Parse(Vouch.GenerateMldsa())!;  // the signer's ML-DSA key pair
+string reasoned = Reasoning.SignReasonedAction("{\"mldsaSecretKey\":\"" + (string)pq["secret_b64"]!
+    + "\",\"mldsaPublicKey\":\"" + (string)pq["public_b64"]! + "\",\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
     + "\",\"verificationMethod\":\"" + did + "#key-1\",\"intent\":" + intent + ",\"justification\":" + why
     + ",\"validFrom\":\"2026-07-01T12:00:00Z\",\"credentialId\":\"urn:uuid:1\"}");
 

@@ -782,6 +782,180 @@ pub fn ed25519_public_from_seed(seed: &[u8]) -> Result<[u8; 32]> {
     Ok(Ed25519KeyPair::from_seed_slice(seed)?.public_key())
 }
 
+// ---------------------------------------------------------------------------
+// One signer's record: signed with both keys, checked under the 5.0 rule
+// ---------------------------------------------------------------------------
+
+/// What a verifier asks of the proofs of a record one issuer signs (a
+/// reasoned action, an escrow receipt, a SPIFFE binding).
+#[derive(Debug, Clone, Copy)]
+pub struct RecordRule<'a> {
+    /// Refuse a record with the Ed25519 proof alone. On by default.
+    pub require_post_quantum: bool,
+    /// The issuer's ML-DSA public key (raw), when the verifier knows it. A
+    /// record of an issuer whose ML-DSA key is known must carry its proof,
+    /// even with `require_post_quantum` off.
+    pub mldsa_public: Option<&'a [u8]>,
+}
+
+impl Default for RecordRule<'_> {
+    fn default() -> Self {
+        RecordRule {
+            require_post_quantum: true,
+            mldsa_public: None,
+        }
+    }
+}
+
+/// Verify a record's proofs under `rule`. It passes with a proof set of the
+/// Ed25519 proof and one ML-DSA proof, both valid, the ML-DSA one under the
+/// known ML-DSA key. One Ed25519 proof passes only when the verifier opted
+/// out and knows no ML-DSA key for the issuer. Anything else is false: a
+/// proof set without an ML-DSA key to check it, a set with any other member,
+/// a missing proof.
+pub fn verify_record(
+    credential: &Value,
+    ed25519_public: &[u8],
+    rule: RecordRule<'_>,
+) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    match credential.get("proof") {
+        Some(Value::Object(_)) => {
+            if rule.require_post_quantum || rule.mldsa_public.is_some() {
+                return Ok(false);
+            }
+            data_integrity::verify_proof(credential, ed25519_public)
+        }
+        Some(Value::Array(items)) => {
+            let Some(members) = set_members(items) else {
+                return Ok(false);
+            };
+            if members.mldsa.is_none() || members.slhdsa128.is_some() {
+                return Ok(false);
+            }
+            match rule.mldsa_public {
+                Some(ml) => verify_dual(credential, ed25519_public, ml),
+                None => Ok(false),
+            }
+        }
+        _ => Ok(false),
+    }
+}
+
+/// Sign `credential` as one signer's record: the `eddsa-jcs-2022` proof
+/// under `verification_method`, and with `mldsa` the ML-DSA proof beside it
+/// (the `#key-2` method of the same DID). A proof already there is replaced.
+pub fn sign_record(
+    credential: &Value,
+    ed25519_seed: &[u8],
+    verification_method: &str,
+    mldsa: Option<&MlDsaKeyPair>,
+    created: &str,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    match mldsa {
+        None => {
+            data_integrity::sign(credential, ed25519_seed, &BuildProofOptions::new(verification_method, created))
+        }
+        Some(key) => {
+            let ml_vm = crate::issuance::mldsa_verification_method(verification_method);
+            sign_set(
+                credential,
+                ed25519_seed,
+                verification_method,
+                Some(PqSigner {
+                    key,
+                    verification_method: &ml_vm,
+                }),
+                None,
+                created,
+            )
+        }
+    }
+}
+
+/// Why a signer with no ML-DSA key is refused when it signs by default.
+pub const NO_POST_QUANTUM_KEY: &str = "this signer holds no post-quantum key: give its \
+     mldsaSecretKey and mldsaPublicKey, or postQuantum false to sign with the Ed25519 key alone";
+
+/// The ML-DSA key pair a signing request gives (`mldsaSecretKey` and
+/// `mldsaPublicKey`, standard base64, as an identity's keys hold them) and
+/// whether it signs post-quantum (`postQuantum`, true when absent). With
+/// `signs` (the request carries the Ed25519 seed) and post-quantum on, the
+/// key pair is required. With `postQuantum` false the record gets the
+/// Ed25519 proof alone. Keys given with no seed to sign with are refused, so
+/// they are never dropped without a word.
+pub fn record_signer(request: &Value, signs: bool) -> Result<Option<MlDsaKeyPair>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    use base64::engine::general_purpose::STANDARD;
+    let post_quantum = match request.get("postQuantum") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(CoreError::Json("postQuantum must be true or false".into())),
+    };
+    let read = |name: &str| -> Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
+        match request.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(text)) => STANDARD
+                .decode(text)
+                .map(|b| Some(zeroize::Zeroizing::new(b)))
+                .map_err(|_| CoreError::Json(format!("{name} must be standard base64"))),
+            Some(_) => Err(CoreError::Json(format!("{name} must be standard base64 text"))),
+        }
+    };
+    let pair = match (read("mldsaSecretKey")?, read("mldsaPublicKey")?) {
+        (None, None) => None,
+        (Some(secret), Some(public)) => Some(MlDsaKeyPair::from_bytes(&secret, &public).map_err(
+            |_| CoreError::Json("mldsaSecretKey and mldsaPublicKey are not one ML-DSA key".into()),
+        )?),
+        _ => {
+            return Err(CoreError::Json(
+                "give mldsaSecretKey and mldsaPublicKey together".into(),
+            ))
+        }
+    };
+    if !signs {
+        if pair.is_some() {
+            return Err(CoreError::Json(
+                "an ML-DSA key was given with no seed: the host signs this record, with both keys"
+                    .into(),
+            ));
+        }
+        return Ok(None);
+    }
+    match (post_quantum, pair) {
+        (false, _) => Ok(None),
+        (true, Some(pair)) => Ok(Some(pair)),
+        (true, None) => Err(CoreError::Json(NO_POST_QUANTUM_KEY.into())),
+    }
+}
+
+/// `requirePostQuantum` of a checking request: true when absent.
+pub fn require_post_quantum_of(request: &Value) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    match request.get("requirePostQuantum") {
+        None | Some(Value::Null) => Ok(true),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(CoreError::Json(
+            "requirePostQuantum must be true or false".into(),
+        )),
+    }
+}
+
+/// The ML-DSA public key a checking request names under `name`: an ML-DSA
+/// Multikey ("u", base64url), as a pin is written. None when absent.
+pub fn mldsa_public_of(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    match request.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => crate::decision::mldsa_key_from_json(v).map(Some).ok_or_else(|| {
+            CoreError::Json(format!(
+                "{name} must be an ML-DSA Multikey (\"u\", base64url)"
+            ))
+        }),
+    }
+}
+
 /// The v1.6.x composite proof (one proof whose proofValue is
 /// base58btc(ed25519_sig || mldsa44_sig) over the pre-alignment digest), for
 /// tests that check every verifier refuses it. Built only in test builds:

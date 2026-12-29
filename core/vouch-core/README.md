@@ -790,9 +790,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let anchor = reasoning::evidence_anchor(
         "invoice approved", "urn:invoice:7", Some(&json!({"approved": true})), None, "tool_result")?;
     let why = reasoning::build_justification(&intent, &[anchor], None)?;
-    let sealed = reasoning::sign_reasoned_action(&key.seed(), &did, &method, &intent, &why,
-        now, "urn:uuid:3", &reasoning::SignReasonedActionOptions::default())?;
-    let problem = reasoning::check_reasoned_action(&sealed, &key.public_key(), None, false);
+    // It carries two proofs, Ed25519 and ML-DSA-44, and the check needs both.
+    let ml = vouch_core::pq::MlDsaKeyPair::generate(vouch_core::pq::MlDsaLevel::L44)?;
+    let sealed = reasoning::sign_reasoned_action(&key.seed(), Some(&ml), &did, &method, &intent,
+        &why, now, "urn:uuid:3", &reasoning::SignReasonedActionOptions::default())?;
+    let ml_public = ml.public_key();
+    let rule = reasoning::ReasonedActionRule { mldsa_public: Some(&ml_public), ..Default::default() };
+    let problem = reasoning::check_reasoned_action_with(&sealed, &key.public_key(), None, false,
+        None, rule)?;
     assert_eq!(problem, None);
 
     // An authority says whether it still stands.

@@ -103,7 +103,13 @@ describe('waiting and reasons', () => {
     const vector = vectors('justification/vector.json');
     for (const c of vector.verify) {
       const answer = await verifyJustification(
-        { justification: c.justification, credential: c.credential, publicKey: vector.public_key_b64 },
+        {
+          justification: c.justification,
+          credential: c.credential,
+          publicKey: vector.public_key_b64,
+          mldsaPublicKey: vector.mldsa_public_multikey,
+          requirePostQuantum: true,
+        },
         (ref) => {
           const record = c.records?.[ref] ?? null;
           return record === null ? null : typeof record === 'string' ? { text: record } : { json: record };
@@ -116,7 +122,12 @@ describe('waiting and reasons', () => {
   it('a justification whose evidence cannot be fetched is refused', async () => {
     const vector = vectors('justification/vector.json');
     const good = vector.verify.find((c: any) => c.expected_reason === null);
-    const params = { justification: good.justification, credential: good.credential, publicKey: vector.public_key_b64 };
+    const params = {
+      justification: good.justification,
+      credential: good.credential,
+      publicKey: vector.public_key_b64,
+      mldsaPublicKey: vector.mldsa_public_multikey,
+    };
     expect((await verifyJustification(params)).reason).toBe('evidence_unresolved');
     const down = await verifyJustification(params, () => {
       throw new Error('down');

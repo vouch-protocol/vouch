@@ -35,8 +35,10 @@ use crate::prelude::*;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
+use crate::hybrid;
+pub use crate::hybrid::RecordRule;
+use crate::pq::MlDsaKeyPair;
 use crate::jcs;
 use crate::time::{check_clock_skew, parse_protocol_time_ns, seconds_to_ns};
 
@@ -132,26 +134,37 @@ fn type_list(credential: &Value) -> Vec<String> {
     }
 }
 
-/// Attach an `eddsa-jcs-2022` proof to `credential` in place, signing with the
-/// raw Ed25519 seed and stamping `created`.
+/// Sign `credential` in place with the raw Ed25519 seed, stamping `created`:
+/// the `eddsa-jcs-2022` proof, and with `mldsa` the ML-DSA proof beside it.
 fn attach_proof(
     credential: &mut Value,
     seed: Option<&[u8]>,
     verification_method: &str,
     created: &str,
+    mldsa: Option<&MlDsaKeyPair>,
 ) -> Result<()> {
     // No seed: the host signs (it attaches a proof with this
     // verificationMethod and `created` through the proof rules).
     let Some(seed) = seed else {
         return Ok(());
     };
-    let opts = BuildProofOptions::new(verification_method, created);
-    let proof = data_integrity::build_proof(credential, seed, &opts)?;
-    credential
-        .as_object_mut()
-        .ok_or_else(|| CoreError::Json("credential must be a JSON object".into()))?
-        .insert("proof".into(), proof);
+    if !credential.is_object() {
+        return Err(CoreError::Json("credential must be a JSON object".into()));
+    }
+    *credential = hybrid::sign_record(credential, seed, verification_method, mldsa, created)?;
     Ok(())
+}
+
+/// The proofs of a record bound to its issuer: one proof, or every member of
+/// a proof set, made by a key of the issuer for an assertion.
+pub(crate) fn proofs_bound(record: &Value) -> bool {
+    match (crate::credentials::issuer_did(record), record.get("proof")) {
+        (Some(_), Some(Value::Array(items))) => {
+            !items.is_empty() && crate::credentials::proofs_bound_to_issuer(record, items)
+        }
+        (Some(issuer), Some(proof)) => crate::credentials::proof_bound_to_issuer(proof, issuer),
+        _ => false,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -256,6 +269,7 @@ pub(crate) fn is_for_action(justification: &Value, intent: Option<&Value>) -> bo
 #[allow(clippy::too_many_arguments)]
 pub fn build_escrow_receipt(
     escrow_seed: &[u8],
+    escrow_mldsa: Option<&MlDsaKeyPair>,
     escrow_did: &str,
     escrow_verification_method: &str,
     agent_did: &str,
@@ -272,12 +286,15 @@ pub fn build_escrow_receipt(
         deposited_at,
         credential_id,
         None,
+        escrow_mldsa,
     )
 }
 
 /// [`build_escrow_receipt`] with the seed optional (without one the receipt
 /// comes back unsigned, for a host whose key lives elsewhere to sign) and the
-/// proof's `created`, the time of signing (None keeps `deposited_at`).
+/// proof's `created`, the time of signing (None keeps `deposited_at`). With
+/// `escrow_mldsa` the receipt carries the escrow's ML-DSA proof beside its
+/// Ed25519 proof, as every SDK signs it by default.
 #[allow(clippy::too_many_arguments)]
 pub fn build_escrow_receipt_with(
     escrow_seed: Option<&[u8]>,
@@ -288,6 +305,7 @@ pub fn build_escrow_receipt_with(
     deposited_at: &str,
     credential_id: &str,
     created: Option<&str>,
+    escrow_mldsa: Option<&MlDsaKeyPair>,
 ) -> Result<Value> {
     let mut subject = Map::new();
     subject.insert("agent".into(), Value::String(agent_did.to_string()));
@@ -326,6 +344,7 @@ pub fn build_escrow_receipt_with(
         escrow_seed,
         escrow_verification_method,
         created.unwrap_or(deposited_at),
+        escrow_mldsa,
     )?;
     Ok(receipt)
 }
@@ -338,7 +357,23 @@ pub fn build_escrow_receipt_with(
 /// copy of the receipt's `@context` (the form an escrow writes); any other
 /// proof `@context` is refused. A receipt whose proof has none (signed before
 /// proofs carried it) is checked as before. Returns `(ok, subject)`.
+///
+/// The receipt needs the escrow's ML-DSA proof beside its Ed25519 proof
+/// (the 5.0 default); [`verify_escrow_receipt_with`] takes the escrow's
+/// ML-DSA key and the opt-out.
 pub fn verify_escrow_receipt(receipt: &Value, escrow_public_key: &[u8]) -> (bool, Option<Value>) {
+    crate::nesting::deep_guard!((false, None); receipt);
+    verify_escrow_receipt_with(receipt, escrow_public_key, RecordRule::default())
+}
+
+/// [`verify_escrow_receipt`] under `rule`: the escrow's ML-DSA key, when the
+/// verifier knows it, and whether a receipt with the Ed25519 proof alone is
+/// refused ([`hybrid::verify_record`]).
+pub fn verify_escrow_receipt_with(
+    receipt: &Value,
+    escrow_public_key: &[u8],
+    rule: RecordRule<'_>,
+) -> (bool, Option<Value>) {
     crate::nesting::deep_guard!((false, None); receipt);
     if !type_list(receipt).iter().any(|t| t == ESCROW_RECEIPT_TYPE) {
         return (false, None);
@@ -360,18 +395,11 @@ pub fn verify_escrow_receipt(receipt: &Value, escrow_public_key: &[u8]) -> (bool
     if proof_carries_context {
         return (false, None);
     }
-    // The receipt's proof must be the escrow's own assertion.
-    let bound = match (
-        crate::credentials::issuer_did(receipt),
-        receipt.get("proof"),
-    ) {
-        (Some(issuer), Some(proof)) => crate::credentials::proof_bound_to_issuer(proof, issuer),
-        _ => false,
-    };
-    if !bound {
+    // The receipt's proofs must be the escrow's own assertions.
+    if !proofs_bound(receipt) {
         return (false, None);
     }
-    match data_integrity::verify_proof(receipt, escrow_public_key) {
+    match hybrid::verify_record(receipt, escrow_public_key, rule) {
         Ok(true) => {}
         _ => return (false, None),
     }
@@ -435,6 +463,7 @@ impl SignReasonedActionOptions {
 #[allow(clippy::too_many_arguments)]
 pub fn sign_reasoned_action(
     seed: &[u8],
+    mldsa: Option<&MlDsaKeyPair>,
     issuer_did: &str,
     verification_method: &str,
     intent: &Value,
@@ -453,12 +482,15 @@ pub fn sign_reasoned_action(
         valid_from,
         credential_id,
         opts,
+        mldsa,
     )
 }
 
 /// [`sign_reasoned_action`] with the seed optional: without one the
 /// credential comes back unsigned, for a host whose key lives elsewhere to
-/// sign (proof `created` = `valid_from`, verificationMethod as given).
+/// sign (proof `created` = `valid_from`, verificationMethod as given). With
+/// `mldsa` the credential carries the agent's ML-DSA proof beside its
+/// Ed25519 proof, as every SDK signs it by default.
 #[allow(clippy::too_many_arguments)]
 pub fn sign_reasoned_action_with(
     seed: Option<&[u8]>,
@@ -469,6 +501,7 @@ pub fn sign_reasoned_action_with(
     valid_from: &str,
     credential_id: &str,
     opts: &SignReasonedActionOptions,
+    mldsa: Option<&MlDsaKeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent, justification, opts);
     if !intent.is_object()
@@ -539,7 +572,7 @@ pub fn sign_reasoned_action_with(
 
     let mut credential = Value::Object(credential);
     let created = opts.created.as_deref().unwrap_or(valid_from);
-    attach_proof(&mut credential, seed, verification_method, created)?;
+    attach_proof(&mut credential, seed, verification_method, created, mldsa)?;
     Ok(credential)
 }
 
@@ -567,12 +600,52 @@ pub fn check_unreadable_reasoned_action(credential: &Value) -> String {
     REASON_INVALID_PROOF.into()
 }
 
+/// The post-quantum rule a reasoned-action check applies to the agent's
+/// credential and to its escrow receipt: both need their ML-DSA proof by
+/// default. A key given here is the signer's ML-DSA public key (raw), and
+/// its proof is then required even with `require_post_quantum` off.
+#[derive(Debug, Clone, Copy)]
+pub struct ReasonedActionRule<'a> {
+    pub require_post_quantum: bool,
+    /// The agent's ML-DSA public key.
+    pub mldsa_public: Option<&'a [u8]>,
+    /// The escrow's ML-DSA public key.
+    pub escrow_mldsa_public: Option<&'a [u8]>,
+}
+
+impl Default for ReasonedActionRule<'_> {
+    fn default() -> Self {
+        ReasonedActionRule {
+            require_post_quantum: true,
+            mldsa_public: None,
+            escrow_mldsa_public: None,
+        }
+    }
+}
+
+impl<'a> ReasonedActionRule<'a> {
+    fn agent(&self) -> RecordRule<'a> {
+        RecordRule {
+            require_post_quantum: self.require_post_quantum,
+            mldsa_public: self.mldsa_public,
+        }
+    }
+
+    fn escrow(&self) -> RecordRule<'a> {
+        RecordRule {
+            require_post_quantum: self.require_post_quantum,
+            mldsa_public: self.escrow_mldsa_public,
+        }
+    }
+}
+
 fn check_reasoned_action_inner(
     credential: &Value,
     public_key: &[u8],
     escrow_public_key: Option<&[u8]>,
     require_escrow: bool,
     clock: Option<(i128, i128)>,
+    rule: ReasonedActionRule<'_>,
 ) -> Option<String> {
     if !type_list(credential)
         .iter()
@@ -580,17 +653,10 @@ fn check_reasoned_action_inner(
     {
         return Some(REASON_NOT_REASONED_ACTION.into());
     }
-    let bound = match (
-        crate::credentials::issuer_did(credential),
-        credential.get("proof"),
-    ) {
-        (Some(issuer), Some(proof)) => crate::credentials::proof_bound_to_issuer(proof, issuer),
-        _ => false,
-    };
-    if !bound {
+    if !proofs_bound(credential) {
         return Some(REASON_INVALID_PROOF.into());
     }
-    match data_integrity::verify_proof(credential, public_key) {
+    match hybrid::verify_record(credential, public_key, rule.agent()) {
         Ok(true) => {}
         _ => return Some(REASON_INVALID_PROOF.into()),
     }
@@ -646,7 +712,7 @@ fn check_reasoned_action_inner(
         Some(k) => k,
         None => return Some(REASON_ESCROW_INVALID.into()),
     };
-    let (ok, rsubject) = verify_escrow_receipt(receipt, escrow_key);
+    let (ok, rsubject) = verify_escrow_receipt_with(receipt, escrow_key, rule.escrow());
     let Some(rsubject) = rsubject.filter(|_| ok) else {
         return Some(REASON_ESCROW_INVALID.into());
     };
@@ -694,6 +760,11 @@ fn check_reasoned_action_inner(
 ///
 /// This form has no clock; [`check_reasoned_action_at`] also refuses a seal
 /// later than the verifier's `now` plus skew (`seal_in_future`).
+///
+/// The credential and its receipt need their ML-DSA proofs (the 5.0
+/// default): a credential with the Ed25519 proof alone is `invalid_proof`,
+/// a receipt with it alone `escrow_receipt_invalid`.
+/// [`check_reasoned_action_with`] takes the ML-DSA keys and the opt-out.
 pub fn check_reasoned_action(
     credential: &Value,
     public_key: &[u8],
@@ -707,7 +778,36 @@ pub fn check_reasoned_action(
         escrow_public_key,
         require_escrow,
         None,
+        ReasonedActionRule::default(),
     )
+}
+
+/// [`check_reasoned_action`] under `rule`, with the verifier's clock when
+/// `now_iso` is given (as [`check_reasoned_action_at`]).
+pub fn check_reasoned_action_with(
+    credential: &Value,
+    public_key: &[u8],
+    escrow_public_key: Option<&[u8]>,
+    require_escrow: bool,
+    now: Option<(&str, i64)>,
+    rule: ReasonedActionRule<'_>,
+) -> Result<Option<String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    let clock = match now {
+        None => None,
+        Some((now_iso, clock_skew_seconds)) => {
+            let skew = check_clock_skew(clock_skew_seconds)?;
+            Some((parse_protocol_time_ns(now_iso)?, skew))
+        }
+    };
+    Ok(check_reasoned_action_inner(
+        credential,
+        public_key,
+        escrow_public_key,
+        require_escrow,
+        clock,
+        rule,
+    ))
 }
 
 /// [`check_reasoned_action`] with the verifier's clock: a `sealedAt` or a
@@ -723,15 +823,14 @@ pub fn check_reasoned_action_at(
     clock_skew_seconds: i64,
 ) -> Result<Option<String>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
-    let skew = check_clock_skew(clock_skew_seconds)?;
-    let now = parse_protocol_time_ns(now_iso)?;
-    Ok(check_reasoned_action_inner(
+    check_reasoned_action_with(
         credential,
         public_key,
         escrow_public_key,
         require_escrow,
-        Some((now, skew)),
-    ))
+        Some((now_iso, clock_skew_seconds)),
+        ReasonedActionRule::default(),
+    )
 }
 
 /// Convenience wrapper over [`check_reasoned_action`] returning
@@ -1065,13 +1164,15 @@ pub fn recheck_intent_freshness(
         clock_skew_seconds,
         escrow_public_key,
         false,
+        RecordRule::default(),
     )
 }
 
 /// [`recheck_intent_freshness`] for a host whose receipt had no JSON form
 /// (`receipt_unreadable`): the host sends the credential with those values
 /// as null, and the receipt never verifies (`escrow_receipt_invalid` at its
-/// step); its signature is never checked over the changed copy.
+/// step); its signature is never checked over the changed copy. `escrow_rule`
+/// is the post-quantum rule for the receipt ([`verify_escrow_receipt_with`]).
 #[allow(clippy::too_many_arguments)]
 pub fn recheck_intent_freshness_with(
     credential: &Value,
@@ -1082,6 +1183,7 @@ pub fn recheck_intent_freshness_with(
     clock_skew_seconds: i64,
     escrow_public_key: Option<&[u8]>,
     receipt_unreadable: bool,
+    escrow_rule: RecordRule<'_>,
 ) -> Result<Option<String>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     if !requirement.require_fresh_seal {
@@ -1100,7 +1202,7 @@ pub fn recheck_intent_freshness_with(
     };
     let (ok, rsubject) = match escrow_public_key {
         Some(_) if receipt_unreadable => (false, None),
-        Some(k) => verify_escrow_receipt(receipt, k),
+        Some(k) => verify_escrow_receipt_with(receipt, k, escrow_rule),
         None => (false, None),
     };
     let Some(rsubject) = rsubject.filter(|_| ok) else {
@@ -1175,6 +1277,7 @@ pub fn reseal_intent(
     now: &str,
     credential_id: &str,
     include_reasoning: bool,
+    mldsa: Option<&MlDsaKeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent, anchors);
     reseal_intent_with(
@@ -1188,6 +1291,7 @@ pub fn reseal_intent(
         credential_id,
         include_reasoning,
         None,
+        mldsa,
     )
 }
 
@@ -1205,6 +1309,7 @@ pub fn reseal_intent_with(
     credential_id: &str,
     include_reasoning: bool,
     created: Option<&str>,
+    mldsa: Option<&MlDsaKeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent, anchors);
     let justification = build_justification(intent, anchors, commitment_level)?;
@@ -1223,6 +1328,7 @@ pub fn reseal_intent_with(
         now,
         credential_id,
         &opts,
+        mldsa,
     )
 }
 
@@ -1237,6 +1343,61 @@ mod tests {
 
     fn seed() -> [u8; 32] {
         [7u8; 32]
+    }
+
+    /// The opt-out: records signed with the Ed25519 key alone, as these
+    /// tests sign them. The 5.0 default is checked in the tests below them.
+    const CLASSIC: ReasonedActionRule<'static> = ReasonedActionRule {
+        require_post_quantum: false,
+        mldsa_public: None,
+        escrow_mldsa_public: None,
+    };
+
+    fn check_classic(
+        credential: &Value,
+        key: &[u8],
+        escrow: Option<&[u8]>,
+        require_escrow: bool,
+    ) -> Option<String> {
+        check_reasoned_action_with(credential, key, escrow, require_escrow, None, CLASSIC).unwrap()
+    }
+
+    fn check_classic_at(
+        credential: &Value,
+        key: &[u8],
+        escrow: Option<&[u8]>,
+        require_escrow: bool,
+        now: &str,
+        skew: i64,
+    ) -> Result<Option<String>> {
+        check_reasoned_action_with(credential, key, escrow, require_escrow, Some((now, skew)), CLASSIC)
+    }
+
+    fn receipt_classic(receipt: &Value, key: &[u8]) -> (bool, Option<Value>) {
+        verify_escrow_receipt_with(receipt, key, CLASSIC.escrow())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn recheck_classic(
+        credential: &Value,
+        tier: i64,
+        last_pulse: &str,
+        requirement: FreshnessRequirement,
+        now: &str,
+        skew: i64,
+        escrow: Option<&[u8]>,
+    ) -> Result<Option<String>> {
+        recheck_intent_freshness_with(
+            credential,
+            tier,
+            last_pulse,
+            requirement,
+            now,
+            skew,
+            escrow,
+            false,
+            CLASSIC.escrow(),
+        )
     }
 
     fn pubkey() -> [u8; 32] {
@@ -1308,6 +1469,7 @@ mod tests {
     fn sign_then_verify_reasoned_action() {
         let cred = sign_reasoned_action(
             &seed(),
+            None,
             "did:web:agent.example",
             "did:web:agent.example#key-1",
             &sample_intent(),
@@ -1317,9 +1479,9 @@ mod tests {
             &SignReasonedActionOptions::new(),
         )
         .unwrap();
-        assert!(check_reasoned_action(&cred, &pubkey(), None, false).is_none());
+        assert!(check_classic(&cred, &pubkey(), None, false).is_none());
         assert_eq!(
-            check_reasoned_action(&cred, &pubkey(), None, true),
+            check_classic(&cred, &pubkey(), None, true),
             Some(REASON_MISSING_ESCROW.into())
         );
     }
@@ -1328,6 +1490,7 @@ mod tests {
     fn tampered_action_fails() {
         let mut cred = sign_reasoned_action(
             &seed(),
+            None,
             "did:web:agent.example",
             "did:web:agent.example#key-1",
             &sample_intent(),
@@ -1339,7 +1502,7 @@ mod tests {
         .unwrap();
         cred["credentialSubject"]["intent"]["action"] = json!("drain_account");
         assert_eq!(
-            check_reasoned_action(&cred, &pubkey(), None, false),
+            check_classic(&cred, &pubkey(), None, false),
             Some(REASON_INVALID_PROOF.into())
         );
     }
@@ -1373,6 +1536,7 @@ mod tests {
         };
         sign_reasoned_action(
             &seed(),
+            None,
             "did:web:agent.example",
             "did:web:agent.example#key-1",
             &sample_intent(),
@@ -1389,7 +1553,7 @@ mod tests {
         // High tier, sealed at 10:00:10 by the agent itself, no escrow receipt:
         // the agent's own word is not a witnessed seal.
         let cred = reasoned_with_seal("2026-08-02T10:00:10Z", "2026-08-02T10:00:20Z", TIER_HIGH);
-        let r = recheck_intent_freshness(
+        let r = recheck_classic(
             &cred,
             TIER_HIGH,
             "2026-08-02T10:00:00Z",
@@ -1456,11 +1620,12 @@ mod tests {
             "2026-08-02T10:05:00Z",
             "urn:uuid:33333333-3333-3333-3333-333333333333",
             true,
+            None,
         )
         .unwrap();
         // The reseal itself is a valid action credential; a high tier still
         // needs an escrow receipt for the seal.
-        assert!(check_reasoned_action(&cred, &pubkey(), None, false).is_none());
+        assert!(check_classic(&cred, &pubkey(), None, false).is_none());
         let r = verify_intent_freshness(
             &cred,
             TIER_HIGH,
@@ -1493,6 +1658,7 @@ mod tests {
         // A high-tier action with no seal timestamp at all.
         let cred = sign_reasoned_action(
             &seed(),
+            None,
             "did:web:agent.example",
             "did:web:agent.example#key-1",
             &sample_intent(),
@@ -1521,6 +1687,7 @@ mod tests {
         let digest = justification_digest(&sample_justification()).unwrap();
         let receipt = build_escrow_receipt(
             &escrow_seed,
+            None,
             "did:web:escrow.example",
             "did:web:escrow.example#key-1",
             "did:web:agent.example",
@@ -1529,7 +1696,7 @@ mod tests {
             "urn:uuid:55555555-5555-5555-5555-555555555555",
         )
         .unwrap();
-        let (ok, _) = verify_escrow_receipt(&receipt, &escrow_pub);
+        let (ok, _) = receipt_classic(&receipt, &escrow_pub);
         assert!(ok);
 
         // The escrow writes the receipt's @context into its proof. The same
@@ -1539,7 +1706,7 @@ mod tests {
         assert_eq!(receipt["proof"]["@context"], context);
         let mut older = receipt.clone();
         older["proof"].as_object_mut().unwrap().remove("@context");
-        assert!(verify_escrow_receipt(&older, &escrow_pub).0);
+        assert!(receipt_classic(&older, &escrow_pub).0);
         // A proof @context that is only the start of the receipt's passes
         // general Data Integrity verification, but the escrow receipt check
         // takes only an exact copy.
@@ -1550,17 +1717,17 @@ mod tests {
             proof.insert("@context".into(), json!([context[0].clone()]));
         }
         let unsigned = second["proof"].as_object().unwrap().clone();
-        let input = data_integrity::hash_data(&second, &unsigned).unwrap();
+        let input = crate::data_integrity::hash_data(&second, &unsigned).unwrap();
         let sig = Ed25519KeyPair::from_seed(&escrow_seed).sign(&input);
         second["proof"]["proofValue"] = json!(format!("z{}", bs58::encode(sig).into_string()));
-        assert!(data_integrity::verify_proof(&second, &escrow_pub).unwrap());
-        assert_eq!(verify_escrow_receipt(&second, &escrow_pub), (false, None));
+        assert!(crate::data_integrity::verify_proof(&second, &escrow_pub).unwrap());
+        assert_eq!(receipt_classic(&second, &escrow_pub), (false, None));
         let mut in_a_list = receipt.clone();
         let mut listed = in_a_list["proof"].clone();
         listed["@context"] = json!(["https://example.com/other"]);
         in_a_list["proof"] = Value::Array(vec![listed]);
         assert_eq!(
-            verify_escrow_receipt(&in_a_list, &escrow_pub),
+            receipt_classic(&in_a_list, &escrow_pub),
             (false, None)
         );
 
@@ -1572,6 +1739,7 @@ mod tests {
         };
         let cred = sign_reasoned_action(
             &seed(),
+            None,
             "did:web:agent.example",
             "did:web:agent.example#key-1",
             &sample_intent(),
@@ -1586,7 +1754,7 @@ mod tests {
             seal_timestamp(&cred).as_deref(),
             Some("2026-08-02T10:00:05Z")
         );
-        assert!(check_reasoned_action(&cred, &pubkey(), Some(&escrow_pub), true).is_none());
+        assert!(check_classic(&cred, &pubkey(), Some(&escrow_pub), true).is_none());
     }
 
     // --- Recheck against a verified escrow receipt and the verifier's clock ---
@@ -1607,6 +1775,7 @@ mod tests {
         let digest = justification_digest(&just).unwrap();
         let receipt = build_escrow_receipt(
             &escrow_seed(),
+            None,
             "did:web:escrow.example",
             "did:web:escrow.example#key-1",
             agent,
@@ -1623,6 +1792,7 @@ mod tests {
         };
         sign_reasoned_action(
             &seed(),
+            None,
             "did:web:agent.example",
             "did:web:agent.example#key-1",
             &sample_intent(),
@@ -1635,7 +1805,7 @@ mod tests {
     }
 
     fn recheck(cred: &Value, now: &str) -> Option<String> {
-        recheck_intent_freshness(
+        recheck_classic(
             cred,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
@@ -1656,7 +1826,7 @@ mod tests {
             None,
         );
         assert_eq!(recheck(&cred, "2026-04-26T10:03:05Z"), None);
-        assert!(check_reasoned_action(&cred, &pubkey(), Some(&escrow_pub()), true).is_none());
+        assert!(check_classic(&cred, &pubkey(), Some(&escrow_pub()), true).is_none());
     }
 
     #[test]
@@ -1682,7 +1852,7 @@ mod tests {
             Some(REASON_SEAL_AFTER_DEPOSIT.into())
         );
         assert_eq!(
-            check_reasoned_action(&lying, &pubkey(), Some(&escrow_pub()), true),
+            check_classic(&lying, &pubkey(), Some(&escrow_pub()), true),
             Some(REASON_SEAL_AFTER_DEPOSIT.into())
         );
         // The form without an escrow key cannot verify a receipt, so it refuses.
@@ -1711,7 +1881,7 @@ mod tests {
             ))
         );
         assert_eq!(
-            check_reasoned_action_at(
+            check_classic_at(
                 &future,
                 &pubkey(),
                 Some(&escrow_pub()),
@@ -1746,7 +1916,7 @@ mod tests {
         let after =
             reasoned_with_seal("2026-04-26T10:10:00Z", "2026-04-26T10:03:00Z", TIER_ROUTINE);
         assert_eq!(
-            check_reasoned_action(&after, &pubkey(), None, false),
+            check_classic(&after, &pubkey(), None, false),
             Some(REASON_SEAL_AFTER_EXECUTION.into())
         );
         // Executed well away from the verifier's clock.
@@ -1777,7 +1947,7 @@ mod tests {
             Some(REASON_ESCROW_AGENT_MISMATCH.into())
         );
         assert_eq!(
-            check_reasoned_action(&stolen, &pubkey(), Some(&escrow_pub()), true),
+            check_classic(&stolen, &pubkey(), Some(&escrow_pub()), true),
             Some(REASON_ESCROW_AGENT_MISMATCH.into())
         );
         let good = escrowed(
@@ -1787,7 +1957,7 @@ mod tests {
             None,
         );
         // Wrong escrow key, no escrow key, no receipt at a critical tier.
-        let wrong = recheck_intent_freshness(
+        let wrong = recheck_classic(
             &good,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
@@ -1798,7 +1968,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(wrong, Some(REASON_ESCROW_INVALID.into()));
-        let none = recheck_intent_freshness(
+        let none = recheck_classic(
             &good,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
@@ -1819,7 +1989,7 @@ mod tests {
             Some(format!("{REASON_INTENT_SEAL_MISSING}:tier={TIER_CRITICAL}"))
         );
         // A skew outside 0..120 seconds is a caller error.
-        assert!(recheck_intent_freshness(
+        assert!(recheck_classic(
             &good,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
@@ -1835,6 +2005,7 @@ mod tests {
     fn proof_bound_to_another_did_is_refused() {
         let cred = sign_reasoned_action(
             &seed(),
+            None,
             "did:web:agent.example",
             "did:web:other.example#key-1",
             &sample_intent(),
@@ -1845,8 +2016,216 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            check_reasoned_action(&cred, &pubkey(), None, false),
+            check_classic(&cred, &pubkey(), None, false),
             Some(REASON_INVALID_PROOF.into())
         );
+    }
+
+    // -- Post-quantum by default ---------------------------------------------
+
+    fn agent_ml() -> &'static MlDsaKeyPair {
+        static KEY: std::sync::OnceLock<MlDsaKeyPair> = std::sync::OnceLock::new();
+        KEY.get_or_init(|| MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap())
+    }
+
+    fn escrow_ml() -> &'static MlDsaKeyPair {
+        static KEY: std::sync::OnceLock<MlDsaKeyPair> = std::sync::OnceLock::new();
+        KEY.get_or_init(|| MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap())
+    }
+
+    fn escrow_seed_pq() -> [u8; 32] {
+        [9u8; 32]
+    }
+
+    fn escrow_pub_pq() -> [u8; 32] {
+        Ed25519KeyPair::from_seed_slice(&escrow_seed_pq())
+            .unwrap()
+            .public_key()
+    }
+
+    fn pq_receipt(mldsa: Option<&MlDsaKeyPair>, digest: &str) -> Value {
+        build_escrow_receipt(
+            &escrow_seed_pq(),
+            mldsa,
+            "did:web:escrow.example",
+            "did:web:escrow.example#key-1",
+            "did:web:agent.example",
+            digest,
+            "2026-08-02T10:00:00Z",
+            "urn:uuid:receipt-pq",
+        )
+        .unwrap()
+    }
+
+    fn pq_action(mldsa: Option<&MlDsaKeyPair>, receipt: Option<Value>) -> Value {
+        let anchor = evidence_anchor(
+            "user approved",
+            "urn:msg:42",
+            Some(&json!({"text": "go"})),
+            None,
+            "user_message",
+        )
+        .unwrap();
+        let justification = build_justification(&sample_intent(), &[anchor], None).unwrap();
+        let mut opts = SignReasonedActionOptions::new();
+        opts.escrow_receipt = receipt;
+        sign_reasoned_action(
+            &seed(),
+            mldsa,
+            "did:web:agent.example",
+            "did:web:agent.example#key-1",
+            &sample_intent(),
+            &justification,
+            "2026-08-02T10:01:00Z",
+            "urn:uuid:action-pq",
+            &opts,
+        )
+        .unwrap()
+    }
+
+    fn digest_of(action: &Value) -> String {
+        action["credentialSubject"]["justification"]["commitment"]["digest"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    fn with_keys() -> ReasonedActionRule<'static> {
+        ReasonedActionRule {
+            require_post_quantum: true,
+            mldsa_public: Some(Box::leak(agent_ml().public_key().into_boxed_slice())),
+            escrow_mldsa_public: Some(Box::leak(escrow_ml().public_key().into_boxed_slice())),
+        }
+    }
+
+    fn check(action: &Value, rule: ReasonedActionRule<'_>) -> Option<String> {
+        check_reasoned_action_with(action, &pubkey(), Some(&escrow_pub_pq()), false, None, rule)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_reasoned_action_and_its_receipt_carry_two_proofs() {
+        let digest = digest_of(&pq_action(Some(agent_ml()), None));
+        let receipt = pq_receipt(Some(escrow_ml()), &digest);
+        let action = pq_action(Some(agent_ml()), Some(receipt.clone()));
+        for record in [&receipt, &action] {
+            let suites: Vec<&str> = record["proof"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p["cryptosuite"].as_str().unwrap())
+                .collect();
+            assert_eq!(suites, ["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
+        }
+        assert_eq!(check(&action, with_keys()), None);
+    }
+
+    #[test]
+    fn the_default_check_refuses_records_with_the_ed25519_proof_alone() {
+        let digest = digest_of(&pq_action(None, None));
+        let action = pq_action(None, None);
+        assert_eq!(
+            check(&action, ReasonedActionRule::default()).as_deref(),
+            Some(REASON_INVALID_PROOF)
+        );
+        let receipt = pq_receipt(None, &digest);
+        assert!(!verify_escrow_receipt(&receipt, &escrow_pub_pq()).0);
+        // The opt-out takes both, while no ML-DSA key is known.
+        let rule = RecordRule {
+            require_post_quantum: false,
+            mldsa_public: None,
+        };
+        assert!(verify_escrow_receipt_with(&receipt, &escrow_pub_pq(), rule).0);
+        let classic = pq_action(None, Some(receipt));
+        assert_eq!(check(&classic, CLASSIC), None);
+    }
+
+    #[test]
+    fn a_known_ml_dsa_key_needs_its_proof_even_on_the_opt_out() {
+        let action = pq_action(None, None);
+        let ml = agent_ml().public_key();
+        let rule = ReasonedActionRule {
+            require_post_quantum: false,
+            mldsa_public: Some(&ml),
+            escrow_mldsa_public: None,
+        };
+        assert_eq!(check(&action, rule).as_deref(), Some(REASON_INVALID_PROOF));
+    }
+
+    #[test]
+    fn a_stripped_or_swapped_ml_dsa_proof_is_refused() {
+        let action = pq_action(Some(agent_ml()), None);
+        let mut stripped = action.clone();
+        let ed = stripped["proof"][0].clone();
+        stripped["proof"] = ed;
+        assert_eq!(check(&stripped, with_keys()).as_deref(), Some(REASON_INVALID_PROOF));
+        let mut only_ml = action.clone();
+        only_ml["proof"] = Value::Array(vec![action["proof"][1].clone()]);
+        assert_eq!(check(&only_ml, with_keys()).as_deref(), Some(REASON_INVALID_PROOF));
+        // The ML-DSA proof of another credential does not fit this one.
+        let mut other_intent = sample_intent();
+        other_intent["resource"] = json!("https://bank.example/v1/other");
+        let mut swapped = action.clone();
+        swapped["credentialSubject"]["intent"] = other_intent;
+        assert_eq!(check(&swapped, with_keys()).as_deref(), Some(REASON_INVALID_PROOF));
+    }
+
+    #[test]
+    fn a_wrong_ml_dsa_key_or_no_key_refuses_a_post_quantum_record() {
+        let action = pq_action(Some(agent_ml()), None);
+        let other = escrow_ml().public_key();
+        let wrong = ReasonedActionRule {
+            require_post_quantum: true,
+            mldsa_public: Some(&other),
+            escrow_mldsa_public: None,
+        };
+        assert_eq!(check(&action, wrong).as_deref(), Some(REASON_INVALID_PROOF));
+        assert_eq!(
+            check(&action, ReasonedActionRule::default()).as_deref(),
+            Some(REASON_INVALID_PROOF)
+        );
+    }
+
+    #[test]
+    fn a_receipt_with_the_ed25519_proof_alone_is_refused_inside_an_action() {
+        let digest = digest_of(&pq_action(Some(agent_ml()), None));
+        let receipt = pq_receipt(None, &digest);
+        let action = pq_action(Some(agent_ml()), Some(receipt));
+        assert_eq!(check(&action, with_keys()).as_deref(), Some(REASON_ESCROW_INVALID));
+    }
+
+    #[test]
+    fn the_json_builders_need_the_ml_dsa_key_or_the_opt_out() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let request = json!({
+            "fn": "buildEscrowReceipt",
+            "escrowSeed": STANDARD.encode(escrow_seed_pq()),
+            "escrowDid": "did:web:escrow.example",
+            "escrowVerificationMethod": "did:web:escrow.example#key-1",
+            "agentDid": "did:web:agent.example",
+            "committedDigest": "zabc",
+            "depositedAt": "2026-08-02T10:00:00Z",
+            "credentialId": "urn:uuid:r",
+        });
+        let refused = crate::reasoning_json::rules_at(&request, "2026-08-02T10:00:00Z");
+        assert!(refused.unwrap_err().contains("holds no post-quantum key"));
+        let mut opted_out = request.clone();
+        opted_out["postQuantum"] = json!(false);
+        let receipt = crate::reasoning_json::rules_at(&opted_out, "2026-08-02T10:00:00Z").unwrap();
+        assert!(receipt["proof"].is_object());
+        let mut both = request.clone();
+        both["mldsaSecretKey"] = json!(STANDARD.encode(&*escrow_ml().secret_key()));
+        both["mldsaPublicKey"] = json!(STANDARD.encode(escrow_ml().public_key()));
+        let receipt = crate::reasoning_json::rules_at(&both, "2026-08-02T10:00:00Z").unwrap();
+        assert_eq!(receipt["proof"].as_array().map(Vec::len), Some(2));
+        let multikey = crate::multikey::encode_mldsa_public(&escrow_ml().public_key()).unwrap();
+        let checked = crate::reasoning_json::rules_at(
+            &json!({"fn": "verifyEscrowReceipt", "receipt": receipt,
+                    "escrowPublicKey": STANDARD.encode(escrow_pub_pq()),
+                    "escrowMldsaPublicKey": multikey}),
+            "2026-08-02T10:00:00Z",
+        )
+        .unwrap();
+        assert_eq!(checked["valid"], json!(true));
     }
 }
