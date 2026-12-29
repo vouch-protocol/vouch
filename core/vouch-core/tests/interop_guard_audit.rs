@@ -13,7 +13,8 @@ use serde_json::{json, Value};
 use vouch_core::guard_audit::rules_json;
 
 fn vector() -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/guard-audit/vector.json");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/guard-audit/vector.json");
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -21,7 +22,10 @@ fn vector() -> Value {
 fn folder(name: &str) -> PathBuf {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let n = COUNT.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("vouch-guard-audit-{}-{n}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "vouch-guard-audit-{}-{n}-{name}",
+        std::process::id()
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir.canonicalize().unwrap()
@@ -56,7 +60,11 @@ fn every_entry_of_the_shared_vector() {
         request["path"] = json!(path.display().to_string());
         assert_eq!(rules_json(&request).unwrap()["written"], true, "{name}");
         let line = fs::read_to_string(&path).unwrap();
-        assert_eq!(line, format!("{}\n", case["line"].as_str().unwrap()), "{name}");
+        assert_eq!(
+            line,
+            format!("{}\n", case["line"].as_str().unwrap()),
+            "{name}"
+        );
     }
 }
 
@@ -97,7 +105,10 @@ fn a_default_place_that_cannot_be_written_is_a_warning_and_a_named_one_an_error(
     assert_eq!(default["say"]["level"], "warning");
     let text = default["say"]["text"].as_str().unwrap();
     assert!(text.contains("cannot record decisions in") && text.contains("\"audit\": false"));
-    assert!(named["error"].as_str().unwrap().contains("cannot record decisions in"));
+    assert!(named["error"]
+        .as_str()
+        .unwrap()
+        .contains("cannot record decisions in"));
 }
 
 #[test]
@@ -108,8 +119,14 @@ fn a_folder_others_can_write_to_is_refused_unless_it_is_sticky() {
     let named = start(&dir, json!("named.jsonl"));
     assert_eq!(default["ok"], false);
     let text = default["say"]["text"].as_str().unwrap();
-    assert!(text.contains("other users can write to its folder"), "{text}");
-    assert!(named["error"].as_str().unwrap().contains("other users can write to its folder"));
+    assert!(
+        text.contains("other users can write to its folder"),
+        "{text}"
+    );
+    assert!(named["error"]
+        .as_str()
+        .unwrap()
+        .contains("other users can write to its folder"));
     // Nothing is made in a refused folder.
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     // Only a file's owner may remove or rename it in a sticky folder.
@@ -122,7 +139,10 @@ fn a_folder_others_can_write_to_is_refused_unless_it_is_sticky() {
 
 #[test]
 fn concurrent_guards_writing_two_trails_lose_nothing() {
-    let (a, b) = (folder("two-a").join("t.jsonl"), folder("two-b").join("t.jsonl"));
+    let (a, b) = (
+        folder("two-a").join("t.jsonl"),
+        folder("two-b").join("t.jsonl"),
+    );
     let handles: Vec<_> = (0..4)
         .map(|n| {
             let path = if n % 2 == 0 { a.clone() } else { b.clone() };
@@ -159,7 +179,10 @@ fn a_planted_link_is_refused_and_never_followed() {
     symlink(&elsewhere, dir.join("vouch-audit.jsonl")).unwrap();
     let got = start(&dir, Value::Null);
     assert_eq!(got["ok"], false);
-    assert!(got["say"]["text"].as_str().unwrap().contains("symbolic link"));
+    assert!(got["say"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("symbolic link"));
     let named = start(&dir, json!("vouch-audit.jsonl"));
     assert!(named["error"].as_str().unwrap().contains("symbolic link"));
     let record = rules_json(&json!({
@@ -178,12 +201,18 @@ fn a_file_others_can_write_or_one_that_is_no_trail_is_refused() {
     let shared = dir.join("shared.jsonl");
     fs::write(&shared, "").unwrap();
     mode(&shared, 0o666);
-    assert!(start(&dir, json!("shared.jsonl"))["error"].as_str().unwrap().contains("other users"));
+    assert!(start(&dir, json!("shared.jsonl"))["error"]
+        .as_str()
+        .unwrap()
+        .contains("other users"));
     let broken = dir.join("broken.jsonl");
     fs::write(&broken, "{\"not\": \"a trail\"}\n").unwrap();
     mode(&broken, 0o600);
     assert!(start(&dir, json!("broken.jsonl"))["error"].is_string());
-    assert_eq!(fs::read_to_string(&broken).unwrap(), "{\"not\": \"a trail\"}\n");
+    assert_eq!(
+        fs::read_to_string(&broken).unwrap(),
+        "{\"not\": \"a trail\"}\n"
+    );
 }
 
 #[test]
@@ -315,7 +344,10 @@ mod sdk {
             GuardOptions::new().audit(Audit::file(locked.join("a.jsonl"))),
         );
         mode(&locked, 0o700);
-        assert!(refused.unwrap_err().to_string().contains("cannot record decisions in"));
+        assert!(refused
+            .unwrap_err()
+            .to_string()
+            .contains("cannot record decisions in"));
     }
 
     #[test]

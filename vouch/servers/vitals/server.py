@@ -26,7 +26,7 @@ Endpoints:
   GET  /healthz                       liveness: the vitals service's DID, its
                                       quorum members and max_missed
 
-POST /heartbeat answers 200 with {"ok": true, "live_pass": {...},
+POST /heartbeat answers 200 with {"ok": true, "livePass": {...},
 "reasons": []} when a live pass is issued, and a 4xx with the reasons in the same
 shape when it is not: 400 for a request it cannot read, 403 for a revoked
 agent (or a Host it does not serve), 413 for a body too large, 415 for a body
@@ -245,7 +245,7 @@ def _bounded(reasons: Any) -> List[str]:
 
 def _normalize(result: Any) -> Dict[str, Any]:
     """Flatten a HeartbeatValidationResult or QuorumResult into a dict."""
-    out: Dict[str, Any] = {"ok": bool(result.ok), "live_pass": result.live_pass}
+    out: Dict[str, Any] = {"ok": bool(result.ok), "livePass": result.live_pass}
     # Single-vitals result carries reasons; quorum result carries the tally.
     if hasattr(result, "reasons"):
         out["reasons"] = _bounded(result.reasons)
@@ -262,7 +262,7 @@ def _normalize(result: Any) -> Dict[str, Any]:
     if isinstance(head, dict):
         # The agent's chain head here, with its signed opening, so the agent
         # can tell its own head from another key holder's.
-        out["lineage_head"] = head
+        out["lineageHead"] = head
     warnings = getattr(result, "warnings", None)
     if isinstance(warnings, list) and warnings:
         # Session lineage in report mode: what enforce mode would refuse.
@@ -670,11 +670,11 @@ def create_vitals_app(
     def _sign_and_store(
         result: Dict[str, Any], did: str, session_id: str
     ) -> Optional[Dict[str, Any]]:
-        live_pass = _sign_live_pass(result["live_pass"])
+        live_pass = _sign_live_pass(result["livePass"])
         if live_pass is None:
             return None
         live_pass_store.put(did, session_id, live_pass, now=_coordinator_now(coordinator))
-        result["live_pass"] = live_pass
+        result["livePass"] = live_pass
         return result
 
     @app.get("/healthz")
@@ -760,12 +760,12 @@ def create_vitals_app(
             return _refused("revocation_unavailable", 503)
         if revoked:
             return JSONResponse({"ok": False, "revoked": True}, status_code=403)
-        if _authority_revoked(result["live_pass"]):
+        if _authority_revoked(result["livePass"]):
             return _refused("authority_revoked", 422)
 
         signed = await run_in_threadpool(_sign_and_store, result, did, session_id)
         if signed is None:
-            refusal = dict(result, ok=False, live_pass=None)
+            refusal = dict(result, ok=False, livePass=None)
             refusal["reasons"] = ["this_vitals_did_not_approve"]
             return JSONResponse(refusal, status_code=422)
         return JSONResponse(signed, status_code=200)

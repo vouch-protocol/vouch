@@ -11,7 +11,7 @@
       "name": "compute_trust_at_elapsed_0s",
       "function": "compute_trust_at",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"
@@ -33,7 +33,7 @@
       "name": "compute_trust_at_elapsed_60s",
       "function": "compute_trust_at",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"
@@ -55,7 +55,7 @@
       "name": "compute_trust_at_elapsed_100s",
       "function": "compute_trust_at",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"
@@ -77,7 +77,7 @@
       "name": "compute_trust_at_elapsed_600s",
       "function": "compute_trust_at",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"
@@ -99,7 +99,7 @@
       "name": "compute_trust_at_elapsed_3600s",
       "function": "compute_trust_at",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"
@@ -121,7 +121,7 @@
       "name": "compute_trust_at_overflow_guard_returns_zero",
       "function": "compute_trust_at",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"
@@ -143,7 +143,7 @@
       "name": "evaluate_trust_passes_low_threshold",
       "function": "evaluate_trust",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"
@@ -172,7 +172,7 @@
       "name": "evaluate_trust_fails_high_threshold",
       "function": "evaluate_trust",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"
@@ -221,7 +221,7 @@
       "name": "time_until_threshold_reachable",
       "function": "time_until_threshold",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"
@@ -244,7 +244,7 @@
       "name": "time_until_threshold_above_initial_is_zero",
       "function": "time_until_threshold",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"
@@ -267,7 +267,7 @@
       "name": "time_until_threshold_zero_lambda_is_none",
       "function": "time_until_threshold",
       "input": {
-        "live_pass": {
+        "livePass": {
           "type": [
             "VerifiableCredential",
             "LivePass"

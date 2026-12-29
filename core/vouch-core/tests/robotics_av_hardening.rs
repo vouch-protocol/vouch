@@ -165,7 +165,7 @@ fn wear_challenge_must_match() {
         ..Default::default()
     };
     assert!(
-        r::verify_wear_chain(&[w.clone()], Keys::Pinned(&did), NOW, &ok)
+        r::verify_wear_chain(std::slice::from_ref(&w), Keys::Pinned(&did), NOW, &ok)
             .unwrap()
             .is_some()
     );

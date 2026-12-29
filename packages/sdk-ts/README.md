@@ -257,6 +257,24 @@ A span never carries the call's arguments, the resource, keys or proof values. A
 
 `parseKeySpec`, `keySpec`, `loadPrivateKey`, `readKeyFile`, `keyFileText` and `signerFromVouchKey` read `VOUCH_KEY` and a key file the same way the Python SDK and the sidecar do, including the file's ML-DSA-44 key (the `Signer` option `mldsa44Key`).
 
+## Heartbeats and a vitals service
+
+An agent sends a signed heartbeat every interval. A vitals service checks it and gives back a live pass. A refusal says why in plain words, the same words as every other Vouch Protocol SDK.
+
+```typescript
+import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+
+const vitals = new Vitals(vitalsIdentity);
+const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
+
+// Or keep a fresh pass on a timer:
+await agent.startHeartbeats(vitals, { every: 60 });
+agent.livePass; // the latest pass
+agent.stopHeartbeats();
+```
+
+A vitals service never gives a pass to a heartbeat from its own DID or key, so an agent cannot vouch for itself. `HeartbeatSession` is the step-by-step form, and `CanaryChain` the chain of secrets that links one heartbeat to the next.
+
 ## Checking a live pass
 
 A heartbeat vitals service gives a live agent a short-lived LivePass. `verifyLivePass` checks that vitals services you trust issued it (one, or M of N with `threshold`), that it is inside its window, and that the agent did not issue it to itself. `evaluateTrust` then tells you whether its trust, which decays from the moment it was issued, still reaches what an action needs.

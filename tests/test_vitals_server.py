@@ -53,7 +53,7 @@ def test_heartbeat_issues_signed_live_pass(client, signer_identity):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["ok"] is True
-    live_pass = body["live_pass"]
+    live_pass = body["livePass"]
     assert "proof" in live_pass
     # The live pass proof verifies against the vitals service server's public key.
     assert data_integrity.verify_proof(live_pass, _pub_from_jwk(ident.public_key_jwk))
@@ -554,7 +554,7 @@ def test_a_vitals_on_its_own_revoked_list_issues_nothing(signer_identity, tmp_pa
     assert beat().status_code == 200
     write(signer.did)
     refused = beat()
-    assert refused.status_code == 503 and "live_pass" not in refused.json()
+    assert refused.status_code == 503 and "livePass" not in refused.json()
     write()
     assert beat().status_code == 200
 
