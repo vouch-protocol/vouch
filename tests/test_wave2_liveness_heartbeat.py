@@ -260,7 +260,7 @@ def test_the_scheduler_resends_after_a_timeout_and_keeps_the_live_pass(agent, cl
         if len(calls) == 2:
             raise TimeoutError("the answer was lost")  # delivered, then the wire broke
         clock.advance(1)
-        return {"ok": result.ok, "live_pass": result.live_pass, "reasons": []}
+        return {"ok": result.ok, "livePass": result.live_pass, "reasons": []}
 
     scheduler = HeartbeatScheduler(
         session=session, interval_seconds=60, submit_callback=submit, clock=clock
@@ -294,7 +294,7 @@ def test_the_scheduler_resends_a_heartbeat_that_never_left(agent, clock):
         if state["n"] == 2:
             raise ConnectionError("no route")  # never reached the vitals service
         result = vitals.validate(req.to_dict())
-        return {"ok": result.ok, "live_pass": result.live_pass, "reasons": []}
+        return {"ok": result.ok, "livePass": result.live_pass, "reasons": []}
 
     scheduler = HeartbeatScheduler(
         session=session, interval_seconds=60, submit_callback=submit, clock=clock
@@ -317,7 +317,7 @@ def test_the_scheduler_counts_an_ok_false_body_as_a_failure(agent):
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
 
     async def submit(req):
-        return {"ok": False, "live_pass": None, "reasons": ["canary_chain_broken"]}
+        return {"ok": False, "livePass": None, "reasons": ["canary_chain_broken"]}
 
     scheduler = HeartbeatScheduler(session=session, interval_seconds=60, submit_callback=submit)
     with pytest.raises(HeartbeatError, match="canary_chain_broken"):
