@@ -246,10 +246,14 @@ public sealed class JobVitalsTests : IDisposable
         {
             ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, Identity = watcher,
         }));
+        // The guard's clock stands still, 2 seconds back: each report it sends carries that time.
+        DateTimeOffset now = DateTimeOffset.UtcNow.AddSeconds(-2);
+        DateTimeOffset fixedTime = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second, TimeSpan.Zero);
         var guard = new Guard(policy, new GuardOptions
         {
             ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, Identity = watcher,
             JobStore = new VitalsJobStore(made["url"]!.GetValue<string>(), vitals, vitals),
+            Clock = () => fixedTime,
         });
         foreach (JsonNode? one in tries)
         {
@@ -272,6 +276,9 @@ public sealed class JobVitalsTests : IDisposable
             System.Threading.Thread.Sleep(50);
         }
         Assert.True(guard.ReportsSent() >= 1, "the guard says it sent no report");
+        JsonArray times = f.Vitals.Send(new JsonObject { ["op"] = "watchedReportTimes" })["times"]!.AsArray();
+        Assert.NotEmpty(times);
+        foreach (JsonNode? at in times) Assert.Equal(fixedTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture), at!.GetValue<string>());
     }
 
     [Fact]

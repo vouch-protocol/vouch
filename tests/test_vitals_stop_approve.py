@@ -447,8 +447,18 @@ def test_a_long_list_of_requests_still_reads(monkeypatch):
         for n in range(5):
             check(guard, job.sign("deploy", env=f"e{n}"), "deploy", env=f"e{n}")
         store = owner_store(job, url)
-        listed = store.requests_as(job.owner, job.card)
-        assert [r["n"] for r in listed] == [3, 4, 5]
+        # Five asks on one card line by one agent: one entry, with its count.
+        (listed,) = store.requests_as(job.owner, job.card)
+        assert listed["n"] == 1
+        assert [(a["count"], a["n"]) for a in listed["agents"]] == [(5, 1)]
+        # Each request still reads, and is approved, alone by its number.
+        assert [store.requests_as(job.owner, job.card, n)[0]["n"] for n in range(1, 6)] == [
+            1,
+            2,
+            3,
+            4,
+            5,
+        ]
         (first,) = store.requests_as(job.owner, job.card, 1)
         assert first["arguments"] == {"env": "e0"}
         approve_request(job.owner, store, 1, job.card)

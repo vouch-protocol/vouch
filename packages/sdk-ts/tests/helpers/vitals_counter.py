@@ -24,6 +24,8 @@ storeId}``, then answers one JSON command per line on stdin:
   arguments, livePass, sessionProof}]}``;
 - ``{"op": "watchedPaused"}``: the agents paused at the second service:
   ``{paused}``;
+- ``{"op": "watchedReportTimes"}``: the ``validFrom`` of each report the
+  second service was sent, in order: ``{times}``;
 - ``{"op": "down"}`` and ``{"op": "up"}``: stop the service, or start it
   again on the same port.
 
@@ -34,7 +36,7 @@ import json
 import sys
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 TARGET = "acme-dev"
 ACTIONS = ("run_tests", "crm_lookup", "send_email", "deploy", "read_file")
@@ -72,6 +74,7 @@ class Service:
         self._guard: Any = None
         self._second: Any = None
         self._watched: Any = None
+        self._report_times: List[Any] = []
 
     @property
     def url(self) -> str:
@@ -195,6 +198,16 @@ class Service:
             else:
                 raise RuntimeError("no job pass from the vitals service")
             self._watched = (agent, made)
+            # Note when each report says it was made, before it is read.
+            read = other.counter._report
+
+            def noted(body: Dict[str, Any]) -> Any:
+                report = body.get("report") if isinstance(body, dict) else None
+                if isinstance(report, dict):
+                    self._report_times.append(report.get("validFrom"))
+                return read(body)
+
+            other.counter._report = noted
         agent, made = self._watched
         card = made["card"]
         card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
@@ -217,6 +230,9 @@ class Service:
             )
         return dict(made, agent=agent.did, tries=tries)
 
+    def watched_report_times(self) -> Dict[str, Any]:
+        return {"times": list(self._report_times)}
+
     def watched_paused(self) -> Dict[str, Any]:
         other, _, _ = self._second
         return {"paused": sorted(p["did"] for p in other.counter.pauses.active())}
@@ -236,6 +252,8 @@ class Service:
             return self.stop_vitals_card()
         if op == "watchedTries":
             return self.watched_tries(command)
+        if op == "watchedReportTimes":
+            return self.watched_report_times()
         if op == "watchedPaused":
             return self.watched_paused()
         if op in ("pause", "resume"):

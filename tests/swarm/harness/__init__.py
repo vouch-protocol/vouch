@@ -908,19 +908,24 @@ class Swarm:
         self._released()
 
     def read_inbox(self) -> None:
-        """The owner reads what it should know (M11 counts each note and
-        request once)."""
+        """The owner reads what it should know. M11 counts each note and
+        each entry once: a note that grows (another agent paused, more
+        tries) or an entry that gains an agent or a count is the same
+        message, read again. A note or entry that comes back after it was
+        gone is a new one."""
         try:
             with signers_on(self.clock):
                 said = self.owner_store().inbox_as(self.owner, self.card)
         except ValueError:
             return
         for note in said["notes"]:
-            self.tally.owner_notes.add(
-                (note.get("kind"), note.get("did"), note.get("pause"), note.get("words"))
-            )
+            first = (note.get("agents") or [{}])[0]
+            # The tally note is one note for the family, whoever is in it.
+            self.tally.owner_notes.add((note.get("kind"), first.get("pause")))
         for request in said["requests"]:
-            self.tally.owner_requests.add(request.get("n"))
+            self.tally.owner_requests.add(
+                (request.get("kind"), request.get("lineId"), request.get("n"))
+            )
             self.tally.owner_lines.add((request.get("kind"), request.get("lineId")))
 
     def _flush_reports(self) -> None:

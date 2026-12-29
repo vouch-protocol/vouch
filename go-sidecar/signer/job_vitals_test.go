@@ -510,10 +510,13 @@ func TestAGuardTheCardNamesReportsTriesInTheBackground(t *testing.T) {
 		"target": vitalsTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
 		"trust": map[string]any{"roots": []any{owner}},
 	}
+	// The guard's clock stands still, 2 seconds back: each report it sends
+	// carries that time, never the computer's.
+	fixed := time.Now().Add(-2 * time.Second).Truncate(time.Second).UTC()
 	options := func(extra ...signer.GuardOption) []signer.GuardOption {
 		return append([]signer.GuardOption{
 			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
-			signer.WithGuardClock(time.Now),
+			signer.WithGuardClock(func() time.Time { return fixed }),
 			signer.WithGuardLog(nil),
 		}, extra...)
 	}
@@ -551,5 +554,14 @@ func TestAGuardTheCardNamesReportsTriesInTheBackground(t *testing.T) {
 	}
 	if guard.ReportsSent() < 1 {
 		t.Fatalf("the guard says it sent no report")
+	}
+	times, _ := f.vitals.send(t, map[string]any{"op": "watchedReportTimes"})["times"].([]any)
+	if len(times) == 0 {
+		t.Fatal("the vitals service was sent no report")
+	}
+	for _, at := range times {
+		if at != fixed.Format("2006-01-02T15:04:05Z") {
+			t.Fatalf("a report says it was made at %v, not at the guard's time %s", at, fixed.Format(time.RFC3339))
+		}
 	}
 }

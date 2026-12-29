@@ -438,9 +438,16 @@ class JobPauses:
         """What the owner of the card with digest ``card`` should know, in
         plain words: each pause in effect (who, why, since when, and the
         exact command to let it go on), and the note that many of the family
-        keep trying. Oldest first."""
+        keep trying. Oldest first.
+
+        One note for each kind (``paused``, ``family_paused``,
+        ``many_tries``): a second pause adds an agent to the note already
+        there, with ``count`` and ``agents`` (each agent's DID, pause id,
+        time, who paused it and its own command), so the owner gets one
+        message, not one per agent."""
         with self._lock:
             out: List[Dict[str, Any]] = []
+            kept: Dict[str, Dict[str, Any]] = {}
             for p in sorted(self._active.values(), key=lambda p: (p["at"], p["pause"])):
                 if p["card"] != card:
                     continue
@@ -456,20 +463,38 @@ class JobPauses:
                 else:
                     words = _paused_words(p["did"], p["pause"], len(p["why"].get("tries") or []))
                     kind = "paused"
-                out.append(
-                    {
-                        "kind": kind,
-                        "did": p["did"],
-                        "pause": p["pause"],
-                        "at": p["at"],
-                        "words": words,
-                        "command": RESUME_COMMAND.format(did=p["did"], pause=p["pause"]),
-                    }
+                agent = {
+                    "did": p["did"],
+                    "pause": p["pause"],
+                    "at": p["at"],
+                    "by": p["by"],
+                    "words": words,
+                    "command": RESUME_COMMAND.format(did=p["did"], pause=p["pause"]),
+                }
+                note = kept.get(kind)
+                if note is None:
+                    note = kept[kind] = {"kind": kind, "at": p["at"], "agents": []}
+                    out.append(note)
+                note["agents"].append(agent)
+            for note in kept.values():
+                agents = note["agents"]
+                note["count"] = len(agents)
+                note["words"] = (
+                    agents[0]["words"]
+                    if len(agents) == 1
+                    else _many_words(note["kind"], [a["words"] for a in agents])
                 )
             if card in self._tallied:
                 members = [d for (c, d), t in self._tries.items() if c == card and t]
                 total = sum(len(t) for (c, _), t in self._tries.items() if c == card)
-                out.append({"kind": "many_tries", "words": _tally_words(len(members), total)})
+                out.append(
+                    {
+                        "kind": "many_tries",
+                        "count": total,
+                        "agents": [{"did": d} for d in sorted(members)],
+                        "words": _tally_words(len(members), total),
+                    }
+                )
             return out
 
     def resume(self, word: Any, card: Mapping[str, Any], now: str) -> Dict[str, Any]:
@@ -515,6 +540,11 @@ def _family_words(did: str, pid: str) -> str:
         + RESUME_COMMAND.format(did=did, pause=pid)
         + " (each agent the rule paused stays paused until you let it go on too)"
     )
+
+
+def _many_words(kind: str, each: List[str]) -> str:
+    what = "pauses of the whole job" if kind == "family_paused" else "agents of this job are paused"
+    return f"{len(each)} {what}. " + " ".join(f"({n}) {w}" for n, w in enumerate(each, 1))
 
 
 def _tally_words(members: int, tries: int) -> str:

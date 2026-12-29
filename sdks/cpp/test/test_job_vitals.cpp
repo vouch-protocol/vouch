@@ -313,6 +313,11 @@ static void a_watching_guard_reports_tries_in_the_background() {
   options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
   options.job_store = f.store(made.at("url").as_text(), vitals, vitals);
   options.identity = watcher;
+  // The guard's clock stands still, 2 seconds back: each report it sends
+  // carries that time.
+  const auto fixed = std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now()) -
+                     std::chrono::seconds(2);
+  options.clock = [fixed] { return std::chrono::system_clock::time_point(fixed); };
   vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
   int outside = 0;
   for (const Json& t : tries) {
@@ -338,6 +343,13 @@ static void a_watching_guard_reports_tries_in_the_background() {
   }
   check(paused, "the vitals service paused the agent after three reported tries");
   check(guard.reports_sent() >= 1, "the guard says it sent a report the vitals service read");
+  Json times_ask = Json::object();
+  times_ask.set("op", Json::text("watchedReportTimes"));
+  const Json times = f.vitals.send(times_ask);
+  const std::string want = vouch::job::detail::protocol_time(fixed);
+  bool all_fixed = !times.at("times").as_list().empty();
+  for (const Json& at : times.at("times").as_list()) all_fixed = all_fixed && at.as_text() == want;
+  check(all_fixed, "each report carries the guard's own time, not the computer's");
 }
 
 static void down_and_back() {

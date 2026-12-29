@@ -287,8 +287,11 @@ class JobVitalsTest {
                 + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         assertThrows(PolicyException.class, () -> new Guard(policy, new Guard.Options()
                 .replayStore(new MemoryReplayStore()).audit(Audit.off()).identity(watcher)));
+        // The guard's clock stands still, 2 seconds back: each report it sends carries that time.
+        java.time.Instant fixed = java.time.Instant.now().minusSeconds(2).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         Guard guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
                 .log((line, d) -> { }).identity(watcher)
+                .clock(java.time.Clock.fixed(fixed, java.time.ZoneOffset.UTC))
                 .jobStore(new VitalsJobStore((String) made.get("url"), did, did)));
         for (Object raw : tries) {
             Map<String, Object> t = map(raw);
@@ -311,6 +314,9 @@ class JobVitalsTest {
             Thread.sleep(50);
         }
         assertTrue(guard.reportsSent() >= 1, "the guard says it sent a report the vitals service read");
+        java.util.List<?> times = list(vitals.send(command("op", "watchedReportTimes")).get("times"));
+        assertFalse(times.isEmpty(), "the vitals service was sent no report");
+        for (Object at : times) assertEquals(fixed.toString(), at, "a report carries the guard's own time");
     }
 
     @Test

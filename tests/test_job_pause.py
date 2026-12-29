@@ -539,11 +539,20 @@ def test_a_second_rules_pause_in_the_family_pauses_the_whole_family():
         assert family_pause["card"] == _digest(job)
         # The owner sees why, in plain words, with the exact commands.
         inbox = job.counter.pauses.inbox(_digest(job))
+        # One note for each kind: the two agents the rule paused share one.
         kinds = [m["kind"] for m in inbox]
-        assert kinds.count("paused") == 2 and kinds.count("family_paused") == 1
+        assert kinds.count("paused") == 1 and kinds.count("family_paused") == 1
+        paused = next(m for m in inbox if m["kind"] == "paused")
+        assert paused["count"] == 2
+        assert {a["did"] for a in paused["agents"]} == {f["h1"].did, f["h1a"].did}
+        assert paused["words"].startswith("2 agents of this job are paused.")
+        for a in paused["agents"]:
+            assert a["command"].startswith(f"vouch job resume {a['did']} {a['pause']} ")
+            assert a["by"] == "rule"
         told = next(m for m in inbox if m["kind"] == "family_paused")
         assert "whole job is paused" in told["words"]
-        assert told["command"].startswith(f"vouch job resume {f['lead'].did} pz_")
+        (whole,) = told["agents"]
+        assert whole["command"].startswith(f"vouch job resume {f['lead'].did} pz_")
         # The owner reads the same notes from the vitals service, signed.
         said = owner_store(job, url).inbox_as(job.owner, job.card)
         assert said["notes"] == inbox and said["open"] == len(said["requests"])

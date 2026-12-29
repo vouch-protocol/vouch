@@ -658,7 +658,7 @@ class VitalsCounter:
         if n is not None:
             said = {"requests": [r for r in mine if r.get("n") == n]}
         else:
-            waiting = _one_per_full_line(
+            waiting = _one_per_line(
                 [r for r in mine if not r.get("used") and not r.get("approved")]
             )
             said = {
@@ -986,26 +986,28 @@ def _issuer(doc: Mapping[str, Any]) -> Any:
     return issuer.get("id") if isinstance(issuer, Mapping) else issuer
 
 
-def _one_per_full_line(waiting: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The owner's list of waiting requests, with one entry for each agent
-    and full card line: the first such request, and ``more``, how many more
-    calls of that agent the line refused since. So an agent that keeps
-    asking on a full line adds to one count, never to the owner's messages.
-    A request to ask first stays one entry per call: each yes is for one
-    exact call. Each request can still be read and approved by its number."""
+def _one_per_line(waiting: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The owner's list of waiting requests, with one entry for each card
+    line and kind (full, or ask first), whoever asked: the first request on
+    that line, and ``agents``, each agent that asked there with ``count``,
+    how many of its calls wait, and ``n``, the number of its first one. So
+    many agents asking on one line add to one entry, never to the owner's
+    messages. Each request can still be read and approved alone by its
+    number."""
     out: List[Dict[str, Any]] = []
     first: Dict[Tuple[Any, Any], Dict[str, Any]] = {}
     for r in waiting:
-        if r.get("kind") != "full":
-            out.append(r)
-            continue
-        key = (r.get("caller"), r.get("lineId"))
+        key = (r.get("kind"), r.get("lineId"))
         held = first.get(key)
         if held is None:
-            held = first[key] = dict(r)
+            held = first[key] = {**r, "agents": []}
             out.append(held)
+        agents = held["agents"]
+        mine = next((a for a in agents if a["caller"] == r.get("caller")), None)
+        if mine is None:
+            agents.append({"caller": r.get("caller"), "count": 1, "n": r.get("n")})
         else:
-            held["more"] = int(held.get("more") or 0) + 1
+            mine["count"] += 1
     return out
 
 

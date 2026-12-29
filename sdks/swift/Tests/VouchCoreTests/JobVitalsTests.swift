@@ -281,9 +281,11 @@ final class JobVitalsTests: XCTestCase {
         XCTAssertThrowsError(
             try Guard(Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, identity: watcher))
         let store = try VitalsJobStore(url: try XCTUnwrap(made["url"]?.string), vitals: did, storeId: did)
+        // The guard's clock stands still, 2 seconds back: each report it sends carries that time.
+        let fixed = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 2).rounded(.down))
         let gate = try Guard(
-            Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: store,
-            identity: watcher)
+            Policy.parse(policy), replayStore: MemoryReplayStore(), clock: { fixed }, log: { _ in }, audit: .off,
+            jobStore: store, identity: watcher)
         for one in tries {
             let credential = try XCTUnwrap(one["credential"])
             let resource = try XCTUnwrap(credential["credentialSubject"]?["intent"]?["resource"]?.string)
@@ -305,6 +307,11 @@ final class JobVitalsTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.05)
         }
         XCTAssertGreaterThanOrEqual(gate.reportsSent(), 1)
+        let times = try f.vitals.send(.object([Json.Member("op", .string("watchedReportTimes"))]))["times"]?.strings
+        let want = ISO8601DateFormatter.string(
+            from: fixed, timeZone: TimeZone(secondsFromGMT: 0)!, formatOptions: .withInternetDateTime)
+        XCTAssertFalse((times ?? []).isEmpty, "the vitals service was sent no report")
+        for at in times ?? [] { XCTAssertEqual(at, want, "a report carries the guard's own time") }
     }
 
     func testRefusesEveryCallWhileTheCounterIsDownAndCountsNothing() throws {

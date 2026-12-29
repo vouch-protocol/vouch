@@ -452,10 +452,10 @@ def test_a_guard_dates_its_reports_with_its_own_clock(job, monkeypatch):
     assert [r["validFrom"] for r in sent] == [later.strftime("%Y-%m-%dT%H:%M:%SZ")]
 
 
-def test_the_owner_gets_one_note_per_agent_and_full_line(job):
+def test_the_owner_gets_one_entry_per_full_line_whoever_asked(job):
     """Each call refused at a full line files its own request, but the
-    owner's inbox shows one entry for each agent and line, with a count of
-    the calls after the first. Each request can still be read by number."""
+    owner's inbox shows one entry for the line, naming each agent that asked
+    and how many times. Each request can still be read by its number."""
     first, second = job.helper(), job.helper()
     for agent in (first, second):
         job.beat(agent)
@@ -466,12 +466,11 @@ def test_the_owner_gets_one_note_per_agent_and_full_line(job):
         assert said.code == "job_full", said
     assert job.call(guard, second, "send_email", {"to": "asha@acme.com"}).code == "job_full"
     inbox = job.store().inbox_as(job.owner, job.card)
-    full = [r for r in inbox["requests"] if r["kind"] == "full"]
-    assert sorted((r["caller"], r.get("more", 0)) for r in full) == sorted(
-        [(first.did, 3), (second.did, 0)]
-    )
-    assert inbox["open"] == 2
-    numbers = {r["n"] for r in full}
-    for n in range(1, 6):
-        (one,) = job.store().requests_as(job.owner, job.card, n)
-        assert one["kind"] == "full" and (one["n"] in numbers or one["caller"] == first.did)
+    # One entry for the line, whoever asked, naming each agent and its count.
+    (line,) = [r for r in inbox["requests"] if r["kind"] == "full"]
+    assert [(a["caller"], a["count"]) for a in line["agents"]] == [(first.did, 4), (second.did, 1)]
+    assert inbox["open"] == 1
+    # Each request can still be read, and approved, alone by its number.
+    callers = [job.store().requests_as(job.owner, job.card, n)[0]["caller"] for n in range(1, 6)]
+    assert callers.count(first.did) == 4 and callers.count(second.did) == 1
+    assert line["agents"][1]["n"] == 5
