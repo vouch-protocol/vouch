@@ -35,6 +35,9 @@ std = [
     "slh-dsa/default",
     "sha2/std",
     "sha3/std",
+    "dep:p256",
+    "dep:p384",
+    "dep:rsa",
     "bs58/std",
     "base64/std",
     "aes-gcm/getrandom",
@@ -91,6 +94,15 @@ fips204 = { version = "0.4", default-features = false, features = ["ml-dsa-44", 
 # `sha2` 0.10 crates this core already uses.
 slh-dsa = { version = "=0.0.3", default-features = false }
 sha2 = { version = "0.10", default-features = false }
+# ECDSA on the NIST P-256 and P-384 curves, and RSA, only to check the
+# signatures on a SPIFFE workload certificate (src/peer_cert.rs). Nothing is
+# signed or decrypted with them, so the timing advisory on RSA private keys
+# (RUSTSEC-2023-0071) does not reach this code. These are the RustCrypto release
+# lines that build on the `sha2` 0.10 and `signature` 2 crates this core already
+# uses.
+p256 = { version = "0.13.2", default-features = false, features = ["ecdsa"], optional = true }
+p384 = { version = "0.13.1", default-features = false, features = ["ecdsa"], optional = true }
+rsa = { version = "0.9.10", default-features = false, features = ["sha2", "u64_digit"], optional = true }
 # SHAKE-128 and SHAKE-256, to check that a saved ML-DSA-44 private key belongs to
 # its public key (src/mldsa_check.rs). Already built for fips204; listed here to
 # use it directly.

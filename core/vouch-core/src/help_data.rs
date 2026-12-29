@@ -55,7 +55,7 @@ mod data {
         ("svid_malformed", "The workload certificate or token cannot be read as a workload identity. Fetch it from the Workload API instead of building it by hand."),
         ("svid_expired", "The workload identity has run out. Fetch a fresh one from the Workload API and sign the binding again."),
         ("svid_not_yet_valid", "The workload identity is dated in the future. Check the clocks of this machine and the SPIRE server, then fetch it again."),
-        ("svid_untrusted", "The workload identity does not chain to the trust bundle given. Pass the trust bundle of its own trust domain, as the Workload API gives it."),
+        ("svid_untrusted", "The workload identity does not chain to its trust bundle, or a certificate on the way uses a key or signature that is not accepted (the detail names it). Pass the trust bundle of its own trust domain, or issue the certificates again with ECDSA P-256 or P-384, RSA of 2048 to 16384 bits, or ML-DSA."),
         ("svid_unavailable", "The Workload API gave no workload identity. Check that its socket can be reached and that this workload is registered with SPIRE."),
         ("trust_domain_not_accepted", "The workload belongs to a trust domain that is not accepted here. Use a workload from an accepted trust domain, or ask the owner to decide whether to accept this one."),
         ("binding_malformed", "The workspace binding is not in the right form. Make it with issue_binding and pass it unchanged."),

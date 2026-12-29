@@ -11,12 +11,23 @@ use vouch_core::sdk::{
 
 const AGENT: &str = "spiffe://example.org/ns/prod/sa/agent";
 
-fn vector() -> Value {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../test-vectors/spiffe/peer-certificates.json"
+fn read_vector(file: &str) -> Value {
+    let path = format!(
+        "{}/../../test-vectors/spiffe/{file}",
+        env!("CARGO_MANIFEST_DIR")
     );
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn vector() -> Value {
+    read_vector("peer-certificates.json")
+}
+
+fn vector_now() -> std::time::SystemTime {
+    std::time::UNIX_EPOCH
+        + std::time::Duration::from_secs(
+            vouch_core::time::iso_to_epoch_seconds("2026-12-01T12:00:00Z").unwrap() as u64,
+        )
 }
 
 fn case(name: &str) -> Value {
@@ -30,7 +41,11 @@ fn case(name: &str) -> Value {
 }
 
 fn chain(name: &str) -> Vec<Vec<u8>> {
-    case(name)["chain"]
+    chain_in(&case(name))
+}
+
+fn chain_in(case: &Value) -> Vec<Vec<u8>> {
+    case["chain"]
         .as_array()
         .unwrap()
         .iter()
@@ -47,7 +62,10 @@ fn chain(name: &str) -> Vec<Vec<u8>> {
 }
 
 fn reader() -> PeerCertificate {
-    let vector = vector();
+    reader_of(&vector())
+}
+
+fn reader_of(vector: &Value) -> PeerCertificate {
     let pems: Vec<(String, String)> = vector["bundles"]
         .as_object()
         .unwrap()
@@ -176,22 +194,40 @@ fn a_tool_call_reads_the_certificate_too() {
 }
 
 #[test]
-fn ecdsa_and_rsa_need_your_signature_check() {
+fn your_signature_check_takes_the_place_of_the_built_in_one() {
     for name in ["a long-lived ECDSA workload", "a long-lived RSA workload"] {
-        assert_eq!(
-            reader().read(&chain(name)).unwrap_err().reason(),
-            "svid_untrusted"
-        );
         let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counted = asked.clone();
-        let reader = reader().verify_with(move |check| {
+        let yes = reader().verify_with(move |check| {
             counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             assert!(check.algorithm.starts_with("ecdsa-") || check.algorithm.starts_with("rsa-"));
             assert!(!check.public_key.is_empty() && !check.message.is_empty());
             true
         });
-        assert_eq!(reader.read(&chain(name)).unwrap(), AGENT);
+        assert_eq!(yes.read(&chain(name)).unwrap(), AGENT);
         assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let no = reader().verify_with(|_| false);
+        let refused = no.read(&chain(name)).unwrap_err();
+        assert_eq!(refused.reason(), "svid_untrusted");
+        assert_eq!(refused.detail(), None);
+    }
+}
+
+#[test]
+fn keys_and_signatures_as_the_vector_says() {
+    let vector = read_vector("svid-certificates.json");
+    let cases = vector["cases"].as_array().unwrap();
+    assert!(cases.len() >= 29);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        // A reader of its own: it remembers the intermediates it has seen.
+        match reader_of(&vector).read_at(&chain_in(case), vector_now()) {
+            Ok(id) => assert_eq!(case["spiffeId"], id, "{name}"),
+            Err(refused) => {
+                assert_eq!(case["reason"], refused.reason(), "{name}");
+                assert_eq!(case["detail"].as_str(), refused.detail(), "{name}");
+            }
+        }
     }
 }
 
@@ -204,10 +240,7 @@ fn a_setup_mistake_stops_the_start() {
 #[test]
 fn a_resumed_session_shows_the_leaf_alone_and_still_reads() {
     let reader = reader();
-    let at = std::time::UNIX_EPOCH
-        + std::time::Duration::from_secs(
-            vouch_core::time::iso_to_epoch_seconds("2026-12-01T12:00:00Z").unwrap() as u64,
-        );
+    let at = vector_now();
     let full = chain("an intermediate");
     assert_eq!(
         reader.read_at(&full[..1], at).unwrap_err().reason(),

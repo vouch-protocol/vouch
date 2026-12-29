@@ -8,8 +8,8 @@ using System.Text.Json;
 namespace VouchProtocol.Core;
 
 /// <summary>One question the certificate check asks: did this key sign these bytes?</summary>
-/// <param name="Algorithm">"ecdsa-sha256", "ecdsa-sha384", "ecdsa-sha512", "rsa-sha256", "rsa-sha384", "rsa-sha512",
-/// "rsa-pss-sha256", "rsa-pss-sha384" or "rsa-pss-sha512". Ed25519 is checked in the core.</param>
+/// <param name="Algorithm">"ecdsa-sha256", "ecdsa-sha384", "rsa-sha256", "rsa-sha384", "rsa-sha512",
+/// "rsa-pss-sha256", "rsa-pss-sha384" or "rsa-pss-sha512". No other algorithm is ever asked about.</param>
 /// <param name="PublicKey">The signer's key, a DER SubjectPublicKeyInfo.</param>
 /// <param name="Message">What was signed.</param>
 /// <param name="Signature">As the certificate holds it (ECDSA in DER).</param>
@@ -22,10 +22,18 @@ public sealed record SignatureCheck(string Algorithm, byte[] PublicKey, byte[] M
 /// </summary>
 public sealed class PeerCertificateException : Exception
 {
-    internal PeerCertificateException(string reason) : base(reason) => Reason = reason;
+    internal PeerCertificateException(string reason, string? detail = null)
+        : base(detail is null ? reason : reason + ": " + detail)
+    {
+        Reason = reason;
+        Detail = detail;
+    }
 
     /// <summary>The fixed code.</summary>
     public string Reason { get; }
+
+    /// <summary>More in plain words, when there is more to say: an algorithm or a key that is not accepted.</summary>
+    public string? Detail { get; }
 }
 
 /// <summary>
@@ -46,8 +54,10 @@ public sealed class PeerCertificate
 
     /// <summary>
     /// <paramref name="bundles"/> holds, for each trust domain you accept, the PEM text of its
-    /// certificate authorities. ECDSA and RSA signatures are checked with .NET's own cryptography;
-    /// give <paramref name="verify"/> to check them yourself.
+    /// certificate authorities. Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of
+    /// 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87 (checked in the core);
+    /// anything else is refused by name.
+    /// Signatures are checked with .NET's own cryptography; give <paramref name="verify"/> to check them yourself.
     /// </summary>
     /// <exception cref="VouchException">A bundle cannot be used.</exception>
     public PeerCertificate(IReadOnlyDictionary<string, string> bundles, Func<SignatureCheck, bool>? verify = null)
@@ -66,9 +76,9 @@ public sealed class PeerCertificate
         long now = (at ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds();
         var answers = new List<(string Question, bool Yes)>();
         // One look at what was kept, for the whole read: every round asks the
-        // same questions in the same order.
-        string[] kept;
-        lock (_lock) kept = _kept.Values.SelectMany(list => list).ToArray();
+        // same questions in the same order. The core reads the leaf's domain only.
+        (string Domain, string[] Certs)[] kept;
+        lock (_lock) kept = _kept.Select(k => (k.Key, k.Value.ToArray())).ToArray();
         // The search asks at most 64 signatures, twice over.
         for (int round = 0; round <= 128; round++)
         {
@@ -77,7 +87,9 @@ public sealed class PeerCertificate
                 WriteBundles(w);
                 w.WriteTexts("chain", chain.Select(c => Convert.ToBase64String(c ?? Array.Empty<byte>())));
                 w.WriteNumber("nowMs", now);
-                w.WriteTexts("kept", kept);
+                w.WriteStartObject("kept");
+                foreach ((string domain, string[] certs) in kept) w.WriteTexts(domain, certs);
+                w.WriteEndObject();
                 w.WriteStartArray("answers");
                 foreach ((string question, bool yes) in answers)
                 {
@@ -94,16 +106,22 @@ public sealed class PeerCertificate
                 answers.Add((answer.Text("question") ?? "", Ask(answer)));
                 continue;
             }
-            string id = answer.Text("spiffeId") ?? throw new PeerCertificateException(answer.Text("reason") ?? "svid_untrusted");
+            string id = answer.Text("spiffeId")
+                ?? throw new PeerCertificateException(answer.Text("reason") ?? "svid_untrusted", answer.Text("detail"));
             Keep(id, answer.GetProperty("kept"));
             return id;
         }
         throw new PeerCertificateException("svid_untrusted");
     }
 
-    /// <summary><see cref="Read"/>, but null on any refusal, said once on standard error.</summary>
+    /// <summary>
+    /// <see cref="Read"/>, but null on any refusal, said once on standard error for each
+    /// reason. Only the first one of a reason says its detail too: a detail can quote what
+    /// the client sent, so it is never what counts as the same thing.
+    /// </summary>
     public string? ReadOrNull(IReadOnlyList<byte[]> chain, DateTimeOffset? at = null)
     {
+        string reason;
         string why;
         try
         {
@@ -111,15 +129,16 @@ public sealed class PeerCertificate
         }
         catch (PeerCertificateException e)
         {
-            why = e.Reason;
+            reason = e.Reason;
+            why = e.Message;
         }
         catch (Exception)
         {
-            why = "svid_malformed";
+            reason = why = "svid_malformed";
         }
         lock (_lock)
         {
-            if (_told.Add(why))
+            if (_told.Add(reason))
                 Console.Error.WriteLine($"Vouch Protocol: a call's client certificate names no workload this server accepts ({why})");
         }
         return null;

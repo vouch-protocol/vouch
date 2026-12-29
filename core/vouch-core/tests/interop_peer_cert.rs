@@ -1,10 +1,9 @@
 //! The caller's SPIFFE ID, read from its certificate (`peerId`), against the
 //! chains the Python reference made.
 //!
-//! The chains in `svid-chains.json` are ECDSA, which this crate does not
-//! check: the host does. Here the host says yes to every question, so these
-//! runs test the path rules. The Ed25519 chains of `peer-certificates.json`
-//! are checked in full.
+//! For `svid-chains.json` a host answers the signature questions and says yes
+//! to each, so those runs test the path rules. The files of certificates are
+//! checked in full, by the built-in check.
 
 #![cfg(feature = "std")]
 
@@ -63,30 +62,47 @@ fn the_shared_chains_are_judged_as_python_judges_them() {
 
 #[test]
 fn the_shared_certificates_are_judged_as_python_judges_them() {
-    let vector = read("peer-certificates.json");
-    let now = now_ms(vector["now"].as_str().unwrap());
-    let bundles = &vector["bundles"];
-    let mut ed25519 = 0;
-    for case in vector["cases"].as_array().unwrap() {
-        let name = case["name"].as_str().unwrap();
-        let at = case["now"].as_str().map_or(now, now_ms);
-        // This host says yes, so an ECDSA or RSA case refused only by its
-        // signature is left to the SDK tests, which check signatures.
-        let (answer, asked) = peer_id(
-            json!({ "chain": case["chain"], "bundles": bundles, "nowMs": at }),
-            true,
-        );
-        if asked == 0 {
-            ed25519 += 1;
-        } else if case["needsSignatureCheck"] == true {
-            continue;
-        }
-        assert_eq!(answer["spiffeId"], case["spiffeId"], "{name}: {answer}");
-        if case["spiffeId"].is_null() {
-            assert_eq!(answer["reason"], case["reason"], "{name}: {answer}");
+    for file in ["peer-certificates.json", "svid-certificates.json"] {
+        let vector = read(file);
+        let now = now_ms(vector["now"].as_str().unwrap());
+        let bundles = &vector["bundles"];
+        for case in vector["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let at = case["now"].as_str().map_or(now, now_ms);
+            let (answer, asked) = peer_id(
+                json!({ "chain": case["chain"], "bundles": bundles, "nowMs": at, "builtIn": true }),
+                false,
+            );
+            assert_eq!(asked, 0, "{name}");
+            assert_eq!(answer["spiffeId"], case["spiffeId"], "{name}: {answer}");
+            if case["spiffeId"].is_null() {
+                assert_eq!(answer["reason"], case["reason"], "{name}: {answer}");
+                assert_eq!(answer.get("detail"), case.get("detail"), "{name}");
+            }
         }
     }
-    assert!(ed25519 >= 8, "{ed25519}");
+}
+
+/// A host that says yes is never asked about an algorithm or a key that is not
+/// accepted.
+#[test]
+fn a_host_that_says_yes_cannot_let_a_refused_one_in() {
+    let vector = read("svid-certificates.json");
+    let now = now_ms(vector["now"].as_str().unwrap());
+    let mut refused = 0;
+    for case in vector["cases"].as_array().unwrap() {
+        if case.get("detail").is_none() {
+            continue;
+        }
+        let (answer, asked) = peer_id(
+            json!({ "chain": case["chain"], "bundles": vector["bundles"], "nowMs": now }),
+            true,
+        );
+        assert_eq!(asked, 0, "{}", case["name"]);
+        assert_eq!(answer["detail"], case["detail"], "{}", case["name"]);
+        refused += 1;
+    }
+    assert!(refused >= 8);
 }
 
 #[test]
@@ -184,4 +200,49 @@ fn an_answer_for_another_question_refuses() {
     // A bare yes is no answer.
     assert!(request(json!([true])).is_err());
     assert!(request(json!([{"question": question, "yes": true, "more": 1}])).is_err());
+}
+
+/// A resumed TLS session shows the leaf alone. What was kept for its own trust
+/// domain is tried for it, and what was kept for any other domain is not.
+#[test]
+fn kept_certificates_count_for_their_own_trust_domain_only() {
+    let vector = read("peer-certificates.json");
+    let now = now_ms(vector["now"].as_str().unwrap());
+    let case = vector["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "an intermediate")
+        .unwrap();
+    let (leaf, mid) = (&case["chain"][0], &case["chain"][1]);
+    let ask = |kept: Value| {
+        let request = json!({
+            "fn": "peerId",
+            "chain": [leaf],
+            "bundles": vector["bundles"],
+            "nowMs": now,
+            "kept": kept,
+            "builtIn": true,
+        });
+        vouch_core::guard::rules_json(&request)
+    };
+    let as_der = |pem: &Value| {
+        let text: String = pem
+            .as_str()
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with("-----"))
+            .collect();
+        Value::String(text)
+    };
+    let answer = ask(json!({ "example.org": [as_der(mid)] })).unwrap();
+    assert_eq!(answer["spiffeId"], case["spiffeId"], "{answer}");
+    // Another domain's list, however long, is not looked at.
+    let others: Vec<Value> = (0..300).map(|_| json!("not a certificate")).collect();
+    let answer = ask(json!({ "partner.test": others, "example.org": [as_der(mid)] })).unwrap();
+    assert_eq!(answer["spiffeId"], case["spiffeId"], "{answer}");
+    let answer = ask(json!({ "partner.test": [as_der(mid)] })).unwrap();
+    assert_eq!(answer["reason"], "svid_untrusted", "{answer}");
+    // One list for every domain is a mistake in the caller.
+    assert!(ask(json!([as_der(mid)])).is_err());
 }

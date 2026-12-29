@@ -33,6 +33,7 @@ be logged and traced without echoing what the caller sent.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -131,9 +132,15 @@ class SpiffeError(ValueError):
     """A SPIFFE ID, SVID or binding was refused. ``reason`` is a fixed code;
     the message also says which one it was about, when there are several."""
 
-    def __init__(self, reason: str, about: Optional[str] = None) -> None:
-        super().__init__(reason if about is None else f"{reason} ({about})")
+    def __init__(
+        self, reason: str, about: Optional[str] = None, detail: Optional[str] = None
+    ) -> None:
+        message = reason if about is None else f"{reason} ({about})"
+        super().__init__(message if detail is None else f"{message}: {detail}")
         self.reason = reason
+        #: More in plain words, when there is more to say: an algorithm or a
+        #: key that is not accepted.
+        self.detail = detail
 
 
 # ---------------------------------------------------------------------------
@@ -288,13 +295,56 @@ def _der_chain(data: bytes) -> List[Any]:
     return out
 
 
+# The keys and signature algorithms a certificate in an X.509-SVID chain may
+# use are the core's list, the same in every Vouch Protocol SDK: ECDSA P-256 or
+# P-384 with SHA-256 or SHA-384, RSA of 2048 to 16384 bits with SHA-256,
+# SHA-384 or SHA-512 (PKCS #1 v1.5, or PSS in its usual form), and ML-DSA-44,
+# -65 and -87 (RFC 9881). The core also checks the ML-DSA signatures.
+_ML_DSA = "2.16.840.1.101.3.4.3."
+
+
+def _certificate_use(cert: Any, issuer: Any = None) -> Dict[str, Any]:
+    from cryptography.hazmat.primitives.serialization import Encoding
+
+    from vouch import _corecall
+
+    request = {
+        "fn": "certificateUse",
+        "certificate": base64.b64encode(cert.public_bytes(Encoding.DER)).decode("ascii"),
+    }
+    if issuer is not None:
+        der = issuer.public_bytes(Encoding.DER)
+        request["issuer"] = base64.b64encode(der).decode("ascii")
+    return _corecall.call("guard_rules", request)
+
+
+def _refused_signature(cert: Any) -> Optional[str]:
+    """What ``cert`` is signed with, in plain words, when that is not accepted."""
+    return _certificate_use(cert)["signature"]
+
+
+def _refused_key(cert: Any) -> Optional[str]:
+    """``cert``'s own key, in plain words, when that is not accepted."""
+    return _certificate_use(cert)["key"]
+
+
+def _not_accepted(what: str) -> SpiffeError:
+    return SpiffeError(
+        REASON_SVID_UNTRUSTED,
+        detail=f"a certificate uses {what}, which is not accepted. Use ECDSA P-256 or P-384 with "
+        "SHA-256 or SHA-384, RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or "
+        "ML-DSA-44, ML-DSA-65 or ML-DSA-87",
+    )
+
+
 def _leaf_spiffe_id(leaf: Any) -> SpiffeId:
     """The one SPIFFE ID in a leaf certificate's URI SAN."""
     from cryptography import x509
 
     try:
         san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-    except x509.ExtensionNotFound:
+    except (x509.ExtensionNotFound, ValueError):
+        # ValueError: an extension that cannot be read.
         raise SpiffeError(REASON_SVID_MALFORMED) from None
     uris = san.get_values_for_type(x509.UniformResourceIdentifier)
     if len(uris) != 1:
@@ -368,8 +418,16 @@ domain."""
 _MAX_SIGNATURE_CHECKS = 64
 """The most signature checks one chain may cost."""
 
+_MAX_CERTIFICATES = 64
+"""The most certificates a chain or a bundle may hold, as in the core."""
 
-def _path_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> Optional[List[Any]]:
+
+def _path_to(
+    chain: Sequence[Any],
+    roots: Sequence[Any],
+    moment: datetime,
+    refused: Optional[List[str]] = None,
+) -> Optional[List[Any]]:
     """The certificates that sign ``chain`` (leaf first) up to an anchor in
     ``roots``, nearest first and the anchor last, or None when there is no
     such path.
@@ -405,6 +463,11 @@ def _path_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> Op
         if budget[0] <= 0:
             raise SpiffeError(REASON_SVID_UNTRUSTED)
         budget[0] -= 1
+        what = _refused_signature(below) or _refused_key(signer)
+        if what is not None:
+            if refused is not None:
+                refused.append(what)
+            return False
         return _issued_by(below, signer)
 
     on_path = {id(leaf)}
@@ -606,6 +669,8 @@ def _leaf_has(san: Any, kind: Any) -> bool:
 
 
 def _issued_by(cert: Any, issuer: Any) -> bool:
+    if cert.signature_algorithm_oid.dotted_string.startswith(_ML_DSA):
+        return _certificate_use(cert, issuer).get("signed") is True
     try:
         cert.verify_directly_issued_by(issuer)
     except Exception:  # noqa: BLE001 - any failure means "not issued by"
@@ -641,18 +706,26 @@ def x509_svid_facts(
     """
     moment = timefmt.resolve_now(now)
     chain = _certificates(svid)
+    if len(chain) > _MAX_CERTIFICATES:
+        raise SpiffeError(REASON_SVID_MALFORMED)
     leaf = chain[0]
     spiffe_id = _leaf_spiffe_id(leaf)
     # The leaf's own window. A certificate above it counts only when it is on
     # the path to the bundle, and is checked there.
     _window(leaf, moment)
+    what = _refused_key(leaf)
+    if what is not None:
+        raise _not_accepted(what)
     roots, bundle_domain = _bundle(bundle)
     expected = trust_domain or bundle_domain
     if expected is not None and spiffe_id.trust_domain != expected:
         raise SpiffeError(REASON_TRUST_DOMAIN)
     if bundle is not None:
-        path = _path_to(chain, roots, moment)
+        refused: List[str] = []
+        path = _path_to(chain, roots, moment, refused)
         if path is None:
+            if refused:
+                raise _not_accepted(refused[0])
             raise SpiffeError(REASON_SVID_UNTRUSTED)
         anchor = path[-1]
         # A bundle belongs to one trust domain. Given as bare certificates,
@@ -737,6 +810,8 @@ class PeerCertificate:
                 raise ValueError(f"the bundle for {domain} cannot be read{why}") from exc
             if not roots:
                 raise ValueError(f"the bundle for {domain} holds no authority")
+            if len(roots) > _MAX_CERTIFICATES:
+                raise ValueError(f"the bundle for {domain} cannot be read")
             if named is not None and named != domain:
                 raise ValueError(f"the bundle for {domain} belongs to {named}")
             self._bundles[domain] = roots
@@ -762,10 +837,14 @@ class PeerCertificate:
         if roots is None:
             raise SpiffeError(REASON_TRUST_DOMAIN)
         moment = timefmt.resolve_now(now)
-        path = _path_to(chain, roots, moment)
+        refused: List[str] = []
+        path = _path_to(chain, roots, moment, refused)
         if path is None and len(chain) == 1:
-            path = _path_to([*chain, *list(self._between[domain].values())], roots, moment)
+            kept = [*chain, *list(self._between[domain].values())]
+            path = _path_to(kept, roots, moment, refused)
         if path is None:
+            if refused:
+                raise _not_accepted(refused[0])
             raise SpiffeError(REASON_SVID_UNTRUSTED)
         self._keep(domain, path[:-1])
         return named.spiffe_id
@@ -788,14 +867,17 @@ class PeerCertificate:
         try:
             return self.read(scope, now=now)
         except Exception as exc:  # noqa: BLE001 - any failure means no peer identity
-            self._tell(_why_no_peer(scope, getattr(exc, "reason", REASON_SVID_MALFORMED)))
+            why = _why_no_peer(scope, getattr(exc, "reason", REASON_SVID_MALFORMED))
+            self._tell(why, getattr(exc, "detail", None))
             return None
 
-    def _tell(self, line: str) -> None:
-        """Tell the server's owner each thing once."""
-        if line not in self._told:
-            self._told.add(line)
-            logger.warning("Vouch Protocol: %s", line)
+    def _tell(self, why: str, detail: Optional[str]) -> None:
+        """Tell the server's owner each reason once. Only the first one says its
+        detail too: a detail can quote what the client sent, so it is never what
+        counts as the same thing."""
+        if why not in self._told:
+            self._told.add(why)
+            logger.warning("Vouch Protocol: %s", why if detail is None else f"{why}: {detail}")
 
 
 #: What to add to a uvicorn command so that it says who the client is.

@@ -3382,6 +3382,23 @@
       ]
     },
     {
+      "id": "cl-ml-dsa-certificate-marked-for-encryption",
+      "source": "CHANGELOG.md",
+      "text": "An ML-DSA certificate marked for encryption is refused too, and so is a P-256 or P-384 key written in its short (compressed) form, or an RSA key with an unusual public exponent.",
+      "tests": [
+        "tests/test_spiffe_svid_certificates.py::test_the_certificate_is_read_as_the_vector_says",
+        "core/vouch-core/tests/sdk_peer.rs::keys_and_signatures_as_the_vector_says",
+        "go-sidecar/spiffe::TestCertificatesAsTheVectorSays",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::the workload certificate vectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-delib-a-risky-or-waited-action-with-no-witness-is-refused",
       "source": "CHANGELOG.md",
       "text": "An action that is risky, or that sets a wait, with none of these is refused with `window_not_witnessed`.",
@@ -5875,6 +5892,23 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-workload-certificate-keys-and-signatures",
+      "source": "CHANGELOG.md",
+      "text": "Refused: everything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, and the refusal names what it found.",
+      "tests": [
+        "tests/test_spiffe_svid_certificates.py::test_the_certificate_is_read_as_the_vector_says",
+        "core/vouch-core/tests/sdk_peer.rs::keys_and_signatures_as_the_vector_says",
+        "go-sidecar/spiffe::TestCertificatesAsTheVectorSays",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::the workload certificate vectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "typescript"
       ]
     },
     {

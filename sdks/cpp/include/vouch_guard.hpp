@@ -1251,9 +1251,9 @@ inline std::string call_resource(const std::string& arguments_json,
 
 // One question the certificate check asks: did this key sign these bytes?
 struct SignatureCheck {
-  std::string algorithm;   // "ecdsa-sha256", "ecdsa-sha384", "ecdsa-sha512", "rsa-sha256",
-                           // "rsa-sha384", "rsa-sha512", "rsa-pss-sha256", "rsa-pss-sha384"
-                           // or "rsa-pss-sha512". Ed25519 is checked in the core.
+  std::string algorithm;   // "ecdsa-sha256", "ecdsa-sha384", "rsa-sha256", "rsa-sha384",
+                           // "rsa-sha512", "rsa-pss-sha256", "rsa-pss-sha384" or
+                           // "rsa-pss-sha512".
   std::string public_key;  // the signer's key, a DER SubjectPublicKeyInfo
   std::string message;     // what was signed
   std::string signature;   // as the certificate holds it (ECDSA in DER)
@@ -1262,9 +1262,12 @@ struct SignatureCheck {
 // Why a certificate names no workload. reason() is a fixed code, the same in
 // every SDK: "svid_unavailable", "svid_malformed", "svid_expired",
 // "svid_not_yet_valid", "svid_untrusted" or "trust_domain_not_accepted".
+// what() adds more in plain words when there is more to say: an algorithm or
+// a key that is not accepted is named there.
 class PeerCertificateError : public VouchError {
  public:
-  explicit PeerCertificateError(const std::string& reason) : VouchError(reason), reason_(reason) {}
+  explicit PeerCertificateError(const std::string& reason, const std::string& detail = "")
+      : VouchError(detail.empty() ? reason : reason + ": " + detail), reason_(reason) {}
   const std::string& reason() const noexcept { return reason_; }
 
  private:
@@ -1308,10 +1311,13 @@ inline std::string from_base64(const std::string& text) {
 // window; and a chain to an authority of the trust domain its own ID names.
 //
 // The certificate comes from your TLS layer, which checked that the client
-// holds its key, never from a header. Ed25519 signatures are checked here. For
-// ECDSA and RSA (what SPIRE uses) give verify, a function that asks your TLS
-// library; without it such a certificate is refused. Give the reader to a
-// guard as GuardOptions::peer_certificate, and set Call::peer_certificate.
+// holds its key, never from a header. The core checks the signatures: ECDSA
+// P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384 bits with
+// SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87 (which verify is
+// never asked about). Anything else is refused, and what() names it.
+// Give verify to check signatures with your own TLS library instead. Give the
+// reader to a guard as GuardOptions::peer_certificate, and set
+// Call::peer_certificate.
 class PeerCertificate {
  public:
   using Verify = std::function<bool(const SignatureCheck&)>;
@@ -1343,12 +1349,14 @@ class PeerCertificate {
       }
     }
     // One look at what was kept, for the whole read: every round asks the
-    // same questions in the same order.
-    Json kept = Json::array();
+    // same questions in the same order. The core reads the leaf's domain only.
+    Json kept = Json::object();
     {
       std::lock_guard<std::mutex> hold(lock_);
       for (const auto& [domain, list] : kept_) {
-        for (const std::string& one : list) kept.push(Json::text(one));
+        Json certs = Json::array();
+        for (const std::string& one : list) certs.push(Json::text(one));
+        kept.set(domain, std::move(certs));
       }
     }
     Json answers = Json::array();
@@ -1360,6 +1368,7 @@ class PeerCertificate {
       request.set("nowMs", Json::integer(static_cast<int64_t>(now_ms)));
       request.set("kept", kept);
       request.set("answers", answers);
+      request.set("builtIn", Json::boolean(!verify_));
       const Json answer = guard_detail::ask_core(vouch_guard_rules, "peerId", std::move(request));
       if (answer.at("next").as_text_or_empty() == "verify") {
         // Each answer names the question it answers.
@@ -1370,7 +1379,8 @@ class PeerCertificate {
         continue;
       }
       if (answer.at("spiffeId").is_null()) {
-        throw PeerCertificateError(answer.at("reason").as_text());
+        const Json* more = answer.find("detail");
+        throw PeerCertificateError(answer.at("reason").as_text(), more ? more->as_text() : "");
       }
       const std::string id = answer.at("spiffeId").as_text();
       keep(id, answer.at("kept"));
@@ -1379,20 +1389,24 @@ class PeerCertificate {
     throw PeerCertificateError("svid_untrusted");
   }
 
-  // read, but empty on any refusal, said once on std::clog.
+  // read, but empty on any refusal, said once on std::clog for each reason.
+  // Only the first one of a reason says its detail too: a detail can quote
+  // what the client sent, so it is never what counts as the same thing.
   std::optional<std::string> read_or_none(
       const std::vector<std::string>& chain,
       std::chrono::system_clock::time_point at = std::chrono::system_clock::now()) const {
+    std::string reason;
     std::string why;
     try {
       return read(chain, at);
     } catch (const PeerCertificateError& e) {
-      why = e.reason();
+      reason = e.reason();
+      why = e.what();
     } catch (const std::exception&) {
-      why = "svid_malformed";
+      reason = why = "svid_malformed";
     }
     std::lock_guard<std::mutex> hold(lock_);
-    if (told_.insert(why).second) {
+    if (told_.insert(reason).second) {
       std::clog << "Vouch Protocol: a call's client certificate names no workload this server "
                    "accepts ("
                 << why << ")" << std::endl;
