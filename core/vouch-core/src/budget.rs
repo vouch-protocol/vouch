@@ -436,6 +436,7 @@ enum Mode {
     Spend,
     Check,
     Record,
+    Reset,
 }
 
 fn limit_rule(request: &Value, mode: Mode) -> Result<Value> {
@@ -453,8 +454,11 @@ fn limit_rule(request: &Value, mode: Mode) -> Result<Value> {
         ],
     )?;
     let call = Call::read(members)?;
-    let payment = Payment::read(members, mode)?;
     let budget = Budget::read(&call);
+    if mode == Mode::Reset {
+        return reset(request, &budget, call.now_ns);
+    }
+    let payment = Payment::read(members, mode)?;
 
     if mode == Mode::Record {
         return record(request, &budget, &payment, call.now_ns);
@@ -512,6 +516,55 @@ fn limit_rule(request: &Value, mode: Mode) -> Result<Value> {
         if_swapped: judged.answer(),
         if_failed: not_known(limit_record::UNAVAILABLE),
         if_busy: not_known(limit_record::BUSY),
+    }))
+}
+
+/// `budget.reset`: start the totals again at zero from the current time,
+/// for every budget that shares them. For the person who runs the verifier,
+/// after a wrong clock or a record that cannot be read. The record keeps its
+/// change count, so an old text never comes back.
+pub(crate) fn reset_json(request: &Value) -> Result<Value> {
+    limit_rule(request, Mode::Reset)
+}
+
+fn reset(request: &Value, budget: &Budget, now_ns: i128) -> Result<Value> {
+    let mut reasons = budget.failures.clone();
+    if reasons.is_empty() {
+        reasons.extend(budget.window_failures(now_ns));
+    }
+    if !reasons.is_empty() {
+        return Ok(limit_record::done(limit_record::answer(&reasons, None)));
+    }
+    let ok = || limit_record::answer(&[], None);
+    let refused = |reason: &str| limit_record::answer(&[reason], None);
+    let text = match limit_record::stored(request, &budget.key)? {
+        Stored::NotRead => {
+            return Ok(limit_record::ask_read(
+                &budget.key,
+                refused(limit_record::UNAVAILABLE),
+            ))
+        }
+        Stored::NotText => return Ok(limit_record::done(refused(limit_record::UNREADABLE))),
+        Stored::Nothing => return Ok(limit_record::done(ok())),
+        Stored::Text(text) => text,
+    };
+    let mut fresh = Totals::fresh(now_ns);
+    // A record that cannot be read is replaced as well.
+    if let Some(held) = Totals::load(&budget.key, Some(text), now_ns) {
+        fresh.count = held.count;
+        fresh.keep_until = held.keep_until;
+    }
+    let Some((new, keep_until)) = fresh.written(&budget.key, budget.ends) else {
+        return Ok(limit_record::done(refused(limit_record::FULL)));
+    };
+    Ok(limit_record::ask_swap(Swap {
+        key: budget.key.clone(),
+        old: Some(text.to_owned()),
+        new,
+        keep_until,
+        if_swapped: ok(),
+        if_failed: refused(limit_record::UNAVAILABLE),
+        if_busy: refused(limit_record::BUSY),
     }))
 }
 

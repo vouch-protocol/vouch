@@ -503,6 +503,15 @@ export class Signer {
     return { ...(prepared.credential as Record<string, unknown>), proof } as unknown as VouchCredential;
   }
 
+  /**
+   * The Ed25519 signature (64 bytes) of `input`: the bytes a core rule hands
+   * back to sign, such as a heartbeat's or a live pass's.
+   */
+  async signBytes(input: Uint8Array): Promise<Uint8Array> {
+    if (this.signFunc) return this.signFunc(input);
+    return new Uint8Array(crypto.sign(null, input, await this.rawPrivateKeyPromise));
+  }
+
   /** The Ed25519 seed (base64) of a Signer that holds its key. */
   private async seed(): Promise<string> {
     const jwk = (await this.rawPrivateKeyPromise).export({ format: 'jwk' }) as { d?: string };

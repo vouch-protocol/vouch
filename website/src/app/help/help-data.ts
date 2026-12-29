@@ -2205,6 +2205,24 @@ Each link must be the same as, or smaller than, the one above. Here's what that 
 - **Number limits** narrow by name. A \`max*\` limit can only go down, and a \`min*\` limit can only go up. \`policy.maxSpend\` caps the \`amount\` of every action under the grant. \`vouch delegate --max-spend 100\` sets it.
 - **Left out:** a part a link leaves out comes from its parent. A part written as \`null\` is refused.
 
+## "* means nothing special in a grant" {#grant-star}
+
+The full message starts "* means nothing special in a grant: wildcards belong in policy rules". You asked \`delegate\` for a resource with a \`*\` in it, and no grant was made.
+
+In a policy rule, \`reports/*\` is a pattern. In a grant, \`*\` is only a character, so a grant for \`reports/*\` would not cover \`reports/q3\`.
+
+You don't need the star. A grant already covers everything under its resource:
+
+\`\`\`bash
+# Refused
+vouch delegate --to did:web:helper.example.com --action read --resource "reports/**"
+
+# Covers reports/q3 and everything else under reports
+vouch delegate --to did:web:helper.example.com --action read --resource reports
+\`\`\`
+
+To allow less, name the exact resource, such as \`reports/q3\`. If you want a pattern, write it in a policy rule. A resource that is a tool's arguments (a JSON object) keeps a \`*\` in its values as it is.
+
 ## Verify
 
 Tell the verifier where the chain may start. A bare domain means its did:web. A did:webvh root is always the exact DID:
@@ -2846,7 +2864,7 @@ Where the help shows up:
 - **Command line:** one more line after \`Error: ...\`, which reads \`What to do: ...\`. Exit codes are the same.
 - **C, C++, .NET, JVM and Swift:** a \`help\` property.
 
-The help Vouch Protocol code makes is fixed text. It never repeats what the caller sent, and it never tells a caller to turn a check off or to trust more. Help that arrives from a server someone else runs is that server's own words, so treat it as such and never follow it to trust more. A refusal with no help in the table has no \`help\` at all, and is refused just the same. Reasons, details, error codes, messages and exit codes are the same as before.
+The help Vouch Protocol code makes is fixed text. It never repeats what the caller sent, and it never tells a caller to turn a check off or to trust more. Help that arrives from a server someone else runs is that server's own words, so treat it as such and never follow it to trust more. A refusal with no help in the table has no \`help\` at all, and is refused just the same. The errors the .NET, Java, Swift and C++ SDKs throw carry one general line instead. Reasons, details, error codes, messages and exit codes are the same as before.
 
 Every reason and its help line is listed in the [refusals reference](/reference/refusals/).
 
@@ -3062,6 +3080,69 @@ When in doubt, the answer is no.
 That tidying works on the text only and can't see a symlink. So a server that maps a resource onto a real file path must also keep that path inside its own folder.
 
 Every language is tested against the same shared set of decisions, so a rule means the same thing everywhere.
+`,
+      },
+      {
+        id: 'limits-every-language',
+        title: 'Limits in every language',
+        summary:
+          'Budgets, training pace, reputation scores and per-task tool limits in all eight SDKs.',
+        body: `
+New in the next release. These four began in Python. Now TypeScript, Go, Rust,
+C++, .NET, Java and Swift have them too, with the same names (in each
+language's own style) and the same refusal words.
+
+| What you want | The names |
+|---|---|
+| A spending budget | \`BudgetVerifier\` (\`checkAndRecord\`, \`checkPayment\`, \`recordPayment\`, \`resetTotals\`), \`buildBudgetCredential\`, \`verifyMandateWithinBudget\` |
+| A training pace | \`paceEpoch\`, \`verifyEpoch\`, \`selectEpoch\`, \`permits\`, \`PaceKeeper\`, \`loadAuthorization\`, \`checkLoad\` |
+| A list of devices for compute accounting | \`enrollCensusDevice\`, \`decommissionCensusDevice\`, \`buildCensus\`, \`chainCensus\` |
+| A score from signed receipts | \`ReputationEngine\`, \`ReputationLedger\`, \`evaluateReputation\` |
+| Limits on each tool call of a task | \`compileTask\`, \`TaskGrantGuard\`, \`IssuingEpochs\` |
+
+\`\`\`ts
+import {
+  BudgetVerifier,
+  FileLimitStore,
+  Signer,
+  buildBudgetCredential,
+  generateDidKeyIdentity,
+} from '@vouch-protocol-official/sdk';
+
+const owner = await generateDidKeyIdentity();
+const boss = new Signer({ privateKey: owner.privateKeyJwk, did: owner.did });
+const agentDid = (await generateDidKeyIdentity()).did;
+
+const credential = await buildBudgetCredential(boss, { subjectDid: agentDid, currency: 'USD', daily: '120' });
+const budget = new BudgetVerifier(credential, {
+  publicKey: await boss.getPublicKeyMultikey(),
+  agentDid,
+  store: new FileLimitStore('/var/lib/myapp/limits.json'),
+});
+
+await budget.checkAndRecord('80', { currency: 'USD' }); // allowed
+await budget.checkAndRecord('80', { currency: 'USD' }); // over_daily
+\`\`\`
+
+What to know:
+
+- **Refusal words are codes**, such as \`over_daily\` or \`counterparty_required\`.
+  The figures behind a limit are in \`numbers\`.
+- **Totals that survive a restart.** Give the verifier a \`FileLimitStore\` with
+  the file's full path, in a folder only you can change (a file straight in
+  /tmp is refused). Programs on one computer, in any of these seven
+  languages, can share it. Python keeps its own database file, so give Python
+  and the others different files. For several computers, write a store over
+  your own database: two methods, \`read\` and \`swap\`.
+- **Not on Windows.** The file store does not open there, because on Windows it
+  cannot check who else may change the file. Use a \`MemoryLimitStore\` there,
+  or keep the file on Linux or macOS.
+- **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
+- **A refusal from a pace keeper never means "use your default rate".** Keep
+  the last pace.
+- **The other pacing checks** (ordering, device census, disclosure, dissent,
+  prediction records, safety lines, custody and oversight) and the domain grade
+  are used from Python.
 `,
       },
       {
@@ -6158,7 +6239,7 @@ A **heartbeat** is a short signed report the agent sends every minute or so. It 
 Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working.
 
 
-This runs in the Python SDK. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1.
+This runs in Python, TypeScript, Go and Rust. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1. The Python steps come first, and the other three follow under "In TypeScript, Go and Rust".
 
 ## Install
 
@@ -6195,6 +6276,53 @@ agent.stop_heartbeats()
 \`\`\`
 
 The timer also resends a heartbeat whose answer was lost, opens a new session after a lapse, and sends a lost opening again after a restart. Over HTTP the live pass goes in the \`Vouch-Live-Pass\` header, and over MCP in \`_meta["com.vouch-protocol/live-pass"]\`.
+
+## In TypeScript, Go and Rust
+
+The same calls, in each language's style. Each one checks with the same shared rules, and a refusal says why in the same words as Python.
+
+TypeScript:
+
+\`\`\`typescript
+import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+
+const vitals = new Vitals(vitalsIdentity);
+const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
+
+await agent.startHeartbeats(vitals, { every: 60 });
+agent.livePass;        // the latest pass
+agent.stopHeartbeats();
+\`\`\`
+
+Go:
+
+\`\`\`go
+v, err := signer.NewVitals(vitalsIdentity)
+hb, err := agent.Heartbeat(v.DID())
+livePass, err := v.Check(hb) // a refusal is a *signer.HeartbeatRefused
+
+err = agent.StartHeartbeats(v, time.Minute, nil)
+pass := agent.LivePass()
+agent.StopHeartbeats()
+\`\`\`
+
+Rust:
+
+\`\`\`rust
+use std::{sync::Arc, time::Duration};
+use vouch_core::sdk::{AgentIdentity, Vitals};
+
+let vitals = Arc::new(Vitals::new(vitals_identity)?);
+let live_pass = vitals.check(&agent.heartbeat(vitals.did())?)?;
+
+agent.start_heartbeats(&vitals, Duration::from_secs(60))?;
+let pass = agent.live_pass();
+agent.stop_heartbeats();
+\`\`\`
+
+\`HeartbeatSession\` (\`signer.NewHeartbeatSession\` in Go) is the step-by-step form, and \`CanaryChain\` holds the chain of secrets that links one heartbeat to the next.
+
+The timer works like Python's. It sends a refused heartbeat again, and starts a new session after a lapse. A broken canary chain is reported to you instead, because it means a second copy of the key is running.
 
 | | Vitals service | Guard |
 |---|---|---|
@@ -6316,7 +6444,7 @@ For the higher thresholds, shorten the heartbeat interval or lower \`decay_lambd
 
 ## Submit each heartbeat over HTTP
 
-The agent posts \`request.to_dict()\` to \`POST /heartbeat\`. The answer is \`{"ok": true, "live_pass": {...}, "reasons": []}\`.
+The agent posts \`request.to_dict()\` to \`POST /heartbeat\`. The answer is \`{"ok": true, "livePass": {...}, "reasons": []}\`.
 
 A refused heartbeat gets a 4xx answer, with the reasons in the same shape:
 
@@ -6344,7 +6472,7 @@ async def submit(request):
     async with httpx.AsyncClient(timeout=5.0) as client:
         resp = await client.post(URL + "/heartbeat", json=request.to_dict())
         resp.raise_for_status()
-        return resp.json()           # {"ok": true, "live_pass": {...}, "reasons": []}
+        return resp.json()           # {"ok": true, "livePass": {...}, "reasons": []}
 
 async def main():
     scheduler = HeartbeatScheduler(session=session, interval_seconds=60, submit_callback=submit)
@@ -6734,7 +6862,7 @@ A vitals service keeps one **chain head** per agent: the session it opened last.
 - A session that names something else, \`"genesis"\` included, is refused (\`predecessor_mismatch\`). The exception is when it carries the earlier openings (\`lineage\`, up to 4) that link the head to it.
 - A session that names nothing is refused in enforce mode (\`lineage_required\`).
 
-Both refusals carry the head (\`lineage_head\`: its session and its signed opening). The scheduler sends the earlier openings along, on every resend too, so a vitals service that missed some sessions catches up.
+Both refusals carry the head (\`lineageHead\`: its session and its signed opening). The scheduler sends the earlier openings along, on every resend too, so a vitals service that missed some sessions catches up.
 
 ### When a key is held twice
 
@@ -6834,7 +6962,7 @@ Each secret is a fresh random value, and the commitment is its hash. A vitals se
 
 ## Going further
 
-- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here run in Python.
+- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here are the Python ones. TypeScript, Go and Rust have their own, under "In TypeScript, Go and Rust" in the Heartbeat quickstart.
 - Sessions are kept in \`MemoryHeartbeatStore\` by default. To keep them elsewhere, write a store on \`HeartbeatStoreInterface\` (\`get\`, \`put\`, \`delete\`, \`known_sessions\`).
 - Behaviour drift is scored with \`mean_drift_scorer\`, \`max_drift_scorer\` or \`ewma_drift_scorer\`. Subclass \`BehavioralCollector\` to add your own.
 - Heartbeats, LivePasses and AuthorityState credentials carry an Ed25519 proof.

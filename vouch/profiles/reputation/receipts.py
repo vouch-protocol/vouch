@@ -16,14 +16,18 @@ that mint the other two types.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import math
 import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Union
+from urllib.parse import unquote
 
 from vouch.crypto import data_integrity
+from vouch.crypto.jcs import canonicalize
 from vouch import timefmt
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -271,6 +275,72 @@ def receipt_subject(credential: Dict[str, Any]) -> Optional[str]:
     return (credential.get("credentialSubject") or {}).get("id")
 
 
+def _bare(did: Any) -> str:
+    """
+    A DID without its key, query or path, percent-decoded, in lower case. An
+    issuer given as an object counts by its ``id``. Anything else is empty.
+    """
+    if isinstance(did, dict):
+        did = did.get("id")
+    if not isinstance(did, str):
+        return ""
+    return unquote(re.split(r"[/?#]", did.strip(), maxsplit=1)[0]).lower()
+
+
+def _claim(credential: Dict[str, Any]) -> bytes:
+    """
+    What a receipt says, whatever its id, dates or signature: who issued it,
+    whom it is about, its type and what it rates. That is the interaction (with
+    a state receipt's action or a penalty's kind and dimension), or an
+    outcome's commitment. A receipt that names neither is known by its whole
+    subject.
+    """
+    subject = _subject(credential)
+    types = _type_list(credential)
+    kind = next(
+        (
+            name
+            for name in (
+                STATE_RECEIPT_TYPE,
+                OUTCOME_ATTESTATION_TYPE,
+                PENALTY_RECEIPT_TYPE,
+                REVIEW_CREDENTIAL_TYPE,
+            )
+            if name in types
+        ),
+        None,
+    )
+    interaction = subject.get("interactionId")
+    rated: Any = None
+    if interaction not in (None, ""):
+        rated = [interaction]
+        if kind == STATE_RECEIPT_TYPE:
+            rated.append(subject.get("action"))
+        elif kind == PENALTY_RECEIPT_TYPE:
+            rated += [subject.get("kind"), subject.get("dimension")]
+    elif kind == OUTCOME_ATTESTATION_TYPE:
+        rated = subject.get("commitment")
+    return canonicalize(
+        [
+            _bare(credential.get("issuer")),
+            _bare(subject.get("id")),
+            kind,
+            subject if rated is None else {"rates": rated},
+        ]
+    )
+
+
+def _claim_digest(credential: Dict[str, Any]) -> str:
+    """
+    What a receipt says, as multibase SHA-256 text: the same for a copy signed
+    again under a new id or date, by the same issuer, about the same
+    interaction. A dispute names it, so a ledger leaves such a copy out even
+    when it never held the disputed receipt.
+    """
+    raw = hashlib.sha256(_claim(credential)).digest()
+    return "u" + base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
 def normalize_receipt(credential: Dict[str, Any]) -> List[Signal]:
     """Turn one receipt into zero or more dimensioned Signals."""
     types = _type_list(credential)
@@ -309,14 +379,27 @@ def normalize_receipt(credential: Dict[str, Any]) -> List[Signal]:
 
     if PENALTY_RECEIPT_TYPE in types:
         dim = subject.get("dimension") or COMPLIANCE
-        sev = _clamp(float(subject.get("severity", 1.0)), 0.0, 1.0)
+        # A severity that cannot be read counts in full.
+        severity = _number(subject.get("severity", 1.0))
+        sev = 1.0 if severity is None else _clamp(severity, 0.0, 1.0)
         return [sig(dim, -sev, PENALTY_RECEIPT_TYPE)]
 
     if REVIEW_CREDENTIAL_TYPE in types:
         out = []
-        for k, r in (subject.get("ratings") or {}).items():
+        ratings = subject.get("ratings")
+        if ratings is None:
+            return out
+        if not isinstance(ratings, dict):
+            raise ReceiptError("a review's ratings must be an object of numbers")
+        for k, r in ratings.items():
             dim = k if k in KNOWN_DIMENSIONS else SATISFACTION
-            out.append(sig(dim, (float(r) - 3.0) / 2.0, REVIEW_CREDENTIAL_TYPE))
+            rating = _number(r)
+            if rating is None:
+                raise ReceiptError(
+                    f"the review's {k!r} rating must be a number; true, false and other "
+                    "values are refused"
+                )
+            out.append(sig(dim, (rating - 3.0) / 2.0, REVIEW_CREDENTIAL_TYPE))
         return out
 
     return []

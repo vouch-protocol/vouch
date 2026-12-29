@@ -31,7 +31,7 @@ import (
 type xlangOutcome = map[string]any
 
 func xlangErr(err error) xlangOutcome {
-	return xlangOutcome{"error": strings.TrimPrefix(err.Error(), "json error: ")}
+	return xlangOutcome{"error": err.Error()}
 }
 
 func xlangJSON(answer []byte, err error) xlangOutcome {

@@ -64,6 +64,16 @@ fn history_matches_the_reference() {
         let prefix = format!("{folder}/");
         let text = got.to_string().replace(&prefix, "");
         got = serde_json::from_str(&text).unwrap();
+        // A file found inside a folder is named the way this system joins a
+        // path, as Python's os.path.join does: with `\` on Windows. The
+        // vector was made where it is `/`.
+        if cfg!(windows) {
+            for record in got["records"].as_array_mut().unwrap() {
+                if let Some(at) = record["ref"].as_str() {
+                    record["ref"] = at.replace('\\', "/").into();
+                }
+            }
+        }
         assert_eq!(got, case["answer"], "{name}");
 
         let table = vouch_core::accountability_json::rules_json(

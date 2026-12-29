@@ -792,6 +792,15 @@ export type {
   AuthorityFreshnessVerdict,
 } from './authority-state';
 
+// Heartbeats: the agent's session, the vitals service and the canary chain.
+export {
+  CanaryChain,
+  HeartbeatRefused,
+  HeartbeatSession,
+  Vitals,
+} from './heartbeat';
+export type { CanaryStep, HeartbeatIdentity, HeartbeatTarget, VitalsOptions } from './heartbeat';
+
 // Heartbeat session lineage: the equivocation proof (two openings of one
 // agent that follow the same session in different sessions), byte-identical
 // with the Python module and the Rust core.
@@ -1170,3 +1179,133 @@ export * from './reasoning';
 export * from './media';
 export * from './transport';
 export * from './tools';
+
+// Limits: the store their running totals are kept in, and budgets.
+export {
+  MemoryLimitStore,
+  FileLimitStore,
+  LimitRefusedError,
+  defaultLimitStore,
+  type LimitStore,
+} from './limits/store';
+export {
+  BudgetVerifier,
+  buildBudgetCredential,
+  verifyMandateWithinBudget,
+  type BudgetAmount,
+  type BudgetVerdict,
+  type BudgetPublicKey,
+  type BudgetVerifierOptions,
+  type BudgetCredentialOptions,
+  type PaymentOptions,
+} from './limits/budgets';
+
+// Graduated pace control and weight-bound load authorization.
+export {
+  paceEpoch,
+  epochDigest,
+  endorseEpoch,
+  QuorumPolicy,
+  verifyEpoch,
+  selectEpoch,
+  effectiveLambda,
+  effectiveStanding,
+  permittedClasses,
+  permits,
+  halfLifeSeconds,
+  PaceKeeper,
+  canonicalTensorDigest,
+  deriveWeightIdentifier,
+  identifierFor,
+  loadAuthorization,
+  authorizationDigest,
+  endorseAuthorization,
+  runtimeAttestation,
+  attenuateEnvelope,
+  isAttenuation,
+  checkLoad,
+  type PacingTime,
+  type PaceEpochOptions,
+  type EffectiveLambdaOptions,
+  type PaceAnswer,
+  type PaceKeeperOptions,
+  type Tensor,
+  type LoadAuthorizationOptions,
+  type CheckLoadOptions,
+  type LoadDecision,
+  enrollCensusDevice,
+  decommissionCensusDevice,
+  buildCensus,
+  chainCensus,
+  censusDeviceDids,
+  Census,
+  type CensusAnswer,
+} from './limits/pacing';
+
+// Reputation: a kept score, signed receipts, a ledger and proofs of a score.
+export {
+  ReputationEngine,
+  ReputationLedger,
+  buildStateReceipt,
+  buildPenaltyReceipt,
+  verifyStateReceipt,
+  verifyPenaltyReceipt,
+  receiptDigest,
+  buildDispute,
+  buildDisputeResolution,
+  verifyDispute,
+  verifyDisputeResolution,
+  buildReputationCredential,
+  verifyReputationCredential,
+  buildReputationProof,
+  verifyReputationProof,
+  policyForStakes,
+  evaluateReputation,
+  reputationPointer,
+  type ReputationScore,
+  type ReputationConfig,
+  type ReputationPolicy,
+  type ReputationValue,
+  type ReputationDecision,
+  type StateReceiptOptions,
+  type PenaltyReceiptOptions,
+  type ReputationCredentialOptions,
+  type ReputationProofOptions,
+  type ScorePredicate,
+  type RecordCheck,
+  type ScoreOptions,
+  type LedgerScore,
+  type SignedRecord,
+} from './limits/reputation';
+
+// The task governor: task grants, the check at the tool, the worker's epoch and decision records.
+export {
+  inputPolicy,
+  toolPolicy,
+  contentHash,
+  inputResource,
+  signOwnerRequest,
+  peerGrant,
+  signPeerMessage,
+  InputLevels,
+  compileTask,
+  signGovernedCall,
+  TaskGrantGuard,
+  publishTo,
+  endWorkerAuthority,
+  IssuingEpochs,
+  buildDecisionRecord,
+  signDecisionRecord,
+  verifyDecisionRecord,
+  appendDecisionRecord,
+  type TaskContent,
+  type InputLevelsOptions,
+  type TaskPlan,
+  type CompileTaskOptions,
+  type GovernedCall,
+  type GovernedCallOptions,
+  type TaskGrantGuardOptions,
+  type TaskDecision,
+  type PublishEpoch,
+  type DecisionRecordOptions,
+} from './limits/governor';

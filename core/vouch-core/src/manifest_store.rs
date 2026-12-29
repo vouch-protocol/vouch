@@ -723,6 +723,7 @@ fn jpeg_store(data: &[u8]) -> core::result::Result<Vec<u8>, Why> {
     }
     let mut pos = 2;
     // By box number, in the order first seen: the pieces with their numbers.
+    #[allow(clippy::type_complexity)]
     let mut packets: Vec<(&[u8], Vec<(u32, &[u8])>)> = Vec::new();
     while pos < data.len() {
         if data[pos] != 0xff {

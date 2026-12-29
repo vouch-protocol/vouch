@@ -1,0 +1,998 @@
+{
+ "agentDid": "did:example:agent",
+ "scenarios": [
+  {
+   "name": "overspend and a replayed spend",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-03-11T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "daily": "100",
+       "monthly": "150"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5HWbDhAyBJVUUBEK73hrqioqGQzMfWy6NqupfDKfUjpVeq3z6qKgNdKEZv2mZwVohXNr3qWPLWxgm2wzHav2oDfN"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "40",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "40",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "40",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "over_daily"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "20",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "0.0000001",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "over_daily"
+     ]
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  },
+  {
+   "name": "a new verifier keeps the total",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-03-11T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "daily": "100",
+       "monthly": "150"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5HWbDhAyBJVUUBEK73hrqioqGQzMfWy6NqupfDKfUjpVeq3z6qKgNdKEZv2mZwVohXNr3qWPLWxgm2wzHav2oDfN"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "70",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "40",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 1,
+     "allowed": false,
+     "reasons": [
+      "over_daily"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "30",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 1,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "over_daily"
+     ]
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  },
+  {
+   "name": "the clock set back opens nothing",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-04-19T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "monthly": "100"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTpzA5BvxMLtEE2dxe9UALhFbwsntivULx3CJwdN9Bor9GtdJmjf2o1z69ab6gtQ6gngNCZaVGm2Hc8h2RJuDNX4"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "90",
+     "currency": "USD",
+     "now": "2030-03-12T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "20",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "over_monthly"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "10",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  },
+  {
+   "name": "a renewed budget carries the month on",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-04-19T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "monthly": "100"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTpzA5BvxMLtEE2dxe9UALhFbwsntivULx3CJwdN9Bor9GtdJmjf2o1z69ab6gtQ6gngNCZaVGm2Hc8h2RJuDNX4"
+     }
+    },
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T10:00:00Z",
+     "validUntil": "2030-04-20T10:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "monthly": "100"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T10:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2X2WDmiKSxYMRpSaiwi8R3qLBrx82yD37ZWSA4Wx2Zwn2dBGnTYuYe2mvXveRryi15sRR62eWvz4CZLmm2C6eHoe"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "80",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "30",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "credential": 1,
+     "allowed": false,
+     "reasons": [
+      "over_monthly"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "20",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "credential": 1,
+     "allowed": true,
+     "reasons": []
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  },
+  {
+   "name": "per transaction and per counterparty",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-03-11T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "perTransaction": "50",
+       "daily": "500",
+       "perCounterparty": {
+        "acme.com": "60"
+       }
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z3qNwYQ9U9LNsVn7JvNSSybCAcuGxdAbYQBgQUmYkknH5tA5Kvu2Y1VfVGKXMq3Dei6Ey1pLnZcr14ymppgGbTLoV"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "51",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "counterparty": "acme.com",
+     "allowed": false,
+     "reasons": [
+      "over_per_transaction"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "40",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "counterparty": "acme.com",
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "40",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "counterparty": "ACME.com",
+     "allowed": false,
+     "reasons": [
+      "over_counterparty"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "20",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "counterparty": "https://acme.com:443",
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "counterparty_required"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "counterparty": "ac\u200bme.com",
+     "allowed": false,
+     "reasons": [
+      "counterparty_invalid"
+     ]
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  },
+  {
+   "name": "check counts nothing and record counts past the limit",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-03-11T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "daily": "100",
+       "monthly": "150"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5HWbDhAyBJVUUBEK73hrqioqGQzMfWy6NqupfDKfUjpVeq3z6qKgNdKEZv2mZwVohXNr3qWPLWxgm2wzHav2oDfN"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "check",
+     "amount": "90",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "check",
+     "amount": "90",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "record",
+     "amount": "90",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "20",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "over_daily"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "10",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  },
+  {
+   "name": "a reset starts again",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-03-11T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "daily": "100",
+       "monthly": "150"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5HWbDhAyBJVUUBEK73hrqioqGQzMfWy6NqupfDKfUjpVeq3z6qKgNdKEZv2mZwVohXNr3qWPLWxgm2wzHav2oDfN"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "100",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "over_daily"
+     ]
+    },
+    {
+     "op": "reset",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    },
+    {
+     "op": "spend",
+     "amount": "100",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  },
+  {
+   "name": "wrong currency, scope and amounts",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-03-11T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "daily": "100",
+       "monthly": "150"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5HWbDhAyBJVUUBEK73hrqioqGQzMfWy6NqupfDKfUjpVeq3z6qKgNdKEZv2mZwVohXNr3qWPLWxgm2wzHav2oDfN"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "EUR",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "currency_mismatch"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "scope": "travel",
+     "allowed": false,
+     "reasons": [
+      "scope_not_granted"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "-1",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "amount_invalid"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "0",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "amount_invalid"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "1_0",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "amount_invalid"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "abc",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "amount_invalid"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "100",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": true,
+     "reasons": []
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  },
+  {
+   "name": "outside the dates",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-03-11T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "daily": "100",
+       "monthly": "150"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5HWbDhAyBJVUUBEK73hrqioqGQzMfWy6NqupfDKfUjpVeq3z6qKgNdKEZv2mZwVohXNr3qWPLWxgm2wzHav2oDfN"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "USD",
+     "now": "2030-03-08T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "budget_credential_not_yet_valid"
+     ]
+    },
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "USD",
+     "now": "2030-03-13T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "budget_credential_expired"
+     ]
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  },
+  {
+   "name": "a changed limit does not verify",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-03-11T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "daily": "1000000",
+       "monthly": "150"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5HWbDhAyBJVUUBEK73hrqioqGQzMfWy6NqupfDKfUjpVeq3z6qKgNdKEZv2mZwVohXNr3qWPLWxgm2wzHav2oDfN"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "budget_credential_proof_invalid"
+     ]
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  },
+  {
+   "name": "another issuer key",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-03-11T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:agent",
+      "budget": {
+       "currency": "USD",
+       "daily": "100",
+       "monthly": "150"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5HWbDhAyBJVUUBEK73hrqioqGQzMfWy6NqupfDKfUjpVeq3z6qKgNdKEZv2mZwVohXNr3qWPLWxgm2wzHav2oDfN"
+     }
+    }
+   ],
+   "publicKey": "z6MkwVDfCg9LbbY6xjH3EZk8YSFQZujV5Y4y1ZWeER9tDiN3",
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "budget_credential_proof_invalid"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "another agent's budget",
+   "credentials": [
+    {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/budget/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchBudgetCredential"
+     ],
+     "issuer": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "validFrom": "2030-03-10T11:00:00Z",
+     "validUntil": "2030-03-11T11:00:00Z",
+     "credentialSubject": {
+      "id": "did:example:other",
+      "budget": {
+       "currency": "USD",
+       "daily": "100"
+      },
+      "scope": [
+       "payments"
+      ]
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/budget/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2030-03-10T11:00:00Z",
+      "verificationMethod": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z41V9GG37GEpoot1EzMkaiiz4sTRYx5TNW3nrQjTFUYSgdE8kkTWsvvLY1vBfP7qmRrpW4pKVoc1jPzRtNFZJMc5B"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "spend",
+     "amount": "1",
+     "currency": "USD",
+     "now": "2030-03-10T12:00:00Z",
+     "verifier": 0,
+     "allowed": false,
+     "reasons": [
+      "budget_subject_mismatch"
+     ]
+    }
+   ],
+   "publicKey": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  }
+ ]
+}

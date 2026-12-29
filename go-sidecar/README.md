@@ -196,6 +196,23 @@ p.Guard(signer.WithAudit(signer.Audit{File: "logs/audit.jsonl", Required: true})
 - Several processes, in any language, can share one trail: every writer takes the same lock.
 - The signing sidecar signs for its agent and makes no guard decisions, so it writes no trail of its own.
 
+### Heartbeats and a vitals service
+
+An agent sends a signed heartbeat every interval. A vitals service checks it and gives back a live pass. A refusal is a `*signer.HeartbeatRefused` that says why in plain words, the same words as every other Vouch Protocol SDK.
+
+```go
+v, err := signer.NewVitals(vitalsIdentity)
+hb, err := agent.Heartbeat(v.DID())
+livePass, err := v.Check(hb)
+
+// Or keep a fresh pass on a timer:
+err = agent.StartHeartbeats(v, time.Minute, nil)
+pass := agent.LivePass()
+agent.StopHeartbeats()
+```
+
+A vitals service never gives a pass to a heartbeat from its own DID or key, so an agent cannot vouch for itself. `signer.NewHeartbeatSession` is the step-by-step form, and `signer.CanaryChain` the chain of secrets that links one heartbeat to the next.
+
 ## Audit trail, history and actions that wait
 
 Keep a log where a changed or missing line shows, look back at what an agent
@@ -1038,3 +1055,13 @@ go test ./...
 ```
 
 The Python and TypeScript tests that start the real sidecar build it first and set `VOUCH_SIDECAR_BIN`.
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+
+Start with `signer.NewBudgetVerifier`, `signer.NewFileLimitStore`, `signer.NewPaceKeeper`, `signer.NewReputationEngine`, `signer.CompileTask`, `signer.NewTaskGrantGuard`, `signer.NewIssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
+
+`signer.NewFileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `signer.NewMemoryLimitStore` there, or keep the file on Linux or macOS.
+
+Also new in the next release: a signed list of an operator's devices. Start with `signer.EnrollCensusDevice` and `signer.BuildCensus`.

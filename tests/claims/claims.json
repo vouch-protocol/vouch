@@ -29,6 +29,15 @@
       ]
     },
     {
+      "id": "cl-624-motion-and-safety-refusals-are-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "**A badly formed motion digest or safety summary is refused in plain words,** without `json error: ` in front.",
+      "tests": [
+        "core/vouch-core/src/robotics_json.rs::a_digest_or_summary_refusal_is_its_words_alone",
+        "go-sidecar/robotics::TestRefusalsArePlainWords"
+      ]
+    },
+    {
       "id": "cl-limits-a-budget-with-no-issuer-is-refused",
       "source": "CHANGELOG.md",
       "text": "**A budget says who issued it.** A budget with no issuer is refused with `budget_issuer_missing`.",
@@ -209,6 +218,21 @@
       ]
     },
     {
+      "id": "cl-review-rating-must-be-a-number",
+      "source": "CHANGELOG.md",
+      "text": "**A review rating has to be a number.** A rating of `true` or `false`, or any other value that is not a number, is refused.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_a_review_rating_that_is_not_a_number_is_refused",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does",
+        "go-sidecar/signer::TestSharedReputationVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go"
+      ]
+    },
+    {
       "id": "cl-robot-2-a-robot-action-must-say-every-value-its",
       "source": "CHANGELOG.md",
       "text": "**A robot action must say every value its scope limits.** If the scope limits force, speed, zones or shift times, an action that leaves that value out is refused, for example with `field_missing: zone`.",
@@ -309,6 +333,32 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-excluded-receipt-signed-again",
+      "source": "CHANGELOG.md",
+      "text": "**An excluded receipt stays excluded when it is signed again.** A copy under a new id or date, from the same issuer about the same interaction, is never counted.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_an_excluded_receipt_signed_again_stays_excluded",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does",
+        "go-sidecar/signer::TestSharedReputationVectors",
+        "tests/test_reputation_ledger.py::test_a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "core/vouch-core/src/sdk/reputation.rs::a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "packages/sdk-ts/tests/limits-reputation.test.ts::leaves out a disputed receipt signed again, even when the ledger never held it",
+        "go-sidecar/signer::TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/dotnet/VouchCore.Tests/LimitReputationTests.cs::ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitReputationTest.java::aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/swift/Tests/VouchCoreTests/LimitReputationTests.swift::testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {
@@ -465,6 +515,20 @@
       ]
     },
     {
+      "id": "cl-sealed-amount-one-form",
+      "source": "CHANGELOG.md",
+      "text": "**Python reads a sealed amount in one form only, like the other languages.** In the pacing profile, a sealed amount or its secret written with padding or an extra zero in front is refused.",
+      "tests": [
+        "tests/test_pacing_hardening.py::test_a_sealed_number_reads_only_in_its_shortest_form",
+        "core/vouch-core/src/group_commit.rs::decode_reads_only_the_shortest_form",
+        "core/vouch-core/src/group_commit.rs::the_shared_vectors"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-delib-a-second-announcement-taking-less-care-is-refused",
       "source": "CHANGELOG.md",
       "text": "**Python: keep the announcements you saw.** Pass them as `other_intents`, and the exact same action announced again with a safer-looking class, a shorter wait or fewer people who may object is refused (`intent_weakened`).",
@@ -512,6 +576,16 @@
       ]
     },
     {
+      "id": "cl-624-refusals-are-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "**Refusals in the .NET, Java, Swift and C++ SDKs no longer start with `json error: `.** You now see only the words, such as \"* means nothing special in a grant: wildcards belong in policy rules\".",
+      "tests": [
+        "core/uniffi/src/lib.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "sdks/dotnet/VouchCore.Tests/GrantStarTests.cs::DelegateMatchesTheSharedVector",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/GrantStarTest.java::delegateMatchesTheSharedVector"
+      ]
+    },
+    {
       "id": "cl-web-host-header-lower-case",
       "source": "CHANGELOG.md",
       "text": "**The Host header must be in lower case.** Both web guards sign the Host header exactly as it was sent, and refuse one with an upper-case letter, such as `API.example.com`, as `invalid resource`.",
@@ -534,6 +608,14 @@
       ],
       "languages": [
         "rust"
+      ]
+    },
+    {
+      "id": "cl-624-the-star-refusal-has-help",
+      "source": "CHANGELOG.md",
+      "text": "**The help guide explains the `*` refusal** and what to grant instead.",
+      "tests": [
+        "tests/test_refusal_help.py::test_every_reason_case_gets_its_help"
       ]
     },
     {
@@ -1360,6 +1442,21 @@
       ]
     },
     {
+      "id": "cl-limit-file-private-folder",
+      "source": "CHANGELOG.md",
+      "text": "A file in a folder other people can change, such as /tmp, is refused, because someone could delete it and reset the totals.",
+      "tests": [
+        "tests/test_limit_store.py::test_a_folder_others_can_add_files_to_is_refused",
+        "core/vouch-core/src/limit_file.rs::a_folder_other_users_may_change_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a limit file in a folder other users may change, or one that is no file"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-44-a-file-that-belongs-to-root-is-used-when-only",
       "source": "CHANGELOG.md",
       "text": "A file that belongs to root is used when only root and the file's group can open it.",
@@ -2169,6 +2266,26 @@
       ]
     },
     {
+      "id": "cl-limit-file-kept-to",
+      "source": "CHANGELOG.md",
+      "text": "A program keeps to the file it used: a file that went away, or a folder put in its folder's place, is refused.",
+      "tests": [
+        "core/vouch-core/src/limit_file.rs::a_file_or_folder_swapped_between_calls_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a file that went away, and a folder higher up that others may change",
+        "go-sidecar/signer::TestBudgetRefusesALimitFileThatWentAway",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::aLimitFileThatWentAwayRefuses",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::ALimitFileThatWentAwayRefuses",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a link or another folder put in place of the one it used"
+      ],
+      "languages": [
+        "rust",
+        "typescript",
+        "go",
+        "java",
+        "dotnet"
+      ]
+    },
+    {
       "id": "cl-20-a-proof-that-carries-an-context-is-accep",
       "source": "CHANGELOG.md",
       "text": "A proof that carries an `@context` is accepted only when the document's `@context` starts with every value of the proof's, in the same order; any other proof `@context` is refused.",
@@ -2212,6 +2329,28 @@
       ]
     },
     {
+      "id": "cl-census-refuses-bad-records",
+      "source": "CHANGELOG.md",
+      "text": "A record that was changed, signed by another key, or given twice is refused.",
+      "tests": [
+        "tests/test_pacing.py::TestCensusAndRestraint::test_duplicate_enrollment_is_refused",
+        "tests/test_pacing_vectors.py::test_the_shared_pacing_vectors_are_current",
+        "core/vouch-core/src/sdk/pacing.rs::the_shared_census_vectors",
+        "go-sidecar/signer::TestCensusVectors",
+        "sdks/dotnet/VouchCore.Tests/LimitCensusTests.cs::TheSharedCensusCasesHold",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitCensusTest.java::theSharedCensusCasesHold",
+        "sdks/swift/Tests/VouchCoreTests/LimitCensusTests.swift::testSharedCensusCases"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-161-a-refusal-always-carries-a-fixed-reason",
       "source": "CHANGELOG.md",
       "text": "A refusal always carries a fixed reason.",
@@ -2223,6 +2362,28 @@
         "python",
         "rust",
         "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-l7-heartbeat-refusals-match-python",
+      "source": "CHANGELOG.md",
+      "text": "A refusal says why in the same words as Python, for example when an agent sends a heartbeat to itself, misses too many beats, or sends one twice.",
+      "tests": [
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::never lets an agent be its own vitals service",
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::lapses a session that missed too many heartbeats",
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::refuses the same heartbeat twice",
+        "core/vouch-core/tests/sdk_heartbeat.rs::an_agent_is_never_its_own_vitals_service",
+        "core/vouch-core/tests/sdk_heartbeat.rs::a_session_that_missed_too_many_heartbeats_lapses",
+        "core/vouch-core/tests/sdk_heartbeat.rs::the_same_heartbeat_twice_is_refused",
+        "go-sidecar/signer::TestHeartbeatNeverToItself",
+        "go-sidecar/signer::TestHeartbeatSessionLapses",
+        "go-sidecar/signer::TestHeartbeatReplayIsRefused",
+        "core/vouch-core/tests/interop_heartbeat_vitals.rs::every_scripted_case_answers_as_the_reference"
+      ],
+      "languages": [
+        "typescript",
+        "rust",
         "go"
       ]
     },
@@ -7527,6 +7688,53 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-limits-same-words-every-language",
+      "source": "CHANGELOG.md",
+      "text": "They use the same names and refusal words as Python.",
+      "tests": [
+        "tests/test_limits_vectors.py::test_python_answers_as_the_shared_scenarios_say",
+        "core/vouch-core/src/sdk/budget.rs::the_shared_budget_vectors_hold",
+        "packages/sdk-ts/tests/limits-budget.test.ts::holds the shared vectors",
+        "go-sidecar/signer::TestSharedBudgetVectors",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::TheSharedScenarios",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::theSharedScenarios",
+        "sdks/swift/Tests/VouchCoreTests/LimitBudgetTests.swift::testSharedBudgetVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
+      "id": "cl-excluded-receipt-original-never-seen",
+      "source": "CHANGELOG.md",
+      "text": "This holds even where the ledger never saw the first one, because a dispute now names what the receipt says.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "core/vouch-core/src/sdk/reputation.rs::a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "packages/sdk-ts/tests/limits-reputation.test.ts::leaves out a disputed receipt signed again, even when the ledger never held it",
+        "go-sidecar/signer::TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/dotnet/VouchCore.Tests/LimitReputationTests.cs::ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitReputationTest.java::aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/swift/Tests/VouchCoreTests/LimitReputationTests.swift::testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {

@@ -314,6 +314,8 @@ class TestGeoscopedSubGrant:
     def setup_method(self):
         self.kp, self.signer = _party("authority.example.com")
         self.keys = {self.kp.did: self.kp.public_key_jwk}
+        # One start time for every grant: a sub-grant may not end after its parent.
+        self.start = datetime.now(timezone.utc)
         self.parent = self._grant("g-parent", SPHERE, {"maxForceN": 10.0}, parent_id=None)
 
     def _grant(self, grant_id, region, scope, parent_id="g-parent", seconds=600):
@@ -325,6 +327,7 @@ class TestGeoscopedSubGrant:
             physical_scope=scope,
             parent_grant_id=parent_id,
             valid_seconds=seconds,
+            valid_from=self.start,
         )
 
     def test_a_narrower_sub_grant_verifies(self):

@@ -592,6 +592,8 @@ fn damaged_documents_get_the_same_answer_as_in_python() {
                     })
                     .collect()
             };
+            // As text, so the order of the members counts too.
+            #[allow(clippy::cmp_owned)]
             let policy_differs = got["policy"].to_string() != want["policy"].to_string()
                 && (rules || !got["errors"].to_string().contains(": /rules"));
             if lines(&got) != lines(&want) || policy_differs {

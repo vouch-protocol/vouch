@@ -145,6 +145,63 @@ pub fn verify_reveal(revealed: &str, prior_commitment: &str) -> Result<bool> {
     Ok(decode_hash(prior_commitment).is_some_and(|prior| same_hash(&expected, &prior)))
 }
 
+/// One step of an agent's canary chain: the commitment to send, and the
+/// secret promised last time, shown now (None on the first heartbeat).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanaryHeartbeat {
+    pub commitment: String,
+    pub reveal: Option<String>,
+}
+
+/// The agent's side of the chain: each step makes a fresh secret, sends its
+/// commitment and shows the secret promised the step before. The secret it
+/// holds is wiped when it is dropped.
+#[derive(Debug, Default)]
+pub struct CanaryChain {
+    pending: Option<Zeroizing<String>>,
+}
+
+impl CanaryChain {
+    /// A new chain: its first heartbeat shows no secret.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Move the chain one heartbeat on.
+    pub fn next_heartbeat(&mut self) -> Result<CanaryHeartbeat> {
+        let (step, fresh) = self.peek()?;
+        self.keep(fresh);
+        Ok(step)
+    }
+
+    /// The next step without moving the chain: the step, and the fresh
+    /// secret to [`Self::keep`] once the heartbeat was signed. Until then
+    /// a heartbeat that failed to sign leaves the chain as it was.
+    pub fn peek(&self) -> Result<(CanaryHeartbeat, Zeroizing<String>)> {
+        self.peek_with(new_secret()?)
+    }
+
+    /// [`Self::peek`] with the fresh secret given (32 random bytes as a
+    /// canary value), for a host that makes its own randomness.
+    pub fn peek_with(&self, fresh: Zeroizing<String>) -> Result<(CanaryHeartbeat, Zeroizing<String>)> {
+        let step = CanaryHeartbeat {
+            commitment: commitment(&fresh)?,
+            reveal: self.pending.as_ref().map(|s| s.to_string()),
+        };
+        Ok((step, fresh))
+    }
+
+    /// Keep `fresh` as the secret the next heartbeat shows.
+    pub fn keep(&mut self, fresh: Zeroizing<String>) {
+        self.pending = Some(fresh);
+    }
+
+    /// True when the next heartbeat shows a secret.
+    pub fn has_pending_reveal(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
 /// What a vitals service keeps of one canary chain: the commitment it saw last,
 /// whether the next heartbeat must reveal it, and whether the chain broke.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
