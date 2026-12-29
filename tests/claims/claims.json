@@ -947,6 +947,27 @@
       ]
     },
     {
+      "id": "cl-er2-a-call-outside-the-grant-never-reaches-the-robot",
+      "source": "CHANGELOG.md",
+      "text": "A call outside the grant is refused before the hardware runs, and the model gets the reason in plain words, so it can plan another step.",
+      "tests": [
+        "tests/test_gemini_robotics.py::test_a_point_just_outside_the_area_is_refused",
+        "tests/test_gemini_robotics.py::test_a_tool_the_robot_has_but_the_grant_leaves_out_is_refused",
+        "tests/test_gemini_robotics.py::test_an_ended_grant_is_refused",
+        "tests/test_gemini_robotics.py::test_force_past_the_limit_is_refused_before_anyone_is_asked",
+        "tests/test_gemini_robotics.py::test_a_replayed_approval_is_refused",
+        "tests/test_gemini_robotics.py::test_an_approval_for_a_different_call_is_refused",
+        "tests/test_gemini_robotics.py::test_a_live_tool_call_gets_one_response_per_call",
+        "tests/test_gemini_robotics_vectors.py::test_the_guard_plays_the_shared_vector",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::refuses outside the area, records each decision and signs the record",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::checks concurrent calls one by one and never moves on a refusal"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-44-a-call-that-is-checked-without-one-is-refused",
       "source": "CHANGELOG.md",
       "text": "A call that is checked without one is refused with `the policy has no target, the name callers sign for`.",
@@ -959,6 +980,21 @@
       ],
       "languages": [
         "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-er2-a-call-that-waited-is-checked-again",
+      "source": "CHANGELOG.md",
+      "text": "A call that waited for a person is checked again right before the robot moves, so a stop that came in the meantime still refuses it.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_a_stop_that_comes_while_a_person_decides_refuses_the_call",
+        "tests/test_gemini_robotics_live.py::test_a_grant_revoked_while_a_person_decides_refuses_the_call",
+        "tests/test_gemini_robotics_live.py::test_a_person_who_comes_near_while_waiting_is_counted",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a call that waited for a person is checked again: a stop that came meanwhile refuses it"
+      ],
+      "languages": [
         "python",
         "typescript"
       ]
@@ -4685,6 +4721,22 @@
       ]
     },
     {
+      "id": "cl-er2-a-late-approval-never-moves-the-robot",
+      "source": "CHANGELOG.md",
+      "text": "In a Live session, call `robot_tools.supersede()` when you send new text or speech: a call still waiting is dropped, and a late approval never moves the robot.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_new_speech_while_a_grip_waits_means_it_never_runs",
+        "tests/test_gemini_robotics_live.py::test_a_reconnect_drops_the_waiting_call_but_not_the_next_one",
+        "tests/test_gemini_robotics_live.py::test_a_cancel_message_drops_only_the_calls_it_names",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::new speech while a grip waits means it never runs, even when the approval comes",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a reconnect drops the waiting call at once but not the next one"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-126-in-a-decision-request-trustedroots-trustedkeys-p",
       "source": "CHANGELOG.md",
       "text": "In a decision request, `trustedRoots`, `trustedKeys`, `publicKey`, `mldsa44Keys` and `slhdsa128Keys` written as null are errors, and so is a null `historyId` for a robotics segment.",
@@ -4774,6 +4826,18 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "cl-er2-a-broken-trail-is-not-exported",
+      "source": "CHANGELOG.md",
+      "text": "It checks the trail's hash chain first: a broken trail is refused, and nothing is written.",
+      "tests": [
+        "tests/test_audit_export_bigquery.py::test_a_broken_chain_is_refused_and_nothing_is_written",
+        "tests/test_audit_export_bigquery.py::test_the_command_refuses_a_missing_or_broken_trail"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -6183,6 +6247,21 @@
       ]
     },
     {
+      "id": "cl-er2-a-stop-halts-motor-commands",
+      "source": "CHANGELOG.md",
+      "text": "That check also refuses every motor command while a trusted emergency stop names the robot or its grant was revoked, so a stop halts an order that was already signed.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_a_stop_halts_the_motor_commands_of_an_order_already_signed",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_grant_halts_the_motor_commands_of_its_orders",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_work_area_halts_motor_commands_too",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a stop or a revoked grant halts the motor commands of an order already signed"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-44-that-is-how-kubernetes-hands-over-a-key",
       "source": "CHANGELOG.md",
       "text": "That is how Kubernetes hands over a key.",
@@ -6713,6 +6792,22 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-er2-standing-checks-refuse-every-call",
+      "source": "CHANGELOG.md",
+      "text": "The check also refuses every call while a trusted emergency stop names the robot, when its grant was revoked, when its heartbeat is stale, and when the grant's call rate is used up.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_an_emergency_stop_for_this_robot_refuses_every_call",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_grant_is_refused_and_a_clear_one_runs",
+        "tests/test_gemini_robotics_live.py::test_a_fresh_heartbeat_lets_calls_run_and_a_stale_or_missing_one_does_not",
+        "tests/test_gemini_robotics_live.py::test_the_signed_call_rate_is_counted",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::an emergency stop from a trusted authority refuses; one from a stranger is ignored"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -7800,6 +7895,21 @@
       ]
     },
     {
+      "id": "cl-er2-image-points-are-never-checked-as-places",
+      "source": "CHANGELOG.md",
+      "text": "Tools that take image points turn them into meters through your `resolve=` function first, and the pixels are never checked.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_image_points_with_no_resolver_are_refused",
+        "tests/test_gemini_robotics_live.py::test_a_resolver_that_gives_no_real_place_is_refused",
+        "tests/test_gemini_robotics_live.py::test_the_place_is_checked_and_never_the_pixels",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::image points need a resolver, and only its answer is checked"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-175-traces-and-logs-never-show-caller-text-on-a-refused-call",
       "source": "CHANGELOG.md",
       "text": "Traces and logs never show text a caller chose on a refused call.",
@@ -8146,6 +8256,17 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-er2-a-rate-on-an-older-core-refuses",
+      "source": "CHANGELOG.md",
+      "text": "With an older core, every call under such a grant is refused, and the refusal says why.",
+      "tests": [
+        "packages/sdk-ts/tests/gemini-robotics-rate-floor.test.ts::refuses every call with words that say why, and never moves"
+      ],
+      "languages": [
+        "typescript"
       ]
     },
     {

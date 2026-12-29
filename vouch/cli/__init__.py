@@ -4400,6 +4400,30 @@ def _default_audit_trail() -> Optional[str]:
         return None
 
 
+def cmd_audit(args: argparse.Namespace) -> int:
+    """Audit trail commands. ``export``: check the chain, then write the rows."""
+    if getattr(args, "audit_command", None) != "export":
+        print(
+            "Error: say what to do, for example: vouch audit export TRAIL --format bigquery",
+            file=sys.stderr,
+        )
+        return 2
+    from vouch.accountability.bigquery import export_for_bigquery
+
+    try:
+        rows_path, schema_path, count = export_for_bigquery(args.trail, args.out)
+    except (OSError, ValueError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    print(f"Wrote {count} rows to {rows_path} and the schema to {schema_path}.")
+    print("Load them into BigQuery with:")
+    print(
+        "  bq load --source_format=NEWLINE_DELIMITED_JSON DATASET.TABLE "
+        f"{shlex.quote(rows_path)} {shlex.quote(schema_path)}"
+    )
+    return 0
+
+
 def cmd_history(args: argparse.Namespace) -> int:
     """Show one agent's history from the local sources named, each record
     checked. Exit 1 when any record failed its check, 2 on bad input."""
@@ -6937,6 +6961,29 @@ def _run_command(argv: "list[str] | None") -> int:
     p_verify.add_argument("--json", action="store_true", help="Output as JSON")
 
     # history: one agent's timeline from local sources
+    # audit: work with an audit trail
+    p_audit = subparsers.add_parser("audit", help="Work with an audit trail")
+    audit_subparsers = p_audit.add_subparsers(dest="audit_command")
+    p_audit_export = audit_subparsers.add_parser(
+        "export",
+        help="Export an audit trail for a data warehouse",
+        description="Check an audit trail's hash chain, then write its entries for a data "
+        "warehouse. With --format bigquery it writes OUT.ndjson (one row per entry) and "
+        "OUT.schema.json, ready for: bq load --source_format=NEWLINE_DELIMITED_JSON "
+        "DATASET.TABLE OUT.ndjson OUT.schema.json. A trail whose chain is broken is refused "
+        "and nothing is written.",
+    )
+    p_audit_export.add_argument("trail", help="The audit trail file (JSONL)")
+    p_audit_export.add_argument(
+        "--format", required=True, choices=["bigquery"], help="The warehouse to export for"
+    )
+    p_audit_export.add_argument(
+        "--out",
+        default="vouch-actions",
+        metavar="NAME",
+        help="The files to write: NAME.ndjson and NAME.schema.json (default: vouch-actions)",
+    )
+
     p_history = subparsers.add_parser(
         "history",
         help="Show one agent's history from local records, each one checked",
@@ -7903,6 +7950,8 @@ def _run_command(argv: "list[str] | None") -> int:
         return cmd_verify(args)
     elif args.command == "history":
         return cmd_history(args)
+    elif args.command == "audit":
+        return cmd_audit(args)
     elif args.command == "policy":
         if not getattr(args, "policy_command", None):
             p_policy.print_help()

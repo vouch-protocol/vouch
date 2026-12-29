@@ -3586,13 +3586,14 @@ Each framework has its own extra, so you install only what you use:
 pip install "vouch-protocol[langchain]"
 \`\`\`
 
-The extras are \`langchain\`, \`langgraph\`, \`crewai\`, \`autogen\`, \`openai\`, \`agent-framework\`, \`pydantic-ai\`, \`strands\`, \`llama-index\`, \`claude-agent-sdk\`, \`a2a\`, \`goose\`, \`mlflow\`, \`safetensors\`, \`n8n\`, \`adk\`, \`vertex\`, \`streamlit\`, and \`all\` for everything. The code is under \`vouch/integrations/\`:
+The extras are \`langchain\`, \`langgraph\`, \`crewai\`, \`autogen\`, \`openai\`, \`agent-framework\`, \`pydantic-ai\`, \`strands\`, \`llama-index\`, \`claude-agent-sdk\`, \`a2a\`, \`goose\`, \`mlflow\`, \`safetensors\`, \`n8n\`, \`adk\`, \`vertex\`, \`streamlit\`, \`gemini-robotics\`, and \`all\` for everything. The code is under \`vouch/integrations/\`:
 
 | Framework | Module | What it does |
 |---|---|---|
 | LangChain | \`vouch.integrations.langchain\` | Wraps LangChain tools, sync or async, so each call is signed before the tool runs, and signs MCP tool calls with \`SignEachCall\` |
 | LangGraph | \`vouch.integrations.langgraph\` | Signs LangGraph tool calls and graph nodes, sync or async, across a graph |
 | CrewAI | \`vouch.integrations.crewai\` | Same pattern for crew-style multi-agent flows |
+| Gemini Robotics-ER 2 | \`vouch.integrations.gemini_robotics\` | Checks each robot tool call against the signed grant before it runs (see the Gemini Robotics-ER 2 guide) |
 | AutoGPT | \`vouch.integrations.autogpt\` | Command integration for AutoGPT plugins |
 | AutoGen | \`vouch.integrations.autogen\` | Tool wrapper for AutoGen conversational agents |
 | OpenAI | \`vouch.integrations.openai\` | Signs the tool calls an OpenAI agent makes, across the OpenAI SDK function calling (Chat Completions and the Responses API) and the OpenAI Agents SDK |
@@ -9584,6 +9585,121 @@ ok, problem, entries, head = verify_blackbox_file("/var/log/robot/blackbox.jsonl
 \`\`\`
 
 Nothing in \`vouch_ros2.core\` needs ROS. So the same gate can sit in front of any control system (\`core_from_params\`, then \`gate.evaluate(request_json)\`). Every parameter is in the package's README and \`config/gate_params.yaml\`.
+`,
+      },
+      {
+        id: 'robotics-gemini',
+        title: 'Gemini Robotics-ER 2',
+        summary:
+          'Check every tool call from Gemini Robotics-ER 2 before the robot moves, and keep a record of each decision.',
+        body: `
+This guide helps you put a permission check between Gemini Robotics-ER 2 and your robot. Use it when the model asks for your robot's tools and you want each call checked before anything moves.
+
+Think of a work permit. The operator writes down which jobs the robot may do, where, and how hard. A guard reads the permit before every move.
+
+Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python and TypeScript, new in the next release.
+
+## Install {#robotics-gemini-install}
+
+\`\`\`bash
+pip install "vouch-protocol[gemini-robotics]"
+# TypeScript
+npm install @vouch-protocol-official/sdk @google/genai
+\`\`\`
+
+## Issue a grant and wrap your tools {#robotics-gemini-wrap}
+
+This runs on your laptop with no robot and no Gemini key:
+
+\`\`\`python
+from vouch import AgentIdentity
+from vouch.integrations.gemini_robotics import guard_robot_tools, issue_robot_grant, robot_tool
+
+operator = AgentIdentity(persist=False)  # kept in memory, for trying it out
+robot = AgentIdentity(persist=False)
+
+# The operator signs what this robot may do, once.
+grant = issue_robot_grant(
+    operator,
+    robot=robot.did,
+    tools=["move_arm"],
+    area={"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 0.6]},
+    limits={"maxForceN": 20, "maxSpeedMps": 0.5},
+    rate={"limit": 30, "window": "PT1M"},  # at most 30 calls a minute
+    valid_seconds=8 * 3600,
+)
+
+@robot_tool(force=0)  # a move pushes on nothing
+def move_arm(x: float, y: float, z: float, speed_mps: float) -> str:
+    """Move the gripper to (x, y, z) in meters."""
+    return "moved"
+
+robot_tools = guard_robot_tools(
+    [move_arm],
+    robot=robot,
+    grant=grant,
+    trust={operator.did: operator.signer.get_public_key_jwk()},
+    trail="robot-audit.jsonl",
+)
+
+print(robot_tools.call("move_arm", {"x": 0.4, "y": 0.4, "z": 0.3, "speed_mps": 0.3}))
+# {'output': 'moved'}
+print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0.3}))
+# {'error': "Vouch Protocol refused move_arm: the point is outside the robot's allowed
+#            work area. The robot did not move, so plan another step."}
+\`\`\`
+
+Your tool names, arguments and docstrings stay the same. The guard reads the point from \`x\`, \`y\`, \`z\`, and the force, speed and zone from \`force_n\`, \`speed_mps\` and \`zone\`. Use \`@robot_tool(...)\` to name others or give a fixed value.
+
+For a risky tool, add \`@robot_tool(needs_approval=True)\`, and give the guard \`approve=\` (asks a person) and \`approvers=\` (who may say yes). The approval holds for that one call.
+
+## Give the tools to the model {#robotics-gemini-calls}
+
+For plain calls, pass the wrapped tools as usual:
+
+\`\`\`python
+config = types.GenerateContentConfig(tools=robot_tools.tools)
+client.models.generate_content(model="gemini-robotics-er-2-preview", contents=task, config=config)
+\`\`\`
+
+For the Live API (model \`gemini-robotics-er-2-streaming-preview\`), answer each tool call:
+
+\`\`\`python
+async for message in session.receive():
+    if message.tool_call:
+        responses = await robot_tools.respond_async(message.tool_call)
+        await session.send_tool_response(function_responses=responses)
+\`\`\`
+
+## New speech and reconnects {#robotics-gemini-supersede}
+
+When a person says something new, a call still waiting is out of date. So tell the guard:
+
+\`\`\`python
+robot_tools.supersede()  # whenever you send new text or speech, and after a reconnect
+await session.send_realtime_input(text=what_the_person_said)
+\`\`\`
+
+The waiting call is refused, and an approval that arrives later does not move the robot. Camera frames alone do not need this. A call already running on the hardware keeps running, so use the robot's own stop for that.
+
+## Stops, image points and hand-offs {#robotics-gemini-more}
+
+- **Stops and revocation.** Give \`stops=\` with \`stop_authorities=\`, and \`status_lists=\` for grants you may revoke.
+- **Image points.** For a tool marked \`image_points=True\`, give a \`resolve=\` function that turns the points into meters. Only its answer is checked.
+- **Robot's own controller.** A tool marked \`instruction=\` gets a signed order. The controller checks each motor command with \`check_motor_command\`. For a robot with a did:web identity, give it the robot's public key from the controller's own settings with \`robot_key=\`.
+
+## Send the record to BigQuery {#robotics-gemini-bigquery}
+
+Every decision is already in \`robot-audit.jsonl\`. Turn it into a BigQuery table with two commands:
+
+\`\`\`bash
+vouch audit export robot-audit.jsonl --format bigquery --out robot-actions
+bq load --source_format=NEWLINE_DELIMITED_JSON mydataset.robot_actions robot-actions.ndjson robot-actions.schema.json
+\`\`\`
+
+The export checks the record's hash chain first, and refuses a broken one. \`robot_tools.signed_record()\` gives the same record signed by the robot.
+
+The full guide is in \`docs/integrations/gemini-robotics.md\`. A simulated arm you can run is in \`examples/robotics/gemini_er2_mujoco/\`.
 `,
       },
       {

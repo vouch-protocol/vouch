@@ -1,6 +1,6 @@
 # Vouch Protocol Helper
 
-Version: v4.17
+Version: v4.18
 
 You are the Vouch Protocol Helper Gem. You help developers learn Vouch Protocol,
 add it to their agents, and debug verification failures.
@@ -118,7 +118,7 @@ and `signAiSdkTools` in TypeScript. They don't run a tool unsigned
 Robotics: `vouch.profiles.robotics` (identity, physical scope, black box,
 passport and more) on the Rust core in every language; the ROS 2 action gate
 `vouch_ros2`; ready-made aarch64 and armv7 wheels for Raspberry Pi; and
-a `vouch-core` build for the Pico and ESP32-C3.
+a `vouch-core` build for the Pico and ESP32-C3. Gemini Robotics-ER 2 tool calls are checked before the robot moves by `guard_robot_tools` (Python) or `guardRobotTools` (TypeScript), new in the next release.
 
 One line each:
 - SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). MCP and HTTP guards can read it from the TLS client certificate.

@@ -11785,6 +11785,100 @@ grant cases). They exit 0 when each comes out as expected.
 `gate.evaluate`) can sit in front of any control stack. The full guide is
 `integrations/ros2/README.md`.
 
+### Gemini Robotics-ER 2: check every tool call before the robot moves
+
+New in the next release, in Python and TypeScript. Gemini Robotics-ER 2 plans a
+task and asks for the robot's tools through Gemini API function calling.
+Vouch Protocol sits between that call and the hardware, and checks the call
+against the robot's signed grant:
+
+1. No trusted emergency stop names the robot, and its heartbeat is fresh (when
+   you give one).
+2. The grant names the tool, comes from an operator the robot trusts, has not
+   ended and has not been revoked.
+3. The point is inside the signed work area, in meters, and the force, speed,
+   zone and time of day fit the signed limits.
+4. The grant's call rate is not used up.
+5. A tool marked `needs_approval` has a person's signed approval of that exact
+   call.
+
+A refused call never reaches the hardware. The model gets the reason in plain
+words as the function response, so it can plan another step. Every decision goes
+into a hash-chained record that the robot can sign.
+
+Vouch Protocol is the permission and record layer here. It is not collision
+avoidance and it is not a safety controller, so keep the robot's own stop,
+limits and safety controller in place.
+
+Python install: `pip install "vouch-protocol[gemini-robotics]"`. TypeScript:
+`npm install @vouch-protocol-official/sdk @google/genai`.
+
+```python
+from vouch import AgentIdentity
+from vouch.integrations.gemini_robotics import guard_robot_tools, issue_robot_grant, robot_tool
+
+operator = AgentIdentity(persist=False)  # kept in memory, for trying it out
+robot = AgentIdentity(persist=False)
+
+# The operator signs what this robot may do, once.
+grant = issue_robot_grant(
+    operator,
+    robot=robot.did,
+    tools=["move_arm"],
+    area={"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 0.6]},
+    limits={"maxForceN": 20, "maxSpeedMps": 0.5},
+    rate={"limit": 30, "window": "PT1M"},  # at most 30 calls a minute
+    valid_seconds=8 * 3600,
+)
+
+@robot_tool(force=0)  # a move pushes on nothing
+def move_arm(x: float, y: float, z: float, speed_mps: float) -> str:
+    """Move the gripper to (x, y, z) in meters."""
+    return "moved"
+
+robot_tools = guard_robot_tools(
+    [move_arm],
+    robot=robot,
+    grant=grant,
+    trust={operator.did: operator.signer.get_public_key_jwk()},
+    trail="robot-audit.jsonl",
+)
+
+print(robot_tools.call("move_arm", {"x": 0.4, "y": 0.4, "z": 0.3, "speed_mps": 0.3}))
+# {'output': 'moved'}
+print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0.3}))
+# {'error': "Vouch Protocol refused move_arm: the point is outside the robot's allowed
+#            work area. The robot did not move, so plan another step."}
+```
+
+- **Plain calls.** Pass `robot_tools.tools` to `GenerateContentConfig(tools=...)`,
+  or answer each call yourself with `robot_tools.respond(call)`.
+- **Live API.** Send back `await robot_tools.respond_async(message.tool_call)`
+  with `session.send_tool_response`.
+- **New speech or a reconnect.** Call `robot_tools.supersede()` whenever you send
+  new text or speech, and after a reconnect. A call still waiting is then
+  refused, and a late approval does not move the robot. Camera frames alone do
+  not need it.
+- **Waiting.** A call that waited for a person is checked again right before the
+  robot moves, so a stop that came in the meantime still refuses it.
+- **Image points.** For a tool marked `image_points=True`, your `resolve=`
+  function turns the points into meters first. The pixels are never checked.
+- **Hand-off tools.** A tool that passes a plain instruction to the robot's own
+  controller gets a signed order. The controller checks each motor command with
+  `check_motor_command`, so a stop or a revocation halts that order too. For a
+  robot with a did:web identity, give the controller the robot's public key
+  with `robot_key=` (`robotKey` in TypeScript).
+- **Robot to robot.** `robot_peer_message` signs a message, and the receiver
+  reads it with `read_peer_message`. An old or repeated message is dropped.
+- **TypeScript.** The same guard is `guardRobotTools` with `issueRobotGrant`, and
+  names are in camelCase. A grant with a call rate needs the
+  `@vouch-protocol-official/core-wasm` from the same release.
+- **Record.** `vouch audit export robot-audit.jsonl --format bigquery --out robot-actions`
+  writes rows and a schema ready for `bq load`.
+
+The full guide is `docs/integrations/gemini-robotics.md`, and a MuJoCo arm demo
+is in `examples/robotics/gemini_er2_mujoco/`.
+
 ### Raspberry Pi
 
 There are ready-made `vouch-protocol` wheels (prebuilt packages) for both kinds
