@@ -338,8 +338,10 @@ function seedHex(seed: Uint8Array): string {
  * @example
  * ```ts
  * import { randomBytes } from 'node:crypto';
- * import { sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
  *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * const signedCall = await agent.sign({ intent: { action: 'read', target: 'shop', resource: 'orders/1' } });
  * const seed = new Uint8Array(randomBytes(32));
  * const meta = { [SESSION_PROOF_META_KEY]: sessionProof(signedCall, seed) };
  * ```
@@ -377,8 +379,12 @@ export function sessionKeyOf(seed: Uint8Array): string {
  *
  * @example
  * ```ts
- * import { sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
+ * import { randomBytes } from 'node:crypto';
+ * import { AgentIdentity, sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
  *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * const signedCall = await agent.sign({ intent: { action: 'read', target: 'shop', resource: 'orders/1' } });
+ * const seed = new Uint8Array(randomBytes(32));
  * const proof = sessionProof(signedCall, seed);
  * console.log(sessionProofProblem(proof, signedCall, sessionKeyOf(seed))); // null
  * ```

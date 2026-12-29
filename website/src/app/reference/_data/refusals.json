@@ -418,6 +418,77 @@
           ]
         },
         {
+          "reason": "the live pass has expired",
+          "meaning": "The live pass that came with the call has run out. Live passes last only a few seconds.",
+          "fix": "Send the newest live pass: keep heartbeats running and read agent.live_pass right before each call.",
+          "help": "The live pass came, but it has run out. Keep the heartbeat going, and send the newest live pass with the call.",
+          "code": null,
+          "sources": [
+            "vouch/guard/_engine.py",
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
+          "reason": "the live pass did not verify",
+          "meaning": "The live pass is not one a trusted vitals service signed, or it was changed on the way.",
+          "fix": "Send the live pass unchanged, from a vitals service this server trusts (heartbeat.vitals).",
+          "help": "The live pass did not check out here. Send it unchanged, as a vitals service this server trusts issued it.",
+          "code": null,
+          "sources": [
+            "vouch/guard/_engine.py",
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
+          "reason": "no live pass came with the call",
+          "meaning": "The rule needs a live session, and no live pass came with the call.",
+          "fix": "Start heartbeats (agent.start_heartbeats) and send agent.live_pass with each call, or agent.job_pass for a card counted at a vitals service.",
+          "help": "This action needs a live pass, and none came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
+          "code": null,
+          "sources": [
+            "vouch/guard/_engine.py",
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
+          "reason": "the live pass is not valid yet",
+          "meaning": "The live pass starts later than now. The clocks of the agent, the vitals service and this server may differ.",
+          "fix": "Set the clocks right on each machine (NTP), then send the newest live pass.",
+          "help": "The live pass starts later than now. Check the clocks of the vitals service and of this machine.",
+          "code": null,
+          "sources": [
+            "vouch/guard/_engine.py",
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
+          "reason": "the live pass is not for this identity",
+          "meaning": "The live pass names another agent than the one that signed the call.",
+          "fix": "Send the live pass of the agent that signs the call. Each helper sends its own.",
+          "help": "The live pass is for another agent. Send the live pass the vitals service gave this agent.",
+          "code": null,
+          "sources": [
+            "vouch/guard/_engine.py",
+            "core/vouch-core/src/live_pass.rs"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
+          "reason": "a copy of an agent cannot hand this on: ask the agent it was copied from",
+          "meaning": "A copy of an agent (a replica) tried to pass its permission on. A copy may do the work, and under a job card it may make ordinary helpers, but it never makes a copy of itself.",
+          "fix": "Ask the agent it was copied from to make the helper or the copy.",
+          "help": "A copy of an agent tried to hand on what it may not: anything without a job card, or another copy under one. Ask the agent it was copied from to make the helper instead.",
+          "code": null,
+          "sources": [
+            "vouch/guard/_engine.py"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
           "reason": "intent.resource does not match these arguments",
           "meaning": "The credential's resource is not the resource these call arguments make.",
           "fix": "Sign with the resource call_resource (callResource in TypeScript) gives for exactly these arguments.",
@@ -466,6 +537,17 @@
           "sources": [
             "vouch/guard/_engine.py"
           ]
+        },
+        {
+          "reason": "a signed call holds a tool name, its arguments and a credential, and nothing else",
+          "meaning": "What came to check_call is not a signed call: it misses one of action, arguments and credential, or holds something more.",
+          "fix": "Send exactly what sign_call (signCall) gave back, unchanged.",
+          "help": "This is not a signed call the guard can read. Send what sign_call gave you, unchanged: the action, the arguments and the credential.",
+          "code": null,
+          "sources": [
+            "vouch/guard/_engine.py"
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
@@ -1329,7 +1411,7 @@
           "reason": "replica_chain_too_long",
           "meaning": "A replica grant appears before the end of a chain. A replica may act, and it cannot hand its authority on.",
           "fix": "Issue grants from the original identity, not from a replica.",
-          "help": "A copy of an agent tried to hand its authority on, and copies may only act. Issue grants from the original identity instead.",
+          "help": "A copy of an agent tried to hand on what it may not: anything at all without a job card, or another copy under one. Ask the agent it was copied from instead.",
           "code": "malformed_delegation",
           "sources": [
             "core/vouch-core/src/grant_chain.rs"

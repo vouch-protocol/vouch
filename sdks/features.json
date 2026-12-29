@@ -1676,7 +1676,16 @@
         "withJobBoot", "jobCallResource", "jobsFolder", "newMemoryJobStore", "openFileJobStore",
         "withGuardJobStore", "vouch::job::*", "JobStore*", "Job", "Job.rule", "Job.callResource",
         "JobCardOptions*", "VouchAgent.JobCardOptions*", "Call.arguments",
-        "Guard.Options.jobStore"
+        "Guard.Options.jobStore", "Agent.session_proof", "AgentIdentity.session_proof",
+        "vouch.heartbeat.job_freezes.*", "HeartbeatSession.job_session",
+        "HeartbeatSession.restart_secret", "HeartbeatVitals.job_frozen",
+        "HeartbeatVitals.job_session", "HeartbeatVitals.unfreeze_job_passes", "jobPassContext",
+        "sessionKeyOf", "sessionProof", "sessionProofProblem", "job_pass_issue::*",
+        "session_proof::*", "Job.PassContext", "Job.SessionKeyOf", "Job.SessionProof",
+        "Job.SessionProofProblem", "Call.sessionProof", "Job.passContext", "Job.sessionKeyOf",
+        "Job.sessionProof", "Job.sessionProofProblem", "Job.passContext(_:)",
+        "Job.sessionKeyOf(_:)", "Job.sessionProof(_:sessionSeed:created:)",
+        "Job.sessionProofProblem(_:call:sessionKey:now:)"
       ]
     },
     {

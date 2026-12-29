@@ -987,6 +987,10 @@
               "summary": "Decide one call. It never throws: what goes wrong is a refusal. A yes uses the credential up, so check a call once, right before it runs."
             },
             {
+              "signature": "public Decision CheckCall(string? request, CheckCallOptions? options = null)",
+              "summary": "Decide one call signed with `VouchAgent.SignCall`: {\"action\", \"arguments\", \"credential\"} as JSON text. The same decision as `Check`. Run the tool with exactly the request's arguments: they are the ones the credential signed (their hash is its resource), and the guard checks them against the job card. Never throws."
+            },
+            {
               "signature": "public Decision CheckWithAmount(string? credential, Call call, Func<double?> amount)",
               "summary": "`Check` for a call whose amount only your tool can say. amount is asked once every other check passed, so a refused call asks for nothing. Null, or a throw, refuses the call. `Call.Amount` is not used."
             },
@@ -1673,6 +1677,95 @@
             }
           ],
           "file": "sdks/dotnet/VouchCore/Job.cs"
+        },
+        {
+          "name": "HelperOptions",
+          "kind": "class",
+          "summary": "What `VouchAgent.Helper` can also say.",
+          "members": [
+            {
+              "signature": "public string? ParentCredential",
+              "summary": "The job card (or the chain down to this agent's grant, root first), as JSON, to make the helper under. Left out, it is the chain this identity was made with, else the grant VOUCH_GRANT names."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SignCallOptions",
+          "kind": "class",
+          "summary": "What `VouchAgent.SignCall` can also say.",
+          "members": [
+            {
+              "signature": "public string? Target",
+              "summary": "The guard's target. Left out, it is the card's."
+            },
+            {
+              "signature": "public string? ParentCredential",
+              "summary": "As for `HelperOptions.ParentCredential`."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CheckCallOptions",
+          "kind": "class",
+          "summary": "What else came with a call that `Guard.CheckCall` decides, as in `Call`. The action, resource and arguments are not here: they come only from the signed request.",
+          "members": [
+            {
+              "signature": "public string? Target",
+              "summary": "The target the credential must name. Leave it out for the policy's own."
+            },
+            {
+              "signature": "public string? Tier",
+              "summary": "\"routine\", \"sensitive\" or \"critical\". Leave it out for what the rule or the policy says."
+            },
+            {
+              "signature": "public double? Amount",
+              "summary": "What this call really spends, read from its own arguments. The credential must then state the same amount."
+            },
+            {
+              "signature": "public string? LivePass",
+              "summary": "The live pass that came with the call, as JSON. Under a card counted at a vitals service, the job pass."
+            },
+            {
+              "signature": "public string? SessionProof",
+              "summary": "The session proof that came with the call, as JSON, for a card counted at a vitals service."
+            },
+            {
+              "signature": "public string? PeerSpiffeId",
+              "summary": "The caller's workload, as your server read it from its mTLS certificate."
+            },
+            {
+              "signature": "public string? SpiffeBinding",
+              "summary": "A VouchSpiffeBinding that came with the call, as JSON."
+            },
+            {
+              "signature": "public bool PeerRead",
+              "summary": "Your server looked which workload calls, whatever it found."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public AgentIdentity Helper(IReadOnlyList<string> actions, HelperOptions? options = null)",
+              "summary": "Make a helper: a new identity, kept in memory, with a grant from this agent for actions under the job card this agent holds. The helper's calls count against the card's limits with the whole family's. It may do only what this agent may, and only the actions named. It remembers its chain, so its own `SignCall`, Sign and `Helper` need no parent credential. An agent that held no chain remembers the card it was given here, so its next helper needs none either.\n\n<example>\n\nAgentIdentity helper = lead.Helper(new[] { \"crm_lookup\" }); string request = helper.SignCall(\"crm_lookup\", \"\"\"{\"customer_id\":\"C1\"}\"\"\"); Decision decision = guard.CheckCall(request);\n\n</example>",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public string SignCall(string action, string argumentsJson, SignCallOptions? options = null)",
+              "summary": "Sign one tool call under the job card this agent holds. What comes back is the signed call, {\"action\", \"arguments\", \"credential\"} as JSON text: send it to the tool's server, which checks it with `Guard.CheckCall` and runs the tool with exactly these arguments.",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobCalls.cs"
         },
         {
           "name": "ILimitStore",
@@ -2850,14 +2943,6 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "ReplicaIdentity",
-          "kind": "record",
-          "summary": "A replica identity and the grant it acts under.",
-          "members": [],
-          "file": "sdks/dotnet/VouchCore/Replica.cs",
-          "newIn": "4.5.0"
-        },
-        {
           "name": "VouchAgent",
           "kind": "class",
           "summary": "",
@@ -2868,8 +2953,8 @@
               "newIn": "4.5.0"
             },
             {
-              "signature": "public ReplicaIdentity IssueReplica(string action, string target, string resource, ReplicaOptions? options = null)",
-              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. It signs with `ReplicaIdentity.Grant` as its parent credential. It cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (replica_chain_too_long).",
+              "signature": "public (AgentIdentity Replica, string Grant) IssueReplica(string action, string target, string resource, ReplicaOptions? options = null)",
+              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. It remembers its grant, so its own Sign and `SignCall` need no parent credential. Without a job card it cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (replica_chain_too_long). An identity made by `Helper` signs the replica grant under the chain it holds, so the replica works under the same job card, and may make helpers there, never more copies.",
               "newIn": "4.5.0"
             }
           ],
@@ -4466,7 +4551,7 @@
             },
             {
               "signature": "public string Delegate(string to, string action, string target, string resource, DelegateOptions? options = null)",
-              "summary": "Give another agent (to, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT the whole chain, ready to hand on.",
+              "summary": "Give another agent (to, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity holds (`Helper`) the whole chain, ready to hand on.",
               "newIn": "4.5.0"
             },
             {
@@ -6083,7 +6168,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1170,
+      "memberCount": 1184,
       "undocumented": 208
     },
     {
@@ -6899,6 +6984,18 @@
             {
               "signature": "public Decision check(String credential, Call call)",
               "summary": "Decide one call. It never throws because of what the caller sent: a check that cannot be finished is a refusal."
+            },
+            {
+              "signature": "public Decision checkCall(String request)",
+              "summary": "Decide one call signed with `VouchAgent#signCall`: the same decision as `#check`, with the action and the resource read from the signed call by the core. When it allows the call, run the tool with exactly the request's `arguments`. It never throws because of what the caller sent."
+            },
+            {
+              "signature": "public static final class CheckCallOptions",
+              "summary": "What else came with a call that `#checkCall(String, CheckCallOptions)` decides, such as the agent's live pass. The action, the resource and the arguments come from the signed call alone, so they are not here."
+            },
+            {
+              "signature": "public Decision checkCall(String request, CheckCallOptions options)",
+              "summary": "`#checkCall(String)`, with what else came with the call, such as the live pass: `guard.checkCall(request, new Guard.CheckCallOptions().livePass(pass))`."
             },
             {
               "signature": "public Decision checkWithAmount(String credential, Call call, Supplier<Double> amount)",
@@ -9068,23 +9165,6 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "Replica",
-          "kind": "class",
-          "summary": "A replica identity and the grant it acts under.",
-          "members": [
-            {
-              "signature": "public AgentIdentity identity()",
-              "summary": "The replica's own identity, with its own DID."
-            },
-            {
-              "signature": "public String grant()",
-              "summary": "The replica grant, as JSON. The replica signs with it as its parent credential."
-            }
-          ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Replica.java",
-          "newIn": "4.5.0"
-        },
-        {
           "name": "ReplicaOptions",
           "kind": "class",
           "summary": "What `VouchAgent#issueReplica(String, String, String, ReplicaOptions)` can also say.",
@@ -10580,6 +10660,16 @@
               "newIn": "4.5.0"
             },
             {
+              "signature": "public static final class HelperOptions",
+              "summary": "What `#helper(List, HelperOptions)` can also say.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public static final class SignCallOptions",
+              "summary": "What `#signCall(String, String, SignCallOptions)` can also say.",
+              "newIn": "4.5.0"
+            },
+            {
               "signature": "public static final class JobCardOptions",
               "summary": "What `#jobCard(String, JobCardOptions)` needs: who the card is for, the agent's tools, the guard's target, and who says yes. The rest can be left out.",
               "newIn": "4.5.0"
@@ -10715,13 +10805,33 @@
               "newIn": "4.5.0"
             },
             {
-              "signature": "public final Replica issueReplica(String action, String target, String resource, ReplicaOptions options)",
-              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. It signs with `Replica#grant()` as its parent credential. It cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`).\n\nstatus entry is not a JSON object or list, or the core refuses to sign",
+              "signature": "public final Map.Entry<AgentIdentity, String> issueReplica(String action, String target, String resource, ReplicaOptions options)",
+              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. The replica works under its grant from then on: its own `sign`, `signCall` and, under a job card, `helper` need no parent credential. Without a job card it cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`).\n\n<p>An identity made by `#helper` signs the replica grant under the chain it holds, so the replica works under the same job card.\n\nstatus entry is not a JSON object or list, or the core refuses to sign",
               "newIn": "4.5.0"
             },
             {
-              "signature": "public final Replica issueReplica(String action, String target, String resource)",
+              "signature": "public final Map.Entry<AgentIdentity, String> issueReplica(String action, String target, String resource)",
               "summary": "`#issueReplica(String, String, String, ReplicaOptions)` with a fresh did:key replica, for one day.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final AgentIdentity helper(List<String> actions)",
+              "summary": "`#helper(List, HelperOptions)` under the chain this agent holds.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final AgentIdentity helper(List<String> actions, HelperOptions options)",
+              "summary": "Make a helper: a new identity, kept in memory, with a grant from this agent for `actions` under the job card this agent holds. Its calls count against the card's limits with the whole family's. It may do only what this agent may, and only the actions named; a helper may make helpers of its own the same way.\n\nkeeps the card given, so later calls need no parent credential\n\nnot ones it may hand on",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String signCall(String action, String argumentsJson)",
+              "summary": "`#signCall(String, String, SignCallOptions)` with the card's target.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public final String signCall(String action, String argumentsJson, SignCallOptions options)",
+              "summary": "Sign one tool call under the job card this agent holds. What comes back is the signed call, `{\"action\", \"arguments\", \"credential\"`} as JSON text: send it to the tool's server, which checks it with `Guard#checkCall(String)` and runs the tool with exactly these arguments.\n\nnot on the card or not in this agent's grant, or the arguments are not an object a card can take",
               "newIn": "4.5.0"
             },
             {
@@ -12184,7 +12294,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 1271,
+      "memberCount": 1278,
       "undocumented": 122
     },
     {
@@ -12998,6 +13108,10 @@
               "summary": "Decide an MCP `tools/call`, from its `params` as JSON. The credential is read from `_meta`, or from the `credential` argument.\n\nRun your tool only when `Decision/allowed` is true, and with `Decision/arguments`: those are what was checked.\n\n- Parameters: - resource: what the call acts on, such as `\"customers/{id}\"`, filled in from the arguments. Without it a credential is for exactly these arguments. - amount: the name of the argument that holds what the call spends. - inputSchema: the tool's input schema, as JSON. Give it, so that the guard knows which arguments the tool reads, and what it fills in for one that the caller left out. - schemaDefaults: for a tool without a schema, the values it fills in, as one JSON object. Give one of the two."
             },
             {
+              "signature": "public func checkCall(_ request: String, livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil, spiffeBinding: String? = nil) -> Decision",
+              "summary": "Decide one call signed with `VouchAgent/signCall(_:arguments:options:)`: `{\"action\", \"arguments\", \"credential\"}` as JSON text. The same decision as `check(_:_:)`. Run the tool only when `Decision/allowed` is true, and with exactly the request's `arguments`: they are the ones the credential signed, and the guard checks them against the job card. It never throws.\n\nWhat else came with the call goes beside the request, as in `Call`: the live pass, the caller's mTLS workload and its SPIFFE binding. Under a card counted at a vitals service, the live pass is the job pass, and the session proof comes with it. The action, the resource and the arguments come only from the request."
+            },
+            {
               "signature": "public func run<T>(_ credential: String?, _ call: Call, _ body: () throws -> T) throws -> T",
               "summary": "Run `body` only when the call may run, and give back what it gives. Otherwise throw `RefusedError`, and `body` never runs."
             },
@@ -13557,6 +13671,62 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Job.swift"
+        },
+        {
+          "name": "HelperOptions",
+          "kind": "struct",
+          "summary": "What `VouchAgent/helper(_:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var parentCredential: String?",
+              "summary": "The job card (or the chain down to this agent's grant) to make the helper under, as JSON. Left out, it is the chain this identity was made with, else the grant VOUCH_GRANT names."
+            },
+            {
+              "signature": "public init(parentCredential: String? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/JobCalls.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SignCallOptions",
+          "kind": "struct",
+          "summary": "What `VouchAgent/signCall(_:arguments:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var target: String?",
+              "summary": "The guard's target. Left out, it is the card's."
+            },
+            {
+              "signature": "public var parentCredential: String?",
+              "summary": "As for `HelperOptions/parentCredential`."
+            },
+            {
+              "signature": "public init(target: String? = nil, parentCredential: String? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/JobCalls.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VouchAgent",
+          "kind": "extension",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public func helper(_ actions: [String], options: HelperOptions = HelperOptions()) throws -> AgentIdentity",
+              "summary": "Make a helper: a new identity, kept in memory, with a grant from this agent for `actions`, under the job card this agent holds.\n\nThe helper's calls count against the card's limits with the whole family's. It may do only what this agent may, and only the actions named; a helper may make helpers of its own the same way. It remembers its chain, so its own `sign`, `signCall` and `helper` need no `parentCredential`. An agent that held no chain keeps the card it is given here (after the helper is made), so its next `helper` and `signCall` need no card either; a chain it already holds is kept.\n\nThrows when this agent holds no grant, or the actions are not ones it may hand on.",
+              "newIn": "4.5.0"
+            },
+            {
+              "signature": "public func signCall(_ action: String, arguments: String = \"{}\", options: SignCallOptions = SignCallOptions()) throws -> String",
+              "summary": "Sign one tool call under the job card this agent holds. `arguments` is the tool's arguments, one JSON object. What comes back is the signed call, `{\"action\", \"arguments\", \"credential\"}` as JSON text: send it to the tool's server, which checks it with `Guard/checkCall(_:livePass:sessionProof:peerSpiffeId:spiffeBinding:)` and runs the tool with exactly these arguments.\n\nAn agent that held no chain keeps the card given here as `parentCredential`, once the call is signed.\n\nThrows when this agent holds no job card, the action is not on the card or not in this agent's grant, or the arguments are not an object a card can take.",
+              "newIn": "4.5.0"
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/JobCalls.swift"
         },
         {
           "name": "LimitStore",
@@ -14674,7 +14844,7 @@
           "summary": "What `VouchAgent/issueReplica(action:target:resource:options:)` can also say.",
           "members": [
             {
-              "signature": "public var replica: VouchAgent?",
+              "signature": "public var replica: AgentIdentity?",
               "summary": "The replica's identity. Left out, a fresh did:key identity is made."
             },
             {
@@ -14686,7 +14856,7 @@
               "summary": "A status list entry (JSON text), so the parent can revoke the grant later."
             },
             {
-              "signature": "public init(replica: VouchAgent? = nil, validSeconds: Int64 = 86400, credentialStatus: String? = nil)",
+              "signature": "public init(replica: AgentIdentity? = nil, validSeconds: Int64 = 86400, credentialStatus: String? = nil)",
               "summary": ""
             }
           ],
@@ -14699,8 +14869,8 @@
           "summary": "",
           "members": [
             {
-              "signature": "public func issueReplica(action: String, target: String, resource: String, options: ReplicaOptions = ReplicaOptions()) throws -> (replica: VouchAgent, grant: String)",
-              "summary": "Make a replica identity of this agent, and the grant it acts under.\n\nTwo running copies of one agent cannot both hold a live session under one DID. So each copy gets a DID of its own, and this agent signs it a replica grant: a grant that names the copy as its delegatee and carries `replicaOf`, this agent's DID. The copy may do this action, at this service, on this resource and what is under it, and no more than this agent may. It signs with the grant as its `parentCredential`. It cannot hand the grant on: every verifier refuses that (`replica_chain_too_long`).\n\nThe grant is signed by this identity alone, never under the grant VOUCH_GRANT names.\n\nThrows when the replica has this agent's own DID, the status entry is not a JSON object or list, or the core refuses to sign.",
+              "signature": "public func issueReplica(action: String, target: String, resource: String, options: ReplicaOptions = ReplicaOptions()) throws -> (replica: AgentIdentity, grant: String)",
+              "summary": "Make a replica identity of this agent, and the grant it acts under.\n\nTwo running copies of one agent cannot both hold a live session under one DID. So each copy gets a DID of its own, and this agent signs it a replica grant: a grant that names the copy as its delegatee and carries `replicaOf`, this agent's DID. The copy may do this action, at this service, on this resource and what is under it, and no more than this agent may. The replica works under its grant from then on: its `sign`, `signCall` and, under a job card, `helper` need no `parentCredential`. Without a job card it cannot hand the grant on, and under one it may make helpers but never another copy: every verifier refuses that (`replica_chain_too_long`).\n\nAn identity made by `helper(_:options:)` (or a replica) signs the replica grant under the chain it holds, so the replica works under the same job card, and the grant that comes back is that whole chain, root first. Any other identity signs the grant alone, never under the grant VOUCH_GRANT names.\n\nThrows when the replica has this agent's own DID, the status entry is not a JSON object or list, or the core refuses to sign.",
               "newIn": "4.5.0"
             }
           ],
@@ -16394,7 +16564,7 @@
             },
             {
               "signature": "public func delegate(to: String, action: String, target: String, resource: String, options: DelegateOptions = DelegateOptions()) throws -> String",
-              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT the whole chain, ready to hand on.",
+              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity was made with the whole chain, ready to hand on.",
               "newIn": "4.5.0"
             },
             {
@@ -16434,7 +16604,7 @@
             },
             {
               "signature": "public var parentCredential: String?",
-              "summary": "The grant or grant chain you sign under, as JSON. Left out, it is the one VOUCH_GRANT names, if any."
+              "summary": "The grant or grant chain you sign under, as JSON. Left out, it is the chain this identity was made with (`VouchAgent/helper(_:options:)` or a replica), else the one VOUCH_GRANT names, if any."
             },
             {
               "signature": "public var postQuantum: Bool",
@@ -16467,7 +16637,7 @@
             },
             {
               "signature": "public var parentCredential: String?",
-              "summary": "The grant you hold, to pass on part of it."
+              "summary": "The grant you hold, to pass on part of it. Left out, it is the chain this identity was made with, else the one VOUCH_GRANT names, if any."
             },
             {
               "signature": "public var postQuantum: Bool",
@@ -17861,8 +18031,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1080,
-      "undocumented": 287
+      "memberCount": 1088,
+      "undocumented": 289
     }
   ],
   "released": {

@@ -237,11 +237,17 @@ mod tests {
         assert!(!decision.allowed);
         let tampered = request.replace("\"C1\"", "\"C2\"");
         assert_eq!(
-            guard.check_call(&tampered, CheckCallOptions::default()).detail.as_deref(),
+            guard
+                .check_call(&tampered, CheckCallOptions::default())
+                .detail
+                .as_deref(),
             Some("intent.resource does not match these arguments")
         );
         assert_eq!(
-            guard.check_call("not json", CheckCallOptions::default()).reason.as_deref(),
+            guard
+                .check_call("not json", CheckCallOptions::default())
+                .reason
+                .as_deref(),
             Some("credential does not match request")
         );
         // What came with the call reaches the check: with a tier that needs a
@@ -260,13 +266,19 @@ mod tests {
         .unwrap();
         let guard = Guard::new(session).unwrap();
         let bare = guard.check_call(&request, CheckCallOptions::default());
-        assert_eq!(bare.detail.as_deref(), Some("no live pass came with the call"));
+        assert_eq!(
+            bare.detail.as_deref(),
+            Some("no live pass came with the call")
+        );
         let with = CheckCallOptions {
             live_pass: Some(json!({"type": ["VerifiableCredential"]})),
             ..Default::default()
         };
         let passed = guard.check_call(&request, with);
         assert!(!passed.allowed);
-        assert_ne!(passed.detail.as_deref(), Some("no live pass came with the call"));
+        assert_ne!(
+            passed.detail.as_deref(),
+            Some("no live pass came with the call")
+        );
     }
 }

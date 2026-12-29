@@ -31,8 +31,8 @@ use crate::data_integrity::{hash_data, CRYPTOSUITE_ID, PROOF_TYPE};
 use crate::error::{CoreError, Result};
 use crate::job::{JOB_PASS_SECONDS, JOB_SKEW_SECONDS};
 use crate::keys::{self, Ed25519KeyPair};
+#[cfg(feature = "std")]
 use crate::live_pass_build::{build_live_pass, JobPassParts, LivePassParts};
-use crate::multikey;
 use crate::session_proof::session_key_bytes;
 
 /// The `type` of a job pass request.
@@ -430,6 +430,7 @@ pub(crate) fn request_verify_json(request: &Value) -> Result<Value> {
 /// the job pass before the vitals service signs it. It has one issuer, the
 /// vitals service, and lasts at most [`JOB_PASS_SECONDS`]: a longer
 /// `validSeconds` is cut to that.
+#[cfg(feature = "std")]
 pub(crate) fn pass_build_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let m = crate::rule_request::object(
@@ -510,6 +511,7 @@ pub(crate) fn pass_build_json(request: &Value) -> Result<Value> {
 #[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
+    use crate::multikey;
 
     const SEED: [u8; 32] = [7; 32];
     const SESSION: [u8; 32] = [11; 32];

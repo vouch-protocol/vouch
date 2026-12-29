@@ -2135,7 +2135,6 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
             "job.passRequestAttach",
             crate::job_pass_issue::request_attach_json,
         ),
-        ("job.passBuild", crate::job_pass_issue::pass_build_json),
         ("job.validate", validate_json),
         ("job.issue", issue_json),
         ("job.newIds", new_ids_json),
@@ -2155,6 +2154,9 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
     ];
     // The words and the suggester are for the owner's computer; a chip that
     // counts calls needs only the rules above.
+    // A vitals service signs job passes; a chip only checks them.
+    #[cfg(feature = "std")]
+    table.push(("job.passBuild", crate::job_pass_issue::pass_build_json));
     #[cfg(feature = "std")]
     table.extend_from_slice(&[
         ("job.suggest", crate::job_suggest::suggest as JobRule),
