@@ -16648,6 +16648,11 @@ What to know:
   languages, can share it. Python keeps its own database file, so give Python
   and the others different files. For several computers, write a store over
   your own database: two methods, `read` and `swap`.
+- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
+  folder and who may change them, and a new file is made for your user only. If
+  other users could change them, the store refuses and shows the command that
+  fixes it. In TypeScript the file store does not open on Windows, so use a
+  `MemoryLimitStore` there.
 - **Money is exact.** Pass amounts as text, such as `"40.25"`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.

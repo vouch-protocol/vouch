@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -157,9 +156,6 @@ func TestBudgetSurvivesARestartAndRefusesABrokenFile(t *testing.T) {
 }
 
 func TestBudgetRefusesALimitFileThatWentAway(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the file store does not open on Windows")
-	}
 	credential, key := testBudget(t, "100")
 	path := filepath.Join(t.TempDir(), "limits.json")
 	store, err := NewFileLimitStore(path)
