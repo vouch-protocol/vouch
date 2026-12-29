@@ -369,8 +369,10 @@ public struct VouchAgent {
     }
 
     /// Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked
-    /// with `passphrase`. With none the private key is written in the clear.
-    /// Returns where.
+    /// with `passphrase`. With none a random lock is made and kept in the OS
+    /// vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret
+    /// Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither,
+    /// nothing is saved and the error says what to do. Returns where.
     @discardableResult
     public func save(passphrase: String? = nil, keyDir: String? = nil) throws -> String {
         if let refusal = refusal { throw refusal }
@@ -754,6 +756,16 @@ public struct AgentVerifyOptions {
 /// `VouchAgent` keeps working unchanged. The Python, TypeScript, C++, Swift,
 /// .NET and Java SDKs all use this name.
 public typealias AgentIdentity = VouchAgent
+
+/// An agent signs the records a limit makes.
+extension VouchAgent: RecordSigner {
+    /// The 64-byte Ed25519 signature of `input`.
+    public func signBytes(_ input: Data) throws -> Data {
+        if let refusal = refusal { throw refusal }
+        if let backend = backend { return try backend(input) }
+        return try Vouch.sign(seed: try seedData, message: input)
+    }
+}
 
 /// Builds the unsigned Vouch Protocol credential body in-language and reads it back. The
 /// shape matches the Rust core and the Python/TypeScript/Go SDKs; only the crypto

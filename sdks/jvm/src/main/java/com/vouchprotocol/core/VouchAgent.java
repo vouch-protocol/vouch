@@ -316,10 +316,15 @@ public class VouchAgent {
         return call(Holder.CORE::vouch_identity_rules, request);
     }
 
+    // PATH and the session bus let the core find the OS vault on Linux
+    // (secret-tool, systemd-creds).
+    private static final java.util.Set<String> PASSED = java.util.Set.of(
+            "HOME", "USERPROFILE", "PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS");
+
     private static Map<String, Object> store(Map<String, Object> request) {
         Map<String, Object> env = new LinkedHashMap<>();
         environment().forEach((name, value) -> {
-            if (name.startsWith("VOUCH_") || name.equals("HOME") || name.equals("USERPROFILE")) {
+            if (name.startsWith("VOUCH_") || PASSED.contains(name)) {
                 env.put(name, value);
             }
         });
@@ -373,6 +378,11 @@ public class VouchAgent {
         return found;
     }
 
+    // The Ed25519 signature of input, with the key or the function that holds it.
+    final byte[] signBytes(byte[] input) {
+        return backend != null ? backend.apply(input.clone()) : LimitRules.ed25519(seedB64, input);
+    }
+
     final Map<String, Object> heldKeys() {
         return extra;
     }
@@ -409,7 +419,10 @@ public class VouchAgent {
 
     /**
      * Save this identity in the keystore (~/.vouch/keys), locked with
-     * {@code passphrase}. With null the private key is written in the clear.
+     * {@code passphrase}. With null a random lock is made and kept in the OS
+     * vault (macOS Keychain, Windows DPAPI, systemd-creds or the Secret Service
+     * on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither, nothing is
+     * saved and the error says what to do.
      *
      * @return where it was saved
      */

@@ -293,8 +293,12 @@ export {
   IdentityExposedError,
   IdentityExistsError,
   IdentityNotFoundError,
+  VaultError,
+  NoVaultError,
+  sidecarVault,
+  findVault,
 } from './keystore';
-export type { KeyStore, StoredIdentity, StoredKey } from './keystore';
+export type { KeyStore, StoredIdentity, StoredKey, Vault, VaultLock } from './keystore';
 export { enrollDevice, verifyDelegatedChain, DeviceRegistry } from './fleet';
 export type {
   EnrollDeviceOptions,
@@ -792,6 +796,15 @@ export type {
   AuthorityFreshnessVerdict,
 } from './authority-state';
 
+// Heartbeats: the agent's session, the vitals service and the canary chain.
+export {
+  CanaryChain,
+  HeartbeatRefused,
+  HeartbeatSession,
+  Vitals,
+} from './heartbeat';
+export type { CanaryStep, HeartbeatIdentity, HeartbeatTarget, VitalsOptions } from './heartbeat';
+
 // Heartbeat session lineage: the equivocation proof (two openings of one
 // agent that follow the same session in different sessions), byte-identical
 // with the Python module and the Rust core.
@@ -1095,6 +1108,34 @@ export { signMastraTools } from './integrations/mastra';
 export { signTools, type SignableTool } from './sign-tools';
 export type { MastraSignOptions } from './integrations/mastra';
 
+// Gemini Robotics-ER 2 tool calls, checked before the robot moves
+// (`@google/genai` is an optional peer dependency; this module never imports it).
+export {
+  checkMotorCommand,
+  currentRobotOrder,
+  guardRobotTools,
+  issueRobotGrant,
+  robotPeerMessage,
+  robotRefusalWords,
+  RobotTools,
+  ROBOT_GRANT_TYPE,
+  ROBOT_PEER_MESSAGE_TYPE,
+} from './integrations/gemini-robotics';
+export type {
+  CheckMotorCommandOptions,
+  MotorCheck,
+  RobotAmount,
+  RobotApprovalRequest,
+  RobotWorldValues,
+  FunctionDeclarationLike,
+  FunctionResponseBody,
+  GuardRobotToolsOptions,
+  IssueRobotGrantOptions,
+  RobotDecision,
+  RobotToolDefinition,
+  RobotTool,
+} from './integrations/gemini-robotics';
+
 // VOUCH_KEY and the key file, as the Python SDK and the sidecar read them.
 export {
   KEY_ENV,
@@ -1142,3 +1183,359 @@ export * from './reasoning';
 export * from './media';
 export * from './transport';
 export * from './tools';
+
+// Limits: the store their running totals are kept in, and budgets.
+export {
+  MemoryLimitStore,
+  FileLimitStore,
+  LimitRefusedError,
+  defaultLimitStore,
+  type LimitStore,
+} from './limits/store';
+export {
+  BudgetVerifier,
+  buildBudgetCredential,
+  verifyMandateWithinBudget,
+  type BudgetAmount,
+  type BudgetVerdict,
+  type BudgetPublicKey,
+  type BudgetVerifierOptions,
+  type BudgetCredentialOptions,
+  type PaymentOptions,
+} from './limits/budgets';
+
+// Graduated pace control and weight-bound load authorization.
+export {
+  paceEpoch,
+  epochDigest,
+  endorseEpoch,
+  QuorumPolicy,
+  verifyEpoch,
+  selectEpoch,
+  effectiveLambda,
+  effectiveStanding,
+  permittedClasses,
+  permits,
+  halfLifeSeconds,
+  PaceKeeper,
+  canonicalTensorDigest,
+  deriveWeightIdentifier,
+  identifierFor,
+  loadAuthorization,
+  authorizationDigest,
+  endorseAuthorization,
+  runtimeAttestation,
+  attenuateEnvelope,
+  isAttenuation,
+  checkLoad,
+  type PacingTime,
+  type PaceEpochOptions,
+  type EffectiveLambdaOptions,
+  type PaceAnswer,
+  type PaceKeeperOptions,
+  type Tensor,
+  type LoadAuthorizationOptions,
+  type CheckLoadOptions,
+  type LoadDecision,
+  enrollCensusDevice,
+  decommissionCensusDevice,
+  buildCensus,
+  chainCensus,
+  censusDeviceDids,
+  Census,
+  type CensusAnswer,
+} from './limits/pacing';
+
+// Which record came first, shown by a public log.
+export {
+  logHeadFailure,
+  logCurrentSize,
+  type VerifiedLogHeadOptions,
+  verifiedLogHead,
+  type ConsistentWithLogHeadOptions,
+  consistentWithLogHead,
+  type LogEvidenceOptions,
+  logEvidence,
+  type ScanEvidenceOptions,
+  scanEvidence,
+  recordFromEntry,
+  isOpaqueEntry,
+  signedForm,
+  positionKey,
+  contentKey,
+  type ProvenPositionsOptions,
+  provenPositions,
+  type ProvePositionOptions,
+  provePosition,
+  type ReadLogOptions,
+  readLog,
+  type AssertedIndexOptions,
+  assertedIndex,
+  type ClaimedIndexConflictsOptions,
+  claimedIndexConflicts,
+  type EvidenceForOptions,
+  evidenceFor,
+} from './limits/ordering';
+
+// How far a piece of work is from the last person who looked at it.
+export {
+  type AuthorshipCredentialOptions,
+  authorshipCredential,
+  type HumanReviewOptions,
+  humanReview,
+  type HumanDistancesOptions,
+  humanDistances,
+  type PipelineStepCredentialOptions,
+  pipelineStepCredential,
+  type CheckPipelineStepOptions,
+  checkPipelineStep,
+} from './limits/recursion';
+
+// A delay that has to be worked through before a system grows.
+export {
+  type RequiredDelayStepsOptions,
+  requiredDelaySteps,
+  type DeriveDelaySeedOptions,
+  deriveDelaySeed,
+  type EvaluateDelayOptions,
+  evaluateDelay,
+  type VerifyDelayOptions,
+  verifyDelay,
+  type AdvancementCredentialOptions,
+  advancementCredential,
+  type CheckAdvancementOptions,
+  checkAdvancement,
+  type StageUnlockOptions,
+  stageUnlock,
+} from './limits/fuse';
+
+// Sealed concerns that can be released later.
+export {
+  type ConcernObjectOptions,
+  concernObject,
+  type SubjectTagOptions,
+  subjectTag,
+  type SealConcernOptions,
+  sealConcern,
+  type UnsealConcernOptions,
+  unsealConcern,
+  escrowKeypair,
+  type RegisterConcernOptions,
+  registerConcern,
+  type CorroborationCountOptions,
+  corroborationCount,
+  type LivenessChainOptions,
+  livenessChain,
+  type PulseLivenessChainOptions,
+  pulseLivenessChain,
+  type LivenessLapsedOptions,
+  livenessLapsed,
+  type EvaluateConcernReleaseOptions,
+  evaluateConcernRelease,
+  type VerifyConcernReleaseOptions,
+  verifyConcernRelease,
+} from './limits/dissent';
+
+// Steps registered before they begin.
+export {
+  configurationDigest,
+  evaluationPlanDigest,
+  stepRegistrationDigest,
+  type RegisterStepOptions,
+  registerStep,
+  type ObjectToStepOptions,
+  objectToStep,
+  type IssueExecutionOptions,
+  issueExecution,
+  objectionWindowClosesAt,
+  type DecideStepAdmissionOptions,
+  decideStepAdmission,
+  type PublishStepResultsOptions,
+  publishStepResults,
+  type CheckStepResultsOptions,
+  checkStepResults,
+} from './limits/prereg';
+
+// Red lines committed before anyone measures against them.
+export {
+  redlineThreshold,
+  redlineThresholdFromValue,
+  type ThresholdCrossedOptions,
+  thresholdCrossed,
+  type CommitRedlinePolicyOptions,
+  commitRedlinePolicy,
+  redlinePolicyRoot,
+  type OpenThresholdOptions,
+  openThreshold,
+  type VerifyOpenedThresholdOptions,
+  verifyOpenedThreshold,
+  type PublishRedlinePolicyOptions,
+  publishRedlinePolicy,
+  type MeasurementRecordOptions,
+  measurementRecord,
+  type CheckRedlineOrderingOptions,
+  checkRedlineOrdering,
+  type VerifyPolicyAmendmentsOptions,
+  verifyPolicyAmendments,
+} from './limits/redline';
+
+// Comparing measurements without either side seeing the other first.
+export {
+  type OpenDisclosureRoundOptions,
+  openDisclosureRound,
+  descriptorDigest,
+  type MeasurementCommitmentPayloadOptions,
+  measurementCommitmentPayload,
+  type CommitMeasurementOptions,
+  commitMeasurement,
+  type RevealMeasurementOptions,
+  revealMeasurement,
+  type DisclosureRoundClosedOptions,
+  disclosureRoundClosed,
+  type CollectDisclosureRoundOptions,
+  collectDisclosureRound,
+  type DisclosureClosureRecordOptions,
+  disclosureClosureRecord,
+  type EvaluateDisclosurePredicateOptions,
+  evaluateDisclosurePredicate,
+  type AbsoluteFromOrdinalOptions,
+  absoluteFromOrdinal,
+} from './limits/disclosure';
+
+// Oversight work measured against the compute it watches.
+export {
+  type OversightReceiptKeyOptions,
+  oversightReceiptKey,
+  type OversightReceiptOptions,
+  oversightReceipt,
+  type RegisterOversightMeasureOptions,
+  registerOversightMeasure,
+  type AvailableOversightOptions,
+  availableOversight,
+  type SpendOversightOptions,
+  spendOversight,
+  type AccumulateOversightOptions,
+  accumulateOversight,
+  type CheckOversightRatioOptions,
+  checkOversightRatio,
+  type AuthorizeOversightStepOptions,
+  authorizeOversightStep,
+  type VerifyOversightAuthorizationOptions,
+  verifyOversightAuthorization,
+  receiptNonces,
+} from './limits/oversight';
+
+// Compute counted in two books, the operator's and the provider's.
+export {
+  type ComputeMandateOptions,
+  computeMandate,
+  mandateId,
+  type AllocationReceiptOptions,
+  allocationReceipt,
+  type AdmissionLimitOptions,
+  admissionLimit,
+  type AdmitWorkloadOptions,
+  admitWorkload,
+  type DeclaredComputeLedgerOptions,
+  declaredComputeLedger,
+  type ReconcileComputeOptions,
+  reconcileCompute,
+  type ProviderAggregateOptions,
+  providerAggregate,
+} from './limits/custody';
+
+// Proof that no workload went past a ceiling.
+export {
+  type WorkloadCommitmentOptions,
+  workloadCommitment,
+  type WorkRecordOptions,
+  workRecord,
+  type PeriodAccountingOptions,
+  periodAccounting,
+  newSampleSeed,
+  sampleSeedDigest,
+  type SampleSeedCommitmentOptions,
+  sampleSeedCommitment,
+  type SampleSeedRevealOptions,
+  sampleSeedReveal,
+  type SampleSeedForOptions,
+  sampleSeedFor,
+  type SampleWorkloadsOptions,
+  sampleWorkloads,
+  type RequiredSampleSizeOptions,
+  requiredSampleSize,
+  type BuildRestraintOpeningsOptions,
+  buildRestraintOpenings,
+  type AttestRestraintOptions,
+  attestRestraint,
+  type VerifyRestraintOptions,
+  verifyRestraint,
+} from './limits/restraint';
+
+// Reputation: a kept score, signed receipts, a ledger and proofs of a score.
+export {
+  ReputationEngine,
+  ReputationLedger,
+  buildStateReceipt,
+  buildPenaltyReceipt,
+  verifyStateReceipt,
+  verifyPenaltyReceipt,
+  receiptDigest,
+  buildDispute,
+  buildDisputeResolution,
+  verifyDispute,
+  verifyDisputeResolution,
+  buildReputationCredential,
+  verifyReputationCredential,
+  buildReputationProof,
+  verifyReputationProof,
+  policyForStakes,
+  evaluateReputation,
+  reputationPointer,
+  type ReputationScore,
+  type ReputationConfig,
+  type ReputationPolicy,
+  type ReputationValue,
+  type ReputationDecision,
+  type StateReceiptOptions,
+  type PenaltyReceiptOptions,
+  type ReputationCredentialOptions,
+  type ReputationProofOptions,
+  type ScorePredicate,
+  type RecordCheck,
+  type ScoreOptions,
+  type LedgerScore,
+  type SignedRecord,
+} from './limits/reputation';
+
+// The task governor: task grants, the check at the tool, the worker's epoch and decision records.
+export {
+  inputPolicy,
+  toolPolicy,
+  contentHash,
+  inputResource,
+  signOwnerRequest,
+  peerGrant,
+  signPeerMessage,
+  InputLevels,
+  compileTask,
+  signGovernedCall,
+  TaskGrantGuard,
+  publishTo,
+  endWorkerAuthority,
+  IssuingEpochs,
+  buildDecisionRecord,
+  signDecisionRecord,
+  verifyDecisionRecord,
+  appendDecisionRecord,
+  type TaskContent,
+  type InputLevelsOptions,
+  type TaskPlan,
+  type CompileTaskOptions,
+  type GovernedCall,
+  type GovernedCallOptions,
+  type TaskGrantGuardOptions,
+  type TaskDecision,
+  type PublishEpoch,
+  type DecisionRecordOptions,
+} from './limits/governor';

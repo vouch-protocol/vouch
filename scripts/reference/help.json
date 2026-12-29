@@ -2155,6 +2155,14 @@
       "help": "The input is not in the form this call expects, and the text after the colon says what is wrong. Fix that part of the input, then call again.",
       "area": "core-error"
     },
+    "the call was refused": {
+      "help": "The call was refused, and the error message says why. Change what it names, then try again.",
+      "area": "core-error"
+    },
+    "* means nothing special in a grant: wildcards belong in policy rules. <what to grant>": {
+      "help": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
+      "area": "core-error"
+    },
     "threshold signing error": {
       "help": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given.",
       "area": "core-error"
@@ -2230,6 +2238,20 @@
         "no signing key found",
         "no signing key for ",
         "Error: no Vouch identity configured"
+      ]
+    },
+    "no-vault": {
+      "help": "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Run the command the error shows, which adds --no-passphrase, to save it with no lock at all, or set VOUCH_KEY_PASSPHRASE to a passphrase and run it again.",
+      "contains": [
+        "has no OS vault to keep its lock in",
+        "has no OS vault for the key's lock"
+      ]
+    },
+    "vault-locked": {
+      "help": "The OS vault that keeps this identity's lock did not give it back, so unlock the vault (log in to the desktop so its keyring opens) and try again. A file copied from another computer or user does not open here, so run `vouch init` to make an identity here.",
+      "contains": [
+        "and the lock could not be read",
+        "VOUCH_VAULT is "
       ]
     },
     "identity-locked": {

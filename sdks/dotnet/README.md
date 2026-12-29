@@ -680,8 +680,78 @@ foreach (string name in new[] { "customers/7", "customers/vip/1" })
 }
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+```csharp
+using System;
+using System.Text.Json.Nodes;
+using VouchProtocol.Core;
+
+// A fresh key pair, for trying it out.
+static (byte[] Seed, string Public) NewKey()
+{
+    var k = JsonNode.Parse(Vouch.GenerateEd25519())!;
+    return (Convert.FromBase64String((string)k["seed_b64"]!), (string)k["public_b64"]!);
+}
+
+var operatorKey = NewKey();
+var robotKey = NewKey();
+const string operatorDid = "did:web:operator.example", robotDid = "did:web:robot.example";
+
+// The operator signs what this robot may do, once.
+var grant = RobotTools.IssueRobotGrant(operatorDid, operatorKey.Seed, new RobotGrantOptions
+{
+    Robot = robotDid,
+    Tools = new[] { "move_arm" },
+    Area = new JsonObject { ["type"] = "box", ["minM"] = new JsonArray(0, 0, 0), ["maxM"] = new JsonArray(1, 1, 1) },
+    Limits = new JsonObject { ["maxForceN"] = 20, ["maxSpeedMps"] = 0.5 },
+    Valid = TimeSpan.FromHours(1),
+});
+
+var moveArm = new RobotTool(
+    new JsonObject
+    {
+        ["name"] = "move_arm",
+        ["parameters"] = new JsonObject { ["x"] = "number", ["y"] = "number", ["z"] = "number", ["speed_mps"] = "number" },
+        ["robotTool"] = new JsonObject { ["force"] = 0 },
+    },
+    _ => "moved");
+
+using var tools = new RobotTools(new[] { moveArm }, robotDid, robotKey.Seed, grant,
+    new JsonObject { [operatorDid] = operatorKey.Public },
+    new RobotToolsOptions
+    {
+        NearHumans = () => false,
+        OnRecord = line => Console.WriteLine(line),   // the record sink
+    });
+
+var arguments = new JsonObject { ["x"] = 0.2, ["y"] = 0.3, ["z"] = 0.1, ["speed_mps"] = 0.2 };
+Console.WriteLine(tools.Call("move_arm", arguments).ToJsonString());   // {"output":"moved"}
+```
+
+- The record sink is `OnRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `Declarations()` gives the Gemini function declarations to hand to the model.
+- `Dispose()` (here through `using`) clears the robot's seed. Calls after that throw.
+- For a did:web robot, give `CheckMotorCommand` the robot's public key in `MotorCommand.RobotKey`.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ## Interop
 
 The xUnit suite includes a cross-implementation test: .NET verifies the shared
 `eddsa-jcs-2022` vector and reproduces its exact `proofValue` through the native
 core. A proof built here verifies in every other Vouch SDK.
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+
+Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `Governor.CompileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
+
+`FileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
+
+Also new in the next release: a signed list of an operator's devices. Start with `Pacing.EnrollCensusDevice` and `Pacing.BuildCensus`.
+
+The rest of the pacing profile is there too (new in the next release): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one `Pacing` method for each rule. Start with `Pacing.ProvePosition` or `Pacing.RegisterConcern`.

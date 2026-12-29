@@ -63,7 +63,7 @@ Think of it as a tamper-proof receipt for every move an agent makes. The receipt
 
 Agents now do real work: they submit claims, place trades and read patient records. When something goes wrong, you need to know which agent did it, who allowed it, and whether it was allowed at all.
 
-The tools we have were built for people. An API key or a login proves someone has access. It doesn't say what the agent meant to do, who passed the permission down to it, or whether it's still behaving.
+The tools we have were built for people. An API key or a login proves someone has access. It doesn't say which action the agent is asking for right now, who passed the permission down to it, or whether that permission still stands.
 
 Vouch Protocol turns each action into a signed record that answers those questions. If your CFO asks "did our agent really send that payment?", you can show the proof in seconds.`,
       },
@@ -75,7 +75,7 @@ Vouch Protocol turns each action into a signed record that answers those questio
 
 **Every action says exactly what it's for.** An API key says "let me in". A Vouch Protocol credential says "I am agent A, I want to submit this claim to this address, right now, and here is who allowed it". It can't be reused for anything else, and each one works only once.
 
-**Trust runs out unless it's renewed.** A bearer token stays good until someone remembers to revoke it. A long-running agent with Vouch Protocol renews its trust on a heartbeat. If it goes quiet, it loses its trust on its own.`,
+**Trust runs out unless it's renewed.** A bearer token stays good until someone remembers to revoke it. A long-running agent with Vouch Protocol renews its trust on a heartbeat. If it goes quiet, it loses its trust on its own. This applies where the guard requires a live pass.`,
       },
       {
         q: 'Can I use it in production today?',
@@ -83,7 +83,7 @@ Vouch Protocol turns each action into a signed record that answers those questio
 
 Python, TypeScript and Go all run on the same Rust core. Published test vectors keep every language giving the same answers.
 
-Live trust ships too. The heartbeat runtime and the vitals service are in the Python SDK. Python, TypeScript and Go can all check the live passes and authority state they produce.`,
+Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go and Rust. Python, TypeScript, Go and Rust can all check the live passes and authority state they produce.`,
       },
       {
         q: 'Is it free? What is the license?',
@@ -237,11 +237,27 @@ To give permission to another agent, issue the grant from your original agent.`,
 
 Every interval, the agent sends a signed heartbeat to a vitals service. The vitals service answers with a short-lived live pass. That's a credential that says "this agent was here and in sequence a moment ago".
 
-If the agent crashes, goes offline or stops sending, the live pass runs out and no new one comes. Trust ends on its own, with nothing to clean up.
+If the agent crashes, goes offline or stops sending, the live pass runs out and no new one comes. Trust ends on its own, with nothing to clean up. This applies where the guard requires a live pass.
 
 In code it is one line: \`live_pass = vitals.check(agent.heartbeat(to=vitals.did))\`. For an agent that keeps running, \`agent.start_heartbeats(...)\` sends them on a timer.
 
 Each heartbeat also reveals a secret that the heartbeat before it locked in. That links the heartbeats into one unbroken session, so a second copy of the agent's key gets noticed.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'Which languages can send heartbeats and run a vitals service?',
+        a: `Python, TypeScript, Go and Rust. The names follow each language's style:
+
+| Language | Send one | Check it | Keep beating |
+|---|---|---|---|
+| Python | \`agent.heartbeat(to=...)\` | \`Vitals(identity).check(heartbeat)\` | \`agent.start_heartbeats(to=..., every=60)\` |
+| TypeScript | \`agent.heartbeat({ to })\` | \`new Vitals(identity).check(heartbeat)\` | \`agent.startHeartbeats(vitals, { every: 60 })\` |
+| Go | \`agent.Heartbeat(to)\` | \`signer.NewVitals(identity)\`, then \`v.Check(heartbeat)\` | \`agent.StartHeartbeats(v, time.Minute, nil)\` |
+| Rust | \`agent.heartbeat(to)\` | \`Vitals::new(identity)?\`, then \`vitals.check(&heartbeat)\` | \`agent.start_heartbeats(&vitals, every)\` |
+
+\`stop_heartbeats\` (\`stopHeartbeats\`, \`StopHeartbeats\`) ends it, and \`live_pass\` (\`livePass\`, \`LivePass()\`) is the latest pass. For the step-by-step form there is \`HeartbeatSession\`, and \`CanaryChain\` holds the chain of secrets that links one heartbeat to the next.
+
+All four run the same rules from the shared Rust core. A refusal says why in the same plain words everywhere, for example when an agent sends a heartbeat to itself, sends the same one twice, or misses too many.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
@@ -262,7 +278,7 @@ A vitals service has an identity of its own. It never gives a live pass to a hea
 
 A short-lived credential is fine for one call. But agents now work for hours, and somebody has to be able to tell, minute by minute, that the agent is still alive and still allowed to act.
 
-So heartbeats, live passes (live_passes), authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the TypeScript and Go SDKs. The Rust core checks live passes, decayed trust and authority state, the same way it checks signatures.`,
+So heartbeats, live passes (live_passes), authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the TypeScript, Go and Rust SDKs. The Rust core checks live passes, decayed trust and authority state, the same way it checks signatures.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
     ],
@@ -339,6 +355,8 @@ On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` (n
 
 Signed media, sealed envelopes and signed tool checks come to every one of these in the next release.
 
+Heartbeats and the vitals service run in Python, TypeScript, Go and Rust (the Rust SDK is \`vouch-core\` with its \`sdk\` feature).
+
 Every one passes the same cross-language [test vectors](https://github.com/vouch-protocol/vouch/tree/main/test-vectors).`,
         helpLinks: [
           { label: 'TypeScript quickstart', href: '/help/#quickstart-typescript' },
@@ -350,7 +368,39 @@ Every one passes the same cross-language [test vectors](https://github.com/vouch
         q: 'Can my Go, .NET or Swift program use the identity `vouch init` saved?',
         a: `Yes. \`AgentIdentity.load()\` opens it in Python, Go, Rust, C++, .NET, Java and Swift, and finds the same file in each. In Go it is \`signer.LoadAgentIdentity(signer.Config{UseSaved: true})\` and in Rust \`AgentIdentity::load_saved(None)\`.
 
-It follows \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`. If several identities are saved and you haven't chosen one, it stops and tells you. Outside Python and TypeScript, a key kept in the OS keyring is not read.`,
+It follows \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`. If several identities are saved and you haven't chosen one, it stops and tells you. An identity whose lock is in your computer's vault opens in each of them with nothing to type.`,
+      },
+      {
+        q: 'Where is my saved key kept, and is it safe on disk?',
+        a: `The identity file stays in \`~/.vouch/keys\`. It is sealed, and the key that opens it (a small random lock) is kept in your computer's own vault:
+
+- macOS: the Keychain
+- Windows: DPAPI, the encryption Windows ties to your user account
+- Linux: the TPM chip through \`systemd-creds\`, else your desktop keyring through \`secret-tool\`
+
+So \`vouch init\` asks for no passphrase, and the identity opens for you, on this computer, with nothing to type. A copy of the file on a stolen disk or in a backup opens nowhere else.
+
+That cuts both ways. The file alone is no backup: it is lost with this computer or your user account. To keep a copy, export it once and store that file somewhere safe:
+
+\`\`\`bash
+vouch keys convert --from-keystore <your DID> --out my-key.json
+\`\`\`
+
+No vault here, as in CI, containers or a server with no desktop? Then \`VOUCH_KEY_PASSPHRASE\` locks it, or you pass \`--no-passphrase\` to save it with no lock. If you give neither, nothing is saved, and the message prints the exact command to run again. For CI, a key from the platform's secret store in \`VOUCH_KEY\` is the better fit. \`VOUCH_VAULT\` picks one vault by name (\`keychain\`, \`dpapi\`, \`systemd-creds\`, \`secret-service\`), or \`none\`.
+
+On a Mac, the first time a different program opens the lock (say, Go after Python saved it), macOS asks you once to allow it. Files you saved before, plain or with a passphrase, still open as they are.`,
+        helpLinks: [{ label: 'DIDs and keys', href: '/help/#did-management' }],
+      },
+      {
+        q: 'How does the heartbeat image keep its key in a container with no vault?',
+        a: `A container has no OS vault. So the heartbeat image (\`ghcr.io/vouch-protocol/heartbeat\`) starts \`vouch vitals\` with \`--no-passphrase\` for you. On its first start it makes its own key in \`/data\` and keeps it there with no lock, readable only by the user it runs as. Keep \`/data\` on a volume only that user can read.
+
+Want the key locked? Pass a passphrase from your secret store as \`VOUCH_KEY_PASSPHRASE\`, and give the same one on every start. It wins over \`--no-passphrase\`.
+
+Have a key already? Mount its file and pass \`--key <file>\` in place of \`--create-identity\`.
+
+Running \`vouch vitals --create-identity\` yourself on a machine with no vault, and with neither of those? It refuses to start, and the message names \`--no-passphrase\`, \`VOUCH_KEY_PASSPHRASE\` and \`--key\`.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
         q: 'Is a thing called the same in every language?',
@@ -422,12 +472,11 @@ Set \`VOUCH_SIDECAR_NO_DOWNLOAD=1\` if you'd rather fetch the binary yourself.`,
         a: `In \`VOUCH_KEY\`. It's the one setting for every Vouch Protocol service, and it takes one of these:
 
 - a path to a key file
-- \`keyring:<did>\` for the operating system keyring
 - \`kms:aws:<key>\` or \`kms:gcp:<key version>\` for a key in AWS KMS or Google Cloud KMS
 - the key itself, inline
 - \`ephemeral\` or \`ephemeral:<domain>\` for a throwaway key you ask for by name
 
-With \`VOUCH_KEY\` unset, the keystore \`vouch init\` wrote (\`~/.vouch/keys\`) is used. \`VOUCH_DID\` picks the identity, and \`VOUCH_KEY_PASSPHRASE\` unlocks a locked one. \`vouch init --env\` prints both lines for your shell.
+With \`VOUCH_KEY\` unset, the keystore \`vouch init\` wrote (\`~/.vouch/keys\`) is used. Its lock is in your computer's vault, so nothing more is needed. \`VOUCH_DID\` picks the identity, and \`VOUCH_KEY_PASSPHRASE\` unlocks one saved with a passphrase. \`vouch init --env\` prints both lines for your shell.
 
 Key files use one format: JSON with an \`id\` and a \`verificationMethod\` list of W3C Multikey entries. Have an older key? \`vouch keys convert\` moves it over once.`,
         helpLinks: [{ label: 'DIDs and keys', href: '/help/#did-management' }],
@@ -731,7 +780,7 @@ Pick the mode with \`--session-lineage\`:
 
 The authority behind an agent publishes a signed \`AuthorityState\`. It holds a status, such as \`active\`, \`suspended\` or \`revoked\`, and a counter that only goes up. Any change bumps the counter.
 
-Each live pass records the counter it was issued under. A guard compares the two. If the authority has moved on, the live pass is refused at once, however much time it has left, with a reason such as \`authority_epoch_stale:seen=7,live_pass=5\`.
+Each live pass records the counter it was issued under. A guard compares the two. For sensitive and critical actions, a guard that requires a live pass and has the new counter from the authority refuses the old live pass, however much time it has left, with a reason such as \`authority_epoch_stale:seen=7,live_pass=5\`.
 
 You choose how strict to be for each action, in the \`freshness\` part of the policy file:
 
@@ -831,7 +880,7 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
       },
       {
         q: 'How do I keep Pacing Profile totals over a restart?',
-        a: `Save them and pass them back. Give \`AdmissionController\` the saved \`tally\` and \`admitted\`, \`NonceLedger\` the saved \`remaining\` and \`consumed\`, and \`LivenessChain\` the saved \`commitment\` and \`last_seen\`. A new \`LivenessChain\` has not lapsed, so pass the saved state. This is in Python.`,
+        a: `Save them and pass them back. Give \`AdmissionController\` the saved \`tally\` and \`admitted\`, \`NonceLedger\` the saved \`remaining\` and \`consumed\`, and \`LivenessChain\` the saved \`commitment\` and \`last_seen\`. A new \`LivenessChain\` has not lapsed, so pass the saved state. In the other languages the state goes in and comes back out of each call: \`admitWorkload\` takes and returns \`tally\` and \`admitted\`, and \`authorizeOversightStep\` returns the new \`ledger\`. Save them and pass them back.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
       {
@@ -886,7 +935,7 @@ Two things change that in Python. (The TypeScript helpers always refuse.)
 No Vouch Protocol identity is saved on this computer, so pay can't be signed. Create one now and carry on? [y/N]
 \`\`\`
 
-Type y and the identity is made right there, the way \`vouch init\` makes it, saved in files only you can read and locked with \`VOUCH_KEY_PASSPHRASE\` when that is set. A short note says which files to back up. The call then signs and runs. Press Enter, say no, or don't answer within 60 seconds, and the call is refused (or runs unsigned, if the computer's admin account turned that on). Press Ctrl-C, and the program stops as usual, so the call never runs. It won't ask again until the program restarts. If you want to type a passphrase, run \`vouch init\` first, and the question never comes.
+Type y and the identity is made right there, the way \`vouch init\` makes it: saved in a file only you can read, with its lock in your computer's vault (or locked with \`VOUCH_KEY_PASSPHRASE\` when there is no vault). A short note says how to keep a backup. The call then signs and runs. Press Enter, say no, or don't answer within 60 seconds, and the call is refused (or runs unsigned, if the computer's admin account turned that on). Press Ctrl-C, and the program stops as usual, so the call never runs. It won't ask again until the program restarts. If you want to type a passphrase, run \`vouch init\` first, and the question never comes.
 
 It never asks in CI, without a terminal, in a container, inside a full-screen program, or under a grant. Anything typed before the question shows up is thrown away. It doesn't ask when an identity is saved but can't be used, because a new one would hide the real problem. And the question goes to your terminal, never to the model, so a model can't answer it.
 
@@ -1000,8 +1049,12 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
         helpLinks: [{ label: 'Budgets and rate limits', href: '/help/#budgets' }],
       },
       {
+        q: 'Can Vouch Protocol tell if my agent is still doing what I meant?',
+        a: `No. It checks each guarded action against the limits you set, and it records signed actions.`,
+      },
+      {
         q: 'Identity proves who acted. What stops an authorized agent from doing harm?',
-        a: `Vouch Protocol puts the agent on the record, the way institutions do with people they trust.
+        a: `Vouch Protocol keeps a record of each action that goes through a guard, much as institutions do for people they trust.
 
 An agent can do something it's allowed to do and still cause damage. Vouch Protocol can't read its mind. What it can do is make the agent explain itself, wait, and leave a trail:
 
@@ -1014,6 +1067,7 @@ An agent can do something it's allowed to do and still cause damage. Vouch Proto
 Each one is an ordinary signed credential.`,
         helpLinks: [
           { label: 'Accountable autonomy', href: '/help/#accountable-autonomy-overview' },
+          { label: 'Guards and policy rules', href: '/help/#guard-engine' },
           { label: 'See them in the browser', href: '/demos/' },
         ],
       },
@@ -1100,11 +1154,13 @@ There's no central root. Anyone can run one with \`vouch root init\`: a company 
       },
       {
         q: 'What is the Pacing Profile?',
-        a: `A set of Python checks (\`vouch.profiles.pacing\`) that let one party prove it kept to an agreed pace of AI development, to someone who can't see inside.
+        a: `A set of checks (\`vouch.profiles.pacing\` in Python) that let one party prove it kept to an agreed pace of AI development, to someone who can't see inside.
 
 For example: did anyone go over a compute limit? Were safety thresholds fixed before the results came in? Did oversight grow with capability?
 
-Every record is an ordinary signed credential, so it checks like any other.`,
+Every record is an ordinary signed credential, so it checks like any other.
+
+All of them are in every language from the next release.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
       {
@@ -1223,7 +1279,7 @@ Start with the [autonomous vehicles guide](https://github.com/vouch-protocol/vou
         a: `The capabilities fall into five groups:
 
 - **Identity, bodies and ownership**: an identity tied to the robot's hardware, a record of which model and settings it ran, a passport anyone can scan, and a signed history of owners and keys.
-- **Limits and stops**: force, speed and zone limits checked before every move, a verifiable emergency stop, a two-person rule, and trust that fades when the robot goes quiet.
+- **Limits and stops**: force, speed and zone limits checked before every move, a verifiable emergency stop, a two-person rule, and trust that fades when the robot goes quiet, where the verifier asks for a heartbeat.
 - **Evidence and logs**: an encrypted black box anyone can audit, signed sensor frames, a safety record, and evidence mapped to safety regulations.
 - **Fleets and buildings**: a handshake between robots from different companies, door and elevator access, and handoffs between people and robots.
 - **No connection**: authority the robot can check with no network, from a warehouse aisle to orbit.`,
@@ -1310,6 +1366,39 @@ Built-in profiles map clauses of ISO 10218, ISO/TS 15066, the EU Machinery Regul
 
 "CONFORMS" means the credentials cover the clauses the profile maps. That's a narrower statement than legal compliance, and the profiles are a reference mapping, not legal advice. Each report also says how well-sourced its clause references are.`,
         helpLinks: [{ label: 'Checking against safety regulations', href: '/help/#robotics-conformance' }],
+      },
+      {
+        q: 'What does Vouch Protocol check before a Gemini Robotics robot moves?',
+        a: `Gemini Robotics-ER 2 plans a task and asks for your robot's tools by function calling. Vouch Protocol checks each call before the tool runs.
+
+The tool has to be in the robot's signed grant, from an operator the robot trusts. The point has to be inside the signed work area, and the force and speed inside the signed limits. A trusted emergency stop, a revoked grant, a stale heartbeat (when you give one) or a used-up call rate also refuses the call. A risky tool waits for a person's signed approval of that exact call.
+
+A refused call never reaches the hardware. The model is told why in plain words, so it can plan another step, and every decision goes into a record.
+
+This is the permission and record layer. It works alongside the robot's own stop and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in the next release.`,
+        helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
+      },
+      {
+        q: 'How do I add it to my Gemini Robotics tools?',
+        a: `Install it, have the operator issue a grant, and wrap your tool functions once.
+
+\`\`\`
+pip install "vouch-protocol[gemini-robotics]"
+\`\`\`
+
+In Python, \`issue_robot_grant\` makes the grant and \`guard_robot_tools\` wraps the tools. Their names, arguments and docstrings stay the same, so the model sees the same function declarations. In TypeScript the same guard is \`guardRobotTools\`. Rust, Go, C++, .NET, Java and Swift have it too.
+
+For plain calls, hand \`robot_tools.tools\` to the model. For the Live API, send back what \`robot_tools.respond_async(message.tool_call)\` returns.`,
+        helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
+      },
+      {
+        q: 'What happens on an emergency stop, or when an approval comes late?',
+        a: `The robot does not move.
+
+A stop signed by someone allowed to stop this robot refuses every call. A call that waited for a person is checked again right before the robot moves, so a stop that came in the meantime still counts. If a tool handed a step to the robot's own controller, \`check_motor_command\` also refuses each motor command after the stop. The robot's own emergency stop stays in charge of the hardware.
+
+An approval has to arrive in time (60 seconds unless you set another), and it holds for one call only. In a Live session, call \`robot_tools.supersede()\` when you send new text or speech, or after a reconnect. A call still waiting is dropped, and an approval that arrives later does nothing.`,
+        helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],
       },
       {
         q: 'Does it work with ROS 2?',
@@ -1462,6 +1551,28 @@ The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID 
 The bigger change is size. A credential grows from under 1 KB to about 4 KB with ML-DSA-44, and by about 10.5 KB more with SLH-DSA.
 
 Guards read the credential from the \`Vouch-Credential\` header and accept up to \`credential.maxBytes\` (256 KiB by default). So make sure every server and proxy on the path accepts a header that large.`,
+      },
+      {
+        q: 'Can I load the key file `vouch init` made straight into the signer?',
+        a: `Yes, in Python. New in the next release: give \`Signer\` the path of the file. \`vouch init --no-passphrase\` writes one; a plain \`vouch init\` keeps the key's lock in your computer's vault and writes none (see the last part below).
+
+\`\`\`python
+from pathlib import Path
+from vouch import Signer
+
+signer = Signer(private_key=Path("~/.vouch/keyfiles/did-key-z6Mk....json"))  # the path vouch init printed after "Key file:"
+\`\`\`
+
+You can leave \`did\` out, because the file names it. If the file holds a post-quantum key, \`signer.sign_post_quantum(...)\` signs with it. The \`agent.key.json\` from the MCP demo setup loads the same way.
+
+Only you may be able to read the file. If other users can read or change it, it is refused, and the message shows the \`chmod 600\` that fixes it.
+
+A wrong DID, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A damaged file is refused too.
+
+An identity whose lock is in the OS vault, or that is locked with a passphrase, has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it by its path: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path))\`, adding the passphrase for one saved with a passphrase. \`path\` is that file's full path.
+
+Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.`,
+        helpLinks: [{ label: 'Load the key file', href: '/help/#load-key-file' }],
       },
       {
         q: 'How do I sign post-quantum with an identity I already have?',
@@ -1703,13 +1814,18 @@ An identity like this can sign and delegate. It cannot sign post-quantum or save
         helpLinks: [{ label: 'Open a saved identity', href: '/help/#open-saved-identity' }],
       },
       {
+        q: 'Which languages have budgets, pacing, reputation and task limits?',
+        a: `All eight, from the next release: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. They use the same names and the same refusal words. A budget is a \`BudgetVerifier\`, a score is a \`ReputationEngine\`, a training pace starts at \`paceEpoch\`, a list of devices at \`enrollCensusDevice\`, and a task's limits start at \`compileTask\`.`,
+        helpLinks: [{ label: 'Limits in every language', href: '/help/#limits-every-language' }],
+      },
+      {
         q: 'Do spending totals survive a restart?',
-        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows use \`MemoryLimitStore\` or a store of your own. This is in Python. New in the next release.`,
+        a: `They do when you give the \`BudgetVerifier\` a file: \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, from \`vouch.limit_store\`. Several processes on one computer can share that file. Use the full path. The file and its folder must belong to the user that runs the program. On Windows, Python users pick \`MemoryLimitStore\` or a store of their own. TypeScript, Go, Rust, C++, .NET, Java and Swift have \`FileLimitStore\` too, with its own file format, so give them a different file from Python's. On Windows it opens in Go, Rust, C++, .NET and Java, and makes a new file for your user only. In TypeScript it does not open on Windows. New in the next release.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
       {
         q: 'If my governor restarts, do cancels still hold?',
-        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`publish_to(tools, vitals)\`, from \`vouch.profiles.governor.authority\`, makes the publish function for you. This is in Python. New in the next release.`,
+        a: `Yes, when you give \`IssuingEpochs\` a \`store\`. It writes down each worker's epoch before it publishes it, so after a restart it carries on. \`cancel\` returns only when every tool says it holds the new epoch. \`publish_to(tools, vitals)\`, from \`vouch.profiles.governor.authority\`, makes the publish function for you. Every language has \`IssuingEpochs\`. New in the next release.`,
         helpLinks: [{ label: 'Limits that survive a restart', href: '/help/#limits-survive-restart' }],
       },
     ],

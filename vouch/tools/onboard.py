@@ -185,6 +185,10 @@ class WizardIO:
     answers: Dict[str, str] = field(default_factory=dict)
     written: Dict[str, str] = field(default_factory=dict)
     out: Callable[[str], None] = print
+    #: Save a new key with no lock at all (--no-passphrase).
+    no_passphrase: bool = False
+    #: The command that was run, for a refusal to print with a flag added.
+    argv: List[str] = field(default_factory=lambda: ["onboard"])
 
     def ask(
         self,
@@ -501,6 +505,37 @@ def _saved_post_quantum_public_key(km: KeyManager, did: str) -> Optional[str]:
         return None
 
 
+def _create_locked(km: KeyManager, kp: Any, io: WizardIO) -> None:
+    """Save the new identity the way `vouch init` locks one: none at all
+    with --no-passphrase; else a random lock kept in the OS vault; else
+    VOUCH_KEY_PASSPHRASE; else, at a terminal, a passphrase typed twice.
+    A run with no terminal and none of these saves nothing, and the error
+    names the exact command and variable that save it."""
+    from vouch.keys import ask_new_passphrase
+    from vouch.keys.vault import NoVaultError, no_vault_refusal, rerun_command
+
+    rerun = rerun_command(io.argv)
+    try:
+        km.create_identity(kp, password=None, plain=io.no_passphrase)
+        return
+    except NoVaultError:
+        if not (io.interactive and sys.stdin.isatty()):
+            raise ValueError(no_vault_refusal(rerun)) from None
+    io.out(
+        "  This computer has no OS vault to keep the key's lock in, so it is locked with a "
+        "passphrase. You will need it each time the key signs (set VOUCH_KEY_PASSPHRASE)."
+    )
+    answered, passphrase = ask_new_passphrase(kp.did, sys.stdout)
+    if not answered:
+        raise ValueError("no identity was saved")
+    if not passphrase:
+        raise ValueError(
+            f"no passphrase was given, so nothing was saved. To save it with no lock at all, "
+            f"run `{rerun}`"
+        )
+    km.create_identity(kp, password=passphrase)
+
+
 def step_identity(state: OnboardState, io: WizardIO) -> None:
     _step_header(1, "Identity (generate issuer DID)", io)
     domain = io.ask(
@@ -536,7 +571,7 @@ def step_identity(state: OnboardState, io: WizardIO) -> None:
         state.public_key_jwk = kp.public_key_jwk
         if not io.dry_run:
             try:
-                km.create_identity(kp, password=None)
+                _create_locked(km, kp, io)
                 created = True
             except IdentityExistsError:
                 # Another program created it a moment ago. Use that one, if it
@@ -1413,6 +1448,8 @@ def run_wizard(
     out_dir: str = ".",
     preset_answers: Optional[Dict[str, str]] = None,
     post_quantum: bool = False,
+    no_passphrase: bool = False,
+    argv: Optional[List[str]] = None,
 ) -> int:
     """Run the onboarding wizard. Returns 0 on success.
 
@@ -1437,6 +1474,8 @@ def run_wizard(
         interactive=interactive,
         dry_run=dry_run,
         answers=dict(preset_answers or {}),
+        no_passphrase=no_passphrase,
+        argv=list(argv or ["onboard"]),
     )
 
     if interactive:
@@ -1501,6 +1540,8 @@ def cmd_onboard(args: argparse.Namespace) -> int:
             out_dir=getattr(args, "out_dir", ".") or ".",
             preset_answers=preset,
             post_quantum=bool(getattr(args, "post_quantum", False)),
+            no_passphrase=bool(getattr(args, "no_passphrase", False)),
+            argv=list(getattr(args, "argv_given", None) or ["onboard"]),
         )
     except (ValueError, OSError) as e:
         print(f"Error: {e}", file=sys.stderr)

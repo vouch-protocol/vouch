@@ -23,7 +23,7 @@ The framework code is under `vouch/integrations/`, and the imports are `from vou
 Set up an identity once with `vouch init` (it saves to the keystore at `~/.vouch/keys`), or export two environment variables:
 
 ```
-VOUCH_KEY   # the agent's private key: a key file path, keyring:<did>, kms:..., or the key itself
+VOUCH_KEY   # the agent's private key: a key file path, kms:..., or the key itself
 VOUCH_DID   # the agent's DID (e.g. did:web:agent.example.com)
 ```
 
@@ -1083,7 +1083,9 @@ A practical checklist:
 
 The cost is small: single-digit milliseconds for signing, about 3 ms for the post-quantum profile. The audit trail is worth a lot.
 
-## Tool-call governor profile (Python)
+## Tool-call governor profile
+
+The governor is in every language from the next release (`compileTask`, `TaskGrantGuard`, `IssuingEpochs`). The examples below are Python.
 
 A governor sits between an agent and its tools. It reads the owner's request, gives the agent short grants for this one task, and the tools check every call against them.
 

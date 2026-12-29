@@ -46,6 +46,9 @@ export interface ReplayStore {
   checkAndMark(key: string, expiresAtMs: number, nowMs?: number): boolean | Promise<boolean>;
 }
 
+/** A credential's key, or one a task grant's check makes to count a tool's calls. */
+const REPLAY_KEY = /^(tool-governor:(counted|use):)?[0-9a-f]{64}$/;
+
 /** The replay key for a credential (64 hex characters). */
 export function replayKey(issuer: string, proofValue: string): string {
   if (typeof issuer !== 'string' || !issuer) throw new ReplayStoreError('issuer must be a non-empty string');
@@ -119,7 +122,7 @@ export class MemoryReplayStore implements ReplayStore {
   }
 
   checkAndMark(key: string, expiresAtMs: number, nowMs?: number): boolean {
-    if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) {
+    if (typeof key !== 'string' || !REPLAY_KEY.test(key)) {
       throw new ReplayStoreError('a replay key is 64 hex characters');
     }
     if (!Number.isFinite(expiresAtMs)) throw new ReplayStoreError('the expiry must be a number');

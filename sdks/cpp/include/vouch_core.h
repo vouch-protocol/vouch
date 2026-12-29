@@ -2263,9 +2263,9 @@ char *vouch_status_list_rules(const char *request_json, char **err_out);
  * "ed25519SignatureProblem" | "ed25519Verify" | "mldsa44KeysMatch" |
  * "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
  * "documentPublishes", ...} to that rule's JSON answer (bytes in standard
- * base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
- * or signature the strict Ed25519 rules refuse, "json error: ..." otherwise,
- * each with the reference's text. A request may carry an ML-DSA-44 secret
+ * base64). A refusal is NULL with *err_out set to the reference's words; a key
+ * or signature the strict Ed25519 rules refuse starts "Ed25519 public key "
+ * or "Ed25519 signature ". A request may carry an ML-DSA-44 secret
  * key: the core wipes its copy.
  */
 char *vouch_proof_rules(const char *request_json, char **err_out);
@@ -2418,9 +2418,15 @@ char *vouch_identity_rules(const char *request_json, char **err_out);
 /**
  * The saved identity on this machine (vouch_core::identity_store), one JSON
  * request with the rule's name in "fn": "load" ({"did"?}), "save" ({"keys",
- * "passphrase"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
+ * "passphrase"?, "plain"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
  * of the variables it reads (VOUCH_KEY, VOUCH_DID, VOUCH_DIR,
- * VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, HOME), or reads this process's.
+ * VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, VOUCH_VAULT, PATH, HOME), or reads this process's.
+ *
+ * A save with no passphrase (and no "plain": true) makes a random lock and
+ * keeps it in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds or
+ * the Secret Service), else locks it with VOUCH_KEY_PASSPHRASE, else refuses.
+ * "vaultPut" ({"did"}), "vaultGet" ({"did", "params"}) and "vaultForget"
+ * ({"params"}) reach that vault for a host that seals the file itself.
  *
  * This one reads and writes files. It answers {"keys": K}, {"location":
  * text}, {"parentCredential": x} or {"refusal": text}. The request and the
@@ -2435,7 +2441,9 @@ char *vouch_identity_store(const char *request_json, char **err_out);
  *
  * - "limits.reasons": every fixed reason, asked for when an object is made;
  * - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
- * "budget.spend", "budget.check", "budget.record";
+ * "budget.spend", "budget.check", "budget.record", "budget.reset";
+ * - the call rate of a grant: "rate.take";
+ * - the file store of the limits: "limits.fileRead", "limits.fileSwap";
  * - the governor of a task: "governor.request", "governor.levels",
  * "governor.compile", "governor.prepareCall", "governor.task",
  * "governor.epoch", "governor.record", "governor.verifyRecord";
@@ -2448,7 +2456,8 @@ char *vouch_identity_store(const char *request_json, char **err_out);
  *
  * A rule that keeps a total answers {"next": "read" | "swap" | "done",
  * ...}: the host's store reads and swaps, and the rule does the sums. It
- * reads no store, clock or network. The library wipes its copy of the
+ * reads no store, clock or network (the "limits.file*" rules read and write
+ * the one file the caller names). The library wipes its copy of the
  * request, which may hold a secret. NULL (with *err_out set) on a request
  * it cannot read. A caller treats that as a no.
  */
@@ -2498,6 +2507,27 @@ char *vouch_transport_rules(const char *request_json, char **err_out);
  * read. A caller treats that as a no.
  */
 char *vouch_tool_rules(const char *request_json, char **err_out);
+
+/**
+ * The guard for a robot's tools (vouch_core::robot_tools::rules_json), one
+ * JSON request with the rule's name in "fn":
+ *
+ * - "start" (once, when a guard is made) and "check" (every standing check
+ *   on one function call: stops, heartbeat, the signed grant, revocation,
+ *   the work area and the physical limits);
+ * - a person's approval: "approvalRequest" and "approval";
+ * - the last check before the robot moves: "sameAsLast", "gate", "repeat",
+ *   "allowed" and "refusal";
+ * - the record: "record" and "signedRecord";
+ * - "motorCheck" (a motor command against a signed order), "peerMessage"
+ *   and "readPeer" (signed messages between robots).
+ *
+ * The host keeps the guard's state and reads its own sensors; every
+ * decision and refusal sentence comes from here. The library wipes its copy
+ * of the request, which holds the robot's seed. NULL (with *err_out set) on
+ * a request it cannot read. A caller treats that as a refusal.
+ */
+char *vouch_robot_tools_rules(const char *request_json, char **err_out);
 
 /**
  * The media rules that read a whole file or sound

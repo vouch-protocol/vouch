@@ -7,6 +7,7 @@
 use vouch_core::attenuation::validate_chain as _;
 use vouch_core::authority_state::build_live_cosign as _;
 use vouch_core::authority_state::verify as _;
+use vouch_core::canary::CanaryChain as _;
 use vouch_core::credentials::sign_sub_grant as _;
 use vouch_core::credentials::sign_vouch_credential as _;
 use vouch_core::data_integrity::build_proof as _;
@@ -28,11 +29,37 @@ use vouch_core::recovery::split_identity as _;
 use vouch_core::robotics::mint_robot_identity as _;
 use vouch_core::root_of_trust::verify_identity_chain as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::admit_workload as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::attest_restraint as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::authorize_oversight_step as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::build_census as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::call_resource as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::check_advancement as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::check_pipeline_step as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::check_redline_ordering as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::collect_disclosure_round as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_intent as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_outcome as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::compile_task as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::decide_step_admission as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::pace_epoch as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::prove_position as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::register_concern as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::safe_fetch_json as _;
 #[cfg(feature = "sdk")]
@@ -54,6 +81,8 @@ use vouch_core::sdk::AuditTrail as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AuthorityEpochs as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::BudgetVerifier as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
@@ -70,7 +99,11 @@ use vouch_core::sdk::GuardReason as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::HasuraWebhook as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::HeartbeatSession as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::MemoryReplayStore as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::ReputationEngine as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::RevocationRegistry as _;
 #[cfg(feature = "sdk")]
@@ -81,6 +114,8 @@ use vouch_core::sdk::SpiffeBindings as _;
 use vouch_core::sdk::StatusList as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::TransportManager as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::Vitals as _;
 use vouch_core::status_list::check_credential_status as _;
 use vouch_core::threshold::sign_share as _;
 use vouch_core::time::parse_protocol_time_ns as _;

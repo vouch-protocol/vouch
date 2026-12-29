@@ -26,8 +26,7 @@ var ErrTrustedRoot = errors.New("a trusted root is a DID or a domain name")
 func NormalizeTrustedRoot(value string) (string, error) {
 	answer, err := core.NormalizeTrustedRoot(map[string]any{"root": value})
 	if err != nil {
-		msg := coreText(err.Error())
-		msg = strings.TrimPrefix(msg, "did:webvh: ")
+		msg := strings.TrimPrefix(err.Error(), "did:webvh: ")
 		return "", fmt.Errorf("%w: %s", ErrTrustedRoot, msg)
 	}
 	var out struct {

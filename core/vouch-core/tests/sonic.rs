@@ -299,6 +299,7 @@ mod clips {
 
     /// The mark's shape over a sound: the sweep, then the given bits in every
     /// band, repeated to the end.
+    #[allow(clippy::needless_range_loop)]
     pub fn mark_shape(mut out: Vec<f32>, rate: f32, bits: &[bool]) -> Vec<f32> {
         const BANDS: [(f32, f32, f32, f32); 4] = [
             (800.0, 1100.0, 1400.0, 1700.0),

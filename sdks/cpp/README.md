@@ -908,6 +908,69 @@ vouch::Decision decision = gate.check(asked, vouch::Call("read", "reports/q1"));
 std::cout << decision.allowed() << " " << decision.detail() << "\n";
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+```cpp
+#include <iostream>
+#include "vouch_robot_tools.hpp"
+
+using vouch::Json;
+namespace rb = vouch::robotics;
+
+// A fresh key pair, for trying it out: seed_b64 and public_b64.
+static Json new_keys() {
+  char* err = nullptr;
+  char* made = vouch_generate_ed25519(&err);
+  Json keys = Json::parse(made);
+  vouch_string_free(made);
+  return keys;
+}
+
+int main() {
+  const Json operator_keys = new_keys();
+  const Json robot_keys = new_keys();
+  const std::string operator_did = "did:web:operator.example";
+  const std::string robot_did = "did:web:robot.example";
+
+  // The operator signs what this robot may do, once.
+  rb::RobotGrantOptions grant_options;
+  grant_options.robot = robot_did;
+  grant_options.tools = {"move_arm"};
+  grant_options.area = Json::parse(R"({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]})");
+  grant_options.limits = Json::parse(R"({"maxForceN": 20, "maxSpeedMps": 0.5})");
+  grant_options.valid = std::chrono::hours(1);
+  const Json grant = rb::issue_robot_grant(operator_did, operator_keys.at("seed_b64").as_text(), grant_options);
+
+  const rb::RobotTool move_arm{
+      Json::parse(R"({"name": "move_arm",
+                      "parameters": {"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
+                      "robotTool": {"force": 0}})"),
+      [](const rb::RobotCall&) { return Json::text("moved"); }};
+
+  Json trust = Json::object();
+  trust.set(operator_did, operator_keys.at("public_b64"));
+
+  rb::RobotToolsOptions options;
+  options.near_humans = [] { return std::optional<bool>(false); };
+  // The record sink: each decision line, before the tool runs.
+  options.on_record = [](const std::string& line) { std::cout << line << "\n"; };
+
+  rb::RobotTools tools({move_arm}, robot_did, robot_keys.at("seed_b64").as_text(), grant, trust, options);
+
+  const Json arguments = Json::parse(R"({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2})");
+  std::cout << tools.call("move_arm", arguments).dump() << "\n";  // {"output":"moved"}
+}
+```
+
+- The record sink is `on_record`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations to hand to the model.
+- The guard's copy of the robot's seed is wiped when the guard is destroyed.
+- For a did:web robot, give `check_motor_command` the robot's public key in `MotorCommand::robot_key`.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ## Build the example
 
 With the Makefile (gcc or clang):
@@ -942,3 +1005,15 @@ linux-x64; run `build-native.sh` on macOS or Windows to produce the `.dylib` or
 The example reads the shared vector at `test-vectors/` and confirms it verifies
 the shared signed credential and reproduces the identical proofValue, so a proof
 built here matches every other Vouch SDK.
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+
+Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`), `vouch::pacing::PaceKeeper` (`vouch_pacing.hpp`), `vouch::reputation::ReputationEngine` (`vouch_reputation.hpp`), `vouch::governor::TaskGrantGuard` (`vouch_governor.hpp`). The guide is at https://vouch-protocol.org/help/#limits-every-language
+
+`vouch::FileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
+
+Also new in the next release: a signed list of an operator's devices. Start with `vouch::pacing::enroll_census_device` and `vouch::pacing::build_census`.
+
+The rest of the pacing profile is there too (new in the next release): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one function for each rule in `vouch::pacing`, in the `vouch_pacing_<part>.hpp` headers that `vouch_pacing.hpp` includes. Start with `vouch::pacing::prove_position` or `vouch::pacing::register_concern`.

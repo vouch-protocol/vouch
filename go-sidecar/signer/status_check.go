@@ -266,7 +266,7 @@ func checkStatusList(
 	}
 	out, err := core.StatusListRules(req)
 	if err != nil {
-		return coreText(err.Error())
+		return err.Error()
 	}
 	var answer struct {
 		OK     bool   `json:"ok"`

@@ -181,7 +181,7 @@ def scenarios(bases: dict) -> list:
     )
     add("VOUCH_KEY is a cloud key", saved("alpha"), {"VOUCH_KEY": "kms:aws:arn:aws:kms:x"})
     add("VOUCH_KEY is a cloud key with no name", env={"VOUCH_KEY": "kms:aws:"})
-    add("VOUCH_KEY is keyring with no DID", env={"VOUCH_KEY": "keyring:x"})
+    add("VOUCH_KEY names the OS keyring, which is gone", env={"VOUCH_KEY": "keyring:x"})
     add("a removed setting", saved("alpha"), {"VOUCH_PRIVATE_KEY": "x"})
     return s
 

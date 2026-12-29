@@ -242,7 +242,7 @@ fn whole_json(i: i128) -> Option<Value> {
 /// reader. JSON readers keep such a number as a float, where Python keeps
 /// the whole number, so the rules refuse rather than guess.
 fn maybe_large_whole(f: f64) -> bool {
-    f == f.trunc() && f.abs() >= 9.223_372_036_854_775_808e18
+    f == f.trunc() && f.abs() >= 9_223_372_036_854_775_808.0
 }
 
 /// A whole number, as Python's `isinstance(x, int)` (not a bool).
@@ -366,7 +366,7 @@ fn cmp_num(a: Num, b: Num) -> Option<Ordering> {
 }
 
 /// Python's `==` on two values read from JSON: `1 == 1.0 == True`.
-fn py_eq(a: &Value, b: &Value) -> bool {
+pub(crate) fn py_eq(a: &Value, b: &Value) -> bool {
     fn numeric(v: &Value) -> Option<Num> {
         match v {
             Value::Bool(b) => Some(Num::Int(i128::from(*b))),
@@ -1877,10 +1877,7 @@ fn check_load_json(request: &Value) -> Result<Value> {
         None => Value::Null,
         Some(_) => Value::String(text_member(req, "runtimeClass")?.to_string()),
     };
-    let pace = match given(req, "paceLambda") {
-        None => None,
-        Some(v) => Some(num(v)),
-    };
+    let pace = given(req, "paceLambda").map(num);
     let recomputed = weight_identifier(&tensor_digest(tensors(req)?)?);
     let Some(record) = req.get("record").and_then(Value::as_object) else {
         return fail("\"record\" must be an object");

@@ -92,6 +92,12 @@ class Json {
 
   bool is_null() const { return kind_ == Kind::kNull; }
   bool is_text() const { return kind_ == Kind::kString; }
+  bool is_boolean() const { return kind_ == Kind::kBoolean; }
+  bool is_number() const { return kind_ == Kind::kNumber; }
+  bool is_list() const { return kind_ == Kind::kArray; }
+  bool is_object() const { return kind_ == Kind::kObject; }
+  // A number's digits, exactly as they were written.
+  const std::string& number_text() const { return need(Kind::kNumber).text_; }
 
   // The value as one kind of JSON. Any other kind is an error, never a guess.
   bool as_boolean() const { return need(Kind::kBoolean).text_ == "true"; }

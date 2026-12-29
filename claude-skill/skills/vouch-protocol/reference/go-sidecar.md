@@ -87,7 +87,7 @@ Flags and settings:
 | Flag | Setting | Meaning |
 |---|---|---|
 | `--policy` | `VOUCH_POLICY` | The policy file (else `./vouch-policy.json`) |
-| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins. A passphrase-locked file passed this way is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
+| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins. A passphrase-locked file passed this way is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
 | `--did` | `VOUCH_DID` | The identity to sign as, when the keystore holds more than one (and with an ephemeral key) |
 | `--host` | `VOUCH_SIDECAR_HOST` | Address to listen on (default `127.0.0.1`) |
 | `--port` | `VOUCH_SIDECAR_PORT` | Port (default 8877) |
@@ -340,6 +340,22 @@ To verify:
 - `signer.VerifyWith(credential, opts...)` returns whether it passed, and the passport.
 - `signer.VerifyWithReason` also returns why a credential was refused, in the same words every Vouch Protocol SDK uses. `signer.VerifyWithOutcome` gives the same answer with a `Code`, one fixed word such as `nonce_replay`, when a chain of grants is the problem or the credential was already used. `help.CodeFor(reason, detail)` gives the code of a reason you already have.
 - With trusted roots named, a credential from an issuer outside them needs a delegation chain back to a root. `signer.WithChainOutsideRoots()` turns that off, for a host that applies its own chain rule.
+
+### Heartbeats and a vitals service
+
+```go
+v, err := signer.NewVitals(vitalsIdentity)
+hb, err := agent.Heartbeat(v.DID())
+livePass, err := v.Check(hb) // a refusal is a *signer.HeartbeatRefused
+
+err = agent.StartHeartbeats(v, time.Minute, nil) // agent.LivePass() stays fresh
+agent.StopHeartbeats()
+```
+
+The rules run in the Rust core, so a refusal reads the same as in Python. A
+vitals service refuses a heartbeat from its own DID or key.
+`signer.NewHeartbeatSession` is the step-by-step form, and `signer.CanaryChain`
+the chain of secrets that links one heartbeat to the next.
 
 ## The policy package and the Go guard
 

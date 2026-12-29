@@ -66,6 +66,8 @@ pub mod behavioral;
 #[cfg(feature = "std")]
 pub mod budget;
 #[cfg(feature = "std")]
+pub mod call_rate;
+#[cfg(feature = "std")]
 pub mod call_text;
 #[cfg(feature = "std")]
 pub mod canary;
@@ -167,6 +169,9 @@ pub mod kernel_rules;
 pub mod key_scan;
 pub mod keys;
 #[cfg(feature = "std")]
+#[cfg(feature = "revoked-file")]
+mod limit_file;
+#[cfg(feature = "std")]
 mod limit_record;
 #[cfg(feature = "std")]
 pub mod limits;
@@ -178,6 +183,8 @@ pub mod live_pass;
 mod live_pass_build;
 #[cfg(feature = "std")]
 mod locked_box;
+#[cfg(feature = "identity-store")]
+mod os_vault;
 #[cfg(feature = "std")]
 pub mod log_order;
 #[cfg(feature = "std")]
@@ -224,6 +231,8 @@ pub mod provenance;
 #[cfg(feature = "std")]
 mod py_json_line;
 mod py_printable;
+#[cfg(feature = "std")]
+mod python_word;
 mod random;
 pub mod reasoning;
 pub mod reasoning_json;
@@ -246,6 +255,8 @@ pub mod revoked_file;
 pub mod revoked_list;
 #[cfg(feature = "std")]
 pub mod revoking;
+#[cfg(feature = "std")]
+pub mod robot_tools;
 pub mod robotics;
 pub mod robotics_call;
 pub mod robotics_domain;
@@ -318,6 +329,16 @@ pub mod verification_method;
 pub mod verify_steps;
 #[cfg(feature = "std")]
 mod web_address;
+/// Who may read or change a file on Windows: a key file (the owner-only
+/// identity file) and the limit file with its folders. Judging a list is
+/// plain reading of its bytes, so it is built and tested on every system;
+/// only Windows calls it, and each use needs only part of it.
+#[cfg(any(feature = "identity-store", feature = "revoked-file"))]
+#[cfg_attr(
+    not(all(windows, feature = "identity-store", feature = "revoked-file")),
+    allow(dead_code, unused_imports)
+)]
+mod windows_acl;
 pub mod zdeflate;
 
 pub use error::{CoreError, Result};

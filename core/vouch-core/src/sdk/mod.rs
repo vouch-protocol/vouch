@@ -56,6 +56,7 @@ pub mod media;
 pub mod outcomes;
 pub mod pacing;
 pub mod reputation;
+pub mod robot_tools;
 pub mod sidecar;
 pub mod telemetry;
 pub mod tools;
@@ -65,6 +66,11 @@ pub mod trust;
 pub mod vitals;
 
 pub use crate::rules::RuleDecision;
+pub use budget::*;
+pub use governor::*;
+pub use limits::*;
+pub use pacing::*;
+pub use reputation::*;
 pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
 pub use calls::{
     call_resource, sign_tools, CallError, CallOptions, CallResourceError, McpSession,
@@ -73,6 +79,8 @@ pub use calls::{
 pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
 pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Network};
+pub use heartbeat::{HeartbeatSession, HeartbeatTarget};
+pub use vitals::{HeartbeatRefused, Vitals, VitalsOptions};
 pub use guard::{
     Audit, AuthorityEpochs, Call, Decision, Guard, GuardOptions, GuardReason, HasuraResponse,
     HasuraWebhook, MemoryRevocationStore, Refused, RevocationRegistry, RevocationStore,
@@ -95,6 +103,10 @@ pub use replay::{
 };
 pub use replica::ReplicaOptions;
 pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
+pub use robot_tools::{
+    check_motor_command, issue_robot_grant, robot_peer_message, MotorCheck, MotorCommand,
+    RobotApprovalRequest, RobotCall, RobotGrantOptions, RobotTool, RobotTools, RobotToolsOptions,
+};
 pub use sidecar::SidecarClient;
 pub use tools::*;
 pub use transport::*;

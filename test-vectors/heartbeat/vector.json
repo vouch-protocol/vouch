@@ -120,7 +120,7 @@
       "expected": {
         "ok": true,
         "reasons": [],
-        "live_pass": {
+        "livePass": {
           "@context": [
             "https://www.w3.org/ns/credentials/v2",
             "https://vouch-protocol.com/contexts/v1"
@@ -187,7 +187,7 @@
         "reasons": [
           "canary_chain_broken"
         ],
-        "live_pass": null
+        "livePass": null
       }
     }
   ]

@@ -29,6 +29,15 @@
       ]
     },
     {
+      "id": "cl-624-motion-and-safety-refusals-are-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "**A badly formed motion digest or safety summary is refused in plain words,** without `json error: ` in front.",
+      "tests": [
+        "core/vouch-core/src/robotics_json.rs::a_digest_or_summary_refusal_is_its_words_alone",
+        "go-sidecar/robotics::TestRefusalsArePlainWords"
+      ]
+    },
+    {
       "id": "cl-limits-a-budget-with-no-issuer-is-refused",
       "source": "CHANGELOG.md",
       "text": "**A budget says who issued it.** A budget with no issuer is refused with `budget_issuer_missing`.",
@@ -147,6 +156,16 @@
       ]
     },
     {
+      "id": "cl-refusals-same-in-every-binding",
+      "source": "CHANGELOG.md",
+      "text": "**A refusal now reads the same in Python, TypeScript and the native SDKs.** The core takes `json error: ` off before any language sees the text.",
+      "tests": [
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "tests/claims/test_claims_heartbeat.py::test_text_with_a_key_named_twice_is_refused",
+        "tests/claims/test_claims_heartbeat.py::test_options_of_the_wrong_type_are_errors_never_defaults"
+      ]
+    },
+    {
       "id": "cl-help-1-a-refusal-now-says-what-to-do-next-before-a-refu",
       "source": "CHANGELOG.md",
       "text": "**A refusal now says what to do next.** Before, a refused caller got a reason such as `no credential` and had to work out the rest.",
@@ -206,6 +225,21 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-review-rating-must-be-a-number",
+      "source": "CHANGELOG.md",
+      "text": "**A review rating has to be a number.** A rating of `true` or `false`, or any other value that is not a number, is refused.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_a_review_rating_that_is_not_a_number_is_refused",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does",
+        "go-sidecar/signer::TestSharedReputationVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go"
       ]
     },
     {
@@ -309,6 +343,32 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-excluded-receipt-signed-again",
+      "source": "CHANGELOG.md",
+      "text": "**An excluded receipt stays excluded when it is signed again.** A copy under a new id or date, from the same issuer about the same interaction, is never counted.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_an_excluded_receipt_signed_again_stays_excluded",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does",
+        "go-sidecar/signer::TestSharedReputationVectors",
+        "tests/test_reputation_ledger.py::test_a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "core/vouch-core/src/sdk/reputation.rs::a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "packages/sdk-ts/tests/limits-reputation.test.ts::leaves out a disputed receipt signed again, even when the ledger never held it",
+        "go-sidecar/signer::TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/dotnet/VouchCore.Tests/LimitReputationTests.cs::ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitReputationTest.java::aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/swift/Tests/VouchCoreTests/LimitReputationTests.swift::testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {
@@ -465,6 +525,20 @@
       ]
     },
     {
+      "id": "cl-sealed-amount-one-form",
+      "source": "CHANGELOG.md",
+      "text": "**Python reads a sealed amount in one form only, like the other languages.** In the pacing profile, a sealed amount or its secret written with padding or an extra zero in front is refused.",
+      "tests": [
+        "tests/test_pacing_hardening.py::test_a_sealed_number_reads_only_in_its_shortest_form",
+        "core/vouch-core/src/group_commit.rs::decode_reads_only_the_shortest_form",
+        "core/vouch-core/src/group_commit.rs::the_shared_vectors"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-delib-a-second-announcement-taking-less-care-is-refused",
       "source": "CHANGELOG.md",
       "text": "**Python: keep the announcements you saw.** Pass them as `other_intents`, and the exact same action announced again with a safer-looking class, a shorter wait or fewer people who may object is refused (`intent_weakened`).",
@@ -512,6 +586,16 @@
       ]
     },
     {
+      "id": "cl-624-refusals-are-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "**Refusals in the .NET, Java, Swift and C++ SDKs no longer start with `json error: `.** You now see only the words, such as \"* means nothing special in a grant: wildcards belong in policy rules\".",
+      "tests": [
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "sdks/dotnet/VouchCore.Tests/GrantStarTests.cs::DelegateMatchesTheSharedVector",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/GrantStarTest.java::delegateMatchesTheSharedVector"
+      ]
+    },
+    {
       "id": "cl-web-host-header-lower-case",
       "source": "CHANGELOG.md",
       "text": "**The Host header must be in lower case.** Both web guards sign the Host header exactly as it was sent, and refuse one with an upper-case letter, such as `API.example.com`, as `invalid resource`.",
@@ -534,6 +618,14 @@
       ],
       "languages": [
         "rust"
+      ]
+    },
+    {
+      "id": "cl-624-the-star-refusal-has-help",
+      "source": "CHANGELOG.md",
+      "text": "**The help guide explains the `*` refusal** and what to grant instead.",
+      "tests": [
+        "tests/test_refusal_help.py::test_every_reason_case_gets_its_help"
       ]
     },
     {
@@ -865,6 +957,27 @@
       ]
     },
     {
+      "id": "cl-er2-a-call-outside-the-grant-never-reaches-the-robot",
+      "source": "CHANGELOG.md",
+      "text": "A call outside the grant is refused before the hardware runs, and the model gets the reason in plain words, so it can plan another step.",
+      "tests": [
+        "tests/test_gemini_robotics.py::test_a_point_just_outside_the_area_is_refused",
+        "tests/test_gemini_robotics.py::test_a_tool_the_robot_has_but_the_grant_leaves_out_is_refused",
+        "tests/test_gemini_robotics.py::test_an_ended_grant_is_refused",
+        "tests/test_gemini_robotics.py::test_force_past_the_limit_is_refused_before_anyone_is_asked",
+        "tests/test_gemini_robotics.py::test_a_replayed_approval_is_refused",
+        "tests/test_gemini_robotics.py::test_an_approval_for_a_different_call_is_refused",
+        "tests/test_gemini_robotics.py::test_a_live_tool_call_gets_one_response_per_call",
+        "tests/test_gemini_robotics_vectors.py::test_the_guard_plays_the_shared_vector",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::refuses outside the area, records each decision and signs the record",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::checks concurrent calls one by one and never moves on a refusal"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-44-a-call-that-is-checked-without-one-is-refused",
       "source": "CHANGELOG.md",
       "text": "A call that is checked without one is refused with `the policy has no target, the name callers sign for`.",
@@ -877,6 +990,21 @@
       ],
       "languages": [
         "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-er2-a-call-that-waited-is-checked-again",
+      "source": "CHANGELOG.md",
+      "text": "A call that waited for a person is checked again right before the robot moves, so a stop that came in the meantime still refuses it.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_a_stop_that_comes_while_a_person_decides_refuses_the_call",
+        "tests/test_gemini_robotics_live.py::test_a_grant_revoked_while_a_person_decides_refuses_the_call",
+        "tests/test_gemini_robotics_live.py::test_a_person_who_comes_near_while_waiting_is_counted",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a call that waited for a person is checked again: a stop that came meanwhile refuses it"
+      ],
+      "languages": [
         "python",
         "typescript"
       ]
@@ -1321,6 +1449,21 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-limit-file-private-folder",
+      "source": "CHANGELOG.md",
+      "text": "A file in a folder other people can change, such as /tmp, is refused, because someone could delete it and reset the totals.",
+      "tests": [
+        "tests/test_limit_store.py::test_a_folder_others_can_add_files_to_is_refused",
+        "core/vouch-core/src/limit_file.rs::a_folder_other_users_may_change_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a limit file in a folder other users may change, or one that is no file"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -2133,6 +2276,26 @@
       ]
     },
     {
+      "id": "cl-limit-file-kept-to",
+      "source": "CHANGELOG.md",
+      "text": "A program keeps to the file it used: a file that went away, or a folder put in its folder's place, is refused.",
+      "tests": [
+        "core/vouch-core/src/limit_file.rs::a_file_or_folder_swapped_between_calls_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a file that went away, and a folder higher up that others may change",
+        "go-sidecar/signer::TestBudgetRefusesALimitFileThatWentAway",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::aLimitFileThatWentAwayRefuses",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::ALimitFileThatWentAwayRefuses",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a link or another folder put in place of the one it used"
+      ],
+      "languages": [
+        "rust",
+        "typescript",
+        "go",
+        "java",
+        "dotnet"
+      ]
+    },
+    {
       "id": "cl-20-a-proof-that-carries-an-context-is-accep",
       "source": "CHANGELOG.md",
       "text": "A proof that carries an `@context` is accepted only when the document's `@context` starts with every value of the proof's, in the same order; any other proof `@context` is refused.",
@@ -2176,6 +2339,28 @@
       ]
     },
     {
+      "id": "cl-census-refuses-bad-records",
+      "source": "CHANGELOG.md",
+      "text": "A record that was changed, signed by another key, or given twice is refused.",
+      "tests": [
+        "tests/test_pacing.py::TestCensusAndRestraint::test_duplicate_enrollment_is_refused",
+        "tests/test_pacing_vectors.py::test_the_shared_pacing_vectors_are_current",
+        "core/vouch-core/src/sdk/pacing.rs::the_shared_census_vectors",
+        "go-sidecar/signer::TestCensusVectors",
+        "sdks/dotnet/VouchCore.Tests/LimitCensusTests.cs::TheSharedCensusCasesHold",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitCensusTest.java::theSharedCensusCasesHold",
+        "sdks/swift/Tests/VouchCoreTests/LimitCensusTests.swift::testSharedCensusCases"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-161-a-refusal-always-carries-a-fixed-reason",
       "source": "CHANGELOG.md",
       "text": "A refusal always carries a fixed reason.",
@@ -2187,6 +2372,28 @@
         "python",
         "rust",
         "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-l7-heartbeat-refusals-match-python",
+      "source": "CHANGELOG.md",
+      "text": "A refusal says why in the same words as Python, for example when an agent sends a heartbeat to itself, misses too many beats, or sends one twice.",
+      "tests": [
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::never lets an agent be its own vitals service",
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::lapses a session that missed too many heartbeats",
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::refuses the same heartbeat twice",
+        "core/vouch-core/tests/sdk_heartbeat.rs::an_agent_is_never_its_own_vitals_service",
+        "core/vouch-core/tests/sdk_heartbeat.rs::a_session_that_missed_too_many_heartbeats_lapses",
+        "core/vouch-core/tests/sdk_heartbeat.rs::the_same_heartbeat_twice_is_refused",
+        "go-sidecar/signer::TestHeartbeatNeverToItself",
+        "go-sidecar/signer::TestHeartbeatSessionLapses",
+        "go-sidecar/signer::TestHeartbeatReplayIsRefused",
+        "core/vouch-core/tests/interop_heartbeat_vitals.rs::every_scripted_case_answers_as_the_reference"
+      ],
+      "languages": [
+        "typescript",
+        "rust",
         "go"
       ]
     },
@@ -2868,6 +3075,19 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-named-vault-never-passed-over",
+      "source": "CHANGELOG.md",
+      "text": "A vault you name that says no stops the save; it is never passed over.",
+      "tests": [
+        "core/vouch-core/tests/os_vault.rs::a_vault_that_is_asked_for_by_name_and_refuses_is_not_passed_over",
+        "tests/test_os_vault.py::test_a_vault_named_that_refuses_is_not_passed_over"
+      ],
+      "languages": [
+        "rust",
+        "python"
       ]
     },
     {
@@ -3954,6 +4174,16 @@
       ]
     },
     {
+      "id": "cl-weak-key-refused-in-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "For example, a weak key is now refused as \"Ed25519 public key is a small-order point\" everywhere.",
+      "tests": [
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "tests/test_ed25519_check.py::test_a_weak_key_is_refused_in_the_core_words_alone",
+        "packages/sdk-ts/tests/strict-crypto.test.ts::a weak key never verifies, even when the equation holds for it"
+      ]
+    },
+    {
       "id": "cl-delib-a-wait-counts-from-when-you-saw-the-announcement",
       "source": "CHANGELOG.md",
       "text": "For example, an agent announces a one-day wait and you saw it an hour ago: the action is refused until the day is over.",
@@ -4030,6 +4260,17 @@
         "tests/test_history.py::test_with_the_mldsa44_key_history_checks_the_whole_proof_set",
         "tests/test_history.py::test_with_another_mldsa44_key_the_proof_set_fails",
         "tests/test_history.py::test_the_command_takes_an_mldsa44_key"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-634-signer-key-file-path-owner-only",
+      "source": "CHANGELOG.md",
+      "text": "Given the path, it refuses a file that other users can read or change, and says to run `chmod 600`.",
+      "tests": [
+        "tests/test_signer_key_file.py::test_a_key_file_path_others_can_reach_is_refused"
       ],
       "languages": [
         "python"
@@ -4517,6 +4758,22 @@
       ]
     },
     {
+      "id": "cl-er2-a-late-approval-never-moves-the-robot",
+      "source": "CHANGELOG.md",
+      "text": "In a Live session, call `robot_tools.supersede()` when you send new text or speech: a call still waiting is dropped, and a late approval never moves the robot.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_new_speech_while_a_grip_waits_means_it_never_runs",
+        "tests/test_gemini_robotics_live.py::test_a_reconnect_drops_the_waiting_call_but_not_the_next_one",
+        "tests/test_gemini_robotics_live.py::test_a_cancel_message_drops_only_the_calls_it_names",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::new speech while a grip waits means it never runs, even when the approval comes",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a reconnect drops the waiting call at once but not the next one"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-126-in-a-decision-request-trustedroots-trustedkeys-p",
       "source": "CHANGELOG.md",
       "text": "In a decision request, `trustedRoots`, `trustedKeys`, `publicKey`, `mldsa44Keys` and `slhdsa128Keys` written as null are errors, and so is a null `historyId` for a robotics segment.",
@@ -4606,6 +4863,18 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "cl-er2-a-broken-trail-is-not-exported",
+      "source": "CHANGELOG.md",
+      "text": "It checks the trail's hash chain first: a broken trail is refused, and nothing is written.",
+      "tests": [
+        "tests/test_audit_export_bigquery.py::test_a_broken_chain_is_refused_and_nothing_is_written",
+        "tests/test_audit_export_bigquery.py::test_the_command_refuses_a_missing_or_broken_trail"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -5103,6 +5372,19 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-windows-key-file-others-can-read-refused",
+      "source": "CHANGELOG.md",
+      "text": "On Windows, a key file that other users can read or change is refused, as `chmod 600` refuses it elsewhere, and the message gives the `icacls` command that makes it private.",
+      "tests": [
+        "core/vouch-core/src/identity_store.rs::a_windows_key_file_others_can_read_is_refused",
+        "core/vouch-core/src/identity_store.rs::on_windows_a_key_file_others_can_read_is_refused_until_it_is_fixed",
+        "core/vouch-core/src/windows_acl.rs::only_the_user_the_system_and_administrators_may_read_or_change_it"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -6019,6 +6301,21 @@
       ]
     },
     {
+      "id": "cl-er2-a-stop-halts-motor-commands",
+      "source": "CHANGELOG.md",
+      "text": "That check also refuses every motor command while a trusted emergency stop names the robot or its grant was revoked, so a stop halts an order that was already signed.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_a_stop_halts_the_motor_commands_of_an_order_already_signed",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_grant_halts_the_motor_commands_of_its_orders",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_work_area_halts_motor_commands_too",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a stop or a revoked grant halts the motor commands of an order already signed"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-44-that-is-how-kubernetes-hands-over-a-key",
       "source": "CHANGELOG.md",
       "text": "That is how Kubernetes hands over a key.",
@@ -6549,6 +6846,22 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-er2-standing-checks-refuse-every-call",
+      "source": "CHANGELOG.md",
+      "text": "The check also refuses every call while a trusted emergency stop names the robot, when its grant was revoked, when its heartbeat is stale, and when the grant's call rate is used up.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_an_emergency_stop_for_this_robot_refuses_every_call",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_grant_is_refused_and_a_clear_one_runs",
+        "tests/test_gemini_robotics_live.py::test_a_fresh_heartbeat_lets_calls_run_and_a_stale_or_missing_one_does_not",
+        "tests/test_gemini_robotics_live.py::test_the_signed_call_rate_is_counted",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::an emergency stop from a trusted authority refuses; one from a stranger is ignored"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -7458,6 +7771,79 @@
       ]
     },
     {
+      "id": "cl-limits-same-words-every-language",
+      "source": "CHANGELOG.md",
+      "text": "They use the same names and refusal words as Python.",
+      "tests": [
+        "tests/test_limits_vectors.py::test_python_answers_as_the_shared_scenarios_say",
+        "core/vouch-core/src/sdk/budget.rs::the_shared_budget_vectors_hold",
+        "packages/sdk-ts/tests/limits-budget.test.ts::holds the shared vectors",
+        "go-sidecar/signer::TestSharedBudgetVectors",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::TheSharedScenarios",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::theSharedScenarios",
+        "sdks/swift/Tests/VouchCoreTests/LimitBudgetTests.swift::testSharedBudgetVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
+      "id": "cl-pacing-checks-same-words-every-language",
+      "source": "CHANGELOG.md",
+      "text": "They use the same refusal words as Python.",
+      "tests": [
+        "tests/test_pacing_vectors.py::test_the_shared_pacing_vectors_are_current",
+        "core/vouch-core/tests/sdk_pacing_rules.rs::the_restraint_vectors",
+        "core/vouch-core/tests/sdk_pacing_rules.rs::the_redline_vectors",
+        "packages/sdk-ts/tests/pacing-vectors.test.ts::plays every case",
+        "go-sidecar/signer::TestPacingRuleVectors",
+        "sdks/dotnet/VouchCore.Tests/PacingRulesTests.cs::EveryPacingCaseHoldsThroughThePublicFunctions",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/PacingVectorsTest.java::theWrappersGiveTheSharedAnswers",
+        "sdks/swift/Tests/VouchCoreTests/PacingVectorsTests.swift::testTheWrappersGiveTheSharedAnswers",
+        "sdks/cpp/test/test_pacing_rules.cpp::every pacing case holds through the public functions"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift",
+        "cpp"
+      ]
+    },
+    {
+      "id": "cl-excluded-receipt-original-never-seen",
+      "source": "CHANGELOG.md",
+      "text": "This holds even where the ledger never saw the first one, because a dispute now names what the receipt says.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "core/vouch-core/src/sdk/reputation.rs::a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "packages/sdk-ts/tests/limits-reputation.test.ts::leaves out a disputed receipt signed again, even when the ledger never held it",
+        "go-sidecar/signer::TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/dotnet/VouchCore.Tests/LimitReputationTests.cs::ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitReputationTest.java::aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/swift/Tests/VouchCoreTests/LimitReputationTests.swift::testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-44-this-holds-for-the-guards-in-python-typescript-and",
       "source": "CHANGELOG.md",
       "text": "This holds for the guards in Python, TypeScript and Go.",
@@ -7560,6 +7946,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-er2-image-points-are-never-checked-as-places",
+      "source": "CHANGELOG.md",
+      "text": "Tools that take image points turn them into meters through your `resolve=` function first, and the pixels are never checked.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_image_points_with_no_resolver_are_refused",
+        "tests/test_gemini_robotics_live.py::test_a_resolver_that_gives_no_real_place_is_refused",
+        "tests/test_gemini_robotics_live.py::test_the_place_is_checked_and_never_the_pixels",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::image points need a resolver, and only its answer is checked"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -7909,6 +8310,17 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-er2-a-rate-on-an-older-core-refuses",
+      "source": "CHANGELOG.md",
+      "text": "With an older core, every call under such a grant is refused, and the refusal says why.",
+      "tests": [
+        "packages/sdk-ts/tests/gemini-robotics-rate-floor.test.ts::refuses every call with words that say why, and never moves"
+      ],
+      "languages": [
+        "typescript"
       ]
     },
     {

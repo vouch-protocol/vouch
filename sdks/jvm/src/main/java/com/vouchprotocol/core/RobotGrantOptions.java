@@ -1,0 +1,139 @@
+package com.vouchprotocol.core;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+/** What {@link RobotTools#issueRobotGrant} is given beside the operator. */
+public final class RobotGrantOptions {
+    private String robot = "";
+    private List<String> tools = List.of();
+    private Map<String, ?> area;
+    private Duration valid = Duration.ZERO;
+    private Map<String, ?> limits;
+    private Map<String, ?> rate;
+    private String resource;
+    private String grantId;
+
+    /**
+     * The robot's DID (any DID, did:web included).
+     *
+     * @param value the robot's DID
+     * @return these options
+     */
+    public RobotGrantOptions robot(String value) {
+        robot = value;
+        return this;
+    }
+
+    /**
+     * The tools the robot may call.
+     *
+     * @param value the tool names
+     * @return these options
+     */
+    public RobotGrantOptions tools(List<String> value) {
+        tools = value == null ? List.of() : List.copyOf(value);
+        return this;
+    }
+
+    /**
+     * The work area: a box, sphere or altitude band in meters, for example
+     * {@code {"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}}.
+     *
+     * @param value the work area
+     * @return these options
+     */
+    public RobotGrantOptions area(Map<String, ?> value) {
+        area = value;
+        return this;
+    }
+
+    /**
+     * How long both grants hold (whole seconds).
+     *
+     * @param value how long
+     * @return these options
+     */
+    public RobotGrantOptions valid(Duration value) {
+        valid = value == null ? Duration.ZERO : value;
+        return this;
+    }
+
+    /**
+     * The physical limits ({@code maxForceN}, {@code maxSpeedMps},
+     * {@code maxSpeedNearHumansMps}, {@code allowedZones}, {@code shiftWindows}).
+     *
+     * @param value the limits, or null to leave them out
+     * @return these options
+     */
+    public RobotGrantOptions limits(Map<String, ?> value) {
+        limits = value;
+        return this;
+    }
+
+    /**
+     * The call rate, for example {@code {"limit": 30, "window": "PT1M"}}.
+     *
+     * @param value the rate, or null
+     * @return these options
+     */
+    public RobotGrantOptions rate(Map<String, ?> value) {
+        rate = value;
+        return this;
+    }
+
+    /**
+     * The resource. Left out, {@code robot/<robot DID>}.
+     *
+     * @param value the resource
+     * @return these options
+     */
+    public RobotGrantOptions resource(String value) {
+        resource = value;
+        return this;
+    }
+
+    /**
+     * The work area's grant id. Left out, a fresh {@code urn:uuid}.
+     *
+     * @param value the grant id
+     * @return these options
+     */
+    public RobotGrantOptions grantId(String value) {
+        grantId = value;
+        return this;
+    }
+
+    String robot() {
+        return robot;
+    }
+
+    List<String> tools() {
+        return tools;
+    }
+
+    Map<String, ?> area() {
+        return area;
+    }
+
+    Duration valid() {
+        return valid;
+    }
+
+    Map<String, ?> limits() {
+        return limits;
+    }
+
+    Map<String, ?> rate() {
+        return rate;
+    }
+
+    String resource() {
+        return resource;
+    }
+
+    String grantId() {
+        return grantId;
+    }
+}

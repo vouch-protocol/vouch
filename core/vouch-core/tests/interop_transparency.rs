@@ -205,6 +205,7 @@ fn a_head_python_signed_verifies_and_the_core_signs_the_same() {
 }
 
 #[test]
+#[allow(clippy::needless_range_loop)]
 fn every_entry_of_every_log_is_included_at_its_place_only() {
     let k = key(0);
     for n in 1..=17 {
@@ -387,6 +388,7 @@ fn a_head_changed_after_signing_is_refused() {
     let all = digests(5, "h");
     let good = head(&k, &all, "log-a");
     let proof = proof_for(&all, 1, 5);
+    #[allow(clippy::type_complexity)]
     let changes: Vec<Box<dyn Fn(&mut Value)>> = vec![
         Box::new(|h| h["credentialSubject"]["treeSize"] = json!(6)),
         Box::new(|h| {

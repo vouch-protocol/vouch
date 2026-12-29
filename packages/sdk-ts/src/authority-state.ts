@@ -113,6 +113,7 @@ function inCore<T>(fn: () => T): T {
     return fn();
   } catch (error) {
     if (error instanceof AuthorityStateError || error instanceof RangeError) throw error;
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     throw new AuthorityStateError(coreMessage(error).replace(/^json error: /, ''));
   }
 }
@@ -376,6 +377,7 @@ export function parseJsonNoDuplicates(text: string): unknown {
   try {
     core().checkJsonNoDuplicates(text);
   } catch (error) {
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     throw new SyntaxError(coreMessage(error).replace(/^json error: /, ''));
   }
   return value;

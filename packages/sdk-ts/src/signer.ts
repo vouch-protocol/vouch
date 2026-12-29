@@ -88,6 +88,7 @@ function issue(request: Record<string, unknown>): Record<string, unknown> {
 
 /** The core's refusal as the reference raises it: a parent of the wrong kind is a TypeError. */
 function refusal(error: unknown): Error {
+  // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
   const message = coreMessage(error).replace(/^json error: /, '');
   return message.startsWith('parent_credential must be') ? new TypeError(message) : new Error(message);
 }
@@ -501,6 +502,15 @@ export class Signer {
     const proof = { ...(prepared.proof as Record<string, unknown>), proofValue: 'z' + b58encode(signature) };
     sayUnchecked(request);
     return { ...(prepared.credential as Record<string, unknown>), proof } as unknown as VouchCredential;
+  }
+
+  /**
+   * The Ed25519 signature (64 bytes) of `input`: the bytes a core rule hands
+   * back to sign, such as a heartbeat's or a live pass's.
+   */
+  async signBytes(input: Uint8Array): Promise<Uint8Array> {
+    if (this.signFunc) return this.signFunc(input);
+    return new Uint8Array(crypto.sign(null, input, await this.rawPrivateKeyPromise));
   }
 
   /** The Ed25519 seed (base64) of a Signer that holds its key. */

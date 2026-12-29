@@ -473,7 +473,7 @@ def test_finds_every_key_in_a_set():
 def _saved(folder: Path, password=None, rows=()):
     pair = generate_identity(domain="agent.example.com")
     pair.additional_keys.extend(rows)
-    KeyManager(str(folder)).save_identity(pair, password=password)
+    KeyManager(str(folder)).save_identity(pair, password=password, plain=password is None)
     return pair
 
 

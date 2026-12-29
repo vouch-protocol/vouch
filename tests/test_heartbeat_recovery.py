@@ -91,7 +91,7 @@ def answers_of(vitals: Any, key: Signer, sent: Optional[List[HeartbeatRequest]] 
         result = vitals.validate(request.to_dict())
         out = _normalize(result)
         if result.ok:
-            out["live_pass"] = sign_live_pass(result.live_pass, key)
+            out["livePass"] = sign_live_pass(result.live_pass, key)
         return out
 
     return submit
@@ -560,7 +560,7 @@ def test_an_agent_still_reads_a_head_it_never_signed_under_any_name(tmp_path):
 
     async def refuse(request: HeartbeatRequest) -> Any:
         head = {"session": foreign["session_id"], "opening": foreign}
-        return {"ok": False, "reasons": ["predecessor_mismatch"], "lineage_head": head}
+        return {"ok": False, "reasons": ["predecessor_mismatch"], "lineageHead": head}
 
     s.scheduler.submit_callback = refuse
     assert isinstance(s.beat(), HeartbeatKeyCopySuspected)
