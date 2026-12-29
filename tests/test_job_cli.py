@@ -39,6 +39,9 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=keys: orig_init(self, keys))
     for name in ("VOUCH_KEY", "VOUCH_DID", "VOUCH_GRANT", "VOUCH_KEY_PASSPHRASE"):
         monkeypatch.delenv(name, raising=False)
+    # A lock kept in the OS vault is no passphrase: the agent runs as you and
+    # could open it. VOUCH_VAULT=none makes vouch init use VOUCH_KEY_PASSPHRASE.
+    monkeypatch.setenv("VOUCH_VAULT", "none")
     return tmp_path
 
 
