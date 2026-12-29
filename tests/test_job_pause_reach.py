@@ -411,3 +411,37 @@ def test_the_python_reporter_asks_the_core_what_to_report(job, monkeypatch):
     _wait(guard)
     assert "job.reportNote" in asked
     assert job.counter.pauses._tries
+
+
+# -- the family view shows every agent a rule's pause holds --------------------
+
+
+def test_the_family_view_shows_a_helper_made_after_a_rules_pause_as_paused():
+    from types import SimpleNamespace
+
+    from vouch.servers.vitals.family import FamilyWatch, _Family
+
+    made = Job()
+    card, digest = made.card, made.digest
+    pauses = JobPauses("store")
+    before = "2020-01-01T00:00:00.000Z"
+    with pauses._lock:
+        pauses._new_rule_pause("did:key:h1", digest, "self", {"tries": []})
+    after = pauses_module._now()
+    seen = {"did:key:old": before, "did:key:new": after}
+    counter = SimpleNamespace(
+        pauses=pauses,
+        _seed="11" * 32,
+        _store=SimpleNamespace(seen_at=lambda card, did: seen.get(did)),
+    )
+    fam = _Family(digest, card)
+    for did, parent in (
+        ("did:key:lead", None),
+        ("did:key:h1", "did:key:lead"),
+        ("did:key:old", "did:key:h1"),
+        ("did:key:new", "did:key:h1"),
+        ("did:key:sib", "did:key:lead"),
+    ):
+        fam.members[did] = {"did": did, "parent": parent}
+    shown = FamilyWatch(counter)._paused(fam)
+    assert shown == {"did:key:h1": "self", "did:key:new": "self"}
