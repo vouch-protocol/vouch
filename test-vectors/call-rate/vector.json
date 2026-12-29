@@ -1,0 +1,340 @@
+{
+  "description": "The call rate of a grant (rate.take in the limits rules of the core). Each case gives the rate, the times of the calls that ran (milliseconds), the time now, and the answer: whether one more call may run and the times to keep. Each error case must be refused, and a refusal means the call does not run.",
+  "version": "1",
+  "cases": [
+    {
+      "name": "first call runs",
+      "request": {
+        "rate": {
+          "limit": 2,
+          "window": "PT1M"
+        },
+        "usedMs": [],
+        "atMs": 1000
+      },
+      "answer": {
+        "allowed": true,
+        "usedMs": [
+          1000
+        ]
+      }
+    },
+    {
+      "name": "second call in the window runs",
+      "request": {
+        "rate": {
+          "limit": 2,
+          "window": "PT1M"
+        },
+        "usedMs": [
+          1000
+        ],
+        "atMs": 2000
+      },
+      "answer": {
+        "allowed": true,
+        "usedMs": [
+          1000,
+          2000
+        ]
+      }
+    },
+    {
+      "name": "third call in the window is refused",
+      "request": {
+        "rate": {
+          "limit": 2,
+          "window": "PT1M"
+        },
+        "usedMs": [
+          1000,
+          2000
+        ],
+        "atMs": 60999
+      },
+      "answer": {
+        "allowed": false,
+        "reason": "rate_limited",
+        "usedMs": [
+          1000,
+          2000
+        ]
+      }
+    },
+    {
+      "name": "a call one whole window later frees its slot",
+      "request": {
+        "rate": {
+          "limit": 2,
+          "window": "PT1M"
+        },
+        "usedMs": [
+          1000,
+          2000
+        ],
+        "atMs": 61000
+      },
+      "answer": {
+        "allowed": true,
+        "usedMs": [
+          2000,
+          61000
+        ]
+      }
+    },
+    {
+      "name": "old times are dropped",
+      "request": {
+        "rate": {
+          "limit": 2,
+          "window": "PT1M"
+        },
+        "usedMs": [
+          5,
+          10,
+          20
+        ],
+        "atMs": 500000
+      },
+      "answer": {
+        "allowed": true,
+        "usedMs": [
+          500000
+        ]
+      }
+    },
+    {
+      "name": "times come back in order",
+      "request": {
+        "rate": {
+          "limit": 5,
+          "window": "PT1M"
+        },
+        "usedMs": [
+          3000,
+          1000,
+          2000
+        ],
+        "atMs": 4000
+      },
+      "answer": {
+        "allowed": true,
+        "usedMs": [
+          1000,
+          2000,
+          3000,
+          4000
+        ]
+      }
+    },
+    {
+      "name": "a clock that went back frees nothing",
+      "request": {
+        "rate": {
+          "limit": 1,
+          "window": "PT1S"
+        },
+        "usedMs": [
+          90000
+        ],
+        "atMs": 10000
+      },
+      "answer": {
+        "allowed": false,
+        "reason": "rate_limited",
+        "usedMs": [
+          90000
+        ]
+      }
+    },
+    {
+      "name": "a zero limit allows nothing",
+      "request": {
+        "rate": {
+          "limit": 0,
+          "window": "PT1H"
+        },
+        "usedMs": [],
+        "atMs": 5
+      },
+      "answer": {
+        "allowed": false,
+        "reason": "rate_limited",
+        "usedMs": []
+      }
+    },
+    {
+      "name": "a limit written 2.0 is 2",
+      "request": {
+        "rate": {
+          "limit": 2.0,
+          "window": "PT1M"
+        },
+        "usedMs": [
+          1000
+        ],
+        "atMs": 2000
+      },
+      "answer": {
+        "allowed": true,
+        "usedMs": [
+          1000,
+          2000
+        ]
+      }
+    },
+    {
+      "name": "a day window",
+      "request": {
+        "rate": {
+          "limit": 1,
+          "window": "P1D"
+        },
+        "usedMs": [
+          0
+        ],
+        "atMs": 86399999
+      },
+      "answer": {
+        "allowed": false,
+        "reason": "rate_limited",
+        "usedMs": [
+          0
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "name": "a fractional limit",
+      "request": {
+        "rate": {
+          "limit": 1.5,
+          "window": "PT1M"
+        },
+        "usedMs": [],
+        "atMs": 1
+      }
+    },
+    {
+      "name": "a negative limit",
+      "request": {
+        "rate": {
+          "limit": -1,
+          "window": "PT1M"
+        },
+        "usedMs": [],
+        "atMs": 1
+      }
+    },
+    {
+      "name": "a limit written as text",
+      "request": {
+        "rate": {
+          "limit": "30",
+          "window": "PT1M"
+        },
+        "usedMs": [],
+        "atMs": 1
+      }
+    },
+    {
+      "name": "a zero window",
+      "request": {
+        "rate": {
+          "limit": 1,
+          "window": "PT0S"
+        },
+        "usedMs": [],
+        "atMs": 1
+      }
+    },
+    {
+      "name": "a window that is not a duration",
+      "request": {
+        "rate": {
+          "limit": 1,
+          "window": "60"
+        },
+        "usedMs": [],
+        "atMs": 1
+      }
+    },
+    {
+      "name": "no rate",
+      "request": {
+        "usedMs": [],
+        "atMs": 1
+      }
+    },
+    {
+      "name": "a rate that is not an object",
+      "request": {
+        "rate": [
+          2,
+          "PT1M"
+        ],
+        "usedMs": [],
+        "atMs": 1
+      }
+    },
+    {
+      "name": "a fractional time",
+      "request": {
+        "rate": {
+          "limit": 2,
+          "window": "PT1M"
+        },
+        "usedMs": [
+          1.5
+        ],
+        "atMs": 1
+      }
+    },
+    {
+      "name": "a negative now",
+      "request": {
+        "rate": {
+          "limit": 2,
+          "window": "PT1M"
+        },
+        "usedMs": [],
+        "atMs": -1
+      }
+    },
+    {
+      "name": "a time past 2^53 - 1",
+      "request": {
+        "rate": {
+          "limit": 2,
+          "window": "PT1M"
+        },
+        "usedMs": [],
+        "atMs": 9007199254740992
+      }
+    },
+    {
+      "name": "used times that are not a list",
+      "request": {
+        "rate": {
+          "limit": 2,
+          "window": "PT1M"
+        },
+        "usedMs": {},
+        "atMs": 1
+      }
+    },
+    {
+      "name": "a member the rule does not know",
+      "request": {
+        "rate": {
+          "limit": 2,
+          "window": "PT1M"
+        },
+        "usedMs": [],
+        "atMs": 1,
+        "callId": "c1"
+      }
+    }
+  ]
+}

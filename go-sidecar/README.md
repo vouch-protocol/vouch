@@ -1062,7 +1062,7 @@ New in the next release. Give an agent a spending budget, keep its total across 
 
 Start with `signer.NewBudgetVerifier`, `signer.NewFileLimitStore`, `signer.NewPaceKeeper`, `signer.NewReputationEngine`, `signer.CompileTask`, `signer.NewTaskGrantGuard`, `signer.NewIssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`signer.NewFileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `signer.NewMemoryLimitStore` there, or keep the file on Linux or macOS.
+`signer.NewFileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
 Also new in the next release: a signed list of an operator's devices. Start with `signer.EnrollCensusDevice` and `signer.BuildCensus`.
 

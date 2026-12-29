@@ -2442,6 +2442,7 @@ char *vouch_identity_store(const char *request_json, char **err_out);
  * - "limits.reasons": every fixed reason, asked for when an object is made;
  * - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
  * "budget.spend", "budget.check", "budget.record", "budget.reset";
+ * - the call rate of a grant: "rate.take";
  * - the file store of the limits: "limits.fileRead", "limits.fileSwap";
  * - the governor of a task: "governor.request", "governor.levels",
  * "governor.compile", "governor.prepareCall", "governor.task",
