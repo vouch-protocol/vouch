@@ -2014,6 +2014,508 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static string ComputeMandate(VouchAgent issuer, string operatorDid, string period, long envelope, long? perWorkloadCeiling = null, string? providerEnvelopes = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "A mandate for how much compute may be used, signed by its issuer."
+            },
+            {
+              "signature": "public static string MandateId(string mandate)",
+              "summary": "The id of a mandate."
+            },
+            {
+              "signature": "public static string AllocationReceipt(VouchAgent signerIdentity, string mandate, string workloadId, string period, long magnitude, string? magnitudeCommitment = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "A receipt for compute given to a workload, signed by the provider."
+            },
+            {
+              "signature": "public static string AdmissionLimit(string mandate, string mandatePublicKey, string providerDid, long? tally = null, string? admitted = null)",
+              "summary": "How much a provider may still admit."
+            },
+            {
+              "signature": "public static string AdmitWorkload(VouchAgent signerIdentity, string mandate, string mandatePublicKey, string providerDid, string workloadId, string period, long magnitude, long? tally = null, string? admitted = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "Admit a workload and sign its receipt, or say why not. Keep the new totals."
+            },
+            {
+              "signature": "public static string DeclaredComputeLedger(VouchAgent operatorIdentity, string period, IEnumerable<string> entries, string? mandate = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "The operator's own ledger for a period, signed by the operator."
+            },
+            {
+              "signature": "public static string ReconcileCompute(string ledger, IEnumerable<string> receipts, string operatorPublicKey, IReadOnlyDictionary<string, string> providerPublicKeys, string? mandate = null, string? mandatePublicKey = null, long? tolerance = null)",
+              "summary": "Where the operator's ledger and the providers' receipts differ."
+            },
+            {
+              "signature": "public static string ProviderAggregate(VouchAgent signerIdentity, string counterparty, string period, long totalMagnitude, long? workloadCount = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "A provider's total for one party, signed by the provider."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PacingCustody.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static string OpenDisclosureRound(VouchAgent convenor, string roundId, IEnumerable<string> participants, string schema, long closingIndex, long revealIndex, string predicate, string? mode = null, double? referenceValue = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "The descriptor of a disclosure round, signed by the convenor."
+            },
+            {
+              "signature": "public static string DescriptorDigest(string descriptor)",
+              "summary": "The digest of a round's descriptor."
+            },
+            {
+              "signature": "public static string MeasurementCommitmentPayload(string round, string participant, string descriptor, double value)",
+              "summary": "What a measurement commitment is made over."
+            },
+            {
+              "signature": "public static string CommitMeasurement(VouchAgent participant, string descriptor, double value, string blinding, long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "A commitment to a measurement, signed by the participant."
+            },
+            {
+              "signature": "public static string RevealMeasurement(VouchAgent participant, string descriptor, double value, string blinding, long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "The reveal that opens a commitment, signed by the participant."
+            },
+            {
+              "signature": "public static bool DisclosureRoundClosed(string descriptor, long logSize)",
+              "summary": "Whether a round has closed at a log size."
+            },
+            {
+              "signature": "public static string CollectDisclosureRound(string descriptor, IEnumerable<string> commitments, IEnumerable<string> reveals, IReadOnlyDictionary<string, string> participantPublicKeys, string convenorPublicKey, long? logSize = null, string? log = null, string? evidence = null, bool? allowAssertedOrdering = null)",
+              "summary": "The state of a round from its commitments and reveals."
+            },
+            {
+              "signature": "public static string DisclosureClosureRecord(VouchAgent signer, string descriptor, string state, long logSize, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "The signed closure of a round, naming who did not commit."
+            },
+            {
+              "signature": "public static string EvaluateDisclosurePredicate(string descriptor, string state, double? threshold = null)",
+              "summary": "The comparison the descriptor fixed, over the revealed values."
+            },
+            {
+              "signature": "public static double AbsoluteFromOrdinal(string descriptor, double difference)",
+              "summary": "An absolute value from a difference to the reference."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PacingDisclosure.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static string ConcernObject(string subjectDescriptor, string statement, string? evidenceAnchors = null, string? releaseConditions = null, DateTimeOffset? timeLock = null, long? corroborationThreshold = null, long? maxGapSeconds = null)",
+              "summary": "A concern, ready to be sealed."
+            },
+            {
+              "signature": "public static string SubjectTag(string subjectDescriptor, string registrySalt)",
+              "summary": "The tag that groups concerns about one subject."
+            },
+            {
+              "signature": "public static string SealConcern(string concern, string escrowPublicKey)",
+              "summary": "Seal a concern to the escrow's key."
+            },
+            {
+              "signature": "public static string UnsealConcern(string sealedConcern, string escrowPrivateKey)",
+              "summary": "Open a sealed concern."
+            },
+            {
+              "signature": "public static string EscrowKeypair()",
+              "summary": "A new escrow key pair."
+            },
+            {
+              "signature": "public static string RegisterConcern(string concern, string escrowPublicKey, string registrySalt, string? blinding = null)",
+              "summary": "Seal a concern and make its registry entry. Keep the blinding secret."
+            },
+            {
+              "signature": "public static long CorroborationCount(IEnumerable<string> entries, string tag, string? authors = null)",
+              "summary": "How many distinct registrations carry one subject tag."
+            },
+            {
+              "signature": "public static string LivenessChain(string? commitment = null, DateTimeOffset? lastSeen = null, DateTimeOffset? now = null)",
+              "summary": "A saved liveness chain checked, or a new one."
+            },
+            {
+              "signature": "public static string PulseLivenessChain(string chain, string secret, string nextSecret, DateTimeOffset? atTime = null, DateTimeOffset? now = null)",
+              "summary": "A sign of life: open the last commitment and make the next."
+            },
+            {
+              "signature": "public static bool LivenessLapsed(string chain, long maxGapSeconds, DateTimeOffset? atTime = null)",
+              "summary": "Whether the author has been silent for too long."
+            },
+            {
+              "signature": "public static string EvaluateConcernRelease(string concern, bool? authorReleased = null, bool? escrowQuorumReleased = null, IEnumerable<string>? registryEntries = null, string? tag = null, string? liveness = null, long? maxGapSeconds = null, DateTimeOffset? atTime = null, string? registryAuthors = null)",
+              "summary": "Which release conditions of a concern are met."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> VerifyConcernRelease(string revealedConcern, string blinding, string registrationEntry)",
+              "summary": "Why a revealed concern is not the one registered; empty when it is."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PacingDissent.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static long RequiredDelaySteps(double increment, string? parameters = null)",
+              "summary": "How many delay steps an increment needs."
+            },
+            {
+              "signature": "public static string DeriveDelaySeed(string logRoot, string registrationDigest)",
+              "summary": "The seed of a delay."
+            },
+            {
+              "signature": "public static string EvaluateDelay(string seed, long steps, long? checkpointInterval = null)",
+              "summary": "Run the delay and give its proof."
+            },
+            {
+              "signature": "public static bool VerifyDelay(string seed, long steps, string proof)",
+              "summary": "Check a delay proof."
+            },
+            {
+              "signature": "public static string AdvancementCredential(VouchAgent operatorIdentity, string stepId, double increment, double referencePoint, double measurement, string logRoot, string registrationDigest, string? parameters = null, long? checkpointInterval = null, string? deploymentClass = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "Run the delay and sign the advancement record."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> CheckAdvancement(string credential, string operatorPublicKey, string logRoot, string registrationDigest, string? parameters = null, double? expectedIncrement = null, long? maxCheckpointInterval = null)",
+              "summary": "Why a step may not go ahead; empty when it may."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> StageUnlock(long cumulativeSteps, IEnumerable<string> stages)",
+              "summary": "The classes the delay run so far unlocks."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PacingFuse.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static string? LogHeadFailure(string log)",
+              "summary": "Why the log's head cannot be used, or nothing."
+            },
+            {
+              "signature": "public static long? LogCurrentSize(string log)",
+              "summary": "The size of the verifier's own head, or nothing."
+            },
+            {
+              "signature": "public static string? VerifiedLogHead(string log, string treeHead)",
+              "summary": "The subject of a tree head this log signed, or nothing."
+            },
+            {
+              "signature": "public static bool ConsistentWithLogHead(string log, string treeHead, string proof)",
+              "summary": "Whether a tree head is consistent with the verifier's own head."
+            },
+            {
+              "signature": "public static string LogEvidence(IEnumerable<string> logDigests, long index, string treeHead, string? trustedHead = null, string? entry = null)",
+              "summary": "The inclusion evidence for the entry at an index."
+            },
+            {
+              "signature": "public static string ScanEvidence(IEnumerable<string> logDigests, IEnumerable<string> entries, string treeHead, string? trustedHead = null, bool? everyIndex = null)",
+              "summary": "The evidence for every entry, filed by position key."
+            },
+            {
+              "signature": "public static string? RecordFromEntry(string entry)",
+              "summary": "The record a log entry holds, or nothing."
+            },
+            {
+              "signature": "public static bool IsOpaqueEntry(string entry)",
+              "summary": "Whether a log entry could be anything."
+            },
+            {
+              "signature": "public static string SignedForm(string record)",
+              "summary": "The record in the form that was signed."
+            },
+            {
+              "signature": "public static string? PositionKey(string record)",
+              "summary": "The key that gives a record its place in the log."
+            },
+            {
+              "signature": "public static string? ContentKey(string record)",
+              "summary": "The digest of a record without its proof."
+            },
+            {
+              "signature": "public static string ProvenPositions(string log, string entry, string evidence)",
+              "summary": "Every place in the log the evidence proves for an entry."
+            },
+            {
+              "signature": "public static string? ProvePosition(string log, string record, string evidence)",
+              "summary": "The first proven place of a record, or nothing."
+            },
+            {
+              "signature": "public static string ReadLog(string log, IEnumerable<string>? entries = null, IEnumerable<long>? digestEntries = null)",
+              "summary": "The verifier's own read of the whole log."
+            },
+            {
+              "signature": "public static long? AssertedIndex(string subject, string? field = null)",
+              "summary": "The log index a signer wrote, or nothing."
+            },
+            {
+              "signature": "public static bool ClaimedIndexConflicts(string subject, long proven, string? field = null)",
+              "summary": "True when a record names a log index that is not the proven one."
+            },
+            {
+              "signature": "public static string? EvidenceFor(string evidence, string record)",
+              "summary": "A record's evidence in a map filed by position key, or nothing."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PacingOrdering.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static string OversightReceiptKey(string performer, string nonce)",
+              "summary": "The ledger key of one receipt."
+            },
+            {
+              "signature": "public static string OversightReceipt(VouchAgent performer, string workClass, double measure, string period, IEnumerable<string> artifactDigests, string nonce, string? independence = null, string? unit = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "A receipt for review work, signed by the person who did it."
+            },
+            {
+              "signature": "public static string RegisterOversightMeasure(string key, double measure, string? ledger = null)",
+              "summary": "Make a receipt's measure available in the ledger."
+            },
+            {
+              "signature": "public static double AvailableOversight(string key, double measure, string? ledger = null)",
+              "summary": "How much of a receipt's measure is still unspent."
+            },
+            {
+              "signature": "public static string SpendOversight(string key, double amount, string? ledger = null)",
+              "summary": "Spend from a receipt in the ledger."
+            },
+            {
+              "signature": "public static string AccumulateOversight(IEnumerable<string> receipts, IEnumerable<string> stepArtifacts, string period, IReadOnlyDictionary<string, string> publicKeys, string? ledger = null, string? classWeights = null, string? independenceWeights = null)",
+              "summary": "Add up the oversight that receipts show for a step."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> CheckOversightRatio(double computeMeasure, string accumulation, double ratio, string? classFloors = null)",
+              "summary": "Why there is not enough oversight; empty when there is."
+            },
+            {
+              "signature": "public static string AuthorizeOversightStep(VouchAgent operatorIdentity, string stepId, double computeMeasure, string accumulation, double ratio, string ledger, string? policyReference = null, string? classFloors = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "Sign the authorization of a step. Keep the new ledger."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> VerifyOversightAuthorization(string authorization, string publicKey, double? expectedRatio = null)",
+              "summary": "Why an authorization does not hold; empty when it does."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> ReceiptNonces(IEnumerable<string> receipts)",
+              "summary": "The nonces the receipts carry, in order."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PacingOversight.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static string ConfigurationDigest(string configuration)",
+              "summary": "The digest of a configuration."
+            },
+            {
+              "signature": "public static string EvaluationPlanDigest(string evaluationPlan)",
+              "summary": "The digest of an evaluation plan."
+            },
+            {
+              "signature": "public static string StepRegistrationDigest(string registration)",
+              "summary": "The digest of a registered step."
+            },
+            {
+              "signature": "public static string RegisterStep(VouchAgent operatorIdentity, string stepId, string configuration, string evaluationPlan, long minSeconds, IEnumerable<string> objectionAuthorities, DateTimeOffset? opensAt = null, string? supersedes = null, string? logReference = null, string? credentialId = null)",
+              "summary": "Register a step before it begins, signed by the operator."
+            },
+            {
+              "signature": "public static string ObjectToStep(VouchAgent objector, string registration, string reasonCode, string? statement = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "An objection to a registered step, signed by the objector."
+            },
+            {
+              "signature": "public static string IssueExecution(VouchAgent operatorIdentity, string registration, long? logIndex = null, long? logTreeSize = null, IEnumerable<string>? inclusionProof = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "The execution record of a step, signed by the operator."
+            },
+            {
+              "signature": "public static string ObjectionWindowClosesAt(string registration)",
+              "summary": "When the objection window closes by the registration's own dates."
+            },
+            {
+              "signature": "public static string DecideStepAdmission(string execution, string registration, string submittedConfiguration, string operatorPublicKey, DateTimeOffset? now = null, IEnumerable<string>? objections = null, IReadOnlyDictionary<string, string>? objectionPublicKeys = null, string? supersededBy = null, string? log = null, string? registrationEvidence = null, DateTimeOffset? firstSeen = null, long? minWindowSeconds = null, bool? allowAssertedOrdering = null)",
+              "summary": "May a registered step run now?"
+            },
+            {
+              "signature": "public static string PublishStepResults(VouchAgent operatorIdentity, string registration, string results, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "The results of a step, signed by the operator."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> CheckStepResults(string results, string registration, string operatorPublicKey)",
+              "summary": "How the results differ from what was registered; empty when they do not."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PacingPrereg.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static string AuthorshipCredential(VouchAgent author, string artifactDigest, string authorClass, string? custodyClass = null, string? authorizedBy = null, IEnumerable<string>? derivedFrom = null, string? artifactClass = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "An authorship record, signed by its author."
+            },
+            {
+              "signature": "public static string HumanReview(VouchAgent reviewer, string artifactDigest, string? custodyClass = null, string? statement = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "A person's review of an artifact, signed by the reviewer."
+            },
+            {
+              "signature": "public static string HumanDistances(IEnumerable<string> graph, IEnumerable<string> artifacts)",
+              "summary": "How many steps each artifact is from a person."
+            },
+            {
+              "signature": "public static string PipelineStepCredential(VouchAgent operatorIdentity, string stepId, IEnumerable<string> inputs, IEnumerable<string> graph, long bound, string? classBounds = null, string? policyReference = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "A pipeline step holding the distances measured from the graph, signed by the operator."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> CheckPipelineStep(string step, string operatorPublicKey, IEnumerable<string> graph, long? bound = null, string? classBounds = null)",
+              "summary": "Why a pipeline step may not run; empty when it may."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PacingRecursion.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static string RedlineThreshold(string threshold)",
+              "summary": "A threshold, checked and written in one form."
+            },
+            {
+              "signature": "public static string RedlineThresholdFromValue(string value)",
+              "summary": "Read a threshold an operator holds."
+            },
+            {
+              "signature": "public static bool ThresholdCrossed(string threshold, double measured)",
+              "summary": "Whether a measured value crosses a threshold."
+            },
+            {
+              "signature": "public static string CommitRedlinePolicy(IEnumerable<string> thresholds, string? blindings = null)",
+              "summary": "Commit a set of thresholds, with a fresh blinding for each that has none. Keep it secret."
+            },
+            {
+              "signature": "public static string RedlinePolicyRoot(string policy)",
+              "summary": "The root of a committed policy."
+            },
+            {
+              "signature": "public static string OpenThreshold(string policy, string name)",
+              "summary": "Open one threshold of a policy."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> VerifyOpenedThreshold(string reveal, string policy, string operatorPublicKey)",
+              "summary": "Why an opened threshold is not in the policy; empty when it is."
+            },
+            {
+              "signature": "public static string PublishRedlinePolicy(VouchAgent operatorIdentity, string policy, long? logIndex = null, string? supersedes = null, long? supersedesIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "The policy commitment, which shows no threshold, signed by the operator."
+            },
+            {
+              "signature": "public static string MeasurementRecord(VouchAgent evaluator, string measurement, double value, string subjectOfMeasurement, long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "A measurement, signed by the evaluator."
+            },
+            {
+              "signature": "public static string CheckRedlineOrdering(string policy, string measurement, string evaluatorPublicKey, string? operatorPublicKey = null, IEnumerable<string>? operatorPublicKeys = null, string? operatorDid = null, string? log = null, IEnumerable<string>? logEntries = null, IEnumerable<long>? digestEntries = null, IEnumerable<string>? policyHistory = null, bool? allowAssertedOrdering = null)",
+              "summary": "Whether a threshold was fixed before the measurement."
+            },
+            {
+              "signature": "public static string VerifyPolicyAmendments(IEnumerable<string> credentials, string operatorPublicKey, string? log = null, string? evidence = null, bool? allowAssertedOrdering = null)",
+              "summary": "Check the versions of a policy, oldest first."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PacingRedline.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Pacing",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public static string WorkloadCommitment(string workloadId, string salt)",
+              "summary": "The blinded handle of a workload."
+            },
+            {
+              "signature": "public static string WorkRecord(VouchAgent device, string censusCommitment, string period, string workload, long magnitude, string? blinding = null, string? chainCommitment = null, string? chainReveal = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "One device's signed work record, and the blinding the operator keeps."
+            },
+            {
+              "signature": "public static string PeriodAccounting(string census, string period, IEnumerable<string>? records = null, IEnumerable<string>? absences = null, string? priorCommitments = null, string? log = null, IEnumerable<string>? logEntries = null, IEnumerable<long>? digestEntries = null, IReadOnlyDictionary<string, string>? devicePublicKeys = null, string? operatorPublicKey = null)",
+              "summary": "Admit a period's records and add them up."
+            },
+            {
+              "signature": "public static string NewSampleSeed()",
+              "summary": "A fresh secret seed for one period."
+            },
+            {
+              "signature": "public static string SampleSeedDigest(string seed)",
+              "summary": "The digest of a seed."
+            },
+            {
+              "signature": "public static string SampleSeedCommitment(string seed, string period)",
+              "summary": "The log entry that commits the verifier to its seed."
+            },
+            {
+              "signature": "public static string SampleSeedReveal(string seed, string period, string? accounting = null)",
+              "summary": "The log entry that reveals a seed."
+            },
+            {
+              "signature": "public static string SampleSeedFor(string verifierSeed, string period, string periodRoot)",
+              "summary": "The seed a period's sample is drawn from."
+            },
+            {
+              "signature": "public static IReadOnlyList<string> SampleWorkloads(string seedRoot, IEnumerable<string> handles, long sampleSize)",
+              "summary": "Which workloads must be opened."
+            },
+            {
+              "signature": "public static long RequiredSampleSize(long workloadCount, string? policy = null)",
+              "summary": "How many workloads a verifier asks to see opened."
+            },
+            {
+              "signature": "public static string BuildRestraintOpenings(string accounting, string perRecord)",
+              "summary": "One opening for each workload."
+            },
+            {
+              "signature": "public static string AttestRestraint(VouchAgent operatorIdentity, string accounting, long ceiling, long quota, string? mode = null, IEnumerable<string>? openings = null, string? seedRoot = null, long? sampleSize = null, string? externalProof = null, string? totalOpening = null, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "The attestation that a period stayed within its limits, signed by the operator."
+            },
+            {
+              "signature": "public static string VerifyRestraint(string attestation, string operatorPublicKey, string accounting, string? policy = null, string? sampleSeed = null, string? log = null, IEnumerable<string>? logEntries = null, IEnumerable<long>? digestEntries = null, IReadOnlyDictionary<string, string>? devicePublicKeys = null, string? proofResults = null)",
+              "summary": "Check a restraint attestation. In external-proof mode the answer's proofCheck holds backend, proof, params and key: run the backend on proof and params, then call again with proofResults mapping key to what it answered. An answer under any other key is not counted."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/PacingRestraint.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "PolicyException",
           "kind": "class",
           "summary": "A policy cannot be used, so nothing starts on it. `Exception.Message` has one line for each problem.",
@@ -4684,7 +5186,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 890,
+      "memberCount": 993,
       "undocumented": 201
     },
     {
@@ -6281,6 +6783,952 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Pacing.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingCustody",
+          "kind": "class",
+          "summary": "Two books for computing: what was allowed and what was used. Records and lists of records are JSON text; anything that cannot be decided is thrown, which means refuse. New in the next release.",
+          "members": [
+            {
+              "signature": "public static final class ComputeMandateOptions",
+              "summary": "The optional members of `#computeMandate`."
+            },
+            {
+              "signature": "public static String computeMandate(VouchAgent issuer, String operatorDid, String period, long envelope)",
+              "summary": "A signed authority to admit work for a period."
+            },
+            {
+              "signature": "public static String computeMandate(VouchAgent issuer, String operatorDid, String period, long envelope, ComputeMandateOptions options)",
+              "summary": "`#computeMandate` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String mandateId(String mandate)",
+              "summary": "The mandate's identifier."
+            },
+            {
+              "signature": "public static final class AllocationReceiptOptions",
+              "summary": "The optional members of `#allocationReceipt`."
+            },
+            {
+              "signature": "public static String allocationReceipt(VouchAgent signerDid, String mandate, String workloadId, String period, long magnitude)",
+              "summary": "A provider's signed receipt for admitted work."
+            },
+            {
+              "signature": "public static String allocationReceipt(VouchAgent signerDid, String mandate, String workloadId, String period, long magnitude, AllocationReceiptOptions options)",
+              "summary": "`#allocationReceipt` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class AdmissionLimitOptions",
+              "summary": "The optional members of `#admissionLimit`."
+            },
+            {
+              "signature": "public static String admissionLimit(String mandate, String mandatePublicKey, String providerDid)",
+              "summary": "A provider's limit under a mandate, or why it has none."
+            },
+            {
+              "signature": "public static String admissionLimit(String mandate, String mandatePublicKey, String providerDid, AdmissionLimitOptions options)",
+              "summary": "`#admissionLimit` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class AdmitWorkloadOptions",
+              "summary": "The optional members of `#admitWorkload`."
+            },
+            {
+              "signature": "public static String admitWorkload(VouchAgent signerDid, String mandate, String mandatePublicKey, String providerDid, String workloadId, String period, long magnitude)",
+              "summary": "Admit work and sign its receipt, or say why not. Keep the new tally and admitted."
+            },
+            {
+              "signature": "public static String admitWorkload(VouchAgent signerDid, String mandate, String mandatePublicKey, String providerDid, String workloadId, String period, long magnitude, AdmitWorkloadOptions options)",
+              "summary": "`#admitWorkload` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class DeclaredComputeLedgerOptions",
+              "summary": "The optional members of `#declaredComputeLedger`."
+            },
+            {
+              "signature": "public static String declaredComputeLedger(VouchAgent operator, String period, List<String> entries)",
+              "summary": "The operator's signed account of a period."
+            },
+            {
+              "signature": "public static String declaredComputeLedger(VouchAgent operator, String period, List<String> entries, DeclaredComputeLedgerOptions options)",
+              "summary": "`#declaredComputeLedger` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class ReconcileComputeOptions",
+              "summary": "The optional members of `#reconcileCompute`."
+            },
+            {
+              "signature": "public static String reconcileCompute(String ledger, List<String> receipts, String operatorPublicKey, Map<String, String> providerPublicKeys)",
+              "summary": "Where the operator's ledger and the receipts part, as a JSON list."
+            },
+            {
+              "signature": "public static String reconcileCompute(String ledger, List<String> receipts, String operatorPublicKey, Map<String, String> providerPublicKeys, ReconcileComputeOptions options)",
+              "summary": "`#reconcileCompute` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class ProviderAggregateOptions",
+              "summary": "The optional members of `#providerAggregate`."
+            },
+            {
+              "signature": "public static String providerAggregate(VouchAgent signerDid, String counterparty, String period, long totalMagnitude)",
+              "summary": "A provider's signed total for one party."
+            },
+            {
+              "signature": "public static String providerAggregate(VouchAgent signerDid, String counterparty, String period, long totalMagnitude, ProviderAggregateOptions options)",
+              "summary": "`#providerAggregate` with its optional members; `options` may be null."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PacingCustody.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingDisclosure",
+          "kind": "class",
+          "summary": "Two sided disclosure rounds: everyone commits before anyone shows a value. Records and lists of records are JSON text; anything that cannot be decided is thrown, which means refuse. New in the next release.",
+          "members": [
+            {
+              "signature": "public static final class OpenDisclosureRoundOptions",
+              "summary": "The optional members of `#openDisclosureRound`."
+            },
+            {
+              "signature": "public static String openDisclosureRound(VouchAgent convenor, String roundId, List<String> participants, String schema, long closingIndex, long revealIndex, String predicate)",
+              "summary": "The signed terms of a round, fixed before any commitment."
+            },
+            {
+              "signature": "public static String openDisclosureRound(VouchAgent convenor, String roundId, List<String> participants, String schema, long closingIndex, long revealIndex, String predicate, OpenDisclosureRoundOptions options)",
+              "summary": "`#openDisclosureRound` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String descriptorDigest(String descriptor)",
+              "summary": "The digest commitments bind to."
+            },
+            {
+              "signature": "public static String measurementCommitmentPayload(String round, String participant, String descriptor, Number value)",
+              "summary": "The value a blinded commitment covers."
+            },
+            {
+              "signature": "public static final class CommitMeasurementOptions",
+              "summary": "The optional members of `#commitMeasurement`."
+            },
+            {
+              "signature": "public static String commitMeasurement(VouchAgent participant, String descriptor, Number value, String blinding)",
+              "summary": "A signed blinded commitment to a measurement."
+            },
+            {
+              "signature": "public static String commitMeasurement(VouchAgent participant, String descriptor, Number value, String blinding, CommitMeasurementOptions options)",
+              "summary": "`#commitMeasurement` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class RevealMeasurementOptions",
+              "summary": "The optional members of `#revealMeasurement`."
+            },
+            {
+              "signature": "public static String revealMeasurement(VouchAgent participant, String descriptor, Number value, String blinding)",
+              "summary": "The signed value and blinding, after the round has closed."
+            },
+            {
+              "signature": "public static String revealMeasurement(VouchAgent participant, String descriptor, Number value, String blinding, RevealMeasurementOptions options)",
+              "summary": "`#revealMeasurement` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static boolean disclosureRoundClosed(String descriptor, long logSize)",
+              "summary": "Whether the log has passed the closing index."
+            },
+            {
+              "signature": "public static final class CollectDisclosureRoundOptions",
+              "summary": "The optional members of `#collectDisclosureRound`."
+            },
+            {
+              "signature": "public static String collectDisclosureRound(String descriptor, List<String> commitments, List<String> reveals, Map<String, String> participantPublicKeys, String convenorPublicKey)",
+              "summary": "The round's state from the published commitments and reveals."
+            },
+            {
+              "signature": "public static String collectDisclosureRound(String descriptor, List<String> commitments, List<String> reveals, Map<String, String> participantPublicKeys, String convenorPublicKey, CollectDisclosureRoundOptions options)",
+              "summary": "`#collectDisclosureRound` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String disclosureClosureRecord(VouchAgent signer, String descriptor, String state, long logSize)",
+              "summary": "The signed closure of a round, naming who did not commit."
+            },
+            {
+              "signature": "public static String disclosureClosureRecord(VouchAgent signer, String descriptor, String state, long logSize, Instant validFrom)",
+              "summary": "`#disclosureClosureRecord` valid from a given time; null is now."
+            },
+            {
+              "signature": "public static final class EvaluateDisclosurePredicateOptions",
+              "summary": "The optional members of `#evaluateDisclosurePredicate`."
+            },
+            {
+              "signature": "public static String evaluateDisclosurePredicate(String descriptor, String state)",
+              "summary": "The comparison the descriptor fixed, over the revealed values."
+            },
+            {
+              "signature": "public static String evaluateDisclosurePredicate(String descriptor, String state, EvaluateDisclosurePredicateOptions options)",
+              "summary": "`#evaluateDisclosurePredicate` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static double absoluteFromOrdinal(String descriptor, Number difference)",
+              "summary": "The absolute value behind an ordinal difference, as a JSON number."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PacingDisclosure.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingDissent",
+          "kind": "class",
+          "summary": "Sealed concerns, and the conditions that open them. Salts, blindings, secrets and keys are multibase text. Records and lists of records are JSON text; anything that cannot be decided is thrown, which means refuse. New in the next release.",
+          "members": [
+            {
+              "signature": "public static final class ConcernObjectOptions",
+              "summary": "The optional members of `#concernObject`."
+            },
+            {
+              "signature": "public static String concernObject(String subjectDescriptor, String statement)",
+              "summary": "A concern in its fixed form."
+            },
+            {
+              "signature": "public static String concernObject(String subjectDescriptor, String statement, ConcernObjectOptions options)",
+              "summary": "`#concernObject` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String subjectTag(String subjectDescriptor, String registrySalt)",
+              "summary": "A blinded tag for a concern's subject."
+            },
+            {
+              "signature": "public static String sealConcern(String concern, String escrowPublicKey)",
+              "summary": "A concern encrypted to an escrow's public key."
+            },
+            {
+              "signature": "public static String unsealConcern(String sealed, String escrowPrivateKey)",
+              "summary": "Open a sealed concern with the escrow's private key."
+            },
+            {
+              "signature": "public static String escrowKeypair()",
+              "summary": "A new escrow key pair. Keep the private key safe."
+            },
+            {
+              "signature": "public static final class RegisterConcernOptions",
+              "summary": "The optional members of `#registerConcern`."
+            },
+            {
+              "signature": "public static String registerConcern(String concern, String escrowPublicKey, String registrySalt)",
+              "summary": "Seal a concern and make its registry entry. Keep the blinding secret."
+            },
+            {
+              "signature": "public static String registerConcern(String concern, String escrowPublicKey, String registrySalt, RegisterConcernOptions options)",
+              "summary": "`#registerConcern` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class CorroborationCountOptions",
+              "summary": "The optional members of `#corroborationCount`."
+            },
+            {
+              "signature": "public static long corroborationCount(List<String> entries, String tag)",
+              "summary": "How many distinct registrations carry a subject tag."
+            },
+            {
+              "signature": "public static long corroborationCount(List<String> entries, String tag, CorroborationCountOptions options)",
+              "summary": "`#corroborationCount` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class LivenessChainOptions",
+              "summary": "The optional members of `#livenessChain`."
+            },
+            {
+              "signature": "public static String livenessChain()",
+              "summary": "A saved liveness chain checked, or a new one."
+            },
+            {
+              "signature": "public static String livenessChain(LivenessChainOptions options)",
+              "summary": "`#livenessChain` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class PulseLivenessChainOptions",
+              "summary": "The optional members of `#pulseLivenessChain`."
+            },
+            {
+              "signature": "public static String pulseLivenessChain(String chain, String secret, String nextSecret)",
+              "summary": "Show the last secret and commit to the next. ok is false when the chain breaks."
+            },
+            {
+              "signature": "public static String pulseLivenessChain(String chain, String secret, String nextSecret, PulseLivenessChainOptions options)",
+              "summary": "`#pulseLivenessChain` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static boolean livenessLapsed(String chain, long maxGapSeconds)",
+              "summary": "Whether a chain has been quiet longer than the gap."
+            },
+            {
+              "signature": "public static boolean livenessLapsed(String chain, long maxGapSeconds, Instant atTime)",
+              "summary": "`#livenessLapsed` at a given time; null is now."
+            },
+            {
+              "signature": "public static final class EvaluateConcernReleaseOptions",
+              "summary": "The optional members of `#evaluateConcernRelease`."
+            },
+            {
+              "signature": "public static String evaluateConcernRelease(String concern)",
+              "summary": "Which release conditions are met."
+            },
+            {
+              "signature": "public static String evaluateConcernRelease(String concern, EvaluateConcernReleaseOptions options)",
+              "summary": "`#evaluateConcernRelease` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static List<String> verifyConcernRelease(String revealedConcern, String blinding, String registrationEntry)",
+              "summary": "Why a shown concern is not the registered one; empty when it is."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PacingDissent.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingFuse",
+          "kind": "class",
+          "summary": "Waiting times that can be checked by working them out again. Records and lists of records are JSON text; anything that cannot be decided is thrown, which means refuse. New in the next release.",
+          "members": [
+            {
+              "signature": "public static final class RequiredDelayStepsOptions",
+              "summary": "The optional members of `#requiredDelaySteps`."
+            },
+            {
+              "signature": "public static long requiredDelaySteps(Number increment)",
+              "summary": "The hashes a capability step of this size needs."
+            },
+            {
+              "signature": "public static long requiredDelaySteps(Number increment, RequiredDelayStepsOptions options)",
+              "summary": "`#requiredDelaySteps` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String deriveDelaySeed(String logRoot, String registrationDigest)",
+              "summary": "The seed a delay starts from."
+            },
+            {
+              "signature": "public static final class EvaluateDelayOptions",
+              "summary": "The optional members of `#evaluateDelay`."
+            },
+            {
+              "signature": "public static String evaluateDelay(String seed, long steps)",
+              "summary": "Run the delay and give its proof."
+            },
+            {
+              "signature": "public static String evaluateDelay(String seed, long steps, EvaluateDelayOptions options)",
+              "summary": "`#evaluateDelay` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static boolean verifyDelay(String seed, long steps, String proof)",
+              "summary": "Whether a delay proof holds for a seed and a number of steps."
+            },
+            {
+              "signature": "public static final class AdvancementCredentialOptions",
+              "summary": "The optional members of `#advancementCredential`."
+            },
+            {
+              "signature": "public static String advancementCredential(VouchAgent operator, String stepId, Number increment, Number referencePoint, Number measurement, String logRoot, String registrationDigest)",
+              "summary": "Run the required delay and sign the advancement."
+            },
+            {
+              "signature": "public static String advancementCredential(VouchAgent operator, String stepId, Number increment, Number referencePoint, Number measurement, String logRoot, String registrationDigest, AdvancementCredentialOptions options)",
+              "summary": "`#advancementCredential` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class CheckAdvancementOptions",
+              "summary": "The optional members of `#checkAdvancement`."
+            },
+            {
+              "signature": "public static List<String> checkAdvancement(String credential, String operatorPublicKey, String logRoot, String registrationDigest)",
+              "summary": "Why an advancement may not go ahead; empty when it may."
+            },
+            {
+              "signature": "public static List<String> checkAdvancement(String credential, String operatorPublicKey, String logRoot, String registrationDigest, CheckAdvancementOptions options)",
+              "summary": "`#checkAdvancement` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static List<String> stageUnlock(Number cumulativeSteps, List<String> stages)",
+              "summary": "The deployment classes unlocked by the steps run so far."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PacingFuse.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingOrdering",
+          "kind": "class",
+          "summary": "Which record came first, shown by a public log. A trusted log is JSON `{\"publicKey\", \"logId\", \"head\"?`}. Records and lists of records are JSON text; anything that cannot be decided is thrown, which means refuse. New in the next release.",
+          "members": [
+            {
+              "signature": "public static String logHeadFailure(String log)",
+              "summary": "Why the tree head held for a log cannot be used, or null when it can."
+            },
+            {
+              "signature": "public static Long logCurrentSize(String log)",
+              "summary": "The size the trusted head proves, or null."
+            },
+            {
+              "signature": "public static String verifiedLogHead(String log, String treeHead)",
+              "summary": "The subject of a tree head this log signed, or null."
+            },
+            {
+              "signature": "public static boolean consistentWithLogHead(String log, String treeHead, String proof)",
+              "summary": "Whether a tree head describes a start of the trusted head."
+            },
+            {
+              "signature": "public static final class LogEvidenceOptions",
+              "summary": "The optional members of `#logEvidence`."
+            },
+            {
+              "signature": "public static String logEvidence(List<String> logDigests, long index, String treeHead)",
+              "summary": "The inclusion evidence for one entry of a log."
+            },
+            {
+              "signature": "public static String logEvidence(List<String> logDigests, long index, String treeHead, LogEvidenceOptions options)",
+              "summary": "`#logEvidence` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class ScanEvidenceOptions",
+              "summary": "The optional members of `#scanEvidence`."
+            },
+            {
+              "signature": "public static String scanEvidence(List<String> logDigests, List<String> entries, String treeHead)",
+              "summary": "Evidence for every record found in a scan of the log."
+            },
+            {
+              "signature": "public static String scanEvidence(List<String> logDigests, List<String> entries, String treeHead, ScanEvidenceOptions options)",
+              "summary": "`#scanEvidence` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String recordFromEntry(String entry)",
+              "summary": "The record a log entry stands for, or null when it is not one."
+            },
+            {
+              "signature": "public static boolean isOpaqueEntry(String entry)",
+              "summary": "Whether a log entry is held in a form that cannot be read."
+            },
+            {
+              "signature": "public static String signedForm(String record)",
+              "summary": "A record in the form its signer signed it."
+            },
+            {
+              "signature": "public static String positionKey(String record)",
+              "summary": "The key that gives a record its place in the log, or null."
+            },
+            {
+              "signature": "public static String contentKey(String record)",
+              "summary": "A record's identity, without its proof, or null."
+            },
+            {
+              "signature": "public static String provenPositions(String log, String entry, String evidence)",
+              "summary": "Every index at which an entry is proven to sit in the log, as a JSON list."
+            },
+            {
+              "signature": "public static String provePosition(String log, String record, String evidence)",
+              "summary": "The first proven position of a record, or null."
+            },
+            {
+              "signature": "public static final class ReadLogOptions",
+              "summary": "The optional members of `#readLog`."
+            },
+            {
+              "signature": "public static String readLog(String log)",
+              "summary": "A read of the whole log, or why it cannot be built."
+            },
+            {
+              "signature": "public static String readLog(String log, ReadLogOptions options)",
+              "summary": "`#readLog` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class AssertedIndexOptions",
+              "summary": "The optional members of `#assertedIndex`."
+            },
+            {
+              "signature": "public static Long assertedIndex(String subject)",
+              "summary": "The log index a record names for itself, or null."
+            },
+            {
+              "signature": "public static Long assertedIndex(String subject, AssertedIndexOptions options)",
+              "summary": "`#assertedIndex` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class ClaimedIndexConflictsOptions",
+              "summary": "The optional members of `#claimedIndexConflicts`."
+            },
+            {
+              "signature": "public static boolean claimedIndexConflicts(String subject, long proven)",
+              "summary": "Whether a record names a log index that is not the proven one."
+            },
+            {
+              "signature": "public static boolean claimedIndexConflicts(String subject, long proven, ClaimedIndexConflictsOptions options)",
+              "summary": "`#claimedIndexConflicts` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String evidenceFor(String evidence, String record)",
+              "summary": "The evidence filed for a record, or null."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PacingOrdering.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingOversight",
+          "kind": "class",
+          "summary": "Oversight work counted against the computing it watches over. Records and lists of records are JSON text; anything that cannot be decided is thrown, which means refuse. New in the next release.",
+          "members": [
+            {
+              "signature": "public static String oversightReceiptKey(String performer, String nonce)",
+              "summary": "The ledger key of one receipt."
+            },
+            {
+              "signature": "public static final class OversightReceiptOptions",
+              "summary": "The optional members of `#oversightReceipt`."
+            },
+            {
+              "signature": "public static String oversightReceipt(VouchAgent performer, String workClass, Number measure, String period, List<String> artifactDigests, String nonce)",
+              "summary": "A signed receipt for oversight work on named artifacts."
+            },
+            {
+              "signature": "public static String oversightReceipt(VouchAgent performer, String workClass, Number measure, String period, List<String> artifactDigests, String nonce, OversightReceiptOptions options)",
+              "summary": "`#oversightReceipt` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class RegisterOversightMeasureOptions",
+              "summary": "The optional members of `#registerOversightMeasure`."
+            },
+            {
+              "signature": "public static String registerOversightMeasure(String key, Number measure)",
+              "summary": "A ledger with a receipt's measure made available."
+            },
+            {
+              "signature": "public static String registerOversightMeasure(String key, Number measure, RegisterOversightMeasureOptions options)",
+              "summary": "`#registerOversightMeasure` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class AvailableOversightOptions",
+              "summary": "The optional members of `#availableOversight`."
+            },
+            {
+              "signature": "public static double availableOversight(String key, Number measure)",
+              "summary": "What is still unspent of a receipt."
+            },
+            {
+              "signature": "public static double availableOversight(String key, Number measure, AvailableOversightOptions options)",
+              "summary": "`#availableOversight` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class SpendOversightOptions",
+              "summary": "The optional members of `#spendOversight`."
+            },
+            {
+              "signature": "public static String spendOversight(String key, Number amount)",
+              "summary": "A ledger with part of a receipt's measure spent."
+            },
+            {
+              "signature": "public static String spendOversight(String key, Number amount, SpendOversightOptions options)",
+              "summary": "`#spendOversight` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class AccumulateOversightOptions",
+              "summary": "The optional members of `#accumulateOversight`."
+            },
+            {
+              "signature": "public static String accumulateOversight(List<String> receipts, List<String> stepArtifacts, String period, Map<String, String> publicKeys)",
+              "summary": "The weighted oversight bound to a step's own artifacts."
+            },
+            {
+              "signature": "public static String accumulateOversight(List<String> receipts, List<String> stepArtifacts, String period, Map<String, String> publicKeys, AccumulateOversightOptions options)",
+              "summary": "`#accumulateOversight` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class CheckOversightRatioOptions",
+              "summary": "The optional members of `#checkOversightRatio`."
+            },
+            {
+              "signature": "public static List<String> checkOversightRatio(Number computeMeasure, String accumulation, Number ratio)",
+              "summary": "Why there is too little oversight; empty when there is enough."
+            },
+            {
+              "signature": "public static List<String> checkOversightRatio(Number computeMeasure, String accumulation, Number ratio, CheckOversightRatioOptions options)",
+              "summary": "`#checkOversightRatio` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class AuthorizeOversightStepOptions",
+              "summary": "The optional members of `#authorizeOversightStep`."
+            },
+            {
+              "signature": "public static String authorizeOversightStep(VouchAgent operator, String stepId, Number computeMeasure, String accumulation, Number ratio, String ledger)",
+              "summary": "A step's signed authorization and the ledger to keep after it."
+            },
+            {
+              "signature": "public static String authorizeOversightStep(VouchAgent operator, String stepId, Number computeMeasure, String accumulation, Number ratio, String ledger, AuthorizeOversightStepOptions options)",
+              "summary": "`#authorizeOversightStep` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class VerifyOversightAuthorizationOptions",
+              "summary": "The optional members of `#verifyOversightAuthorization`."
+            },
+            {
+              "signature": "public static List<String> verifyOversightAuthorization(String authorization, String publicKey)",
+              "summary": "Why a published authorization does not hold; empty when it does."
+            },
+            {
+              "signature": "public static List<String> verifyOversightAuthorization(String authorization, String publicKey, VerifyOversightAuthorizationOptions options)",
+              "summary": "`#verifyOversightAuthorization` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static List<String> receiptNonces(List<String> receipts)",
+              "summary": "The nonces a set of receipts carries, in order."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PacingOversight.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingPrereg",
+          "kind": "class",
+          "summary": "Steps registered before they begin, with a window in which to object. Records and lists of records are JSON text; anything that cannot be decided is thrown, which means refuse. New in the next release.",
+          "members": [
+            {
+              "signature": "public static String configurationDigest(String configuration)",
+              "summary": "The digest that fixes a step's configuration."
+            },
+            {
+              "signature": "public static String evaluationPlanDigest(String evaluationPlan)",
+              "summary": "The digest that fixes a step's evaluation plan."
+            },
+            {
+              "signature": "public static String stepRegistrationDigest(String registration)",
+              "summary": "The digest later records bind to."
+            },
+            {
+              "signature": "public static final class RegisterStepOptions",
+              "summary": "The optional members of `#registerStep`."
+            },
+            {
+              "signature": "public static String registerStep(VouchAgent operator, String stepId, String configuration, String evaluationPlan, long minSeconds, List<String> objectionAuthorities)",
+              "summary": "A signed registration of a step before it begins. The window opens at opensAt, or now."
+            },
+            {
+              "signature": "public static String registerStep(VouchAgent operator, String stepId, String configuration, String evaluationPlan, long minSeconds, List<String> objectionAuthorities, RegisterStepOptions options)",
+              "summary": "`#registerStep` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class ObjectToStepOptions",
+              "summary": "The optional members of `#objectToStep`."
+            },
+            {
+              "signature": "public static String objectToStep(VouchAgent objector, String registration, String reasonCode)",
+              "summary": "A signed objection to a registered step."
+            },
+            {
+              "signature": "public static String objectToStep(VouchAgent objector, String registration, String reasonCode, ObjectToStepOptions options)",
+              "summary": "`#objectToStep` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class IssueExecutionOptions",
+              "summary": "The optional members of `#issueExecution`."
+            },
+            {
+              "signature": "public static String issueExecution(VouchAgent operator, String registration)",
+              "summary": "The signed execution record, once the window has closed."
+            },
+            {
+              "signature": "public static String issueExecution(VouchAgent operator, String registration, IssueExecutionOptions options)",
+              "summary": "`#issueExecution` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String objectionWindowClosesAt(String registration)",
+              "summary": "When the window closes by the registration's own dates."
+            },
+            {
+              "signature": "public static final class DecideStepAdmissionOptions",
+              "summary": "The optional members of `#decideStepAdmission`."
+            },
+            {
+              "signature": "public static String decideStepAdmission(String execution, String registration, String submittedConfiguration, String operatorPublicKey)",
+              "summary": "Whether a step may run, and on what basis."
+            },
+            {
+              "signature": "public static String decideStepAdmission(String execution, String registration, String submittedConfiguration, String operatorPublicKey, DecideStepAdmissionOptions options)",
+              "summary": "`#decideStepAdmission` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String publishStepResults(VouchAgent operator, String registration, String results)",
+              "summary": "A step's signed results, bound to its evaluation plan."
+            },
+            {
+              "signature": "public static String publishStepResults(VouchAgent operator, String registration, String results, Instant validFrom)",
+              "summary": "`#publishStepResults` valid from a given time; null is now."
+            },
+            {
+              "signature": "public static List<String> checkStepResults(String results, String registration, String operatorPublicKey)",
+              "summary": "Where results part from the committed plan; empty when they do not."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PacingPrereg.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingRecursion",
+          "kind": "class",
+          "summary": "How far a piece of work is from the last person who looked at it. A graph is a list of `{\"add\", \"credential\", \"publicKey\"`}. Records and lists of records are JSON text; anything that cannot be decided is thrown, which means refuse. New in the next release.",
+          "members": [
+            {
+              "signature": "public static final class AuthorshipCredentialOptions",
+              "summary": "The optional members of `#authorshipCredential`."
+            },
+            {
+              "signature": "public static String authorshipCredential(VouchAgent author, String artifactDigest, String authorClass)",
+              "summary": "A signed record of who made an artifact."
+            },
+            {
+              "signature": "public static String authorshipCredential(VouchAgent author, String artifactDigest, String authorClass, AuthorshipCredentialOptions options)",
+              "summary": "`#authorshipCredential` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class HumanReviewOptions",
+              "summary": "The optional members of `#humanReview`."
+            },
+            {
+              "signature": "public static String humanReview(VouchAgent reviewer, String artifactDigest)",
+              "summary": "A person's signed review of one artifact."
+            },
+            {
+              "signature": "public static String humanReview(VouchAgent reviewer, String artifactDigest, HumanReviewOptions options)",
+              "summary": "`#humanReview` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String humanDistances(List<String> graph, List<String> artifacts)",
+              "summary": "How far each artifact is from human custody."
+            },
+            {
+              "signature": "public static final class PipelineStepCredentialOptions",
+              "summary": "The optional members of `#pipelineStepCredential`."
+            },
+            {
+              "signature": "public static String pipelineStepCredential(VouchAgent operator, String stepId, List<String> inputs, List<String> graph, long bound)",
+              "summary": "A signed pipeline step, holding the distances measured from the graph."
+            },
+            {
+              "signature": "public static String pipelineStepCredential(VouchAgent operator, String stepId, List<String> inputs, List<String> graph, long bound, PipelineStepCredentialOptions options)",
+              "summary": "`#pipelineStepCredential` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class CheckPipelineStepOptions",
+              "summary": "The optional members of `#checkPipelineStep`."
+            },
+            {
+              "signature": "public static List<String> checkPipelineStep(String step, String operatorPublicKey, List<String> graph)",
+              "summary": "Why a pipeline step may not run; empty when it may."
+            },
+            {
+              "signature": "public static List<String> checkPipelineStep(String step, String operatorPublicKey, List<String> graph, CheckPipelineStepOptions options)",
+              "summary": "`#checkPipelineStep` with its optional members; `options` may be null."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PacingRecursion.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingRedline",
+          "kind": "class",
+          "summary": "Red lines fixed and published before anything is measured against them. Records and lists of records are JSON text; anything that cannot be decided is thrown, which means refuse. New in the next release.",
+          "members": [
+            {
+              "signature": "public static String redlineThreshold(String threshold)",
+              "summary": "A red line in its fixed form, checked."
+            },
+            {
+              "signature": "public static String redlineThresholdFromValue(String value)",
+              "summary": "A red line rebuilt from its fixed form."
+            },
+            {
+              "signature": "public static boolean thresholdCrossed(String threshold, Number measured)",
+              "summary": "Whether a measurement crosses a red line."
+            },
+            {
+              "signature": "public static final class CommitRedlinePolicyOptions",
+              "summary": "The optional members of `#commitRedlinePolicy`."
+            },
+            {
+              "signature": "public static String commitRedlinePolicy(List<String> thresholds)",
+              "summary": "A set of red lines with a fresh blinding for each. Keep the blindings secret."
+            },
+            {
+              "signature": "public static String commitRedlinePolicy(List<String> thresholds, CommitRedlinePolicyOptions options)",
+              "summary": "`#commitRedlinePolicy` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String redlinePolicyRoot(String policy)",
+              "summary": "The names, leaves and root of a policy."
+            },
+            {
+              "signature": "public static String openThreshold(String policy, String name)",
+              "summary": "Open one red line and leave the rest closed."
+            },
+            {
+              "signature": "public static List<String> verifyOpenedThreshold(String reveal, String policy, String operatorPublicKey)",
+              "summary": "Why an opened red line does not match the published policy; empty when it does."
+            },
+            {
+              "signature": "public static final class PublishRedlinePolicyOptions",
+              "summary": "The optional members of `#publishRedlinePolicy`."
+            },
+            {
+              "signature": "public static String publishRedlinePolicy(VouchAgent operator, String policy)",
+              "summary": "The signed commitment to a policy, showing no red line."
+            },
+            {
+              "signature": "public static String publishRedlinePolicy(VouchAgent operator, String policy, PublishRedlinePolicyOptions options)",
+              "summary": "`#publishRedlinePolicy` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class MeasurementRecordOptions",
+              "summary": "The optional members of `#measurementRecord`."
+            },
+            {
+              "signature": "public static String measurementRecord(VouchAgent evaluator, String measurement, Number value, String subjectOfMeasurement)",
+              "summary": "An evaluator's signed measurement."
+            },
+            {
+              "signature": "public static String measurementRecord(VouchAgent evaluator, String measurement, Number value, String subjectOfMeasurement, MeasurementRecordOptions options)",
+              "summary": "`#measurementRecord` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class CheckRedlineOrderingOptions",
+              "summary": "The optional members of `#checkRedlineOrdering`."
+            },
+            {
+              "signature": "public static String checkRedlineOrdering(String policy, String measurement, String operatorPublicKey, String evaluatorPublicKey)",
+              "summary": "Whether the policy was fixed before the measurement."
+            },
+            {
+              "signature": "public static String checkRedlineOrdering(String policy, String measurement, String operatorPublicKey, String evaluatorPublicKey, CheckRedlineOrderingOptions options)",
+              "summary": "`#checkRedlineOrdering` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class VerifyPolicyAmendmentsOptions",
+              "summary": "The optional members of `#verifyPolicyAmendments`."
+            },
+            {
+              "signature": "public static String verifyPolicyAmendments(List<String> credentials, String operatorPublicKey)",
+              "summary": "Check the versions of a policy, oldest first."
+            },
+            {
+              "signature": "public static String verifyPolicyAmendments(List<String> credentials, String operatorPublicKey, VerifyPolicyAmendmentsOptions options)",
+              "summary": "`#verifyPolicyAmendments` with its optional members; `options` may be null."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PacingRedline.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingRestraint",
+          "kind": "class",
+          "summary": "Proof that work stayed under a ceiling and a quota. Records and lists of records are JSON text; anything that cannot be decided is thrown, which means refuse. New in the next release.",
+          "members": [
+            {
+              "signature": "public static String workloadCommitment(String workloadId, String salt)",
+              "summary": "The blinded handle of a workload."
+            },
+            {
+              "signature": "public static final class WorkRecordOptions",
+              "summary": "The optional members of `#workRecord`."
+            },
+            {
+              "signature": "public static String workRecord(VouchAgent device, String censusCommitment, String period, String workload, long magnitude)",
+              "summary": "A device's signed work record and the blinding to keep."
+            },
+            {
+              "signature": "public static String workRecord(VouchAgent device, String censusCommitment, String period, String workload, long magnitude, WorkRecordOptions options)",
+              "summary": "`#workRecord` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class PeriodAccountingOptions",
+              "summary": "The optional members of `#periodAccounting`."
+            },
+            {
+              "signature": "public static String periodAccounting(String census, String period)",
+              "summary": "Everything a period's records show."
+            },
+            {
+              "signature": "public static String periodAccounting(String census, String period, PeriodAccountingOptions options)",
+              "summary": "`#periodAccounting` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String newSampleSeed()",
+              "summary": "A fresh one time verifier seed."
+            },
+            {
+              "signature": "public static String sampleSeedDigest(String seed)",
+              "summary": "The public hash of a verifier seed."
+            },
+            {
+              "signature": "public static String sampleSeedCommitment(String seed, String period)",
+              "summary": "The log entry that commits to a seed."
+            },
+            {
+              "signature": "public static final class SampleSeedRevealOptions",
+              "summary": "The optional members of `#sampleSeedReveal`."
+            },
+            {
+              "signature": "public static String sampleSeedReveal(String seed, String period)",
+              "summary": "The log entry that reveals a seed."
+            },
+            {
+              "signature": "public static String sampleSeedReveal(String seed, String period, SampleSeedRevealOptions options)",
+              "summary": "`#sampleSeedReveal` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String sampleSeedFor(String verifierSeed, String period, String periodRoot)",
+              "summary": "The seed a sample is drawn from."
+            },
+            {
+              "signature": "public static List<String> sampleWorkloads(String seedRoot, List<String> handles, long sampleSize)",
+              "summary": "The workloads that must be opened."
+            },
+            {
+              "signature": "public static final class RequiredSampleSizeOptions",
+              "summary": "The optional members of `#requiredSampleSize`."
+            },
+            {
+              "signature": "public static long requiredSampleSize(long workloadCount)",
+              "summary": "The smallest sample a policy accepts."
+            },
+            {
+              "signature": "public static long requiredSampleSize(long workloadCount, RequiredSampleSizeOptions options)",
+              "summary": "`#requiredSampleSize` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static String buildRestraintOpenings(String accounting, String perRecord)",
+              "summary": "One opening for each workload, as a JSON list."
+            },
+            {
+              "signature": "public static final class AttestRestraintOptions",
+              "summary": "The optional members of `#attestRestraint`."
+            },
+            {
+              "signature": "public static String attestRestraint(VouchAgent operator, String accounting, long ceiling, long quota)",
+              "summary": "The operator's signed attestation of a ceiling and a quota."
+            },
+            {
+              "signature": "public static String attestRestraint(VouchAgent operator, String accounting, long ceiling, long quota, AttestRestraintOptions options)",
+              "summary": "`#attestRestraint` with its optional members; `options` may be null."
+            },
+            {
+              "signature": "public static final class VerifyRestraintOptions",
+              "summary": "The optional members of `#verifyRestraint`."
+            },
+            {
+              "signature": "public static String verifyRestraint(String attestation, String operatorPublicKey, String accounting)",
+              "summary": "Why an attestation does not hold, and where its sample seed came from."
+            },
+            {
+              "signature": "public static String verifyRestraint(String attestation, String operatorPublicKey, String accounting, VerifyRestraintOptions options)",
+              "summary": "`#verifyRestraint` with its optional members; `options` may be null."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PacingRestraint.java",
           "newIn": "4.5.0"
         },
         {
@@ -8913,7 +10361,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 870,
+      "memberCount": 1084,
       "undocumented": 96
     },
     {
@@ -10615,6 +12063,508 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Pacing.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingCustody",
+          "kind": "enum",
+          "summary": "Two books for computing: what was allowed and what was used.",
+          "members": [
+            {
+              "signature": "public static func computeMandate(_ issuer: RecordSigner, operatorDid: String, period: String, envelope: Int, perWorkloadCeiling: Int? = nil, providerEnvelopes: [String: Int]? = nil, now: Date? = nil) throws -> String",
+              "summary": "A signed authority to admit work for a period."
+            },
+            {
+              "signature": "public static func mandateId(mandate: String) throws -> String",
+              "summary": "The mandate's identifier."
+            },
+            {
+              "signature": "public static func allocationReceipt(_ provider: RecordSigner, mandate: String, workloadId: String, period: String, magnitude: Int, magnitudeCommitment: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "A provider's signed receipt for admitted work."
+            },
+            {
+              "signature": "public static func admissionLimit(mandate: String, mandatePublicKey: String, providerDid: String, tally: Int? = nil, admitted: [String: Int]? = nil) throws -> String",
+              "summary": "A provider's limit under a mandate, or why it has none."
+            },
+            {
+              "signature": "public static func admitWorkload(_ provider: RecordSigner, mandate: String, mandatePublicKey: String, providerDid: String, workloadId: String, period: String, magnitude: Int, tally: Int? = nil, admitted: [String: Int]? = nil, now: Date? = nil) throws -> String",
+              "summary": "Admit work and sign its receipt, or say why not. Keep the new tally and admitted."
+            },
+            {
+              "signature": "public static func declaredComputeLedger(_ operatorSigner: RecordSigner, period: String, entries: [String], mandate: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "The operator's signed account of a period."
+            },
+            {
+              "signature": "public static func reconcileCompute(ledger: String, receipts: [String], operatorPublicKey: String, providerPublicKeys: [String: String], mandate: String? = nil, mandatePublicKey: String? = nil, tolerance: Int? = nil) throws -> String",
+              "summary": "Where the operator's ledger and the receipts part, as a JSON list."
+            },
+            {
+              "signature": "public static func providerAggregate(_ provider: RecordSigner, counterparty: String, period: String, totalMagnitude: Int, workloadCount: Int? = nil, now: Date? = nil) throws -> String",
+              "summary": "A provider's signed total for one party."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PacingCustody.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingDisclosure",
+          "kind": "enum",
+          "summary": "Two sided disclosure rounds: everyone commits before anyone shows a value.",
+          "members": [
+            {
+              "signature": "public static func openDisclosureRound(_ convenor: RecordSigner, roundId: String, participants: [String], schema: String, closingIndex: Int, revealIndex: Int, predicate: String, mode: String? = nil, referenceValue: Double? = nil, now: Date? = nil) throws -> String",
+              "summary": "The signed terms of a round, fixed before any commitment."
+            },
+            {
+              "signature": "public static func descriptorDigest(descriptor: String) throws -> String",
+              "summary": "The digest commitments bind to."
+            },
+            {
+              "signature": "public static func measurementCommitmentPayload(round: String, participant: String, descriptor: String, value: Double) throws -> String",
+              "summary": "The value a blinded commitment covers."
+            },
+            {
+              "signature": "public static func commitMeasurement(_ participant: RecordSigner, descriptor: String, value: Double, blinding: String, logIndex: Int? = nil, now: Date? = nil) throws -> String",
+              "summary": "A signed blinded commitment to a measurement."
+            },
+            {
+              "signature": "public static func revealMeasurement(_ participant: RecordSigner, descriptor: String, value: Double, blinding: String, logIndex: Int? = nil, now: Date? = nil) throws -> String",
+              "summary": "The signed value and blinding, after the round has closed."
+            },
+            {
+              "signature": "public static func disclosureRoundClosed(descriptor: String, logSize: Int) throws -> Bool",
+              "summary": "Whether the log has passed the closing index."
+            },
+            {
+              "signature": "public static func collectDisclosureRound(descriptor: String, commitments: [String], reveals: [String], participantPublicKeys: [String: String], convenorPublicKey: String, logSize: Int? = nil, log: String? = nil, evidence: String? = nil, allowAssertedOrdering: Bool? = nil) throws -> String",
+              "summary": "The round's state from the published commitments and reveals."
+            },
+            {
+              "signature": "public static func disclosureClosureRecord(_ signer: RecordSigner, descriptor: String, state: String, logSize: Int, now: Date? = nil) throws -> String",
+              "summary": "The signed closure of a round, naming who did not commit."
+            },
+            {
+              "signature": "public static func evaluateDisclosurePredicate(descriptor: String, state: String, threshold: Double? = nil) throws -> String",
+              "summary": "The comparison the descriptor fixed, over the revealed values."
+            },
+            {
+              "signature": "public static func absoluteFromOrdinal(descriptor: String, difference: Double) throws -> Double",
+              "summary": "The absolute value behind an ordinal difference, as a JSON number."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PacingDisclosure.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingDissent",
+          "kind": "enum",
+          "summary": "Sealed concerns, and the conditions that open them.",
+          "members": [
+            {
+              "signature": "public static func concernObject(subjectDescriptor: String, statement: String, evidenceAnchors: String? = nil, releaseConditions: [String]? = nil, timeLock: Date? = nil, corroborationThreshold: Int? = nil, maxGapSeconds: Int? = nil) throws -> String",
+              "summary": "A concern in its fixed form."
+            },
+            {
+              "signature": "public static func subjectTag(subjectDescriptor: String, registrySalt: String) throws -> String",
+              "summary": "A blinded tag for a concern's subject."
+            },
+            {
+              "signature": "public static func sealConcern(concern: String, escrowPublicKey: String) throws -> String",
+              "summary": "A concern encrypted to an escrow's public key."
+            },
+            {
+              "signature": "public static func unsealConcern(sealed: String, escrowPrivateKey: String) throws -> String",
+              "summary": "Open a sealed concern with the escrow's private key."
+            },
+            {
+              "signature": "public static func escrowKeypair() throws -> String",
+              "summary": "A new escrow key pair. Keep the private key safe."
+            },
+            {
+              "signature": "public static func registerConcern(concern: String, escrowPublicKey: String, registrySalt: String, blinding: String? = nil) throws -> String",
+              "summary": "Seal a concern and make its registry entry. Keep the blinding secret."
+            },
+            {
+              "signature": "public static func corroborationCount(entries: [String], tag: String, authors: [String: String]? = nil) throws -> Int",
+              "summary": "How many distinct registrations carry a subject tag."
+            },
+            {
+              "signature": "public static func livenessChain(commitment: String? = nil, lastSeen: Date? = nil, now: Date? = nil) throws -> String",
+              "summary": "A saved liveness chain checked, or a new one."
+            },
+            {
+              "signature": "public static func pulseLivenessChain(chain: String, secret: String, nextSecret: String, atTime: Date? = nil, now: Date? = nil) throws -> String",
+              "summary": "Show the last secret and commit to the next. ok is false when the chain breaks."
+            },
+            {
+              "signature": "public static func livenessLapsed(chain: String, maxGapSeconds: Int, atTime: Date? = nil) throws -> Bool",
+              "summary": "Whether a chain has been quiet longer than the gap."
+            },
+            {
+              "signature": "public static func evaluateConcernRelease(concern: String, authorReleased: Bool? = nil, escrowQuorumReleased: Bool? = nil, registryEntries: [String]? = nil, tag: String? = nil, liveness: String? = nil, maxGapSeconds: Int? = nil, atTime: Date? = nil, registryAuthors: [String: String]? = nil) throws -> String",
+              "summary": "Which release conditions are met."
+            },
+            {
+              "signature": "public static func verifyConcernRelease(revealedConcern: String, blinding: String, registrationEntry: String) throws -> [String]",
+              "summary": "Why a shown concern is not the registered one; empty when it is."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PacingDissent.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingFuse",
+          "kind": "enum",
+          "summary": "Waiting times that can be checked by working them out again.",
+          "members": [
+            {
+              "signature": "public static func requiredDelaySteps(increment: Double, parameters: String? = nil) throws -> Int",
+              "summary": "The hashes a capability step of this size needs."
+            },
+            {
+              "signature": "public static func deriveDelaySeed(logRoot: String, registrationDigest: String) throws -> String",
+              "summary": "The seed a delay starts from."
+            },
+            {
+              "signature": "public static func evaluateDelay(seed: String, steps: Int, checkpointInterval: Int? = nil) throws -> String",
+              "summary": "Run the delay and give its proof."
+            },
+            {
+              "signature": "public static func verifyDelay(seed: String, steps: Int, proof: String) throws -> Bool",
+              "summary": "Whether a delay proof holds for a seed and a number of steps."
+            },
+            {
+              "signature": "public static func advancementCredential(_ operatorSigner: RecordSigner, stepId: String, increment: Double, referencePoint: Double, measurement: Double, logRoot: String, registrationDigest: String, parameters: String? = nil, checkpointInterval: Int? = nil, deploymentClass: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "Run the required delay and sign the advancement."
+            },
+            {
+              "signature": "public static func checkAdvancement(credential: String, operatorPublicKey: String, logRoot: String, registrationDigest: String, parameters: String? = nil, expectedIncrement: Double? = nil, maxCheckpointInterval: Double? = nil) throws -> [String]",
+              "summary": "Why an advancement may not go ahead; empty when it may."
+            },
+            {
+              "signature": "public static func stageUnlock(cumulativeSteps: Double, stages: [String]) throws -> [String]",
+              "summary": "The deployment classes unlocked by the steps run so far."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PacingFuse.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingOrdering",
+          "kind": "enum",
+          "summary": "Which record came first, shown by a public log.",
+          "members": [
+            {
+              "signature": "public static func logHeadFailure(log: String) throws -> String?",
+              "summary": "Why the tree head held for a log cannot be used, or null when it can."
+            },
+            {
+              "signature": "public static func logCurrentSize(log: String) throws -> Int?",
+              "summary": "The size the trusted head proves, or null."
+            },
+            {
+              "signature": "public static func verifiedLogHead(log: String, treeHead: String) throws -> String?",
+              "summary": "The subject of a tree head this log signed, or null."
+            },
+            {
+              "signature": "public static func consistentWithLogHead(log: String, treeHead: String, proof: String) throws -> Bool",
+              "summary": "Whether a tree head describes a start of the trusted head."
+            },
+            {
+              "signature": "public static func logEvidence(logDigests: [String], index: Int, treeHead: String, trustedHead: String? = nil, entry: String? = nil) throws -> String",
+              "summary": "The inclusion evidence for one entry of a log."
+            },
+            {
+              "signature": "public static func scanEvidence(logDigests: [String], entries: [String], treeHead: String, trustedHead: String? = nil, everyIndex: Bool? = nil) throws -> String",
+              "summary": "Evidence for every record found in a scan of the log."
+            },
+            {
+              "signature": "public static func recordFromEntry(entry: String) throws -> String?",
+              "summary": "The record a log entry stands for, or null when it is not one."
+            },
+            {
+              "signature": "public static func isOpaqueEntry(entry: String) throws -> Bool",
+              "summary": "Whether a log entry is held in a form that cannot be read."
+            },
+            {
+              "signature": "public static func signedForm(record: String) throws -> String?",
+              "summary": "A record in the form its signer signed it."
+            },
+            {
+              "signature": "public static func positionKey(record: String) throws -> String?",
+              "summary": "The key that gives a record its place in the log, or null."
+            },
+            {
+              "signature": "public static func contentKey(record: String) throws -> String?",
+              "summary": "A record's identity, without its proof, or null."
+            },
+            {
+              "signature": "public static func provenPositions(log: String, entry: String, evidence: String) throws -> String",
+              "summary": "Every index at which an entry is proven to sit in the log, as a JSON list."
+            },
+            {
+              "signature": "public static func provePosition(log: String, record: String, evidence: String) throws -> String?",
+              "summary": "The first proven position of a record, or null."
+            },
+            {
+              "signature": "public static func readLog(log: String, entries: String? = nil, digestEntries: [Int]? = nil) throws -> String",
+              "summary": "A read of the whole log, or why it cannot be built."
+            },
+            {
+              "signature": "public static func assertedIndex(subject: String, field: String? = nil) throws -> Int?",
+              "summary": "The log index a record names for itself, or null."
+            },
+            {
+              "signature": "public static func claimedIndexConflicts(subject: String, proven: Int, field: String? = nil) throws -> Bool",
+              "summary": "Whether a record names a log index that is not the proven one."
+            },
+            {
+              "signature": "public static func evidenceFor(evidence: String, record: String) throws -> String?",
+              "summary": "The evidence filed for a record, or null."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PacingOrdering.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingOversight",
+          "kind": "enum",
+          "summary": "Oversight work counted against the computing it watches over.",
+          "members": [
+            {
+              "signature": "public static func oversightReceiptKey(performer: String, nonce: String) throws -> String",
+              "summary": "The ledger key of one receipt."
+            },
+            {
+              "signature": "public static func oversightReceipt(_ performer: RecordSigner, workClass: String, measure: Double, period: String, artifactDigests: [String], nonce: String, independence: String? = nil, unit: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "A signed receipt for oversight work on named artifacts."
+            },
+            {
+              "signature": "public static func registerOversightMeasure(ledger: String? = nil, key: String, measure: Double) throws -> String",
+              "summary": "A ledger with a receipt's measure made available."
+            },
+            {
+              "signature": "public static func availableOversight(ledger: String? = nil, key: String, measure: Double) throws -> Double",
+              "summary": "What is still unspent of a receipt."
+            },
+            {
+              "signature": "public static func spendOversight(ledger: String? = nil, key: String, amount: Double) throws -> String",
+              "summary": "A ledger with part of a receipt's measure spent."
+            },
+            {
+              "signature": "public static func accumulateOversight(receipts: [String], stepArtifacts: [String], period: String, publicKeys: [String: String], ledger: String? = nil, classWeights: [String: Double]? = nil, independenceWeights: [String: Double]? = nil) throws -> String",
+              "summary": "The weighted oversight bound to a step's own artifacts."
+            },
+            {
+              "signature": "public static func checkOversightRatio(computeMeasure: Double, accumulation: String, ratio: Double, classFloors: [String: Double]? = nil) throws -> [String]",
+              "summary": "Why there is too little oversight; empty when there is enough."
+            },
+            {
+              "signature": "public static func authorizeOversightStep(_ operatorSigner: RecordSigner, stepId: String, computeMeasure: Double, accumulation: String, ratio: Double, ledger: String, policyReference: String? = nil, classFloors: [String: Double]? = nil, now: Date? = nil) throws -> String",
+              "summary": "A step's signed authorization and the ledger to keep after it."
+            },
+            {
+              "signature": "public static func verifyOversightAuthorization(authorization: String, publicKey: String, expectedRatio: Double? = nil) throws -> [String]",
+              "summary": "Why a published authorization does not hold; empty when it does."
+            },
+            {
+              "signature": "public static func receiptNonces(receipts: [String]) throws -> [String]",
+              "summary": "The nonces a set of receipts carries, in order."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PacingOversight.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingPrereg",
+          "kind": "enum",
+          "summary": "Steps registered before they begin, with a window in which to object.",
+          "members": [
+            {
+              "signature": "public static func configurationDigest(configuration: String) throws -> String",
+              "summary": "The digest that fixes a step's configuration."
+            },
+            {
+              "signature": "public static func evaluationPlanDigest(evaluationPlan: String) throws -> String",
+              "summary": "The digest that fixes a step's evaluation plan."
+            },
+            {
+              "signature": "public static func stepRegistrationDigest(registration: String) throws -> String",
+              "summary": "The digest later records bind to."
+            },
+            {
+              "signature": "public static func registerStep(_ operatorSigner: RecordSigner, stepId: String, configuration: String, evaluationPlan: String, minSeconds: Int, objectionAuthorities: [String], opensAt: Date? = nil, supersedes: String? = nil, logReference: String? = nil) throws -> String",
+              "summary": "A signed registration of a step before it begins. The window opens at opensAt, or now."
+            },
+            {
+              "signature": "public static func objectToStep(_ objector: RecordSigner, registration: String, reasonCode: String, statement: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "A signed objection to a registered step."
+            },
+            {
+              "signature": "public static func issueExecution(_ operatorSigner: RecordSigner, registration: String, logIndex: Int? = nil, logTreeSize: Double? = nil, inclusionProof: [String]? = nil, now: Date? = nil) throws -> String",
+              "summary": "The signed execution record, once the window has closed."
+            },
+            {
+              "signature": "public static func objectionWindowClosesAt(registration: String) throws -> String",
+              "summary": "When the window closes by the registration's own dates."
+            },
+            {
+              "signature": "public static func decideStepAdmission(execution: String, registration: String, submittedConfiguration: String, operatorPublicKey: String?, objections: [String]? = nil, objectionPublicKeys: [String: String]? = nil, now: Date? = nil, supersededBy: String? = nil, log: String? = nil, registrationEvidence: String? = nil, firstSeen: Date? = nil, minWindowSeconds: Int? = nil, allowAssertedOrdering: Bool? = nil) throws -> String",
+              "summary": "Whether a step may run, and on what basis."
+            },
+            {
+              "signature": "public static func publishStepResults(_ operatorSigner: RecordSigner, registration: String, results: String, now: Date? = nil) throws -> String",
+              "summary": "A step's signed results, bound to its evaluation plan."
+            },
+            {
+              "signature": "public static func checkStepResults(results: String, registration: String, operatorPublicKey: String) throws -> [String]",
+              "summary": "Where results part from the committed plan; empty when they do not."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PacingPrereg.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingRecursion",
+          "kind": "enum",
+          "summary": "How far a piece of work is from the last person who looked at it.",
+          "members": [
+            {
+              "signature": "public static func authorshipCredential(_ author: RecordSigner, artifactDigest: String, authorClass: String, custodyClass: String? = nil, authorizedBy: String? = nil, derivedFrom: [String]? = nil, artifactClass: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "A signed record of who made an artifact."
+            },
+            {
+              "signature": "public static func humanReview(_ reviewer: RecordSigner, artifactDigest: String, custodyClass: String? = nil, statement: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "A person's signed review of one artifact."
+            },
+            {
+              "signature": "public static func humanDistances(graph: [String], artifacts: [String]) throws -> String",
+              "summary": "How far each artifact is from human custody."
+            },
+            {
+              "signature": "public static func pipelineStepCredential(_ operatorSigner: RecordSigner, stepId: String, inputs: [String], graph: [String], bound: Int, classBounds: [String: Double]? = nil, policyReference: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "A signed pipeline step, holding the distances measured from the graph."
+            },
+            {
+              "signature": "public static func checkPipelineStep(step: String, operatorPublicKey: String, graph: [String], bound: Int? = nil, classBounds: [String: Double]? = nil) throws -> [String]",
+              "summary": "Why a pipeline step may not run; empty when it may."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PacingRecursion.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingRedline",
+          "kind": "enum",
+          "summary": "Red lines fixed and published before anything is measured against them.",
+          "members": [
+            {
+              "signature": "public static func redlineThreshold(threshold: String) throws -> String",
+              "summary": "A red line in its fixed form, checked."
+            },
+            {
+              "signature": "public static func redlineThresholdFromValue(value: String) throws -> String",
+              "summary": "A red line rebuilt from its fixed form."
+            },
+            {
+              "signature": "public static func thresholdCrossed(threshold: String, measured: Double) throws -> Bool",
+              "summary": "Whether a measurement crosses a red line."
+            },
+            {
+              "signature": "public static func commitRedlinePolicy(thresholds: [String], blindings: [String: String]? = nil) throws -> String",
+              "summary": "A set of red lines with a fresh blinding for each. Keep the blindings secret."
+            },
+            {
+              "signature": "public static func redlinePolicyRoot(policy: String) throws -> String",
+              "summary": "The names, leaves and root of a policy."
+            },
+            {
+              "signature": "public static func openThreshold(policy: String, name: String) throws -> String",
+              "summary": "Open one red line and leave the rest closed."
+            },
+            {
+              "signature": "public static func verifyOpenedThreshold(reveal: String, policy: String, operatorPublicKey: String) throws -> [String]",
+              "summary": "Why an opened red line does not match the published policy; empty when it does."
+            },
+            {
+              "signature": "public static func publishRedlinePolicy(_ operatorSigner: RecordSigner, policy: String, logIndex: Int? = nil, supersedes: String? = nil, supersedesIndex: Int? = nil, now: Date? = nil) throws -> String",
+              "summary": "The signed commitment to a policy, showing no red line."
+            },
+            {
+              "signature": "public static func measurementRecord(_ evaluator: RecordSigner, measurement: String, value: Double, subjectOfMeasurement: String, logIndex: Int? = nil, now: Date? = nil) throws -> String",
+              "summary": "An evaluator's signed measurement."
+            },
+            {
+              "signature": "public static func checkRedlineOrdering(policy: String, measurement: String, operatorPublicKey: String?, evaluatorPublicKey: String, operatorPublicKeys: [String?]? = nil, operatorDid: String? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, policyHistory: [String]? = nil, allowAssertedOrdering: Bool? = nil) throws -> String",
+              "summary": "Whether the policy was fixed before the measurement."
+            },
+            {
+              "signature": "public static func verifyPolicyAmendments(credentials: [String], operatorPublicKey: String, log: String? = nil, evidence: String? = nil, allowAssertedOrdering: Bool? = nil) throws -> String",
+              "summary": "Check the versions of a policy, oldest first."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PacingRedline.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "PacingRestraint",
+          "kind": "enum",
+          "summary": "Proof that work stayed under a ceiling and a quota.",
+          "members": [
+            {
+              "signature": "public static func workloadCommitment(workloadId: String, salt: String) throws -> String",
+              "summary": "The blinded handle of a workload."
+            },
+            {
+              "signature": "public static func workRecord(_ device: RecordSigner, censusCommitment: String, period: String, workload: String, magnitude: Int, blinding: String? = nil, chainCommitment: String? = nil, chainReveal: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "A device's signed work record and the blinding to keep."
+            },
+            {
+              "signature": "public static func periodAccounting(census: String, period: String, records: [String]? = nil, absences: [String]? = nil, priorCommitments: [String: String]? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, devicePublicKeys: [String: String]? = nil, operatorPublicKey: String? = nil) throws -> String",
+              "summary": "Everything a period's records show."
+            },
+            {
+              "signature": "public static func newSampleSeed() throws -> String",
+              "summary": "A fresh one time verifier seed."
+            },
+            {
+              "signature": "public static func sampleSeedDigest(seed: String) throws -> String",
+              "summary": "The public hash of a verifier seed."
+            },
+            {
+              "signature": "public static func sampleSeedCommitment(seed: String, period: String) throws -> String",
+              "summary": "The log entry that commits to a seed."
+            },
+            {
+              "signature": "public static func sampleSeedReveal(seed: String, period: String, accounting: String? = nil) throws -> String",
+              "summary": "The log entry that reveals a seed."
+            },
+            {
+              "signature": "public static func sampleSeedFor(verifierSeed: String, period: String, periodRoot: String) throws -> String",
+              "summary": "The seed a sample is drawn from."
+            },
+            {
+              "signature": "public static func sampleWorkloads(seedRoot: String, handles: [String], sampleSize: Int) throws -> [String]",
+              "summary": "The workloads that must be opened."
+            },
+            {
+              "signature": "public static func requiredSampleSize(workloadCount: Int, policy: String? = nil) throws -> Int",
+              "summary": "The smallest sample a policy accepts."
+            },
+            {
+              "signature": "public static func buildRestraintOpenings(accounting: String, perRecord: String) throws -> String",
+              "summary": "One opening for each workload, as a JSON list."
+            },
+            {
+              "signature": "public static func attestRestraint(_ operatorSigner: RecordSigner, accounting: String, ceiling: Int, quota: Int, mode: String? = nil, openings: [String]? = nil, seedRoot: String? = nil, sampleSize: Int? = nil, externalProof: String? = nil, totalOpening: String? = nil, now: Date? = nil) throws -> String",
+              "summary": "The operator's signed attestation of a ceiling and a quota."
+            },
+            {
+              "signature": "public static func verifyRestraint(attestation: String, operatorPublicKey: String, accounting: String, policy: String? = nil, sampleSeed: String? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, devicePublicKeys: [String: String]? = nil, proofResults: String? = nil) throws -> String",
+              "summary": "Why an attestation does not hold, and where its sample seed came from. In external-proof mode the answer's `proofCheck` holds `backend`, `proof`, `params` and `key`: run the backend on `proof` and `params`, then call again with `proofResults` mapping `key` to what it answered. An answer under any other key is not counted."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/PacingRestraint.swift",
           "newIn": "4.5.0"
         },
         {
@@ -13146,7 +15096,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 794,
+      "memberCount": 897,
       "undocumented": 239
     }
   ],

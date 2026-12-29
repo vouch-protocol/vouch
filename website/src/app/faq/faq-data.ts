@@ -878,7 +878,7 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
       },
       {
         q: 'How do I keep Pacing Profile totals over a restart?',
-        a: `Save them and pass them back. Give \`AdmissionController\` the saved \`tally\` and \`admitted\`, \`NonceLedger\` the saved \`remaining\` and \`consumed\`, and \`LivenessChain\` the saved \`commitment\` and \`last_seen\`. A new \`LivenessChain\` has not lapsed, so pass the saved state. This is in Python.`,
+        a: `Save them and pass them back. Give \`AdmissionController\` the saved \`tally\` and \`admitted\`, \`NonceLedger\` the saved \`remaining\` and \`consumed\`, and \`LivenessChain\` the saved \`commitment\` and \`last_seen\`. A new \`LivenessChain\` has not lapsed, so pass the saved state. In the other languages the state goes in and comes back out of each call: \`admitWorkload\` takes and returns \`tally\` and \`admitted\`, and \`authorizeOversightStep\` returns the new \`ledger\`. Save them and pass them back.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
       {
@@ -1146,13 +1146,13 @@ There's no central root. Anyone can run one with \`vouch root init\`: a company 
       },
       {
         q: 'What is the Pacing Profile?',
-        a: `A set of Python checks (\`vouch.profiles.pacing\`) that let one party prove it kept to an agreed pace of AI development, to someone who can't see inside.
+        a: `A set of checks (\`vouch.profiles.pacing\` in Python) that let one party prove it kept to an agreed pace of AI development, to someone who can't see inside.
 
 For example: did anyone go over a compute limit? Were safety thresholds fixed before the results came in? Did oversight grow with capability?
 
 Every record is an ordinary signed credential, so it checks like any other.
 
-The pace records, load permission and the device census are in every language from the next release.`,
+All of them are in every language from the next release.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
       {

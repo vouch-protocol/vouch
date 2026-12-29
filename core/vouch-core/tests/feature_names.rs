@@ -29,7 +29,21 @@ use vouch_core::recovery::split_identity as _;
 use vouch_core::robotics::mint_robot_identity as _;
 use vouch_core::root_of_trust::verify_identity_chain as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::admit_workload as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::attest_restraint as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::authorize_oversight_step as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::build_census as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::check_advancement as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::check_pipeline_step as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::check_redline_ordering as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::collect_disclosure_round as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_intent as _;
 #[cfg(feature = "sdk")]
@@ -37,7 +51,13 @@ use vouch_core::sdk::commit_outcome as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::compile_task as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::decide_step_admission as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::pace_epoch as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::prove_position as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::register_concern as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::safe_fetch_json as _;
 #[cfg(feature = "sdk")]
