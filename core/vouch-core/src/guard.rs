@@ -30,7 +30,7 @@ use serde_json::{json, Map, Value};
 
 use crate::agent_card::{AgentCard, CARD_ACTION, CARD_RESOURCE};
 use crate::authority_state::{did_key_ed25519, parse_json_no_duplicates};
-use crate::call_text::{tool_call_json, OWN_CREDENTIAL, TEMPLATE_ERROR};
+use crate::call_text::{call_resource_json, tool_call_json, OWN_CREDENTIAL, TEMPLATE_ERROR};
 use crate::decision;
 use crate::did_web::{parse_did_web, py_space};
 use crate::did_webvh::{self, LogClock, VerifyOptions};
@@ -70,6 +70,8 @@ const RULES: &[&str] = &[
     "span",
     "registryAddress",
     "registryRead",
+    "callResource",
+    "peerId",
 ];
 
 /// Every guard rule as one JSON request: `{"fn": "start" | "reasons" |
@@ -87,6 +89,9 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "span" => crate::span::span_json(request),
         "registryAddress" => crate::did_registry::registry_address_json(request),
         "registryRead" => crate::did_registry::registry_read_json(request),
+        "callResource" => call_resource_json(request),
+        "peerId" => crate::peer_cert::peer_id_json(request),
+        "certificateUse" => crate::peer_cert::certificate_use_json(request),
         _ => unknown_rule(RULES),
     }
 }
@@ -240,6 +245,11 @@ pub const DETAILS: &[&str] = &[
     DETAIL_REVOKED_LIST,
     DETAIL_GRANT_EPOCH,
     DETAIL_NO_WORKSPACE_CHECK,
+    crate::live_pass::DETAIL_PASS_MISSING,
+    crate::live_pass::DETAIL_PASS_EXPIRED,
+    crate::live_pass::DETAIL_PASS_NOT_YET,
+    crate::live_pass::DETAIL_PASS_OTHER,
+    crate::live_pass::DETAIL_PASS_FAILED,
 ];
 
 /// `{"fn": "reasons"}` to `{"reasons": [...], "details": [...]}`.
@@ -2018,8 +2028,8 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// What `rule` answers: `{"refusal": null | {"reason", "note"}}`. An error
-    /// is a refusal with the reason `otherwise`.
+    /// What `rule` answers: `{"refusal": null | {"reason", "note", "detail"?}}`.
+    /// An error is a refusal with the reason `otherwise`.
     fn refusal_of(
         &self,
         rule: fn(&Value) -> Result<Value>,
@@ -2032,7 +2042,13 @@ impl<'a> Check<'a> {
         request["revokedList"] = json!(self.revoked);
         let answer = match rule(&request) {
             Ok(answer) => answer,
-            Err(_) => return Err(Refusal::new(otherwise).note(Some(note))),
+            Err(_) => {
+                let refused = Refusal::new(otherwise).note(Some(note));
+                return Err(match crate::live_pass::live_pass_detail(otherwise, note) {
+                    Some(detail) => refused.detail(detail),
+                    None => refused,
+                });
+            }
         };
         match answer.get("refusal") {
             Some(Value::Null) => Ok(()),
@@ -2053,7 +2069,12 @@ impl<'a> Check<'a> {
                 let reason = [REASON_NO_SESSION, REASON_LOW_TRUST, REASON_AUTHORITY]
                     .into_iter()
                     .find(|r| text("reason") == Some(r));
-                Err(Refusal::new(reason.unwrap_or(otherwise)).note(text("note")))
+                let refused = Refusal::new(reason.unwrap_or(otherwise)).note(text("note"));
+                // The core's safe detail for a live pass (live_pass_detail).
+                Err(match (reason, text("detail")) {
+                    (Some(REASON_NO_SESSION), Some(detail)) => refused.detail(detail),
+                    _ => refused,
+                })
             }
         }
     }

@@ -12,8 +12,8 @@
 //
 // The binding format and every reason code are word for word those of the
 // Python reference (vouch/identity/spiffe.py), so a binding made in one
-// language verifies in the other. SVID parsing and chain checks use
-// go-spiffe.
+// language verifies in the other. SVIDs are read with go-spiffe; an X.509
+// chain is checked by the Vouch Protocol core.
 package spiffe
 
 import (
@@ -39,6 +39,7 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/proofrule"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/readfile"
@@ -88,10 +89,19 @@ const (
 	DetailMismatch       = "the mTLS peer SPIFFE ID does not match the binding"
 )
 
-// Error is a refusal with a fixed reason code.
-type Error struct{ Reason string }
+// Error is a refusal with a fixed reason code. Detail names the algorithm or
+// key of a certificate that is not accepted, and is empty otherwise.
+type Error struct {
+	Reason string
+	Detail string
+}
 
-func (e *Error) Error() string { return e.Reason }
+func (e *Error) Error() string {
+	if e.Detail != "" {
+		return e.Reason + ": " + e.Detail
+	}
+	return e.Reason
+}
 
 func refuse(reason string) error { return &Error{Reason: reason} }
 
@@ -135,6 +145,11 @@ type SVIDFacts struct {
 // through the intermediates it carries (in any order, each inside its
 // window; the others are ignored). trustDomain, when not zero, is the only trust domain
 // accepted.
+//
+// Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA of
+// 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or ML-DSA-44, -65 or
+// -87. Anything else is refused, with the reason in Error.Detail. The chain is
+// checked by the Vouch Protocol core, as in the other SDKs.
 func X509SVIDFacts(chain []*x509.Certificate, bundles x509bundle.Source, trustDomain spiffeid.TrustDomain, now time.Time) (SVIDFacts, error) {
 	if len(chain) == 0 || chain[0] == nil {
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
@@ -150,87 +165,83 @@ func X509SVIDFacts(chain []*x509.Certificate, bundles x509bundle.Source, trustDo
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
 	}
 	// The leaf's own window. A certificate above it counts only when it is
-	// on the path to the bundle, and x509svid.Verify checks it there; one the
-	// peer sent that is not on the path is ignored, as in Python and
-	// TypeScript.
+	// on the path to the bundle, and is checked there; one the peer sent that
+	// is not on the path is ignored.
 	if now.Before(leaf.NotBefore) {
 		return SVIDFacts{}, refuse(ReasonSVIDNotYetValid)
 	}
 	if now.After(leaf.NotAfter) {
 		return SVIDFacts{}, refuse(ReasonSVIDExpired)
 	}
+	if err := leafKeyRefusal(leaf); err != nil {
+		return SVIDFacts{}, err
+	}
 	if !trustDomain.IsZero() && id.TrustDomain() != trustDomain {
 		return SVIDFacts{}, refuse(ReasonTrustDomain)
 	}
 	if bundles != nil {
-		if _, err := bundles.GetX509BundleForTrustDomain(id.TrustDomain()); err != nil {
+		bundle, err := bundles.GetX509BundleForTrustDomain(id.TrustDomain())
+		if err != nil {
 			return SVIDFacts{}, refuse(ReasonTrustDomain)
 		}
-		_, verified, err := x509svid.Verify(chain, bundles, x509svid.WithTime(now))
-		if err != nil || !anyChainReadable(verified) {
-			return SVIDFacts{}, refuse(ReasonSVIDUntrusted)
+		if err := checkPath(chain, id.TrustDomain().Name(), bundle.X509Authorities(), now); err != nil {
+			return SVIDFacts{}, err
 		}
 	}
 	return SVIDFacts{ID: id, Kind: "x509", NotBefore: leaf.NotBefore, NotAfter: leaf.NotAfter}, nil
 }
 
-// readableCritical are the extensions a chain may mark critical: the ones
-// this check reads. A critical policy extension (PolicyConstraints,
-// CertificatePolicies, ...) is not enforced here, so a chain carrying one is
-// refused rather than half-checked, as the Python SDK does.
-var readableCritical = map[string]bool{
-	"2.5.29.19": true, // basicConstraints
-	"2.5.29.15": true, // keyUsage
-	"2.5.29.37": true, // extKeyUsage
-	"2.5.29.17": true, // subjectAltName
-	"2.5.29.30": true, // nameConstraints
-	"2.5.29.35": true, // authorityKeyIdentifier
-	"2.5.29.14": true, // subjectKeyIdentifier
+// leafKeyRefusal refuses a leaf whose own key is not accepted.
+func leafKeyRefusal(leaf *x509.Certificate) error {
+	var reply struct {
+		Key    *string `json:"key"`
+		Detail string  `json:"detail"`
+	}
+	raw, err := core.GuardRules(map[string]any{"fn": "certificateUse", "certificate": leaf.Raw})
+	if err != nil || json.Unmarshal(raw, &reply) != nil {
+		return refuse(ReasonSVIDUntrusted)
+	}
+	if reply.Key != nil {
+		return &Error{Reason: ReasonSVIDUntrusted, Detail: reply.Detail}
+	}
+	return nil
 }
 
-// anyChainReadable reports whether one verified chain has no critical
-// extension outside readableCritical.
-func anyChainReadable(chains [][]*x509.Certificate) bool {
-	for _, chain := range chains {
-		ok := true
-		for _, cert := range chain {
-			for _, ext := range cert.Extensions {
-				if ext.Critical && !readableCritical[ext.Id.String()] {
-					ok = false
-				}
+// checkPath asks the core whether chain (leaf first) leads to one of the
+// trust domain's authorities. The core checks every signature itself.
+func checkPath(chain []*x509.Certificate, domain string, authorities []*x509.Certificate, now time.Time) error {
+	der := func(certs []*x509.Certificate) [][]byte {
+		out := make([][]byte, 0, len(certs))
+		for _, cert := range certs {
+			if cert != nil {
+				out = append(out, cert.Raw)
 			}
 		}
-		if ok && leafFitsUnreadConstraints(chain) {
-			return true
-		}
+		return out
 	}
-	return false
-}
-
-// leafFitsUnreadConstraints is the Python and TypeScript rule for name
-// constraints on kinds of name the SPIFFE check does not read: when a signer
-// constrains IP addresses or email addresses and the leaf carries a name of that
-// kind, the chain is refused, whatever the constraint says. (A constraint on any
-// other kind of name, a directory name say, refuses the chain when the extension
-// is critical and is ignored when it is not: crypto/x509 does that itself, and
-// Python and TypeScript do the same.) Go's own verifier
-// would place the name inside or outside the subtree; the other SDKs refuse it
-// either way, so a chain every SDK judges alike is not one that depends on how
-// each reads those names.
-func leafFitsUnreadConstraints(chain []*x509.Certificate) bool {
-	if len(chain) < 2 {
-		return true
+	sent, roots := der(chain), der(authorities)
+	if len(roots) == 0 {
+		return refuse(ReasonSVIDUntrusted)
 	}
-	leaf := chain[0]
-	for _, signer := range chain[1:] {
-		if (len(signer.PermittedIPRanges) > 0 || len(signer.ExcludedIPRanges) > 0) && len(leaf.IPAddresses) > 0 {
-			return false
-		}
-		if (len(signer.PermittedEmailAddresses) > 0 || len(signer.ExcludedEmailAddresses) > 0) && len(leaf.EmailAddresses) > 0 {
-			return false
-		}
+	var reply struct {
+		SpiffeID *string `json:"spiffeId"`
+		Reason   string  `json:"reason"`
+		Detail   string  `json:"detail"`
 	}
-	return true
+	raw, err := core.GuardRules(map[string]any{
+		"fn":      "peerId",
+		"chain":   sent,
+		"bundles": map[string]any{domain: roots},
+		"nowMs":   now.UnixMilli(),
+		"builtIn": true,
+	})
+	if err != nil || json.Unmarshal(raw, &reply) != nil {
+		return refuse(ReasonSVIDUntrusted)
+	}
+	if reply.SpiffeID == nil {
+		return &Error{Reason: reply.Reason, Detail: reply.Detail}
+	}
+	return nil
 }
 
 // PeerID returns the SPIFFE ID of an mTLS peer, from a connection whose TLS

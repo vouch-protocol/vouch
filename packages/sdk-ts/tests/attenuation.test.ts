@@ -40,7 +40,7 @@ describe('delegation attenuation interop vectors', () => {
       expect(verdict.valid).toBe(c.expect.valid);
       if (!c.expect.valid) {
         expect(verdict.code).toBe(c.expect.code);
-        for (const field of ['dimension', 'limit', 'linkIndex']) {
+        for (const field of ['dimension', 'limit', 'linkIndex', 'reason']) {
           if (field in c.expect) expect(verdict[field]).toBe(c.expect[field]);
         }
       }

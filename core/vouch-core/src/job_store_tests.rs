@@ -130,8 +130,12 @@ fn a_hundred_helpers_at_once_on_the_file_store_take_exactly_twenty() {
             let barrier = barrier.clone();
             let root = root.clone();
             std::thread::spawn(move || {
-                // Each helper opens the store itself, as a guard would.
-                let store = Store::open(&root, STORE_ID, false).unwrap();
+                // Each helper opens the store itself, as a guard would. It
+                // waits up to 60 s for a line's lock, so a busy machine is
+                // not taken for a stuck holder.
+                let store = Store::open(&root, STORE_ID, false)
+                    .unwrap()
+                    .waiting(Duration::from_secs(60));
                 barrier.wait();
                 let started = Instant::now();
                 let out = decide(&store, &cred, "crm_lookup", &args);

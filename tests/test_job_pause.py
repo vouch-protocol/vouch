@@ -36,6 +36,14 @@ from vouch.servers.vitals.server import create_vitals_app  # noqa: E402
 ACTIONS = ["run_tests", "crm_lookup", "send_email"]
 
 
+@pytest.fixture(autouse=True)
+def _no_grace(monkeypatch, request):
+    """These tests send each call after the answer to the one before, so
+    none is in flight when the agent is told a line is full."""
+    if "grace" not in request.node.name:
+        monkeypatch.setattr("vouch.servers.vitals.count.TOLD_GRACE", -1)
+
+
 class Member:
     def __init__(self, identity: AgentIdentity, chain: List[Dict[str, Any]]) -> None:
         self.identity = identity
@@ -248,7 +256,7 @@ def test_the_counters_answer_must_check_out():
         with pytest.raises(NotConfirmed):
             wrong.pause(word, job.card)
         # The pause itself landed: the vitals service signed it.
-        assert job.counter.pauses.paused_dids(_digest(job)) == {f["h1"].did}
+        assert [p["did"] for p in job.counter.pauses.active()] == [f["h1"].did]
 
 
 def _digest(job: Job) -> str:
@@ -465,3 +473,184 @@ def test_a_pause_between_the_count_and_the_tool_refuses_the_call(monkeypatch):
         assert counted(job) == 1
         assert store.last_look(f["h1a"].sign(job, "run_tests")) == "paused"
         assert store.last_look(f["h2"].sign(job, "run_tests")) == "allowed"
+
+
+# ---------------------------------------------------------------------------
+# How far a rule's pause reaches
+# ---------------------------------------------------------------------------
+
+
+def _drift(guard: Any, job: Job, member: Member) -> None:
+    """Told the send_email line is full once, then three tries."""
+    for _ in range(4):
+        assert run(guard, job, member, "send_email", to="asha@acme.com").code == "job_full"
+
+
+def test_a_rules_pause_covers_that_agent_alone_and_never_its_helpers():
+    job = Job()
+    f = family(job)
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        assert run(guard, job, f["lead"], "send_email", to="asha@acme.com").allowed
+        _drift(guard, job, f["h1"])
+        (held,) = job.counter.pauses.active()
+        assert (held["did"], held["by"], held["reach"]) == (f["h1"].did, "rule", "self")
+        assert refused_paused(run(guard, job, f["h1"]))
+        # Its helper did nothing wrong, and keeps working.
+        assert run(guard, job, f["h1a"]).allowed
+        assert run(guard, job, f["lead"]).allowed
+        assert run(guard, job, f["h2"]).allowed
+
+
+def test_a_rules_pause_of_the_lead_pauses_only_the_lead():
+    job = Job()
+    f = family(job)
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        assert run(guard, job, f["h2"], "send_email", to="asha@acme.com").allowed
+        _drift(guard, job, f["lead"])
+        (held,) = job.counter.pauses.active()
+        assert (held["did"], held["reach"]) == (f["lead"].did, "self")
+        assert refused_paused(run(guard, job, f["lead"]))
+        for name in ("h1", "h2", "h1a"):
+            assert run(guard, job, f[name]).allowed, name
+
+
+def test_a_second_rules_pause_in_the_family_pauses_the_whole_family():
+    job = Job()
+    f = family(job)
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        assert run(guard, job, f["lead"], "send_email", to="asha@acme.com").allowed
+        _drift(guard, job, f["h1"])
+        assert run(guard, job, f["h2"]).allowed
+        # A second agent, anywhere in the family, keeps trying.
+        _drift(guard, job, f["h1a"])
+        reaches = sorted((p["did"], p["reach"]) for p in job.counter.pauses.active())
+        assert reaches == sorted(
+            [(f["h1"].did, "self"), (f["h1a"].did, "self"), (f["lead"].did, "family")]
+        )
+        for name in f:
+            assert refused_paused(run(guard, job, f[name])), name
+        # A new helper the lead makes is in the family too.
+        assert refused_paused(run(guard, job, f["lead"].helper()))
+        # Another job's card is not paused: the pause is under this card only.
+        family_pause = next(p for p in job.counter.pauses.active() if p["reach"] == "family")
+        assert family_pause["card"] == _digest(job)
+        # The owner sees why, in plain words, with the exact commands.
+        inbox = job.counter.pauses.inbox(_digest(job))
+        kinds = [m["kind"] for m in inbox]
+        assert kinds.count("paused") == 2 and kinds.count("family_paused") == 1
+        told = next(m for m in inbox if m["kind"] == "family_paused")
+        assert "whole job is paused" in told["words"]
+        assert told["command"].startswith(f"vouch job resume {f['lead'].did} pz_")
+        # The owner reads the same notes from the vitals service, signed.
+        said = owner_store(job, url).inbox_as(job.owner, job.card)
+        assert said["notes"] == inbox and said["open"] == len(said["requests"])
+        # Nobody else may read them.
+        with pytest.raises(ValueError, match="not_the_owners_read"):
+            owner_store(job, url).inbox_as(f["lead"].identity, job.card)
+        # Letting the family go on leaves the two the rule paused paused.
+        resume(job, url, f["lead"].did, family_pause["pause"])
+        assert run(guard, job, f["lead"]).allowed
+        assert run(guard, job, f["h2"]).allowed
+        assert refused_paused(run(guard, job, f["h1"]))
+        assert refused_paused(run(guard, job, f["h1a"]))
+
+
+def test_the_owners_pause_still_covers_the_agent_and_every_helper_below_it():
+    job = Job()
+    f = family(job)
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        pause(job, url, f["h1"].did)
+        (held,) = job.counter.pauses.active()
+        assert (held["by"], held["reach"]) == ("owner", "below")
+        assert refused_paused(run(guard, job, f["h1"]))
+        assert refused_paused(run(guard, job, f["h1a"]))
+        assert run(guard, job, f["h2"]).allowed
+        (said,) = job.counter.pauses.inbox(_digest(job))
+        assert said["words"].startswith(f"You paused {f['h1'].did}, with any helper it made.")
+
+
+def test_tries_short_of_the_limit_outlive_a_restart(tmp_path):
+    job = Job()
+    _on_files(job, tmp_path)
+    f = family(job)
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        assert run(guard, job, f["lead"], "send_email", to="asha@acme.com").allowed
+        # Told once, then two tries: one short of the limit.
+        for _ in range(3):
+            assert run(guard, job, f["h2"], "send_email", to="asha@acme.com").code == "job_full"
+        assert not job.counter.pauses.active()
+    _on_files(job, tmp_path)  # the vitals service starts again
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        # Still told after the restart: the next call is the third try.
+        for _ in range(2):
+            run(guard, job, f["h2"], "send_email", to="asha@acme.com")
+        (held,) = job.counter.pauses.active()
+        assert held["did"] == f["h2"].did and len(held["why"]["tries"]) == 3
+    # A try line changed in the log stops the start.
+    log = tmp_path / f"{job.store.store_id}.job-pauses.jsonl"
+    lines = log.read_text().splitlines()
+    at = next(i for i, line in enumerate(lines) if '"try"' in line)
+    changed = json.loads(lines[at])
+    changed["did"] = f["h1"].did
+    lines[at] = json.dumps(changed)
+    log.write_text("\n".join(lines) + "\n")
+    with pytest.raises(ValueError):
+        _on_files(job, tmp_path)
+
+
+def test_changing_the_arguments_on_a_full_line_still_counts_as_tries():
+    job = Job()
+    lead = Member(job.lead, [job.card])
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        assert run(guard, job, lead, "send_email", to="asha@acme.com").allowed
+        # crm_lookup: 20 different customers, then the line is full.
+        for n in range(20):
+            assert run(guard, job, lead, "crm_lookup", customer_id=f"C{n}").allowed
+        # Told once, then three new customers: each one a try.
+        for n in range(20, 23):
+            assert run(guard, job, lead, "crm_lookup", customer_id=f"C{n}").code == "job_full"
+        assert not job.counter.pauses.active()
+        assert run(guard, job, lead, "crm_lookup", customer_id="C23").code == "job_full"
+        (held,) = job.counter.pauses.active()
+        assert held["did"] == lead.did and len(held["why"]["tries"]) == 3
+        assert refused_paused(run(guard, job, lead))
+
+
+def test_the_full_line_mark_outlives_a_restart(tmp_path):
+    job = Job()
+    _on_files(job, tmp_path)
+    f = family(job)
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        assert run(guard, job, f["lead"], "send_email", to="asha@acme.com").allowed
+        # Told once: an honest mistake.
+        assert run(guard, job, f["h2"], "send_email", to="asha@acme.com").code == "job_full"
+    _on_files(job, tmp_path)  # the vitals service starts again
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        # Still told: three more are three tries.
+        for _ in range(3):
+            assert run(guard, job, f["h2"], "send_email", to="asha@acme.com").code == "job_full"
+        (held,) = job.counter.pauses.active()
+        assert held["did"] == f["h2"].did and len(held["why"]["tries"]) == 3
+
+
+def test_calls_in_flight_when_an_agent_is_told_a_line_is_full_are_not_tries_grace():
+    """Calls that reach the counter within a few seconds of the first "full"
+    were sent before the agent heard it: an honest agent working in parallel
+    is never paused for them."""
+    job = Job()
+    lead = Member(job.lead, [job.card])
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        assert run(guard, job, lead, "send_email", to="asha@acme.com").allowed
+        for _ in range(6):
+            assert run(guard, job, lead, "send_email", to="asha@acme.com").code == "job_full"
+        assert not job.counter.pauses.active()

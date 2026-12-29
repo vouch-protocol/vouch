@@ -226,6 +226,21 @@ agent.stopHeartbeats();
 
 `check` throws `HeartbeatRefused` when the service says no; its message says why. A vitals service never gives a live pass to a heartbeat from its own DID or key. For a service somewhere else, call `agent.startHeartbeats(did, send)` with your own function that sends the heartbeat and gives back the answer, both as JSON. `HeartbeatSession` and `CanaryChain` are there when you want to run the steps yourself.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```java
+Guard gate = new Guard(policy, new Guard.Options()
+        .spiffe(bindings)  // which workload each agent runs as
+        .peerCertificate(new PeerCertificate(Map.of("example.org", caPem))));
+gate.check(credential, new Call("read", resource).peerCertificate(chain));  // DER, leaf first
+```
+
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+
+`Guard.callResource(argumentsJson, "reports/{path}")` gives what a call must name as its resource.
+
 ## Check a credential with your agent
 
 ```java

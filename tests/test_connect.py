@@ -359,13 +359,22 @@ def http(place):
         env=env,
         stderr=subprocess.DEVNULL,
     )
-    for _ in range(200):
-        try:
-            socket.create_connection(("127.0.0.1", port), 1).close()
-            break
-        except OSError:
-            assert program.poll() is None
-            time.sleep(0.05)
+    # A busy machine can take a while to start it: wait for it to listen, and
+    # say so if it never does, rather than test a server that is not there.
+    until = time.monotonic() + 60
+    try:
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                break
+            except OSError:
+                assert program.poll() is None, "the test server ended before it listened"
+                assert time.monotonic() < until, "the test server did not listen in 60 seconds"
+                time.sleep(0.05)
+    except BaseException:
+        program.kill()
+        program.wait()
+        raise
     yield f"http://127.0.0.1:{port}/mcp", program
     program.kill()
     program.wait()
@@ -2222,6 +2231,9 @@ def test_what_the_server_asks_outside_a_call_stays_open(asking):
         asking.how = [b""]
         await post(id=2, method="tools/call")
         await post(id=yes, result={"action": "accept"})
+        # A busy machine is slow: wait for the answer, then a little for any
+        # second one, which must not come.
+        await until(lambda: answers_heard(asking) >= 1)
         await anyio.sleep(0.2)
 
     directly(asking, work)

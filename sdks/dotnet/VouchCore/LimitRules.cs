@@ -31,7 +31,7 @@ internal static class LimitRules
         {
             string message = err == IntPtr.Zero ? "unknown error" : (Marshal.PtrToStringUTF8(err) ?? "error");
             if (err != IntPtr.Zero) vouch_string_free(err);
-            throw new VouchException(TrustNative.Words(message));
+            throw new VouchException(message);
         }
         string text = Marshal.PtrToStringUTF8(result) ?? "";
         vouch_string_free(result);

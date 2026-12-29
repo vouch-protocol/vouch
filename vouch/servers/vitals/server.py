@@ -28,6 +28,10 @@ Endpoints:
   POST /pause                         the owner's signed word pausing one agent
   POST /resume                        the owner's signed word letting it go on
   POST /report                        tries outside a card, from a named guard
+  POST /family                        a job card's family now (owner-signed)
+  POST /family/events                 the family as a live stream (owner-signed)
+  POST /family/code                   a one-time code for the family page
+  GET  /family/view                   the live family page (this machine only)
   POST /reset                         clear one session, a lapse or a broken chain
                                       included (requires the same credential);
                                       {"unlisted_lapsed": true} clears every lapsed
@@ -571,7 +575,8 @@ def create_vitals_app(
       counter: a ``vouch.servers.vitals.count.VitalsCounter``. With it, POST
         /count counts job card calls for guards on other servers, in its one
         store, with /still-allowed, /stop, /requests, /approve, /pause,
-        /resume and /report. Without it, those routes answer 404.
+        /resume, /report and the family view (/family). Without it, those
+        routes answer 404.
       count_token: a shared secret; every counter route then requires
         ``Authorization: Bearer <count_token>``. ``vouch vitals`` requires it
         when it listens beyond this machine.
@@ -1389,7 +1394,18 @@ def create_vitals_app(
                 heads.append({"session": head["session"]})
         return {"did": did, "head": heads[0] if heads else None}
 
+    if counter is not None:
+        # The owner's family view: who made whom, what each used, who is
+        # quiet, paused or stopped. Read-only.
+        from vouch.servers.vitals.family import FamilyWatch, add_routes
+
+        watch = getattr(counter, "family", None)
+        if watch is None:
+            watch = FamilyWatch(counter, coordinator=coordinator, revocation=revocation)
+        add_routes(app, watch, count_token)
+
     # Expose the wiring for tests and embedding.
+    app.state.family = getattr(counter, "family", None) if counter is not None else None
     app.state.coordinator = coordinator
     app.state.revocation = revocation
     app.state.counter = counter
@@ -2577,6 +2593,20 @@ def _counter(
             one.job_freezes = freezes
     except (OSError, ValueError) as e:
         raise VitalsSetupError(f"cannot use the job counter in {jobs_dir}: {_short(e)}") from None
+    from vouch.servers.vitals.family import FamilyWatch
+
+    try:
+        # Each card's family record is a signed log; the counter's folder
+        # keeps a copy of each head, so a record put back is noticed.
+        FamilyWatch(
+            counter,
+            folder=os.path.join(data_dir, "family"),
+            coordinator=vitals,
+            revocation=revocation,
+            anchor_folder=folder,
+        )
+    except (OSError, ValueError) as e:
+        raise VitalsSetupError(f"cannot keep the family view in {data_dir}: {_short(e)}") from None
     return counter, count_token
 
 
@@ -2585,7 +2615,7 @@ def run(args: Any) -> int:
     import sys
 
     try:
-        import uvicorn
+        import uvicorn  # noqa: F401 - vitals_server needs it
     except ImportError:
         print(
             'vouch vitals needs the server packages: pip install "vouch-protocol[vitals]"',
@@ -2634,8 +2664,42 @@ def run(args: Any) -> int:
         ),
         flush=True,
     )
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    vitals_server(app, args.host, args.port, log_level="warning").run()
     return 0
+
+
+#: Seconds a stop waits for open requests before it ends them.
+SHUTDOWN_SECONDS = 2
+
+
+def vitals_server(app: Any, host: str, port: int, log_level: str = "warning") -> Any:
+    """A uvicorn server for the vitals ``app`` that stops promptly: a stop
+    (Ctrl-C, SIGTERM, or ``server.stop()``) ends every open family stream at
+    once, and ends any other open request after ``SHUTDOWN_SECONDS``."""
+    import uvicorn
+
+    class VitalsServer(uvicorn.Server):
+        def _close_streams(self) -> None:
+            family = getattr(app.state, "family", None)
+            if family is not None:
+                family.close_streams()
+
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            self._close_streams()
+            super().handle_exit(sig, frame)
+
+        def stop(self) -> None:
+            self._close_streams()
+            self.should_exit = True
+
+    config = uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_level=log_level,
+        timeout_graceful_shutdown=SHUTDOWN_SECONDS,
+    )
+    return VitalsServer(config)
 
 
 __all__ = [

@@ -66,13 +66,17 @@ Vouch Protocol replaces "bot-prod did it" with something you can check:
 
 "did:web:claims-agent issued a signed credential at 14:02:18 UTC, authorizing action=submit_claim, target=HC-001, with an Ed25519 proof and an ML-DSA-44 proof, verifiable against the agent's published DID Document, with the issuer's DID present in the registry of trusted principals and not revoked."
 
+### Can Vouch Protocol tell if my agent is still doing what I meant?
+
+No. It checks each guarded action against the limits you set, and it records signed actions.
+
 ### Layers
 
 1. **Credential layer**: Verifiable Credentials 2.0, with intent fields (what the agent wants to do) specific to the protocol. Signed with Ed25519 by default. A post-quantum profile is available for deployments that want to plan ahead.
 2. **State Verifiability layer**: LivePass credentials that carry a trust score that decays over time.
    - Agents renew them with the Heartbeat Protocol. It includes behavioral attestation and a canary commitment chain, which catches an agent that has silently failed.
    - Authority Freshness adds the authority's own state to the same decision. An authority publishes a signed `AuthorityState` with a counter that only goes up.
-   - For a high-consequence action, a verifier refuses a live pass minted under an older counter, even when its time-decay trust still passes.
+   - For a high-consequence action, a verifier refuses a live pass minted under an older counter, even when its time-decay trust still passes. This applies to sensitive and critical actions, where the guard requires a live pass and has the new counter from the authority.
 3. **Delegation layer**: chains of credentials that prove an action was authorized down a line of principals (the people or agents handing on authority).
    - Each link carries the signed grant it came from.
    - No link may be broader than the one before it on action, target, resource, time, rate, or policy.
@@ -146,6 +150,7 @@ On ROS 2, the `vouch_ros2` action gate lets only signed actions that fit the rob
 - `vouch history <did>` reads every local record about one agent and checks each one.
 - A team that already runs SPIFFE or SPIRE (workload identity systems) can tie an agent to the workload it runs as. Then a stolen credential sent from another workload is refused.
 - The HTTP guard adapters can read the caller's SPIFFE ID from the verified TLS client certificate (Python, TypeScript and Go).
+- New in the next release: a guard in Rust, C++, .NET, Java and Swift reads the caller's SPIFFE ID from that certificate too.
 
 See python-sdk.md, typescript-sdk.md and go-sidecar.md.
 
@@ -178,7 +183,7 @@ https://github.com/vouch-protocol/vouch
 
 ### Accountable-autonomy runtime
 
-These five modules record and limit what an agent does after it's already authorized. They make harm hard to hide, even if the agent itself is misaligned (working against its owner's goals):
+These five modules record and limit what an agent does after it's already authorized. They make what an agent did hard to hide, even if the agent itself is misaligned (working against its owner's goals):
 
 - Reasoned Action Proofs (`vouch.profiles.reasoning`): the agent states why it acted, and can't fabricate or rewrite that reason.
 - Proof of Deliberation (`vouch.profiles.reasoning.deliberation`): irreversible actions wait out a challenge window, and a human can veto them.
@@ -1267,9 +1272,10 @@ The trusted roots are the DIDs a chain may start from. The first grant must be i
 
 Policy limits narrow by name:
 
-- A `max*` limit (for example `maxSpend`) can only be lowered by a sub-delegation.
-- A `min*` limit can only be raised.
-- Other numeric limits are carried unchanged.
+- A `max` limit (`maxSpend`, `max_calls`, or just `max`) can only be lowered by a sub-delegation. The name is `max` followed by a capital letter, a digit, `_` or nothing.
+- A `min` limit (`minScore`, `min_age`, or just `min`) can only be raised, by the same naming rule.
+- Every other numeric limit, such as `minutesPerDay` or `maximumSpend`, is carried unchanged.
+- If the policy names a `currency`, every amount under it states the same `intent.currency`. A missing or different one is refused (`currency_mismatch`). When you sign an amount without a currency, for example with `amount=`, the signer adds the grant's currency for you, and a sub-grant's `maxSpend` keeps it too. A call that breaks another limit first, such as an action the grant does not allow, is refused for that limit.
 
 `policy.maxSpend` caps the `amount` of every action under the grant. Set it with `vouch delegate --max-spend 100`, `max_spend=100` in Python or `maxSpend: 100` in TypeScript. A dimension a link leaves out is inherited from its parent, so a later link is held to it.
 
@@ -4505,6 +4511,26 @@ eddsa-jcs-2022 vector. Every SDK makes the exact same proofValue from the same
 inputs and verifies the same signed credential. If two SDKs ever disagreed, a
 build would fail.
 
+### Which workload calls, and what it may name (new in the next release)
+
+A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules and refusal codes as Python. Give the guard a `PeerCertificate` with the certificate authorities of each trust domain you accept, and pass each call the certificate chain your TLS layer checked.
+
+| Language | Give the guard | Give the call |
+|---|---|---|
+| Rust | `GuardOptions::peer_certificate(PeerCertificate::new(&[("example.org", pem)])?)` | `Call::peer_certificate` |
+| C++ | `GuardOptions::peer_certificate` | `Call::peer_certificate` |
+| .NET | `new GuardOptions { PeerCertificate = new PeerCertificate(bundles) }` | `Call.PeerCertificate` |
+| Java | `new Guard.Options().peerCertificate(new PeerCertificate(bundles))` | `call.peerCertificate(chain)` |
+| Swift | `Guard(policy, peerCertificate: try PeerCertificate(bundles: bundles))` | `Call(..., peerCertificate: chain)` |
+
+- The certificate must hold exactly one `spiffe://` URI, chain to the authority of the trust domain that URI names, and be inside its validity window.
+- When a certificate is involved, a SPIFFE ID your code passes in does not count.
+- A workload certificate, and each authority above it, may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. These work as they are in every SDK, and SPIRE's default is among them. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused, and the refusal names it.
+
+The same five languages also work out what a call must name as its resource, from its arguments and an optional template such as `"reports/{path}"`: `sdk::call_resource`, `vouch::call_resource`, `Guard.CallResource` and `Guard.callResource`.
+
+In Go, `signer.WithGuardAuthority` (new in the next release) gives the guard your answer to "does the authority behind this call still stand?". A policy tier that checks the authority epoch or asks for a live co-sign needs it. An `*signer.AuthorityEpochs` can be that answer as it is, and then what an authority on the guard's revoked list said never counts, as in Python and TypeScript.
+
 ### One name in every language
 
 Every Vouch Protocol SDK now uses one name for one thing. If you know the name in Python, you can find it in TypeScript, Go, C++, .NET, Java and Swift. Each language spells it its own way (`trusted_root` in Python, `trustedRoot` in TypeScript) (new in 4.5.0, and in the next TypeScript release; before that they are `trusted_roots` and `trustedRoots`), but it is the same word.
@@ -5614,6 +5640,39 @@ Limits on other tools:
 
 `check_intent_freshness` verifies a reasoned action's signature, then whether its escrow-witnessed seal is fresh enough for the action's tier.
 
+### Watching a job's family: `vouch job watch`
+
+A job card is one signed permission an owner gives an AI agent for a job. The agent can make helpers (each with its own DID, its identity name) and replicas (copies of itself), and they all share the card's limits. When the calls are counted at one vitals service (`vouch vitals --counter`), the owner can watch the family live. New in the next release.
+
+```bash
+vouch job watch card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID
+```
+
+It prints the tree in the terminal: who made whom, what each may do, what each has used on each limited line, its refusals, and whether it is running, quiet (no call for a while, 60 seconds by default), paused or stopped. In a terminal it is in colour and redraws in place. Piped, it prints one line for each change. `--once` prints the family once and stops. The default `--vitals` is `http://127.0.0.1:8088`. `VITALS_DID` is the did:key `vouch vitals` prints when it starts. The answers must come from it. Fast growth, such as 40 helpers in 10 seconds, is shown as information and blocks nothing.
+
+It also prints a link to a live page that the vitals service serves at `/family/view`, on that computer only. The link carries a one-time code after `#`, a part the browser never sends to a server. The code works once, within 2 minutes. The page trades it for a view token that it keeps only in its memory. No key or token goes in the address.
+
+Every answer and every change in the stream is signed by the vitals service: its DID, its store, and a digest of the very read it answers. `vouch job watch` checks each one against the vitals DID from the card or `--vitals-did`. If anything does not check out, such as another program answering at that address, it prints NOT confirmed in red and shows none of that family. The page checks each change the same way against the DID in its link, and shows NOT confirmed instead of the family.
+
+The code works only for the first browser that uses it. That browser gets a cookie no script can read, and the view token works only with it. If anyone tries the code again, it is refused, and `vouch job watch` says so. If it says the page was opened and your browser shows nothing, someone else on that computer opened it first: run the command again.
+
+The vitals service also signs each line of the family record it keeps on disk, and the job counter's folder keeps a copy of each record's head. So a restart never reads a record that was changed, cut short or put back: it sets that record aside, and the view of that card starts again and says so.
+
+Both are read-only. To stop the job, run `vouch revoke card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID`. To say yes to request N, run `vouch job approve N --vitals http://127.0.0.1:8088 --card card.json --vitals-did VITALS_DID`.
+
+Only the card's owner can read the family. Each read is signed with the owner's key for that one read and used once, so a copied read is refused.
+
+From Python: `from vouch.job.family import family_as, family_events_as, family_code_as, view_link`, with a store from `VitalsJobStore.of(url, card)`.
+
+Demo, from a copy of the repo with `pip install "vouch-protocol[vitals]"`: `python examples/swarm_family_live.py` starts a vitals service on this computer, prints the page link and grows a swarm (a lead, 20 helpers, helpers of helpers, 2 replicas, a quiet helper, a burst to 100) while the terminal says what each agent does. Enter stops the whole job at the end.
+
+What the view counts: it is what the counter saw. A member is counted from its first call under the card. Each member's "used" is the slots it took on a line, and the family totals are the counter's own. An agent the owner paused shows as paused, and so does every helper it made. An agent the vitals service paused by its rule, after three tries, shows as paused alone: its helpers keep working. A vitals service with a data folder keeps the family record across a restart.
+
+Limits:
+
+- An agent that never calls under the card does not show.
+- The page needs a browser on the same computer as the vitals service. From elsewhere, use `vouch job watch`.
+
 ### Models, media, transports and agent cards
 
 Each of these checks something specific. For each one, here's whom you trust and what the verifier looks at.
@@ -6062,8 +6121,8 @@ Spec: section 17 (Conformance Levels).
 
 ## State Verifiability Reference
 
-State Verifiability answers one question: is this agent still behaving correctly
-right now, after we let it in?
+State Verifiability answers one question: is this agent still running and allowed
+to act right now, after we let it in?
 
 A signed credential proves who the agent is at the door. This layer keeps
 checking after that. The agent sends a regular signed check-in, called a
@@ -6076,6 +6135,8 @@ agent has to keep checking in.
 Think of a visitor badge that must be stamped again at the front desk every
 minute. The desk is the vitals service, and the stamp is the live pass. The
 guard at each door only looks at the badge.
+
+A missed heartbeat cuts an agent off only where the guard requires a live pass.
 
 ### The short way (release 4.5.0 or later)
 
@@ -6231,6 +6292,9 @@ consequence tier. For those, a live pass whose `authorityEpoch` is lower than th
 highest epoch the verifier has verified for that authority is rejected. That
 holds even when its time-decay trust still passes. Epochs are whole numbers from
 0 to 2^53 - 1.
+
+This applies to sensitive and critical actions, where the guard requires a live pass
+and has the new counter from the authority.
 
 `status` is one of `active`, `suspended`, `incident`, `exposure_breached` or
 `revoked`. `active` is the only value under which a state-freshness action may go
@@ -7443,7 +7507,8 @@ Set `max_missed_intervals` (`heartbeat.vitalsService.maxMissed`).
 
 - When an agent goes quiet for more intervals than that, its session lapses. The
   vitals service issues no new LivePass until the session is reset.
-- The existing live pass expires on its own at `validUntil`.
+- The existing live pass expires on its own at `validUntil`. This applies where
+  the guard requires a live pass.
 - A heartbeat that arrives with the wrong canary reveal breaks the chain. The
   vitals service refuses it, and every later heartbeat of that session, until the
   session is reset.
@@ -7795,8 +7860,8 @@ log entry as text.
 
 ### How they compose
 
-None of these read an agent's mind. Together they make harm pointless and
-impossible to hide, even for an agent that's gone wrong. It must:
+None of these read an agent's mind. Together they make what an agent did hard
+to hide, even for an agent that's gone wrong. It must:
 
 1. state a reason on the record (reasoning)
 2. wait out a window a human can veto (deliberation)
@@ -9303,7 +9368,16 @@ that code too, when it stops such a call before it is sent.
 | `job_pass_stale` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
 | `job_session_proof_missing` | The call came without a proof by the session key its job pass names. |
 | `job_session_proof_invalid` | The session proof is not by the pass's session key, is for another call, or is too old. |
-| `job_paused` | The owner, or a rule the owner set, paused this agent and any helper it made. The rest of the job keeps working. |
+| `job_paused` | The owner paused this agent and any helper it made, or a rule paused this one agent, or the whole job after a second agent kept trying. The rest of the job keeps working. |
+| `job_frozen` | A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it. |
+
+**Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: `countedAt: {"vitals": "<DID>"}`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts.
+
+**After the owner stops the job, every refusal says so.** A call that comes after the stop with no job pass, or with one that has run out, is refused as `job_stopped`, the same as a call the counter refused. The guard asks the counter for its signed answer first, so a missing pass never hides the stop.
+
+**When the vitals service stops giving an agent job passes.** It does this when it sees two copies of one agent's key at work, such as two sessions running at once, or a heartbeat chain that breaks. The counter then refuses every job pass that agent holds, old ones too, and every guard refuses its calls as `job_frozen`. Only the job's owner can lift it: `vouch job unfreeze <agent DID> --vitals <URL> --card <card file>`. An agent that stops with `stop_heartbeats()` and starts again keeps getting job passes.
+
+**Pause one helper, and the rest keep working.** `vouch job pause <helper DID> --vitals <URL> --card <card file>` refuses its calls, and those of every helper it made, as `job_paused`. `vouch job resume <helper DID> <pause id> --vitals <URL> --card <card file>` lets it go on. `vouch job watch <card file>` shows who is paused. A paused agent heartbeats again every 5 seconds, so when you let it go on, it works again within seconds.
 
 Where you find the code:
 
@@ -10471,8 +10545,8 @@ Security boundary:
 `vouch.profiles.robotics.liveness`
 
 What it is: a `RobotHeartbeatCredential` that a robot signs about itself at
-regular intervals. Use it to keep proving a robot is still behaving, long after
-it was first trusted.
+regular intervals. Use it to keep proving a robot is still inside its limits, long
+after it was first trusted.
 
 Each heartbeat carries a "motion digest": a summary of what the robot physically
 did over the interval. That's peak force in newtons, peak speed in m/s, peak
@@ -13740,9 +13814,11 @@ A call whose mTLS peer isn't the workload the agent bound itself to is refused w
 For an HTTP server:
 
 - `spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains, Bundles})` builds a reader. It refuses to build without a bundle for every trust domain.
-- `reader.PeerFromRequest(r)` verifies the certificates the client presented (`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain. So it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls` client verification.
+- `reader.PeerFromRequest(r)` has the Vouch Protocol core check the certificates the client presented (`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain. So it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls` client verification.
 - `reader.CallFromRequest(r, call)` puts the peer on a `GuardCall`, replacing any value already there. The guard needs `signer.WithGuardPeerCheck(bindings)`: without it, a call read this way is refused with `this server does not check which workspace a call comes from`.
 - A header, two SPIFFE URI SANs, a CA leaf, a certificate from another domain's CA or a trust domain outside the list gives no peer.
+- Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or ML-DSA-44, -65 or -87; anything else, such as Ed25519, P-521 or SHA-1, is refused with `svid_untrusted` and a detail that names it. The Vouch Protocol core checks the chain, the same as in every SDK.
+- `signer.WithGuardAuthority(source)` (new in the next release) gives the guard your answer to "does the authority behind this call still stand?", which a tier that checks the authority epoch or asks for a live co-sign needs. An `*signer.AuthorityEpochs` can be that answer as it is.
 
 The shared vectors are `test-vectors/spiffe/binding.json` and `test-vectors/spiffe/svid-chains.json`.
 
@@ -14017,7 +14093,7 @@ guard = Guard(rules)
 
 ### Session Live passes (Heartbeat Protocol)
 
-A live pass lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops.
+A live pass lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops. This applies where the guard requires a live pass.
 
 ```python
 from vouch.credential import build_live_pass
@@ -14302,6 +14378,8 @@ route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"exampl
 ```
 
 The guard needs `spiffe=` as well. A reader whose guard has no bindings would check nothing, so the server doesn't start, and the error shows the line to add.
+
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or ML-DSA-44, -65 or -87; anything else, such as Ed25519, P-521 or SHA-1, is refused with `svid_untrusted` and a detail that names it.
 
 How it reads the peer:
 
@@ -14783,6 +14861,7 @@ that is an error that shows what to add.
   without a bundle.) So another domain's CA can't mint its IDs.
 - Every signer on the way follows the rules Python and Go apply: a CA, within its
   path length and name constraints, with no unread critical extension.
+- Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, or ML-DSA-44, -65 or -87; anything else, such as Ed25519, P-521 or SHA-1, is refused with `svid_untrusted` and a detail that names it.
 
 Anything else gives no peer, and the guard refuses with `untrusted issuer` and
 `no SPIFFE ID from the mTLS peer`.
@@ -15931,7 +16010,7 @@ except ValueError:
 
 ### Step 7: Stop an agent the moment its authority changes
 
-Suspend an agent and its old live passes stop working at once.
+Suspend an agent, and a guard that requires a live pass and has the new authority counter refuses old passes for sensitive and critical actions.
 
 Demo: https://vouch-protocol.org/demos/authority-freshness/ . Example file: `examples/demos/authority-freshness.py`.
 

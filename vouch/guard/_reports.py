@@ -15,7 +15,8 @@ import logging
 import queue
 import threading
 from collections import OrderedDict
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from datetime import datetime
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 logger = logging.getLogger("vouch.guard")
 
@@ -37,9 +38,13 @@ def _digest(value: Any) -> str:
 
 class TryReporter:
     """Reports one guard's tries. ``identity`` is the guard's own
-    ``AgentIdentity`` or ``Signer`` (did:key, Ed25519)."""
+    ``AgentIdentity`` or ``Signer`` (did:key, Ed25519). ``clock`` gives the
+    time each report is dated with: the guard's own clock, so a report and
+    the guard's answer read the same time."""
 
-    def __init__(self, identity: Any, store: Any) -> None:
+    def __init__(
+        self, identity: Any, store: Any, clock: Optional[Callable[[], datetime]] = None
+    ) -> None:
         signer = getattr(identity, "_signer", identity)
         key = getattr(signer, "_raw_priv", None)
         did = signer.get_did() if callable(getattr(signer, "get_did", None)) else None
@@ -48,6 +53,7 @@ class TryReporter:
         self.did = did
         self._seed = key.private_bytes_raw().hex()
         self._store = store
+        self._clock = clock
         self._lock = threading.Lock()
         # (card digest, agent) -> credential digest -> the try, not yet sent.
         self._unsent: "OrderedDict[Tuple[str, str], OrderedDict[str, Dict[str, Any]]]" = (
@@ -146,7 +152,7 @@ class TryReporter:
                 job=digest,
                 member=member,
                 tries=[t for _, t in batch],
-                now=now_text(),
+                now=now_text(self._clock() if self._clock is not None else None),
             )["report"]
             self._store.report(report, card)
         except Exception as e:  # noqa: BLE001 - kept, and sent with the next try

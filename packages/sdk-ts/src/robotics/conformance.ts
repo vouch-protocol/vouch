@@ -31,10 +31,6 @@ import { RoboticsError } from './identity';
 
 export const CONFORMANCE_ATTESTATION_TYPE = 'RobotConformanceAttestation';
 
-function iso(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
 // ---------------------------------------------------------------------------
 // Profiles
 // ---------------------------------------------------------------------------

@@ -2941,8 +2941,8 @@
     {
       "path": "job",
       "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
-      "description": "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the agent under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. To stop a job: vouch revoke <its card file>.",
-      "usage": "vouch job [-h] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--vitals URL] [--card FILE] [--vitals-did DID] [--unlocked-owner-key] [prompt ...]",
+      "description": "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the agent under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. vouch job watch <card file> shows the job's family live, from the vitals service that counts it, with a link to the live page. To stop a job: vouch revoke <its card file>.",
+      "usage": "vouch job [-h] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--vitals URL] [--once] [--card FILE] [--vitals-did DID] [--unlocked-owner-key] [prompt ...]",
       "group": false,
       "source": "python",
       "options": [
@@ -2950,7 +2950,7 @@
           "name": "prompt",
           "flags": [],
           "positional": true,
-          "help": "What the agent is to do, in your words; or: approve N; unfreeze DID; pause DID; or: resume DID PAUSE_ID",
+          "help": "What the agent is to do, in your words; or: approve N; unfreeze DID; pause DID; resume DID PAUSE_ID; inbox; or: watch <card file>",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -3094,11 +3094,23 @@
             "--vitals"
           ],
           "positional": false,
-          "help": "With approve, unfreeze, pause or resume: the vitals service that counts the job for its servers (vouch vitals --counter); give --card too",
+          "help": "With approve, unfreeze, pause, resume, inbox or watch: the vitals service that counts the job for its servers (vouch vitals --counter); give --card too, except for watch. Default for watch: http://127.0.0.1:8088",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it with approve when the job's guards run on several servers and count at one vitals service. Your yes is kept there and used once, at whichever server the call comes to. Give --card too."
+          "useWhen": "Use it with approve when the job's guards run on several servers and count at one vitals service. Your yes is kept there and used once, at whichever server the call comes to. Give --card too. Use it with watch to follow the job's family at that vitals service."
+        },
+        {
+          "name": "--once",
+          "flags": [
+            "--once"
+          ],
+          "positional": false,
+          "help": "With watch: print the family once and stop, instead of following it live",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it with watch to print the job's family once and stop, for a script or a log, instead of following it live."
         },
         {
           "name": "--card FILE",

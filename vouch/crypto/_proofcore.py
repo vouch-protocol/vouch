@@ -123,6 +123,11 @@ def _restore(text: str, base: int, quoted_too: bool = True) -> str:
     return re.sub(r"(?<!\\)\\U([0-9a-f]{8})", quoted, out)
 
 
+# How the core's strict Ed25519 rules start a refusal of a key or signature
+# (vouch_core::proof_json): "Ed25519 public key is a small-order point", say.
+_WEAK = ("Ed25519 public key ", "Ed25519 signature ")
+
+
 def proof_rules(op: str, **request: Any) -> Dict[str, Any]:
     """Run one proof rule in the core.
 
@@ -149,11 +154,11 @@ def proof_rules(op: str, **request: Any) -> Dict[str, Any]:
             # The core saw a stand-in where the caller wrote a lone
             # surrogate: quote the character the caller wrote.
             text = _restore(text, base)
-        if text.startswith("crypto error: "):
+        if text.startswith(_WEAK):
             from vouch.crypto.ed25519_check import WeakKeyError
 
-            raise WeakKeyError(text[len("crypto error: ") :]) from None
-        message = _corecall.message(ValueError(text))
+            raise WeakKeyError(text) from None
+        message = text
         if message.startswith("json: "):
             # The document has no canonical form (the reference's JCS says so).
             message = "JCS: " + message

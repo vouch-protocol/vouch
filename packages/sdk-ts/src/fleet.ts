@@ -34,7 +34,6 @@ import {
   resolveRoots,
   rootMapEntries,
   statusRefusal,
-  verify,
   verifyOnClock,
   type PublicKeyInput,
   type TrustedRoot,

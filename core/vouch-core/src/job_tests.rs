@@ -1104,7 +1104,9 @@ fn argument_names_alike_but_for_letter_case_are_refused() {
     let mut written = serde_json::Map::new();
     written.insert("customerid".into(), json!("C9"));
     written.insert("customerId".into(), json!("C1"));
-    let why = arguments_object(&Value::Object(written)).unwrap_err().to_string();
+    let why = arguments_object(&Value::Object(written))
+        .unwrap_err()
+        .to_string();
     assert!(why.contains("'customerId' and 'customerid'"), "{why}");
     // Other spellings Unicode folds alike: the long s and the Kelvin sign.
     assert!(call_resource(CARD_ID, &json!({"s": 1, "\u{17f}": 2})).is_err());
@@ -1167,4 +1169,145 @@ fn write_the_wire_left_out_cases() {
         about.push(note);
     }
     std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
+}
+
+// --- The family view -----------------------------------------------------------
+
+#[test]
+fn family_of_names_each_member_its_maker_and_what_it_may_do() {
+    let (owner, lead, card) = family();
+    let helper = who(3);
+    let grant = helper_grant(
+        &lead,
+        &helper,
+        &[card.clone()],
+        json!(["crm_lookup", "read_file"]),
+    );
+    let call = call_cred(
+        &helper,
+        &[card, grant],
+        "crm_lookup",
+        &json!({"customer_id": "C1"}),
+    );
+    let out =
+        crate::job_text::family_of(&json!({"fn": "job.familyOf", "credential": call})).unwrap();
+    let members = out["members"].as_array().unwrap();
+    assert_eq!(members.len(), 2);
+    assert_eq!(members[0]["did"], json!(lead.did));
+    assert_eq!(members[0]["parent"], json!(owner.did));
+    assert_eq!(members[0]["replica"], json!(false));
+    // The lead may do every action on the card, sorted.
+    assert_eq!(
+        members[0]["may"],
+        json!([
+            "crm_lookup",
+            "deploy",
+            "edit_file",
+            "pay",
+            "read_file",
+            "run_tests",
+            "send_email"
+        ])
+    );
+    assert_eq!(members[1]["did"], json!(helper.did));
+    assert_eq!(members[1]["parent"], json!(lead.did));
+    assert_eq!(members[1]["may"], json!(["crm_lookup", "read_file"]));
+    // Not a signed call: refused.
+    assert!(crate::job_text::family_of(&json!({"fn": "job.familyOf", "credential": 7})).is_err());
+}
+
+#[test]
+fn family_states_and_growth_for_the_live_view() {
+    use crate::job_text::family;
+    let mut members =
+        vec![json!({"did": "lead", "parent": "owner", "seenAt": 0.0, "activeAt": 99.0})];
+    for i in 0..12 {
+        members.push(
+            json!({"did": format!("h{i}"), "parent": "lead", "seenAt": 95.0,
+                            "activeAt": 99.0, "used": {"k": 1}}),
+        );
+    }
+    members.push(json!({"did": "kid", "parent": "h0", "seenAt": 50.0, "activeAt": 10.0}));
+    members[1]["paused"] = json!(true);
+    members[2]["lapsed"] = json!("its heartbeat stopped");
+    members[3]["activeAt"] = json!(20.0);
+    let out = family(&json!({"fn": "job.family", "members": members, "now": 100.0})).unwrap();
+    let state = |did: &str| {
+        out["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["did"] == did)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(state("lead")["state"], json!("running"));
+    assert_eq!(state("h0")["state"], json!("paused"));
+    // A hold covers the helpers below; a lapse covers the member alone.
+    assert_eq!(state("kid")["state"], json!("paused"));
+    assert_eq!(state("kid")["why"], json!("an agent above it is paused"));
+    assert_eq!(state("h1")["state"], json!("stopped"));
+    assert_eq!(state("h1")["why"], json!("its heartbeat stopped"));
+    assert_eq!(state("h2")["state"], json!("quiet"));
+    assert_eq!(state("h3")["used"], json!({"k": 1}));
+    // A rule's pause holds that member alone: its helpers keep working.
+    let mut alone = members.clone();
+    alone[1].as_object_mut().unwrap().remove("paused");
+    alone[1]["pausedAlone"] = json!(true);
+    alone.push(json!({"did": "kid2", "parent": "h0", "seenAt": 50.0, "activeAt": 99.0}));
+    let out2 = family(&json!({"fn": "job.family", "members": alone, "now": 100.0})).unwrap();
+    let state2 = |did: &str| {
+        out2["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["did"] == did)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(state2("h0")["state"], json!("paused"));
+    assert_eq!(state2("h0")["why"], json!("paused"));
+    assert_eq!(state2("kid2")["state"], json!("running"));
+    assert_eq!(out["growth"]["recent"], json!(12));
+    assert_eq!(out["growth"]["unusual"], json!(true));
+    assert_eq!(out["growth"]["text"], json!("12 helpers in 10 s"));
+    // The owner's stop covers everyone.
+    let stopped = family(
+        &json!({"fn": "job.family", "members": out["members"], "now": 100.0,
+                                 "stopped": true}),
+    )
+    .unwrap();
+    assert!(stopped["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|m| m["state"] == "stopped"));
+    // Without `now`, the answer is the plain tree it always was.
+    let plain = family(
+        &json!({"fn": "job.family", "members": [{"did": "a"}, {"did": "b", "parent": "a"}]}),
+    )
+    .unwrap();
+    assert_eq!(
+        plain,
+        json!({"members": [{"did": "a", "parent": null, "depth": 0, "helpers": 1},
+                           {"did": "b", "parent": "a", "depth": 1, "helpers": 0}],
+               "count": 2, "helpers": 1, "depth": 1, "note": null})
+    );
+}
+
+#[test]
+fn family_lists_helpers_in_the_order_they_joined() {
+    let members = json!([
+        {"did": "lead"},
+        {"did": "zz", "parent": "lead", "seenAt": 1.0},
+        {"did": "aa", "parent": "lead", "seenAt": 2.0},
+    ]);
+    let out = crate::job_text::family(&json!({"fn": "job.family", "members": members})).unwrap();
+    let order: Vec<&str> = out["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["did"].as_str().unwrap())
+        .collect();
+    assert_eq!(order, ["lead", "zz", "aa"]);
 }

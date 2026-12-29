@@ -9,14 +9,18 @@ to the log, and in the job counter's store folder
 
 At start the log is read again, and each of these stops the start: a line
 changed, added or taken out, a log or head that is gone or emptied, a head
-that does not match the log, and an anchor that does not match the head. So
+that does not match the log, and an anchor that does not match the head. A
+last line cut short (no line end), from a write that stopped half way, is
+cut off: its head was never written, so nothing it said was ever used. So
 an older log and head put back together is caught by the anchor, and the
 counter's folder must be rolled back too. Someone who may roll back every
 file of the vitals service at once can still do that, as they can with its
 counts.
 
 Used for the agents the vitals service gives no job pass
-(``vouch.heartbeat.job_freezes``) and for each job's family at the counter.
+(``vouch.heartbeat.job_freezes``), the paused agents
+(``vouch.servers.vitals.pauses``), each job's family at the counter, and each
+card's family record for its owner's view (``vouch.servers.vitals.family``).
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ import hashlib
 import json
 import os
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 #: The members the log adds to each entry.
 LOG_MEMBERS = ("n", "prev", "sig")
@@ -53,12 +57,13 @@ def _unb64(text: Any) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def _write_whole(path: str, text: str) -> None:
+def _write_whole(path: str, text: str, durable: bool = True) -> None:
     temp = path + ".new"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.write(fd, text.encode("utf-8"))
-        os.fsync(fd)
+        if durable:
+            os.fsync(fd)
     finally:
         os.close(fd)
     os.replace(temp, path)
@@ -74,6 +79,11 @@ class SignedLog:
         the head. Required: a head kept only next to the log can be put back
         with it.
       name: the anchor's name in that folder (letters, digits, ``-``, ``_``).
+      each: called with each entry as it is read at start, in order; then
+        the entries are not kept in ``entries``, for a log too long to hold.
+      durable: write each part to disk (fsync) before the next. False is
+        for a record only people read: after a power cut it may not start,
+        so its reader must set it aside and start again.
 
     Raises:
       ValueError: the log, its head or its anchor is not as this vitals
@@ -86,6 +96,8 @@ class SignedLog:
         signer: Any,
         anchor_folder: str,
         name: str = "log",
+        each: Optional[Callable[[Dict[str, Any]], None]] = None,
+        durable: bool = True,
     ) -> None:
         key = getattr(signer, "_raw_priv", None)
         if key is None:
@@ -101,8 +113,10 @@ class SignedLog:
         self._lock = threading.Lock()
         self._n = 0
         self._last = ""
+        self._keep = each is None
+        self._durable = durable
         self.entries: List[Dict[str, Any]] = []
-        self._load()
+        self._load(each)
 
     # -- signing -----------------------------------------------------------
 
@@ -135,12 +149,24 @@ class SignedLog:
             raise ValueError(f"{path} is not a {what} this vitals service wrote")
         return body
 
-    def _load(self) -> None:
+    def _load(self, each: Optional[Callable[[Dict[str, Any]], None]]) -> None:
+        torn = 0
         try:
-            with open(self._path, "r", encoding="utf-8") as f:
-                lines: Optional[List[str]] = [x for x in f.read().splitlines() if x.strip()]
+            with open(self._path, "rb") as f:
+                raw = f.read()
         except FileNotFoundError:
-            lines = None
+            lines: Optional[List[str]] = None
+        else:
+            if raw and not raw.endswith(b"\n"):
+                # A write cut short: the line never ended, so its head was
+                # never written. It is cut off once the rest checks out.
+                torn = len(raw) - (raw.rfind(b"\n") + 1)
+                raw = raw[: len(raw) - torn]
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                raise ValueError(f"{self._path} is not a log this vitals service wrote") from None
+            lines = [x for x in text.splitlines() if x.strip()]
         head = self._read_head(self._head_path, "head")
         anchor = self._read_head(self._anchor_path, "anchor")
         if lines is None and head is None and anchor is None:
@@ -155,9 +181,15 @@ class SignedLog:
         if not lines and head.get("n"):
             raise ValueError(f"{self._path} is gone or empty, but its head names {head['n']} lines")
         for n, line in enumerate(lines or [], 1):
-            self.entries.append(self._read_line(n, line))
+            entry = self._read_line(n, line)
+            if each is not None:
+                each(entry)
+            else:
+                self.entries.append(entry)
         if (head.get("n"), head.get("last")) != (self._n, self._last):
             raise ValueError(f"{self._path} does not end where its head says it does")
+        if torn:
+            os.truncate(self._path, os.path.getsize(self._path) - torn)
 
     def _read_line(self, n: int, line: str) -> Dict[str, Any]:
         bad = ValueError(f"{self._path} line {n} is not one this vitals service wrote")
@@ -193,16 +225,27 @@ class SignedLog:
             fd = os.open(self._path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
             try:
                 os.write(fd, text.encode("utf-8"))
-                os.fsync(fd)
+                if self._durable:
+                    os.fsync(fd)
             finally:
                 os.close(fd)
             self._n, self._last = body["n"], digest(line)
             head = {"n": self._n, "last": self._last}
             head_text = json.dumps(dict(head, sig=self._sign(head)))
-            _write_whole(self._head_path, head_text)
+            _write_whole(self._head_path, head_text, self._durable)
             os.makedirs(os.path.dirname(self._anchor_path), mode=0o700, exist_ok=True)
-            _write_whole(self._anchor_path, head_text)
-            self.entries.append(dict(entry))
+            _write_whole(self._anchor_path, head_text, self._durable)
+            if self._keep:
+                self.entries.append(dict(entry))
+
+    @property
+    def count(self) -> int:
+        """How many lines the log holds."""
+        return self._n
+
+    def paths(self) -> List[str]:
+        """The log, its head and its anchor, as files."""
+        return [self._path, self._head_path, self._anchor_path]
 
 
 __all__ = ["SignedLog", "digest"]

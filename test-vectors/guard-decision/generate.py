@@ -1909,6 +1909,7 @@ def build_cases() -> List[Dict[str, Any]]:
         ("from a vitals service the policy does not name", live_pass(second, agent.did)),
         ("made by the agent itself", live_pass(agent, agent.did)),
         ("that has ended", live_pass(vitals, agent.did, start=-900, seconds=600)),
+        ("that starts later", live_pass(vitals, agent.did, start=900, seconds=600)),
         ("changed", dict(seen, validUntil=at(86400))),
         ("with no proof", {key: value for key, value in seen.items() if key != "proof"}),
         ("that is text", "live"),

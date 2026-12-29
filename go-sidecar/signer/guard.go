@@ -63,6 +63,11 @@ const (
 	GuardDetailGrantNotYetValid = "a delegating grant is not valid yet"
 	GuardDetailGrantWindow      = "validity window reaches outside the delegating grant's"
 	GuardDetailLifetime         = "validity window is longer than this server accepts"
+	GuardDetailPassMissing      = "no live pass came with the call"
+	GuardDetailPassExpired      = "the live pass has expired"
+	GuardDetailPassNotYet       = "the live pass is not valid yet"
+	GuardDetailPassOther        = "the live pass is not for this identity"
+	GuardDetailPassFailed       = "the live pass did not verify"
 	GuardDetailGrantLifetime    = "a grant in the chain lasts longer than this server accepts"
 	GuardDetailStoreUnavailable = "replay store unavailable"
 	GuardDetailGrant            = "a delegation grant is not a call credential"
@@ -134,9 +139,8 @@ type GuardTier struct {
 	// without one is refused.
 	IntentSealMaxAge *int64
 	// Authority is the tier's written authority-state settings, nil when
-	// none are written. The Go guard has no authority source, so NewGuard
-	// refuses a tier that turns one of them on, as Python and TypeScript do
-	// for a guard built without one.
+	// none are written. A tier that turns one of them on needs
+	// WithGuardAuthority.
 	Authority *GuardAuthority
 }
 
@@ -529,7 +533,12 @@ type Guard struct {
 
 	escrowKey ed25519.PublicKey
 	lastPulse func(issuer string) string
+	// identity is the guard's own key (WithGuardIdentity), and reporter
+	// sends its reports of tries to the vitals service.
+	identity  *AgentIdentity
+	reporter  *tryReporter
 	epochs    GuardEpochSource
+	authority AuthoritySource
 
 	// The actions sayUncounted has spoken of.
 	uncounted     map[string]bool
@@ -620,12 +629,6 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		hosts = append(hosts, strings.ToLower(h))
 	}
 	p.FetchHosts = hosts
-	for _, name := range []string{"routine", "sensitive", "critical"} {
-		tier, ok := p.Tiers[name]
-		if ok && tier.Authority != nil && (tier.Authority.EnforceEpoch || tier.Authority.RequireLiveCosign) {
-			return nil, fmt.Errorf("%w: freshness tier %q checks authority state but this component has no authority source", ErrGuardPolicy, name)
-		}
-	}
 	// A pinned key that does not decode would be no key at all (and a
 	// pinned post-quantum key's proof would never be required): refuse the
 	// policy instead.
@@ -648,9 +651,6 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		}
 	}
 	for name, tier := range p.Tiers {
-		if tier.Authority != nil && (tier.Authority.EnforceEpoch || tier.Authority.RequireLiveCosign) {
-			return nil, fmt.Errorf("%w: freshness tier %q checks authority state but this component has no authority source", ErrGuardPolicy, name)
-		}
 		if tier.RequireSession && len(p.TrustedVitals) == 0 {
 			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.vitals is empty", ErrGuardPolicy, name)
 		}
@@ -658,6 +658,35 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	g := &Guard{policy: p, skew: skew, now: time.Now, wall: time.Now}
 	for _, opt := range opts {
 		opt(g)
+	}
+	// A source that serves epochs means grant epochs are checked, as in
+	// Python and TypeScript.
+	if epochs, ok := g.authority.(GuardEpochSource); ok && g.epochs == nil {
+		g.epochs = epochs
+	}
+	// The three tiers first, so the same policy always names the same tier.
+	names := []string{"routine", "sensitive", "critical"}
+	for name := range p.Tiers {
+		names = append(names, name)
+	}
+	for _, name := range names {
+		tier := p.Tiers[name]
+		if tier.Authority == nil {
+			continue
+		}
+		if g.authority == nil && (tier.Authority.EnforceEpoch || tier.Authority.RequireLiveCosign) {
+			return nil, fmt.Errorf("%w: freshness tier %q checks authority state but this component has no authority source", ErrGuardPolicy, name)
+		}
+		if tier.Authority.EnforceEpoch && g.epochs == nil {
+			g.epochs = sourceEpochs{g.authority}
+		}
+	}
+	if g.identity != nil {
+		reporter, err := newTryReporter(g.identity, g.jobs, g.now)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrGuardPolicy, err)
+		}
+		g.reporter = reporter
 	}
 	if isNilStore(g.store) {
 		if p.ReplayStore != "" && p.ReplayStore != "memory" {
@@ -721,7 +750,16 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		code, _ = help.CodeFor(d.Reason, d.Detail)
 	}
 	if passGone[code] {
-		return g.stoppedInstead(raw, d)
+		d = g.stoppedInstead(raw, d)
+	}
+	if g.reporter != nil && !d.Allowed {
+		said := d.Code
+		if said == "" {
+			said, _ = help.CodeFor(d.Reason, d.Detail)
+		}
+		if _, text, _ := g.parse(raw); text != nil {
+			g.reporter.note(text, call, said)
+		}
 	}
 	return d
 }
@@ -890,7 +928,12 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 
 	// 8. Freshness for the tier: a live pass when the tier needs one
 	// (or one came), and its decayed trust, decided by the core.
-	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
+	if reason, note, detail := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
+		return GuardDecision{Reason: reason, Detail: detail, Note: note, Issuer: shown, Passport: passport}
+	}
+	// The source is asked once: the check after the look-ups reuses its answer.
+	authority := &authorityAnswer{}
+	if reason, note := g.authorityRefusal(tier, call, passport, issuerKey, listed, authority); reason != "" {
 		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
 	}
 	// The last pulse is asked for once: the checks after the look-ups reuse it.
@@ -967,9 +1010,12 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 			return d, true
 		}
 		if call.LivePass != nil {
-			if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
-				return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}, true
+			if reason, note, detail := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
+				return GuardDecision{Reason: reason, Detail: detail, Note: note, Issuer: shown, Passport: passport}, true
 			}
+		}
+		if reason, note := g.authorityRefusal(tier, call, passport, issuerKey, listed, authority); reason != "" {
+			return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}, true
 		}
 		if note := g.sealRefusal(tier, credential, passport.Issuer, listed, pulse); note != "" {
 			return GuardDecision{Reason: GuardReasonIntentNotFresh, Note: note, Issuer: shown, Passport: passport}, true
@@ -1749,14 +1795,16 @@ func guardVerifyRefusal(reason string) GuardDecision {
 }
 
 // sessionRefusal is step 8's session part, decided by the core
-// (vouch_guard_session_refusal): ("", "") when the call may go on.
-// verifiedKey is the key the credential was checked with.
-func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading, credential map[string]any) (string, string) {
+// (vouch_guard_session_refusal): ("", "", "") when the call may go on. The
+// third value is the detail the caller is told, when the core gives one (a
+// live pass that is missing, expired, not yet valid, for someone else, or
+// did not verify). verifiedKey is the key the credential was checked with.
+func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading, credential map[string]any) (string, string, string) {
 	// As VerifyLivePass: a live pass read with json.Unmarshal that holds a
 	// whole float outside the 64-bit range has no exact reading, so the
 	// signature would be checked over another number than its text holds.
 	if call.LivePass != nil && core.CheckExactJSON(call.LivePass) != nil {
-		return GuardReasonNoSession, "live_pass_malformed:ValueError"
+		return GuardReasonNoSession, "live_pass_malformed:ValueError", GuardDetailPassFailed
 	}
 	p := g.policy
 	settings, _ := p.tierSettings(tier)
@@ -1801,21 +1849,22 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verif
 	}
 	answer, err := core.GuardSessionRefusal(request)
 	if err != nil {
-		return GuardReasonNoSession, "live_pass_malformed:ValueError"
+		return GuardReasonNoSession, "live_pass_malformed:ValueError", GuardDetailPassFailed
 	}
 	var out struct {
 		Refusal *struct {
 			Reason string `json:"reason"`
 			Note   string `json:"note"`
+			Detail string `json:"detail"`
 		} `json:"refusal"`
 	}
 	if err := core.Into(answer, &out); err != nil {
-		return GuardReasonNoSession, "live_pass_malformed:ValueError"
+		return GuardReasonNoSession, "live_pass_malformed:ValueError", GuardDetailPassFailed
 	}
 	if out.Refusal == nil {
-		return "", ""
+		return "", "", ""
 	}
-	return out.Refusal.Reason, out.Refusal.Note
+	return out.Refusal.Reason, out.Refusal.Note, out.Refusal.Detail
 }
 
 // guardSealTier is the consequence tier number a freshness tier's seal

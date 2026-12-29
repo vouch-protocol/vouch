@@ -66,7 +66,6 @@ it('a guarded handler acts on what its template says', async () => {
   await expect(read({ file: null, credential: await signed('reports/null') })).rejects.toThrow('does not fit the resource template');
   await expect(read({ file: '/etc/passwd', credential: await signed('reports//etc/passwd') })).rejects.toThrow('does not fit the resource template');
   for (const bad of ['', '{file', 5]) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect(() => requireGuard(guard, async () => 1, { resource: bad as any })).toThrow('resource');
   }
 });

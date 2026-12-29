@@ -179,3 +179,58 @@ fn the_rules_are_in_the_job_table() {
         );
     }
 }
+
+#[test]
+fn a_guard_reports_only_tries_under_a_card_that_names_it() {
+    use crate::job::tests::{call_cred, sign, CARD_ID, STORE_ID};
+    let (owner, agent, vitals, g) = (who(1), who(2), who(3), who(5));
+    let body = json!({"title": "Run the tests", "endsIn": 3600, "vitals": vitals.did,
+                      "watchedBy": [g.did], "lines": [{"action": "run_tests"},
+                      {"action": "read_file", "where": {"path": {"within": "acme-app/"}}}]});
+    let issued = crate::job::issue(
+        &body, CARD_ID, STORE_ID, NOW, &owner.did, &agent.did, "acme-dev",
+    )
+    .unwrap();
+    let card = sign(&owner, issued["intent"].clone(), None, 3600);
+    let call = call_cred(
+        &agent,
+        &[card.clone()],
+        "read_file",
+        &json!({"path": "/etc"}),
+    );
+    let note = |guard: &str, code: &str| {
+        note_json(
+            &json!({"fn": "job.reportNote", "guard": guard, "code": code,
+                          "credential": call, "arguments": {"path": "/etc"},
+                          "livePass": {"p": 1}, "sessionProof": "not an object"}),
+        )
+        .unwrap()["try"]
+            .clone()
+    };
+    let said = note(&g.did, "job_outside");
+    assert_eq!(said["member"], json!(agent.did));
+    assert_eq!(said["card"], card);
+    assert_eq!(said["job"], json!(crate::job::card_digest(&card).unwrap()));
+    assert!(said["mark"].as_str().unwrap().starts_with("sha256:"));
+    assert_eq!(said["mark"].as_str().unwrap().len(), 71);
+    assert_eq!(
+        said["attempt"],
+        json!({"credential": call, "arguments": {"path": "/etc"}, "livePass": {"p": 1}})
+    );
+    // Not a try, not this guard, or not under a card: nothing to report.
+    assert!(
+        note(&g.did, "job_full").is_null(),
+        "a full line is the counter's to judge"
+    );
+    assert!(note(&g.did, "job_pass_missing").is_null());
+    assert!(note(&who(6).did, "job_outside").is_null());
+    let plain = note_json(&json!({"fn": "job.reportNote", "guard": g.did,
+        "code": "job_outside", "credential": {"issuer": agent.did}}))
+    .unwrap();
+    assert!(plain["try"].is_null());
+    assert!(note_json(
+        &json!({"fn": "job.reportNote", "guard": g.did, "code": "job_outside",
+        "credential": "text"})
+    )
+    .is_err());
+}

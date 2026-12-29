@@ -1316,8 +1316,46 @@ fn opt_key(obj: &Map<String, Value>, name: &str) -> Result<Option<Vec<u8>>> {
 fn refusal_json(r: Refusal) -> Value {
     match r {
         None => json!({ "refusal": null }),
-        Some((reason, note)) => json!({ "refusal": { "reason": reason, "note": note } }),
+        Some((reason, note)) => match live_pass_detail(&reason, &note) {
+            Some(detail) => {
+                json!({ "refusal": { "reason": reason, "detail": detail, "note": note } })
+            }
+            None => json!({ "refusal": { "reason": reason, "note": note } }),
+        },
     }
+}
+
+/// Details under "no live session", shown to the caller.
+pub const DETAIL_PASS_MISSING: &str = "no live pass came with the call";
+pub const DETAIL_PASS_EXPIRED: &str = "the live pass has expired";
+pub const DETAIL_PASS_NOT_YET: &str = "the live pass is not valid yet";
+pub const DETAIL_PASS_OTHER: &str = "the live pass is not for this identity";
+pub const DETAIL_PASS_FAILED: &str = "the live pass did not verify";
+
+/// The detail the caller is told for a "no live session" refusal with this
+/// note, or None for any other reason.
+///
+/// A live pass is a public document the caller sent itself, so naming which
+/// of its public facts failed tells the caller nothing it could not read off
+/// the pass: that none came, that its window is over or not begun, or that it
+/// names someone else. Every failure of its signatures (a bad signature, an
+/// untrusted or revoked vitals service, too few signers, self-issued, copies
+/// that differ, unreadable) is one sentence, "did not verify", so a caller
+/// cannot probe which vitals keys this guard trusts, how many it needs, or
+/// which one it refused. The note with the exact cause stays in the guard's
+/// own log.
+pub fn live_pass_detail(reason: &str, note: &str) -> Option<&'static str> {
+    if reason != REASON_NO_SESSION {
+        return None;
+    }
+    let code = note.split(':').next().unwrap_or_default();
+    Some(match code {
+        "live_pass_missing" => DETAIL_PASS_MISSING,
+        "live_pass_expired" => DETAIL_PASS_EXPIRED,
+        "live_pass_not_yet_valid" => DETAIL_PASS_NOT_YET,
+        "live_pass_subject_mismatch" | "live_pass_subject_missing" => DETAIL_PASS_OTHER,
+        _ => DETAIL_PASS_FAILED,
+    })
 }
 
 /// [`session_refusal`] as JSON: `{"requireSession", "trustThreshold",
@@ -1916,6 +1954,32 @@ mod tests {
         m.remove("livePass");
         m.insert("requireSession".into(), json!(false));
         assert_eq!(session_refusal_json(&none).unwrap()["refusal"], Value::Null);
+        // The caller is told which public fact of its pass failed, and one
+        // sentence for every signature failure; the exact cause is the note.
+        let detail = |request: &Value| session_refusal_json(request).unwrap()["refusal"].clone();
+        let mut missing = base.clone();
+        missing.as_object_mut().unwrap().remove("livePass");
+        assert_eq!(detail(&missing)["detail"], DETAIL_PASS_MISSING);
+        let mut late = base.clone();
+        late["now"] = json!("2027-01-01T00:00:00Z");
+        assert_eq!(detail(&late)["detail"], DETAIL_PASS_EXPIRED);
+        let mut early = base.clone();
+        early["now"] = json!("2025-01-01T00:00:00Z");
+        assert_eq!(detail(&early)["detail"], DETAIL_PASS_NOT_YET);
+        let mut other = base.clone();
+        other["issuer"] = json!(did_key(13).0);
+        assert_eq!(detail(&other)["detail"], DETAIL_PASS_OTHER);
+        let revoked = json!({"version": 1, "revoked": [{"did": v}]}).to_string();
+        let mut untrusted = base.clone();
+        untrusted["revokedList"] = json!(revoked);
+        let refused = detail(&untrusted);
+        assert_eq!(refused["detail"], DETAIL_PASS_FAILED, "{refused}");
+        assert_ne!(refused["note"], DETAIL_PASS_FAILED);
+        // Other reasons carry no detail.
+        assert_eq!(
+            live_pass_detail(REASON_LOW_TRUST, "live_pass_missing"),
+            None
+        );
     }
 
     #[test]

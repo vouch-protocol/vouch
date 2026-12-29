@@ -154,8 +154,8 @@ export type RuleEntry =
 /**
  * Run one rule entry of the core (`{op, ...}` in, JSON out; bytes as standard
  * base64) and parse the answer. A refusal throws an `Error` whose message is
- * the reference's text (the core's kind prefix, such as "json error: ", is
- * dropped). A request with no JSON form is refused before the core is called.
+ * the reference's text, as the core gives it. A request with no JSON form is
+ * refused before the core is called.
  */
 export function ruleCall<T = Record<string, unknown>>(entry: RuleEntry, request: unknown): T {
   const text = toJsonText(request);
@@ -170,10 +170,14 @@ export function ruleCall<T = Record<string, unknown>>(entry: RuleEntry, request:
   return JSON.parse(answer) as T;
 }
 
-/** The kind prefixes the core puts in front of a refusal's text. */
+/** The kind prefixes core-wasm 4.4.0 puts in front of a refusal's text. */
 const KINDS = ['json error: ', 'crypto error: ', 'invalid did: ', 'invalid multikey: '];
 
-/** A core refusal's text without its kind prefix. */
+/**
+ * A core refusal's text without its kind prefix. A newer core sends the
+ * words alone (vouch_core::error::plain_words), and this leaves them as they are.
+ */
+// core-wasm 4.4.0 puts the kind in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
 export function stripKind(message: string): string {
   for (const kind of KINDS) if (message.startsWith(kind)) return message.slice(kind.length);
   return message;

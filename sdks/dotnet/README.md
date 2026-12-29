@@ -223,6 +223,22 @@ me.StopHeartbeats();
 - An agent cannot be its own vitals service.
 - `HeartbeatSession` and `CanaryChain` are there when you want to drive the steps yourself.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```csharp
+var gate = new Guard(policy, new GuardOptions {
+    Spiffe = bindings,  // which workload each agent runs as
+    PeerCertificate = new PeerCertificate(new Dictionary<string, string> { ["example.org"] = caPem }),
+});
+gate.Check(credential, new Call("read", resource) { PeerCertificate = chain });  // DER, leaf first
+```
+
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+
+`Guard.CallResource(argumentsJson, "reports/{path}")` gives what a call must name as its resource.
+
 ## Trust data (new in the next release)
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

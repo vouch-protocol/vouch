@@ -180,6 +180,14 @@ def _refusal_reasons(body: Dict[str, Any]) -> List[str]:
     return shown
 
 
+#: While the vitals service answers ``job_paused``, and after a lapse starts
+#: a new session, the next heartbeat comes this many seconds later (never
+#: later than the interval). So when the owner lets the agent go on, or the
+#: vitals service is back after an outage, the agent has a live pass again
+#: within seconds.
+PAUSED_RETRY_SECONDS = 5.0
+
+
 # What to do about an audience_missing refusal.
 _AUDIENCE_HELP = (
     "This vitals service takes only heartbeats that name it. Set audience on the HeartbeatSession "
@@ -318,7 +326,11 @@ def _answer_from(result: Any) -> _Answer:
 class HeartbeatScheduler:
     """
     Asyncio-based scheduler that fires `submit_callback` every
-    `interval_seconds` with the next HeartbeatRequest.
+    `interval_seconds` with the next HeartbeatRequest. While the vitals
+    service answers `job_paused`, it beats every `PAUSED_RETRY_SECONDS`
+    instead, so the owner's resume takes effect within seconds; the vitals
+    service still gives no pass until then. After a lapse it opens the new
+    session that soon too.
 
     The scheduler does NOT itself transport the request; it invokes the
     callback so the caller can perform the HTTP submission. The callback
@@ -473,6 +485,10 @@ class HeartbeatScheduler:
     _stop_event: Optional[asyncio.Event] = field(default=None, init=False, repr=False)
     _latest_live_passes: List[Dict[str, Any]] = field(default_factory=list, init=False, repr=False)
     _retry_next: bool = field(default=False, init=False, repr=False)
+    # The vitals service answered job_paused to the last heartbeat, or a
+    # lapse started a new session that is not open yet.
+    _paused: bool = field(default=False, init=False, repr=False)
+    _restarted: bool = field(default=False, init=False, repr=False)
     _learned_audience: Optional[str] = field(default=None, init=False, repr=False)
     # Per quorum member (by its place in the answer list), for the session in
     # `_members_session`: refusals in a row, and whether the last answer it
@@ -507,6 +523,14 @@ class HeartbeatScheduler:
         """Every live pass copy from the latest accepted heartbeat (one per
         vitals service that answered with one)."""
         return list(self._latest_live_passes)
+
+    def _next_wait(self) -> float:
+        """Seconds until the next heartbeat: the interval, or
+        `PAUSED_RETRY_SECONDS` while the vitals service answers `job_paused`,
+        and after a lapse, until the new session is open."""
+        if self._paused or self._restarted:
+            return min(PAUSED_RETRY_SECONDS, self.interval_seconds)
+        return self.interval_seconds
 
     def start(self) -> None:
         """Begin firing heartbeats on the current event loop."""
@@ -602,6 +626,7 @@ class HeartbeatScheduler:
                 + _advice(reasons)
             )
         self._retry_next = False
+        self._paused = self._restarted = False
         self._accepted(req)
         if live_pass is not None:
             self._latest_live_passes = [live_pass]
@@ -733,6 +758,7 @@ class HeartbeatScheduler:
 
     def _after_refusal(self, reasons: List[str]) -> None:
         """A single vitals service refused the heartbeat just sent."""
+        self._paused = "job_paused" in reasons
         if "audience_mismatch" in reasons and self._learned_audience is not None:
             # The audience was learned from an earlier answer and this
             # vitals service is not it: forget it, and sign the same heartbeat
@@ -751,6 +777,7 @@ class HeartbeatScheduler:
             return ""
         if not any(_is_lapse_reason(r) for r in reasons):
             return ""
+        self._restarted = True
         return self._restart()
 
     def _proves_second_key(self, req: HeartbeatRequest, evidence: List[Any]) -> bool:
@@ -964,7 +991,7 @@ class HeartbeatScheduler:
                 except Exception as exc:  # pylint: disable=broad-except
                     await self._handle_failure(exc)
                 try:
-                    await asyncio.wait_for(self._stop_event.wait(), timeout=self.interval_seconds)
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=self._next_wait())
                 except asyncio.TimeoutError:
                     continue
         except asyncio.CancelledError:

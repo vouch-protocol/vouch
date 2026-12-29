@@ -29,7 +29,8 @@
     "job_pass_stale": "The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card.",
     "job_session_proof_missing": "The call came without a proof by the session key its job pass names.",
     "job_session_proof_invalid": "The session proof is not by the pass's session key, is for another call, or is too old.",
-    "job_paused": "The owner, or a rule the owner set, paused this agent and any helper it made. The rest of the job keeps working."
+    "job_paused": "The owner paused this agent and any helper it made, or a rule paused this one agent, or the whole job after a second agent kept trying. The rest of the job keeps working.",
+    "job_frozen": "A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it."
   },
   "reasons": {
     "justification_intent_mismatch": {
@@ -247,7 +248,14 @@
     },
     "no live session": {
       "help": "This action needs a live session, and no valid live pass came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
-      "area": "guard"
+      "area": "guard",
+      "details": {
+        "no live pass came with the call": "This action needs a live pass, and none came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
+        "the live pass has expired": "The live pass came, but it has run out. Keep the heartbeat going, and send the newest live pass with the call.",
+        "the live pass is not valid yet": "The live pass starts later than now. Check the clocks of the vitals service and of this machine.",
+        "the live pass is not for this identity": "The live pass is for another agent. Send the live pass the vitals service gave this agent.",
+        "the live pass did not verify": "The live pass did not check out here. Send it unchanged, as a vitals service this server trusts issued it."
+      }
     },
     "trust below threshold": {
       "help": "The trust in the agent's session has dropped below what this action needs, usually because its live pass is old. Send the newest live pass with the call.",
@@ -314,7 +322,7 @@
       "area": "guard"
     },
     "svid_untrusted": {
-      "help": "The workload identity does not chain to the trust bundle given. Pass the trust bundle of its own trust domain, as the Workload API gives it.",
+      "help": "The workload identity does not chain to its trust bundle, or a certificate on the way uses a key or signature that is not accepted (the detail names it). Pass the trust bundle of its own trust domain, or issue the certificates again with ECDSA P-256 or P-384, RSA of 2048 to 16384 bits, or ML-DSA.",
       "area": "guard"
     },
     "svid_unavailable": {
@@ -1230,6 +1238,10 @@
       "help": "A step in the chain asks for more than the grant above it gives. Narrow that step so it fits inside the grant above it.",
       "area": "delegation",
       "code": "scope_exceeds_parent"
+    },
+    "currency_mismatch": {
+      "help": "The money limit is in one currency, and this amount names another or none. State the amount in the currency the grant or budget names, spelled the same.",
+      "area": "delegation"
     },
     "delegation_parent_mismatch": {
       "help": "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it.",
@@ -2281,6 +2293,11 @@
       "help": "The owner paused this agent and any helper it made, or it kept trying things its job card does not allow, while the rest of the job keeps working. Ask the owner to look, and to run vouch job resume if it may go on.",
       "area": "guard",
       "code": "job_paused"
+    },
+    "agent frozen": {
+      "help": "Two sessions opened on this agent's key, so someone else may hold a copy of it. Give the agent a new key, or ask the owner to run vouch job unfreeze if there is only one copy.",
+      "area": "guard",
+      "code": "job_frozen"
     }
   },
   "verifierCases": {

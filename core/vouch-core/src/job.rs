@@ -105,6 +105,7 @@ pub const CODE_PASS_STALE: &str = "job_pass_stale";
 pub const CODE_PROOF_MISSING: &str = "job_session_proof_missing";
 pub const CODE_PROOF_INVALID: &str = "job_session_proof_invalid";
 pub const CODE_PAUSED: &str = "job_paused";
+pub const CODE_FROZEN: &str = "job_frozen";
 
 /// Every code, sorted.
 pub const CODES: &[&str] = &[
@@ -112,6 +113,7 @@ pub const CODES: &[&str] = &[
     CODE_ARGUMENTS,
     CODE_ASK,
     CODE_MISPLACED,
+    CODE_FROZEN,
     CODE_FULL,
     CODE_NO_CARD,
     CODE_OUTSIDE,
@@ -145,6 +147,7 @@ pub fn reason_for(code: &str) -> &'static str {
         CODE_PROOF_MISSING => "no session proof",
         CODE_PROOF_INVALID => "session proof does not hold",
         CODE_PAUSED => "agent paused",
+        CODE_FROZEN => "agent frozen",
         _ => "outside the job card",
     }
 }
@@ -1961,6 +1964,13 @@ pub fn answer(check: &Value, taken: &Value) -> Result<Value> {
              of the job keeps working. Only the owner's signed word lets it go on."
                 .into(),
         ),
+        "frozen" => refuse(
+            CODE_FROZEN,
+            "Frozen: a second copy of this agent's key opened a session of its own, so the \
+             vitals service gives this agent no job pass and counts none of its calls. Only \
+             the owner can lift it, with vouch job unfreeze."
+                .into(),
+        ),
         "wrong_store" => refuse(
             CODE_WRONG_STORE,
             "This guard counts in another store than the one the job card names.".into(),
@@ -2061,6 +2071,7 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
         ("job.fromText", crate::job_text::from_text_json),
         ("job.show", crate::job_text::show),
         ("job.family", crate::job_text::family),
+        ("job.familyOf", crate::job_text::family_of),
         ("job.lookAlike", crate::job_text::look_alike_json),
         // A job counter folder on Windows, for a package that cannot ask
         // Windows itself (the core in WebAssembly, under Node).

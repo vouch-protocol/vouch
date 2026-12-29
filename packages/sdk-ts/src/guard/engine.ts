@@ -191,6 +191,12 @@ export const DETAIL_GRANT_EXPIRED = 'a delegating grant has expired';
 export const DETAIL_GRANT_NOT_YET_VALID = 'a delegating grant is not valid yet';
 export const DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's";
 export const DETAIL_LIFETIME = 'validity window is longer than this server accepts';
+/** Details under "no live session", from the core (live_pass_detail). */
+export const DETAIL_PASS_MISSING = 'no live pass came with the call';
+export const DETAIL_PASS_EXPIRED = 'the live pass has expired';
+export const DETAIL_PASS_NOT_YET = 'the live pass is not valid yet';
+export const DETAIL_PASS_OTHER = 'the live pass is not for this identity';
+export const DETAIL_PASS_FAILED = 'the live pass did not verify';
 export const DETAIL_GRANT_LIFETIME = 'a grant in the chain lasts longer than this server accepts';
 export const DETAIL_STORE_UNAVAILABLE = 'replay store unavailable';
 export const DETAIL_GRANT = 'a delegation grant is not a call credential';
@@ -248,6 +254,11 @@ const FIXED_DETAILS = new Set([
   DETAIL_GRANT_WINDOW,
   DETAIL_LIFETIME,
   DETAIL_GRANT_LIFETIME,
+  DETAIL_PASS_MISSING,
+  DETAIL_PASS_EXPIRED,
+  DETAIL_PASS_NOT_YET,
+  DETAIL_PASS_OTHER,
+  DETAIL_PASS_FAILED,
   DETAIL_STORE_UNAVAILABLE,
   DETAIL_GRANT,
   DETAIL_NOT_CANONICAL,
@@ -885,7 +896,7 @@ export class Guard {
         );
       }
       try {
-        this.reporter = new TryReporter(options.identity, store as TakesReports);
+        this.reporter = new TryReporter(options.identity, store as TakesReports, () => this.now());
       } catch (error) {
         throw new PolicyError((error as Error).message);
       }
@@ -1221,7 +1232,7 @@ export class Guard {
     const fresh =
       (await this.freshness(tier, call, passport, issuerKey, listed, authority, credential)) ??
       this.intentRefusal(tier, credential, passport.issuer as string, listed, pulse);
-    if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
+    if (fresh) return deny(fresh[0], fresh[2], { passport, issuer: shown, note: fresh[1] });
 
     // Grant epochs, on every tier: each grant that records its delegate's
     // epoch (the last one always) holds the epoch this guard knows.
@@ -1309,7 +1320,7 @@ export class Guard {
           ? this.authorityRefusal(tier, call, passport, issuerKey, listed, authority.facts)
           : undefined) ??
         this.intentRefusal(tier, credential, passport.issuer as string, listed, pulse);
-      if (again) return deny(again[0], undefined, { passport, issuer: shown, note: again[1] });
+      if (again) return deny(again[0], again[2], { passport, issuer: shown, note: again[1] });
       if (bindingUntil !== undefined && dateToNs(this.now()) > bindingUntil) {
         return deny(REASON_UNTRUSTED_ISSUER, DETAIL_BINDING_INVALID, { issuer: shown, passport });
       }
@@ -1559,7 +1570,6 @@ export class Guard {
     const chain = asObj(credential.credentialSubject)?.delegationChain;
     if (!Array.isArray(chain) || !chain.some(capsSpending)) return;
     this.uncounted.add(call.action);
-    // eslint-disable-next-line no-console
     console.error(
       `Vouch Protocol: a grant caps what ${printable(call.action) ?? 'a call'} may spend, and this guard is not told ` +
         "what a call spends, so it takes the caller's word. Name the argument that holds it: amount: 'amount'",
@@ -1773,7 +1783,7 @@ export class Guard {
     verifiedKey: string | undefined,
     listed: string | undefined,
     credential?: Record<string, unknown>,
-  ): [string, string] | undefined {
+  ): Refused | undefined {
     const p = this.policy;
     const settings = tierOf(p, tier);
     const request: Record<string, unknown> = {
@@ -1800,7 +1810,7 @@ export class Guard {
       return askRefusal(core().guardSessionRefusal, request);
     } catch {
       // A vitals service key that cannot be used, or a live pass that cannot be read.
-      return [REASON_NO_SESSION, 'live_pass_malformed:ValueError'];
+      return [REASON_NO_SESSION, 'live_pass_malformed:ValueError', DETAIL_PASS_FAILED];
     }
   }
 
@@ -1817,7 +1827,7 @@ export class Guard {
     listed: string | undefined,
     authority: { facts?: AuthorityFacts },
     credential?: Record<string, unknown>,
-  ): Promise<[string, string] | undefined> {
+  ): Promise<Refused | undefined> {
     const issuer = passport.issuer as string;
     const livePass = call.livePass ?? null;
     const session = this.sessionRefusal(tier, call, issuer, verifiedKey, listed, credential);
@@ -1844,7 +1854,7 @@ export class Guard {
     verifiedKey: string | undefined,
     listed: string | undefined,
     facts: AuthorityFacts,
-  ): [string, string] | undefined {
+  ): Refused | undefined {
     const p = this.policy;
     const settings = tierOf(p, tier);
     const issuer = passport.issuer as string;
@@ -1900,7 +1910,7 @@ export class Guard {
     issuer: string,
     listed: string | undefined,
     pulse: { read?: boolean; value?: string } = {},
-  ): [string, string] | undefined {
+  ): Refused | undefined {
     const maxAge = tierOf(this.policy, tier).intentSealMaxAge;
     if (maxAge === undefined) return undefined;
     const note = (text: string) => (text.length <= 120 ? text : `${text.slice(0, 117)}...`);
@@ -1984,7 +1994,6 @@ export class Guard {
       }
       return;
     }
-    // eslint-disable-next-line no-console
     console.error(line);
   }
 }
@@ -2189,9 +2198,18 @@ function jobPassContext(credential: Record<string, unknown>): Record<string, unk
   }
 }
 
-function askRefusal(fn: (request: string) => string, request: Record<string, unknown>): [string, string] | undefined {
-  const answer = coreJson<{ refusal: { reason: string; note: string } | null }>(fn, request);
-  return answer.refusal ? [answer.refusal.reason, answer.refusal.note] : undefined;
+/**
+ * A refusal the core decided: reason and note, and the detail the caller is
+ * told when the core gives one (a live pass that is missing, expired, not yet
+ * valid, for someone else, or did not verify).
+ */
+type Refused = [reason: string, note: string, detail?: string];
+
+function askRefusal(fn: (request: string) => string, request: Record<string, unknown>): Refused | undefined {
+  const answer = coreJson<{ refusal: { reason: string; note: string; detail?: string } | null }>(fn, request);
+  if (!answer.refusal) return undefined;
+  const { reason, note, detail } = answer.refusal;
+  return detail ? [reason, note, detail] : [reason, note];
 }
 
 /** Equivocation keys as the core reads keys: a did:key or a Multikey. */
@@ -2320,7 +2338,7 @@ async function registryRefusal(
   registry: RevocationCheck,
   passport: Record<string, unknown>,
   budget: number,
-): Promise<[string, string] | undefined> {
+): Promise<Refused | undefined> {
   const dids = [passport.iss as string];
   for (const link of (passport.delegationChain ?? []) as Array<Record<string, unknown>>) {
     for (const did of [link?.issuer, link?.subject]) {

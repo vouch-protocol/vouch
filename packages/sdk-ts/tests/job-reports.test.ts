@@ -73,6 +73,19 @@ describe('a guard reports tries under a card that names it', () => {
     ).toThrow();
   });
 
+  it('dates each report by the clock it is given', async () => {
+    const guard = await Agent.create(undefined, { persist: false });
+    const { sign } = await job([guard.did]);
+    const inbox = new Inbox();
+    const later = new Date(Date.now() + 7 * 60_000);
+    later.setUTCMilliseconds(0);
+    const reporter = new TryReporter(guard, inbox, () => later);
+    reporter.note(await sign('read_file', OFF), { arguments: OFF }, 'job_outside');
+    await reporter.settle();
+    expect(inbox.got).toHaveLength(1);
+    expect(inbox.got[0].validFrom).toBe(later.toISOString().replace('.000Z', 'Z'));
+  });
+
   it('sends nothing for a card that does not name it', async () => {
     const guard = await Agent.create(undefined, { persist: false });
     const stranger = await Agent.create(undefined, { persist: false });

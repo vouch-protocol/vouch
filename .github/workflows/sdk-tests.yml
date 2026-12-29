@@ -38,7 +38,8 @@ concurrency:
 
 jobs:
   # On a pull request, each SDK job runs only when the SDK, the Rust core, the
-  # shared vectors or something its tests read has changed. On main every job runs.
+  # shared vectors or something its tests read has changed. On main every job
+  # runs, except the macOS Swift job, which checks what changed there too.
   changes:
     name: What changed
     runs-on: ubuntu-latest
@@ -54,7 +55,7 @@ jobs:
       wasm: ${{ steps.changed.outputs.wasm }}
       c: ${{ steps.changed.outputs.c }}
       dotnet: ${{ steps.changed.outputs.dotnet }}
-      swift: ${{ steps.changed.outputs.swift }}
+      swift: ${{ steps.changed-macos.outputs.swift }}
       jvm: ${{ steps.changed.outputs.jvm }}
     steps:
       - uses: actions/checkout@v7
@@ -74,8 +75,16 @@ jobs:
             wasm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
             c='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/cpp/|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)' \
             dotnet='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/dotnet/|sdks/cpp/include/|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)' \
-            swift='^(core/(vouch-core|uniffi)/|sdks/swift/|test-vectors/|\.github/workflows/sdk-tests\.yml|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)' \
             jvm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/jvm/|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)'
+      # The Swift job runs on macOS, and few macOS runners can run at once, so
+      # it checks what changed on pushes to main too, not only on pull requests.
+      - id: changed-macos
+        env:
+          CHANGED_ON_PUSH: "1"
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          bash .github/scripts/changed.sh \
+            swift='^(core/(vouch-core|uniffi)/|sdks/swift/|test-vectors/|\.github/(workflows/sdk-tests\.yml|scripts/changed\.sh)|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)'
 
   go:
     name: Go SDK
@@ -261,6 +270,9 @@ jobs:
           # registry has. The change to package.json stays in this checkout.
           npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
+          # Lint: catches a promise that is never awaited, code that is never
+          # used, and other common mistakes (eslint.config.js has the rules).
+          npm run lint
           # Type-check the AgentIdentity test: the two names are one type, and
           # neither can call the private constructor. Vitest runs tests
           # without checking types, so this is the step that would catch it.

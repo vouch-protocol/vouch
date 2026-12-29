@@ -60,6 +60,11 @@ MAX_FAMILY_NOTED = 100_000
 PAUSE_AFTER = 3
 #: The most agents and calls whose tries are kept in memory at once.
 MAX_TRIES_KEPT = 10_000
+#: Seconds after an agent is told a line is full during which its calls on
+#: that line are still taken as sent before it heard: in flight, not tries.
+TOLD_GRACE = 5
+#: The most notes one requests read gives the owner (the core's limit).
+MAX_NOTES = 200
 
 
 class _Kept:
@@ -241,11 +246,22 @@ class _Taken(JobStore):
             return seen
 
     def paused_under(self, digest: str, did: str) -> bool:
-        """True when ``did``, or an agent above it, is paused under the card."""
+        """True when a pause under the card reaches ``did``: its own, an
+        owner's pause of an agent above it, or a pause of the whole family."""
         if self.pauses is None:
             return False
-        paused = self.pauses.paused_dids(digest)
-        return bool(paused) and not paused.isdisjoint(self.above(digest, did))
+        return self.pauses.reaches(digest, did, self.above(digest, did))
+
+    def lead_of(self, digest: str, did: str) -> str:
+        """The agent at the top of ``did``'s family under the card, as noted
+        here: the one the card was given to, whose grant comes from the owner
+        and from no agent of the job. ``did`` when none is noted."""
+        with self._families_lock:
+            parents = {k: set(v) for k, v in self._parents.get(digest, {}).items()}
+        for member in sorted(self.above(digest, did)):
+            if member in parents and not any(p in parents for p in parents[member]):
+                return member
+        return did
 
     def cards_of(self, did: str) -> List[str]:
         """The digests of the cards ``did`` was seen calling under here."""
@@ -350,12 +366,9 @@ class VitalsCounter:
         if pause_after is not None and (isinstance(pause_after, bool) or pause_after < 1):
             raise ValueError("pause_after must be a whole number from 1, or None")
         self._pause_after = pause_after
-        # Tries seen here, in memory: (card, agent) -> the tries, each
-        # credential once; and the calls each agent was told are full.
-        self._tries: "OrderedDict[Tuple[str, str], Dict[str, Dict[str, Any]]]" = OrderedDict()
-        self._told: "OrderedDict[Tuple[str, str, str], None]" = OrderedDict()
-        # Every try counted here, by its signed call, kept past a resume.
-        self._counted: "OrderedDict[str, None]" = OrderedDict()
+        # The tries, and the lines each agent was told are full, are kept by
+        # the pause log (``JobPauses.note_tries``, ``JobPauses.told``),
+        # signed, so a restart does not forget them.
         self._tries_lock = threading.Lock()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._held = held or (lambda: True)
@@ -366,6 +379,9 @@ class VitalsCounter:
         self._reader: Any = None
         self._kept: "OrderedDict[str, _Kept]" = OrderedDict()
         self._kept_lock = threading.Lock()
+        #: The family view (``vouch.servers.vitals.family.FamilyWatch``),
+        #: told of each count and stop. It never changes an answer.
+        self.family: Any = None
 
     @property
     def store_id(self) -> str:
@@ -598,6 +614,7 @@ class VitalsCounter:
         except ValueError as e:
             return 422, _no("stop_does_not_check_out", str(e))
         logger.info("vouch vitals: the owner stopped job card %s", digest)
+        self._tell("stopped", digest)
         return self._signed("stop", body, {"answer": "stopped"}, None)
 
     def _owner_read(self, credential: Any, card_id: str) -> Optional[str]:
@@ -622,7 +639,8 @@ class VitalsCounter:
         owner. ``read`` is a credential the owner signed for this very read
         (``VitalsJobStore.requests_as``). With ``n``, request ``n`` alone,
         whatever its state; without it, the newest open ones, at most
-        ``MAX_LISTED``, and ``open``, how many are open in all."""
+        ``MAX_LISTED``, ``open``, how many are open in all, and ``notes``,
+        what the owner should know in plain words (``JobPauses.inbox``)."""
         if not {"card", "read"} <= set(body) <= {"card", "read", "n"}:
             return 400, _no("not_a_requests_read", "send {card, read, n?}")
         n = body.get("n")
@@ -640,8 +658,15 @@ class VitalsCounter:
         if n is not None:
             said = {"requests": [r for r in mine if r.get("n") == n]}
         else:
-            waiting = [r for r in mine if not r.get("used") and not r.get("approved")]
-            said = {"requests": waiting[-MAX_LISTED:], "open": len(waiting)}
+            waiting = _one_per_full_line(
+                [r for r in mine if not r.get("used") and not r.get("approved")]
+            )
+            said = {
+                "requests": waiting[-MAX_LISTED:],
+                "open": len(waiting),
+                # Who is paused, why, and the command to let each go on.
+                "notes": self.pauses.inbox(digest)[-MAX_NOTES:],
+            }
         return self._signed("requests", body, said, None)
 
     def _approve(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
@@ -664,6 +689,16 @@ class VitalsCounter:
         except ValueError as e:
             return 422, _no("approval_refused", str(e))
         return self._signed("approve", body, {"answer": "approved", "n": n}, None)
+
+    def _tell(self, what: str, *args: Any) -> None:
+        """Tell the family view what happened. A failure there is logged and
+        changes nothing here."""
+        if self.family is None:
+            return
+        try:
+            getattr(self.family, what)(*args)
+        except Exception as e:  # noqa: BLE001 - the view never decides a call
+            logger.warning("vouch vitals: the family view missed a change (%s)", type(e).__name__)
 
     def _signed(
         self,
@@ -743,10 +778,14 @@ class VitalsCounter:
         frozen = self.job_frozen
         if problem is None and frozen is not None and body.get("livePass") is not None:
             caller = _issuer(credential)
-            if not isinstance(caller, str) or frozen(caller):
-                # Two holders of the caller's key were seen: even a job pass
-                # given before that is no good from now on.
+            if not isinstance(caller, str):
                 problem = ("job_session_key_conflict", "this agent gets no job pass any more")
+            elif frozen(caller):
+                # Two holders of the caller's key were seen: even a job pass
+                # given before that is no good from now on. The answer is
+                # signed, so every guard says why: the agent is frozen.
+                taken = {"answer": "frozen"}
+                return self._signed("count", body, taken, rule("job.answer", check={}, taken=taken))
         if problem is not None:
             code, detail = problem
             refused = {"allowed": False, "code": code, "reason": code, "detail": detail}
@@ -766,6 +805,9 @@ class VitalsCounter:
         if taken is None and not decision.allowed and decision.code == "nonce_replay":
             # Marked already: counted at another guard, or a copied request.
             taken = {"answer": "already_used"}
+        self._tell(
+            "counted", credential, self._store.checked(), taken, decision, body.get("livePass")
+        )
         words = _decision(decision)
         if taken is None:
             code = words.get("code") or "refused"
@@ -776,27 +818,27 @@ class VitalsCounter:
     # -- tries and pauses --------------------------------------------------
 
     def _full_try(self, words: Mapping[str, Any], checked: Optional[Mapping[str, Any]]) -> None:
-        """Note a call on a full line. The first time an agent is told a call
-        is full is an honest mistake; each signed call after that, for the
-        same call, is a try (``job.isTry``)."""
+        """Note a call on a full line. The first time an agent is told a line
+        of its card is full is an honest mistake; each signed call on that
+        line after that, with any arguments, is a try (``job.isTry``). The
+        mark is per agent and card line, kept in the signed pause log."""
         if checked is None or words.get("code") != "job_full" or self._pause_after is None:
             return
-        told_key = (
-            str(checked.get("cardDigest")),
-            str(checked.get("caller")),
-            str(checked.get("callDigest")),
-        )
-        with self._tries_lock:
-            told = told_key in self._told
-            self._told[told_key] = None
-            self._told.move_to_end(told_key)
-            while len(self._told) > MAX_TRIES_KEPT:
-                self._told.popitem(last=False)
+        card, caller = checked.get("cardDigest"), checked.get("caller")
+        line = _full_line(words, checked)
+        if not isinstance(card, str) or not isinstance(caller, str) or line is None:
+            return
+        now = self._clock()
+        first = self.pauses.told(card, caller, line, now_text(now))
+        # Calls the agent sent before it heard the line is full are honest:
+        # only one that reaches the counter TOLD_GRACE seconds after it was
+        # told counts, by the counter's own clock, whatever the call says.
+        told = first is not None and (now - _moment_of(first)).total_seconds() > TOLD_GRACE
         if not rule("job.isTry", code="job_full", told=told)["try"]:
             return
         self.note_tries(
-            told_key[0],
-            told_key[1],
+            card,
+            caller,
             [
                 {
                     "credentialKey": checked.get("credentialKey"),
@@ -812,31 +854,19 @@ class VitalsCounter:
         """Count ``did``'s tries under the card with digest ``card``, each
         signed call (``credentialKey``) once ever, and pause it at
         ``pause_after``: ``(how many were new, the pause id or None)``. A try
-        counted before the owner let the agent go on never counts again. Only
-        ``did`` is paused, with the helpers under it: never an agent above it
-        or beside it."""
+        counted before the owner let the agent go on never counts again. The
+        rule pauses ``did`` alone, the lead too; a second agent paused by the
+        rule under the same card pauses the whole family
+        (``JobPauses.note_tries``)."""
         if self._pause_after is None:
             return 0, None
-        key = (card, did)
-        new = 0
-        with self._tries_lock:
-            seen = self._tries.setdefault(key, {})
-            self._tries.move_to_end(key)
-            for t in tries:
-                cred = t.get("credentialKey")
-                if not isinstance(cred, str) or cred in self._counted:
-                    continue
-                self._counted[cred] = None
-                seen[cred] = dict(t)
-                new += 1
-            while len(self._counted) > MAX_TRIES_KEPT * 8:
-                self._counted.popitem(last=False)
-            while len(self._tries) > MAX_TRIES_KEPT:
-                self._tries.popitem(last=False)
-            if len(seen) < self._pause_after:
-                return new, None
-            counted = list(seen.values())
-        return new, self.pauses.by_rule(did, card, counted)
+        return self.pauses.note_tries(
+            card,
+            did,
+            [dict(t) for t in tries],
+            self._pause_after,
+            lead=self._store.lead_of(card, did),
+        )
 
     def _report(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         """``{report, card}``: a report of tries (``job.reportVerify``), from
@@ -912,10 +942,25 @@ class VitalsCounter:
         except OSError as e:
             logger.warning("vouch vitals: a resume could not be saved (%s)", e)
             return 503, _no("resume_not_saved", "the agent stays paused")
-        with self._tries_lock:
-            # Its tries start again from nothing.
-            self._tries.pop((said["card"], said["did"]), None)
         return self._signed("resume", body, {"answer": "resumed", "pause": said["pause"]}, None)
+
+
+def _moment_of(text: str) -> datetime:
+    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def _full_line(words: Mapping[str, Any], checked: Mapping[str, Any]) -> Optional[str]:
+    """The card line a full answer is for: the line the answer names, else
+    the call's only limited line, else its action."""
+    full = words.get("full")
+    if isinstance(full, Mapping) and isinstance(full.get("lineId"), str):
+        return str(full["lineId"])
+    takes = [t for t in checked.get("takes") or [] if isinstance(t, Mapping)]
+    limited = [t["lineId"] for t in takes if isinstance(t.get("lineId"), str) and "limit" in t]
+    if len(limited) == 1:
+        return str(limited[0])
+    action = checked.get("action")
+    return "action:" + action if isinstance(action, str) else None
 
 
 def _root_card(credential: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
@@ -939,6 +984,29 @@ def _job_of(card: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
 def _issuer(doc: Mapping[str, Any]) -> Any:
     issuer = doc.get("issuer")
     return issuer.get("id") if isinstance(issuer, Mapping) else issuer
+
+
+def _one_per_full_line(waiting: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The owner's list of waiting requests, with one entry for each agent
+    and full card line: the first such request, and ``more``, how many more
+    calls of that agent the line refused since. So an agent that keeps
+    asking on a full line adds to one count, never to the owner's messages.
+    A request to ask first stays one entry per call: each yes is for one
+    exact call. Each request can still be read and approved by its number."""
+    out: List[Dict[str, Any]] = []
+    first: Dict[Tuple[Any, Any], Dict[str, Any]] = {}
+    for r in waiting:
+        if r.get("kind") != "full":
+            out.append(r)
+            continue
+        key = (r.get("caller"), r.get("lineId"))
+        held = first.get(key)
+        if held is None:
+            held = first[key] = dict(r)
+            out.append(held)
+        else:
+            held["more"] = int(held.get("more") or 0) + 1
+    return out
 
 
 def _card_id(card: Mapping[str, Any]) -> str:

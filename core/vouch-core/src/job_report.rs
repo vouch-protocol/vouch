@@ -32,6 +32,7 @@
 use crate::prelude::*;
 
 use serde_json::{json, Map, Value};
+use sha2::Digest;
 
 use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
 use crate::data_integrity::{self, BuildProofOptions};
@@ -57,7 +58,72 @@ type ReportRule = fn(&Value) -> Result<Value>;
 pub(crate) const RULES: &[(&str, ReportRule)] = &[
     ("job.reportBuild", build_json),
     ("job.reportVerify", verify_json),
+    ("job.reportNote", note_json),
 ];
+
+/// `{guard, code, credential, arguments?, livePass?, sessionProof?}` to
+/// `{try}`: whether a call the guard `guard` refused with `code` goes in a
+/// report, and what to send. `try` is null unless the refusal is a try
+/// (`job.isTry`; a full line is the counter's to judge) under a job card
+/// counted at a vitals service that names `guard` in `watchedBy`. Otherwise
+/// `{card, job, member, mark, attempt}`: the card, its digest, the agent
+/// that signed the call, the call's own fingerprint (`sha256:` and the hex
+/// of its JCS bytes), and the try for `job.reportBuild`. Every guard in
+/// every language asks this, so they all report the same calls.
+fn note_json(request: &Value) -> Result<Value> {
+    let m = object(
+        request,
+        &[
+            "fn",
+            "guard",
+            "code",
+            "credential",
+            "arguments",
+            "livePass",
+            "sessionProof",
+        ],
+    )?;
+    let guard = text(m, "guard")?;
+    let code = text(m, "code")?;
+    let credential = m
+        .get("credential")
+        .filter(|c| c.is_object())
+        .ok_or_else(|| bad("\"credential\" must be the signed call"))?;
+    let none = json!({ "try": null });
+    if !crate::job_pause::is_try(code, false) {
+        return Ok(none);
+    }
+    let Some(card) = crate::job::chain_grants(credential).first().copied() else {
+        return Ok(none);
+    };
+    let Some(read) = crate::job::job_of(card).and_then(|j| crate::job::Card::read(j).ok()) else {
+        return Ok(none);
+    };
+    if !read.watched_by.iter().any(|d| d == guard) {
+        return Ok(none);
+    }
+    let Some(member) = crate::decision::issuer_did(credential) else {
+        return Ok(none);
+    };
+    let mut attempt = json!({
+        "credential": credential,
+        "arguments": m.get("arguments").filter(|a| a.is_object()).cloned().unwrap_or(json!({})),
+    });
+    for name in ["livePass", "sessionProof"] {
+        if let Some(v) = m.get(name).filter(|v| v.is_object()) {
+            attempt[name] = v.clone();
+        }
+    }
+    let digest = sha2::Sha256::digest(crate::jcs::canonicalize(credential));
+    let mark: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(json!({"try": {
+        "card": card,
+        "job": crate::job::card_digest(card)?,
+        "member": member,
+        "mark": format!("sha256:{mark}"),
+        "attempt": attempt,
+    }}))
+}
 
 fn bad(message: impl Into<String>) -> CoreError {
     CoreError::Json(message.into())

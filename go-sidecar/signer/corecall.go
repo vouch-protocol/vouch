@@ -3,29 +3,19 @@ package signer
 import (
 	"encoding/base64"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
-// coreError turns a core refusal into a Go error with the reference's text.
+// coreError turns a core refusal into a Go error with the reference's text,
+// which the core gives in plain words.
 func coreError(err error) error {
 	var ce *core.Error
 	if errors.As(err, &ce) {
-		return errors.New(coreText(ce.Msg))
+		return errors.New(ce.Msg)
 	}
 	return err
-}
-
-// coreText strips the core's error-kind prefix from a message.
-func coreText(msg string) string {
-	for _, prefix := range []string{"crypto error: ", "invalid did: "} {
-		if strings.HasPrefix(msg, prefix) {
-			return msg[len(prefix):]
-		}
-	}
-	return msg
 }
 
 // proofRules runs one Data Integrity proof or key-format rule of the core

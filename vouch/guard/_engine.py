@@ -158,6 +158,12 @@ DETAIL_GRANT_EXPIRED = "a delegating grant has expired"
 DETAIL_GRANT_NOT_YET_VALID = "a delegating grant is not valid yet"
 DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's"
 DETAIL_LIFETIME = "validity window is longer than this server accepts"
+#: Details under "no live session", from the core (live_pass_detail).
+DETAIL_PASS_MISSING = "no live pass came with the call"
+DETAIL_PASS_EXPIRED = "the live pass has expired"
+DETAIL_PASS_NOT_YET = "the live pass is not valid yet"
+DETAIL_PASS_OTHER = "the live pass is not for this identity"
+DETAIL_PASS_FAILED = "the live pass did not verify"
 DETAIL_GRANT_LIFETIME = "a grant in the chain lasts longer than this server accepts"
 DETAIL_STORE_UNAVAILABLE = "replay store unavailable"
 # Details under "credential does not match request".
@@ -579,7 +585,7 @@ class Guard:
             from vouch.guard._reports import TryReporter
 
             try:
-                self._reporter = TryReporter(identity, job_store)
+                self._reporter = TryReporter(identity, job_store, clock=self._now)
             except ValueError as e:
                 raise PolicyError(str(e)) from None
         self._escrow_key = escrow_key
@@ -1145,7 +1151,8 @@ class Guard:
                 seal["last_pulse"] = self._last_pulse(passport.iss)
             problem2 = intent_refusal(**seal, now=self._now())
         if problem2 is not None:
-            return _deny(problem2[0], passport=passport, issuer=printable, note=problem2[1])
+            detail = problem2[2] if len(problem2) > 2 else None
+            return _deny(problem2[0], detail, passport=passport, issuer=printable, note=problem2[1])
         # Grant epochs, on every tier: each grant that records its delegate's
         # epoch (the last one always) holds the epoch this guard knows.
         if self._epochs is not None and passport.delegation_chain:
@@ -1228,7 +1235,7 @@ class Guard:
             stopped = _status_refusal(credential, list_ends, self._now())
             if stopped is not None:
                 return _with(_verify_refusal(stopped), note=NOTE_LIST_ENDED)
-            problem5: Optional[Tuple[str, Optional[str]]] = None
+            problem5: Optional[Tuple[Any, ...]] = None
             if facts or call.live_pass is not None:
                 again = facts[0] if facts else None
                 problem5 = freshness_refusal(
@@ -1239,7 +1246,8 @@ class Guard:
             if problem5 is None:
                 problem5 = intent_refusal(**seal, now=self._now())
             if problem5 is not None:
-                return _deny(problem5[0], note=problem5[1])
+                detail = problem5[2] if len(problem5) > 2 else None
+                return _deny(problem5[0], detail, note=problem5[1])
             if binding_until is not None and timefmt.datetime_to_ns(self._now()) > binding_until:
                 from vouch.identity.spiffe import DETAIL_BINDING_INVALID
 

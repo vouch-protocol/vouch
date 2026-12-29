@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <thread>
 
 #include "vouch_guard.hpp"
 #include "vouch_job.hpp"
@@ -276,6 +277,69 @@ static void after_a_stop_no_pass_says_stopped() {
   check(run_tests() == "job_stopped", "after the stop, the same refusal says the job was stopped");
 }
 
+// A guard the card names in watchedBy reports each try outside the card to
+// the vitals service, in the background: its answer comes at once, and the
+// vitals service, checking each try again itself, pauses the agent after
+// three. A guard with a key but no vitals store does not start.
+static void a_watching_guard_reports_tries_in_the_background() {
+  Family f;
+  auto watcher = std::make_shared<const vouch::Agent>(new_agent());
+  Json command = Json::object();
+  command.set("op", Json::text("watchedTries"));
+  command.set("guard", Json::text(watcher->did()));
+  command.set("n", Json::integer(3));
+  const Json made = f.vitals.send(command);
+  const auto& tries = made.at("tries").as_list();
+  check(tries.size() == 3, "the helper made three tries outside the card");
+  const std::string vitals = made.at("vitals").as_text();
+  Json policy = Json::parse(R"({"version": 1, "target": "acme-dev", "audit": false, "checks": {"revocation": false},
+    "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
+  Json trust = Json::object();
+  Json roots = Json::array();
+  roots.push(made.at("owner"));
+  trust.set("roots", roots);
+  policy.set("trust", trust);
+  vouch::GuardOptions alone;
+  alone.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  alone.identity = watcher;
+  bool refused = false;
+  try {
+    vouch::Guard no_store(vouch::Policy::from_json(policy.dump()), alone);
+  } catch (const vouch::PolicyError&) {
+    refused = true;
+  }
+  check(refused, "a guard with a key and no vitals store does not start");
+  vouch::GuardOptions options;
+  options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  options.job_store = f.store(made.at("url").as_text(), vitals, vitals);
+  options.identity = watcher;
+  vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
+  int outside = 0;
+  for (const Json& t : tries) {
+    const Json& credential = t.at("credential");
+    vouch::Call call("read_file", credential.at("credentialSubject").at("intent").at("resource").as_text());
+    call.arguments = t.at("arguments").dump();
+    call.live_pass = t.at("livePass").dump();
+    call.session_proof = t.at("sessionProof").dump();
+    const vouch::Decision d = guard.check(credential.dump(), call);
+    if (!d.allowed() && d.code() == "job_outside") outside++;
+  }
+  check(outside == 3, "each try is refused as outside the card");
+  const std::string agent = made.at("agent").as_text();
+  bool paused = false;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+  while (!paused && std::chrono::steady_clock::now() < deadline) {
+    Json ask = Json::object();
+    ask.set("op", Json::text("watchedPaused"));
+    const Json said = f.vitals.send(ask);
+    const auto& list = said.at("paused").as_list();
+    paused = list.size() == 1 && list[0].as_text() == agent;
+    if (!paused) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  check(paused, "the vitals service paused the agent after three reported tries");
+  check(guard.reports_sent() >= 1, "the guard says it sent a report the vitals service read");
+}
+
 static void down_and_back() {
   Family f;
   auto a = f.server(f.store());
@@ -411,6 +475,7 @@ int main() {
   }
   one_limit_one_use_one_stop();
   after_a_stop_no_pass_says_stopped();
+  a_watching_guard_reports_tries_in_the_background();
   down_and_back();
   only_its_vitals();
   std::printf("job vitals: %d passed, %d failed\n", passed, failures);

@@ -33,6 +33,7 @@
 
 mod guard;
 mod identity;
+mod peer;
 mod policy;
 mod replay;
 mod replica;
@@ -71,16 +72,19 @@ pub use limits::*;
 pub use pacing::*;
 pub use reputation::*;
 pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
-pub use calls::{sign_tools, CallError, CallOptions, McpSession, SignToolsOptions, SignedTool};
+pub use calls::{
+    call_resource, sign_tools, CallError, CallOptions, CallResourceError, McpSession,
+    SignToolsOptions, SignedTool,
+};
 pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
 pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Network};
 pub use heartbeat::{HeartbeatSession, HeartbeatTarget};
 pub use vitals::{HeartbeatRefused, Vitals, VitalsOptions};
 pub use guard::{
-    Audit, AuthorityEpochs, Call, Decision, Guard, GuardOptions, HasuraResponse, HasuraWebhook,
-    MemoryRevocationStore, Refused, RevocationRegistry, RevocationStore, SpiffeBindings,
-    ToolOptions,
+    Audit, AuthorityEpochs, Call, Decision, Guard, GuardOptions, GuardReason, HasuraResponse,
+    HasuraWebhook, MemoryRevocationStore, Refused, RevocationRegistry, RevocationStore,
+    SpiffeBindings, ToolOptions,
 };
 pub use identity::{
     grant_chain, AgentIdentity, DelegateOptions, SignFunction, SignOptions, VerifyOptions,
@@ -91,6 +95,7 @@ pub use outcomes::{
     accountability_pointer, attest_outcome, build_oversight, commit_outcome, timestamp_anchor,
     verify_attestation, verify_commitment, verify_export, verify_oversight,
 };
+pub use peer::{PeerCertificate, PeerCertificateError, SignatureCheck};
 pub use policy::{DidList, Policy, PolicyError, RuleOptions, Rules};
 pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,

@@ -53,7 +53,7 @@
 namespace vouch {
 namespace job {
 
-class VitalsJobStore : public JobStore, public SignedCallCounter {
+class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportTaker {
  public:
   // The counter at the vitals service at `url`, whose did:key is `vitals`,
   // counting the store `store_id` (the card's countedAt.store, or the vitals
@@ -132,6 +132,42 @@ class VitalsJobStore : public JobStore, public SignedCallCounter {
     } catch (...) {
       return "unavailable";
     }
+  }
+
+  // Send a signed report of tries (job.reportBuild) to the vitals service:
+  // {counted, pause?} as JSON text, how many of its tries were new real ones,
+  // and the pause id when they paused the agent. A guard with an identity
+  // (GuardOptions::identity) sends these itself. Throws VouchError when the
+  // vitals service refused it, could not be reached, or sent no signed
+  // answer to it.
+  std::string report(const std::string& report_json, const std::string& card_json) override {
+    using detail::Json;
+    Json body = Json::object();
+    body.set("report", detail::parsed(report_json, "the report"));
+    body.set("card", detail::parsed(card_json, "the card"));
+    const Json reply = post_once_more("/report", body);
+    const Json* ok = reply.find("ok");
+    if (ok == nullptr || ok->dump() != "true") {
+      const Json* reasons = reply.find("reasons");
+      std::string said = "refused";
+      if (reasons != nullptr && reasons->is_list() && !reasons->as_list().empty() && reasons->as_list()[0].is_text()) {
+        said = reasons->as_list()[0].as_text();
+      }
+      throw VouchError("the vitals service said " + said);
+    }
+    const Json* signed_answer = reply.find("answer");
+    if (signed_answer == nullptr || !signed_answer->is_object()) {
+      throw VouchError("the vitals service sent no signed answer");
+    }
+    const Json said = verified("report", body, *signed_answer, std::string());
+    if (said.at("answer").as_text_or_empty() != "read") {
+      throw VouchError("the vitals service did not say it read the report");
+    }
+    Json out = Json::object();
+    out.set("counted", said.at("counted"));
+    const Json* pause = said.find("pause");
+    if (pause != nullptr && pause->is_text()) out.set("pause", *pause);
+    return out.dump();
   }
 
   // True only when the counter says, signed for this call, that calls under

@@ -425,8 +425,26 @@ def test_a_copy_that_opens_before_the_agent_is_frozen_once_the_agent_opens(job: 
     assert job.lead.job_pass is None
     again = _ask(job, thief)
     assert again.json()["reasons"] == ["job_session_key_conflict"]
-    # The pass it was given before is refused at the counter as well.
-    _count_refused(job, job_pass, thief, "job_session_key_conflict")
+    # The pass it was given before is refused at the counter as well, with
+    # a signed answer, so a guard says the agent is frozen.
+    said = _count_said(job, job_pass, thief)
+    assert said["ok"] is True and said["decision"]["code"] == "job_frozen", said
+    credential = job.signed(job.lead, "run_tests", {})
+    decision = job.guard().check(
+        credential,
+        Call(
+            action="run_tests",
+            resource=credential["credentialSubject"]["intent"]["resource"],
+            arguments={},
+            live_pass=job_pass,
+            session_proof=session_proof(credential, thief.job_session()[1], now_text()),
+        ),
+    )
+    assert (decision.allowed, decision.code, decision.reason) == (
+        False,
+        "job_frozen",
+        "agent frozen",
+    )
 
 
 def test_a_secret_seen_on_the_path_does_not_hand_a_session_over(job: Any) -> None:
@@ -464,7 +482,7 @@ def test_a_freeze_holds_on_the_same_store_without_its_file(job: Any) -> None:
     assert started_again.job_session(job.lead.did, session_id)[1] != "job_session_key_conflict"
 
 
-def _count_refused(job: Any, job_pass: Any, session: Any, code: str) -> None:
+def _count_said(job: Any, job_pass: Any, session: Any) -> Dict[str, Any]:
     import httpx
 
     from vouch.job._rules import rule
@@ -480,8 +498,7 @@ def _count_refused(job: Any, job_pass: Any, session: Any, code: str) -> None:
         "livePass": job_pass,
         "sessionProof": proof,
     }
-    said = httpx.post(f"{job.url}/count", json=body).json()
-    assert said.get("reasons") == [code], said
+    return dict(httpx.post(f"{job.url}/count", json=body).json())
 
 
 def test_a_copy_that_follows_the_live_session_gets_no_job_pass(job: Any) -> None:

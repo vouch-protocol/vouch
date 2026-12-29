@@ -55,7 +55,10 @@ export class TryReporter {
   private readonly sent = new Set<string>();
   private readonly inFlight = new Set<Promise<void>>();
 
-  constructor(identity: Agent | Signer, store: TakesReports) {
+  private readonly clock: () => Date;
+
+  /** `clock` dates each report; the guard passes its own clock. */
+  constructor(identity: Agent | Signer, store: TakesReports, clock: () => Date = () => new Date()) {
     const signer: Signer = 'signer' in identity ? identity.signer : identity;
     const did = signer.getDid();
     if (typeof did !== 'string' || !did.startsWith('did:key:')) {
@@ -64,6 +67,7 @@ export class TryReporter {
     this.did = did;
     this.signer = signer;
     this.store = store;
+    this.clock = clock;
   }
 
   /** Note one refused call; report it when it is a try under a card that names this guard. Never throws. */
@@ -115,7 +119,7 @@ export class TryReporter {
         job: cardDigest,
         member,
         tries: batch.map(([, t]) => t),
-        now: jobTime(),
+        now: jobTime(this.clock()),
       });
       const { proof, signingInput } = prepareProof(report, {
         verificationMethod: this.signer.verificationMethodId(),

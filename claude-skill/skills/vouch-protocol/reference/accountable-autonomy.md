@@ -263,8 +263,8 @@ log entry as text.
 
 ## How they compose
 
-None of these read an agent's mind. Together they make harm pointless and
-impossible to hide, even for an agent that's gone wrong. It must:
+None of these read an agent's mind. Together they make what an agent did hard
+to hide, even for an agent that's gone wrong. It must:
 
 1. state a reason on the record (reasoning)
 2. wait out a window a human can veto (deliberation)

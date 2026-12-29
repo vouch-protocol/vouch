@@ -95,7 +95,16 @@ that code too, when it stops such a call before it is sent.
 | `job_pass_stale` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
 | `job_session_proof_missing` | The call came without a proof by the session key its job pass names. |
 | `job_session_proof_invalid` | The session proof is not by the pass's session key, is for another call, or is too old. |
-| `job_paused` | The owner, or a rule the owner set, paused this agent and any helper it made. The rest of the job keeps working. |
+| `job_paused` | The owner paused this agent and any helper it made, or a rule paused this one agent, or the whole job after a second agent kept trying. The rest of the job keeps working. |
+| `job_frozen` | A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it. |
+
+**Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: `countedAt: {"vitals": "<DID>"}`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts.
+
+**After the owner stops the job, every refusal says so.** A call that comes after the stop with no job pass, or with one that has run out, is refused as `job_stopped`, the same as a call the counter refused. The guard asks the counter for its signed answer first, so a missing pass never hides the stop.
+
+**When the vitals service stops giving an agent job passes.** It does this when it sees two copies of one agent's key at work, such as two sessions running at once, or a heartbeat chain that breaks. The counter then refuses every job pass that agent holds, old ones too, and every guard refuses its calls as `job_frozen`. Only the job's owner can lift it: `vouch job unfreeze <agent DID> --vitals <URL> --card <card file>`. An agent that stops with `stop_heartbeats()` and starts again keeps getting job passes.
+
+**Pause one helper, and the rest keep working.** `vouch job pause <helper DID> --vitals <URL> --card <card file>` refuses its calls, and those of every helper it made, as `job_paused`. `vouch job resume <helper DID> <pause id> --vitals <URL> --card <card file>` lets it go on. `vouch job watch <card file>` shows who is paused. A paused agent heartbeats again every 5 seconds, so when you let it go on, it works again within seconds.
 
 Where you find the code:
 

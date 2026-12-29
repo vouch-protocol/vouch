@@ -54,7 +54,7 @@ REASONS = {
     "svid_malformed": "The workload certificate or token cannot be read as a workload identity. Fetch it from the Workload API instead of building it by hand.",
     "svid_expired": "The workload identity has run out. Fetch a fresh one from the Workload API and sign the binding again.",
     "svid_not_yet_valid": "The workload identity is dated in the future. Check the clocks of this machine and the SPIRE server, then fetch it again.",
-    "svid_untrusted": "The workload identity does not chain to the trust bundle given. Pass the trust bundle of its own trust domain, as the Workload API gives it.",
+    "svid_untrusted": "The workload identity does not chain to its trust bundle, or a certificate on the way uses a key or signature that is not accepted (the detail names it). Pass the trust bundle of its own trust domain, or issue the certificates again with ECDSA P-256 or P-384, RSA of 2048 to 16384 bits, or ML-DSA.",
     "svid_unavailable": "The Workload API gave no workload identity. Check that its socket can be reached and that this workload is registered with SPIRE.",
     "trust_domain_not_accepted": "The workload belongs to a trust domain that is not accepted here. Use a workload from an accepted trust domain, or ask the owner to decide whether to accept this one.",
     "binding_malformed": "The workspace binding is not in the right form. Make it with issue_binding and pass it unchanged.",
@@ -256,6 +256,7 @@ REASONS = {
     "delegation_not_yet_valid": "A grant in the chain does not start yet. Wait until it starts, or check that the clocks are right.",
     "scope_exceeds_parent:<value>": "A step in the chain asks for more than the grant above it gives, and the part after the colon says which limit. Narrow that step so it fits inside the grant above it.",
     "scope_exceeds_parent": "A step in the chain asks for more than the grant above it gives. Narrow that step so it fits inside the grant above it.",
+    "currency_mismatch": "The money limit is in one currency, and this amount names another or none. State the amount in the currency the grant or budget names, spelled the same.",
     "delegation_parent_mismatch": "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it.",
     "replica_chain_too_long": "A copy of an agent tried to hand its authority on, and copies may only act. Issue grants from the original identity instead.",
     "delegation_cycle": "The grant chain hands authority back to someone already in it. Use a chain in which every holder is different.",
@@ -497,6 +498,7 @@ REASONS = {
     "no session proof": "A call under a card counted at a vitals service also needs a signature by the session key its pass names, so a copy of the agent's key alone cannot make it. Send the call from the running agent, which holds that key.",
     "session proof does not hold": "The call's session proof is not by the session key its job pass names, was made for another call, or is too old. Sign the call again from the running agent.",
     "agent paused": "The owner paused this agent and any helper it made, or it kept trying things its job card does not allow, while the rest of the job keeps working. Ask the owner to look, and to run vouch job resume if it may go on.",
+    "agent frozen": "Two sessions opened on this agent's key, so someone else may hold a copy of it. Give the agent a new key, or ask the owner to run vouch job unfreeze if there is only one copy.",
 }
 
 TEMPLATES = (
@@ -724,6 +726,17 @@ DETAILS = {
         (
         ),
     ),
+    "no live session": (
+        {
+            "no live pass came with the call": "This action needs a live pass, and none came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
+            "the live pass has expired": "The live pass came, but it has run out. Keep the heartbeat going, and send the newest live pass with the call.",
+            "the live pass is not valid yet": "The live pass starts later than now. Check the clocks of the vitals service and of this machine.",
+            "the live pass is not for this identity": "The live pass is for another agent. Send the live pass the vitals service gave this agent.",
+            "the live pass did not verify": "The live pass did not check out here. Send it unchanged, as a vitals service this server trusts issued it.",
+        },
+        (
+        ),
+    ),
     "authority not fresh": (
         {
             "a delegating grant is not under its delegate's current authority epoch": "A grant in the chain was issued under an older authority state of its holder. Ask whoever gave the grant for one issued under the holder's current state.",
@@ -889,6 +902,7 @@ REFUSAL_CODES = (
     "job_session_proof_missing",
     "job_session_proof_invalid",
     "job_paused",
+    "job_frozen",
 )
 
 CODES = {
@@ -1005,6 +1019,7 @@ CODES = {
     "no session proof": "job_session_proof_missing",
     "session proof does not hold": "job_session_proof_invalid",
     "agent paused": "job_paused",
+    "agent frozen": "job_frozen",
 }
 
 DETAIL_CODES = {

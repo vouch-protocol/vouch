@@ -258,6 +258,55 @@ final class JobVitalsTests: XCTestCase {
         XCTAssertEqual(try stopped.run(gate, "run_tests"), "job_stopped")
     }
 
+    /// A guard the card names in watchedBy reports each try outside the card to
+    /// the vitals service, in the background: its answer comes at once, and the
+    /// vitals service, checking each try again itself, pauses the agent after
+    /// three. A guard with a key but no vitals store does not start.
+    func testAGuardTheCardNamesReportsTriesInTheBackground() throws {
+        let f = try family()
+        let watcher = try AgentIdentity.create()
+        let made = try f.vitals.send(
+            .object([
+                Json.Member("op", .string("watchedTries")), Json.Member("guard", .string(watcher.did)),
+                Json.Member("n", .number("3")),
+            ]))
+        guard case .array(let tries)? = made["tries"], tries.count == 3 else { return XCTFail("no tries: \(made.text)") }
+        let did = try XCTUnwrap(made["vitals"]?.string)
+        let owner = try XCTUnwrap(made["owner"]?.string)
+        let agent = try XCTUnwrap(made["agent"]?.string)
+        let policy = """
+            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner)"]},"checks":{"revocation":false},
+             "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
+            """
+        XCTAssertThrowsError(
+            try Guard(Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, identity: watcher))
+        let store = try VitalsJobStore(url: try XCTUnwrap(made["url"]?.string), vitals: did, storeId: did)
+        let gate = try Guard(
+            Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: store,
+            identity: watcher)
+        for one in tries {
+            let credential = try XCTUnwrap(one["credential"])
+            let resource = try XCTUnwrap(credential["credentialSubject"]?["intent"]?["resource"]?.string)
+            let decision = gate.check(
+                credential.text,
+                Call(
+                    "read_file", resource, livePass: one["livePass"]?.text, arguments: one["arguments"]?.text,
+                    sessionProof: one["sessionProof"]?.text))
+            XCTAssertEqual(decision.code, "job_outside")
+        }
+        let deadline = Date(timeIntervalSinceNow: 15)
+        while true {
+            let said = try f.vitals.send(.object([Json.Member("op", .string("watchedPaused"))]))
+            if said["paused"]?.strings == [agent] { break }
+            if Date() > deadline {
+                return XCTFail(
+                    "the agent was not paused after three reported tries: \(said.text) (reports sent: \(gate.reportsSent()))")
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertGreaterThanOrEqual(gate.reportsSent(), 1)
+    }
+
     func testRefusesEveryCallWhileTheCounterIsDownAndCountsNothing() throws {
         let f = try family()
         let a = try f.server(try f.store())

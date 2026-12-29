@@ -14,7 +14,8 @@
 //! - `job.countAnswer`: the vitals service's signed answer to one request,
 //!   good for 30 seconds. It names its `kind` (`count`, `look` for the last
 //!   look before a tool runs, the owner's `stop`, `approve`, `requests`,
-//!   `pause` and `resume`, and a guard's `report`), the store that answered, and `asked`: the digest of that
+//!   `pause`, `resume` and `family` (the view of a job's family), and a
+//!   guard's `report`), the store that answered, and `asked`: the digest of that
 //!   kind and the very body that came. Then what it said: for a count, what
 //!   its store said (`{answer, full?, request?}`).
 //! - `job.countVerify`: the asker's check of the answer. It must be signed by
@@ -57,14 +58,17 @@ const ANSWERS: &[&str] = &[
     "need_approval",
     "full",
     "paused",
+    "frozen",
     "unavailable",
 ];
 /// What a last look may say.
 const LOOK_ANSWERS: &[&str] = &["allowed", "stopped", "paused", "unavailable"];
+/// The most notes a requests answer may carry for the owner.
+pub const MAX_NOTES: usize = 200;
 /// The kinds of answer a vitals service signs. Each answer names its kind,
 /// and is good only as an answer of that kind.
 pub const KINDS: &[&str] = &[
-    "count", "look", "stop", "approve", "requests", "pause", "resume", "report",
+    "count", "look", "stop", "approve", "requests", "pause", "resume", "report", "family",
 ];
 
 type CountRule = fn(&Value) -> Result<Value>;
@@ -252,9 +256,67 @@ fn said_of(kind: &str, said: &Value) -> Result<Value> {
                 Some(n) if n.as_u64().is_some() => out["open"] = n.clone(),
                 Some(_) => return Err(bad("\"said.open\" must be a whole number")),
             }
+            // What the owner should know about the job, in plain words: who
+            // is paused, why, and the command to let it go on.
+            match said.get("notes") {
+                None | Some(Value::Null) => {}
+                Some(Value::Array(notes))
+                    if notes.len() <= MAX_NOTES
+                        && notes.iter().all(|n| {
+                            n.get("kind").and_then(Value::as_str).is_some()
+                                && n.get("words").and_then(Value::as_str).is_some()
+                        }) =>
+                {
+                    out["notes"] = json!(notes)
+                }
+                Some(_) => {
+                    return Err(bad(
+                        "\"said.notes\" must be a list of {kind, words}, at most 200",
+                    ))
+                }
+            }
             Ok(out)
         }
+        "family" => family_said(said),
         _ => Err(bad(format!("\"kind\" must be one of {}", KINDS.join(", ")))),
+    }
+}
+
+/// A family answer, to the owner's read of a job's family: exactly one of
+/// `family` (the family now, an object), `event` (one change of a live
+/// stream: `{seq, name, data}`) or `code` (a one-time code for the live page).
+fn family_said(said: &Value) -> Result<Value> {
+    let m = said
+        .as_object()
+        .ok_or_else(|| bad("a family answer must be an object"))?;
+    let given: Vec<&str> = ["family", "event", "code"]
+        .into_iter()
+        .filter(|k| !matches!(m.get(*k), None | Some(Value::Null)))
+        .collect();
+    match given.as_slice() {
+        ["family"] if m["family"].is_object() => Ok(json!({"family": m["family"]})),
+        ["event"] => {
+            let e = m["event"]
+                .as_object()
+                .ok_or_else(|| bad("\"said.event\" must be an object"))?;
+            let seq = e.get("seq").filter(|n| n.as_u64().is_some());
+            let name = e
+                .get("name")
+                .filter(|n| n.as_str().is_some_and(|n| !n.is_empty()));
+            let data = e.get("data").filter(|d| d.is_object());
+            match (seq, name, data) {
+                (Some(seq), Some(name), Some(data)) if e.len() == 3 => {
+                    Ok(json!({"event": {"seq": seq, "name": name, "data": data}}))
+                }
+                _ => Err(bad("\"said.event\" must be {seq, name, data}")),
+            }
+        }
+        ["code"] if m["code"].as_str().is_some_and(|c| !c.is_empty()) => {
+            Ok(json!({"code": m["code"]}))
+        }
+        _ => Err(bad(
+            "a family answer holds one of \"family\" (an object), \"event\" or \"code\"",
+        )),
     }
 }
 
@@ -266,7 +328,8 @@ fn said_names(kind: &str) -> &'static [&'static str] {
         "approve" => &["answer", "n"],
         "pause" | "resume" => &["answer", "pause"],
         "report" => &["answer", "counted", "pause"],
-        "requests" => &["requests", "open"],
+        "requests" => &["requests", "open", "notes"],
+        "family" => &["family", "event", "code"],
         _ => &[],
     }
 }

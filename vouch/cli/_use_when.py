@@ -327,7 +327,12 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--vitals URL": (
             "Use it with approve when the job's guards run on several servers and count at one "
             "vitals service. Your yes is kept there and used once, at whichever server the call "
-            "comes to. Give --card too."
+            "comes to. Give --card too. Use it with watch to follow the job's family at that "
+            "vitals service."
+        ),
+        "--once": (
+            "Use it with watch to print the job's family once and stop, for a script or a log, "
+            "instead of following it live."
         ),
         "--vitals-did DID": (
             "Use it with --vitals when the card does not name its vitals service. Give the "

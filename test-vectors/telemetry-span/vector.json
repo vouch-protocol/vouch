@@ -287,6 +287,26 @@
    "shown": "validity window is longer than this server accepts"
   },
   {
+   "detail": "no live pass came with the call",
+   "shown": "no live pass came with the call"
+  },
+  {
+   "detail": "the live pass has expired",
+   "shown": "the live pass has expired"
+  },
+  {
+   "detail": "the live pass is not valid yet",
+   "shown": "the live pass is not valid yet"
+  },
+  {
+   "detail": "the live pass is not for this identity",
+   "shown": "the live pass is not for this identity"
+  },
+  {
+   "detail": "the live pass did not verify",
+   "shown": "the live pass did not verify"
+  },
+  {
    "detail": "a grant in the chain lasts longer than this server accepts",
    "shown": "a grant in the chain lasts longer than this server accepts"
   },

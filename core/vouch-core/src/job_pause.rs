@@ -244,13 +244,29 @@ pub fn verify_word(
     })
 }
 
+/// How far a pause reaches, as its `reach` says:
+/// - `below` (the default, an owner's pause): the paused agent and every
+///   helper whose signed chain passes through it;
+/// - `self` (a rule's pause of one agent): that agent alone;
+/// - `family` (a rule's pause after a second agent of the job was paused):
+///   every call under the card.
+pub const REACHES: &[&str] = &["below", "self", "family"];
+
 /// The pause that covers a call, from what `job.check` said of it: a pause
-/// under the same card whose agent is the caller or any agent in the call's
-/// signed chain above it. The pause highest in the chain is named. None when
-/// no pause covers the call: siblings and agents above a paused one are
-/// never covered.
+/// under the same card that reaches the caller (see [`REACHES`]). A
+/// `family` pause is named first, then the pause highest in the chain. None
+/// when no pause covers the call: siblings and agents above a paused one are
+/// never covered by a `below` or `self` pause.
 pub fn covering<'a>(pauses: &'a [Value], check: &Value) -> Option<&'a Value> {
     let digest = check.get("cardDigest").and_then(Value::as_str)?;
+    let under: Vec<&'a Value> = pauses
+        .iter()
+        .filter(|p| p.get("card").and_then(Value::as_str) == Some(digest))
+        .collect();
+    if let Some(p) = under.iter().copied().find(|p| reach(p) == "family") {
+        return Some(p);
+    }
+    let caller = check.get("caller").and_then(Value::as_str);
     let mut chain: Vec<&str> = check
         .get("family")
         .and_then(Value::as_array)
@@ -258,17 +274,27 @@ pub fn covering<'a>(pauses: &'a [Value], check: &Value) -> Option<&'a Value> {
         .flatten()
         .filter_map(|m| m.get("did").and_then(Value::as_str))
         .collect();
-    if let Some(caller) = check.get("caller").and_then(Value::as_str) {
+    if let Some(caller) = caller {
         if !chain.contains(&caller) {
             chain.push(caller);
         }
     }
     chain.iter().find_map(|did| {
-        pauses.iter().find(|p| {
-            p.get("card").and_then(Value::as_str) == Some(digest)
-                && p.get("did").and_then(Value::as_str) == Some(*did)
+        under.iter().copied().find(|p| {
+            p.get("did").and_then(Value::as_str) == Some(*did)
+                && match reach(p) {
+                    "self" => Some(*did) == caller,
+                    _ => true,
+                }
         })
     })
+}
+
+fn reach(pause: &Value) -> &str {
+    pause
+        .get("reach")
+        .and_then(Value::as_str)
+        .unwrap_or("below")
 }
 
 /// True when a refusal is a try: a call outside the job card, or a call on
@@ -389,16 +415,24 @@ fn covers_json(request: &Value) -> Result<Value> {
     let pauses = m
         .get("pauses")
         .and_then(Value::as_array)
-        .ok_or_else(|| bad("\"pauses\" must be a list of {pause, did, card}"))?;
+        .ok_or_else(|| bad("\"pauses\" must be a list of {pause, did, card, reach?}"))?;
     for p in pauses {
         let ok = p
             .get("pause")
             .and_then(Value::as_str)
             .is_some_and(pause_id_ok)
             && p.get("did").and_then(Value::as_str).is_some_and(agent_ok)
-            && p.get("card").and_then(Value::as_str).is_some();
+            && p.get("card").and_then(Value::as_str).is_some()
+            && p.get("reach")
+                .map_or(true, |r| r.as_str().is_some_and(|r| REACHES.contains(&r)))
+            && p.as_object().is_some_and(|o| {
+                o.keys()
+                    .all(|k| ["pause", "did", "card", "reach"].contains(&k.as_str()))
+            });
         if !ok {
-            return Err(bad("each pause is {pause, did, card}"));
+            return Err(bad(
+                "each pause is {pause, did, card, reach?}, reach one of below, self, family",
+            ));
         }
     }
     let check = m

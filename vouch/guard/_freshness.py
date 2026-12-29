@@ -78,7 +78,7 @@ class AuthorityFacts:
 #: ``(verified issuer, live pass or None) -> AuthorityFacts``.
 AuthoritySource = Callable[[str, Optional[Any]], AuthorityFacts]
 
-Refusal = Optional[Tuple[str, Optional[str]]]
+Refusal = Optional[Tuple[Any, ...]]
 
 
 def freshness_refusal(
@@ -227,8 +227,19 @@ def _key_text(key: Any) -> Optional[str]:
 
 
 def _refusal(answer: Dict[str, Any]) -> Refusal:
+    """The core's refusal: ``(reason, note)``, or ``(reason, note, detail)``
+    when the core gives the caller a detail (a live pass that is missing,
+    expired, not yet valid, for someone else, or did not verify)."""
     found = answer.get("refusal")
-    return None if found is None else (found["reason"], found["note"])
+    if found is None:
+        return None
+    if found.get("detail"):
+        return found["reason"], found["note"], found["detail"]
+    return found["reason"], found["note"]
+
+
+#: The core's detail for a live pass that did not verify (live_pass_detail).
+DETAIL_PASS_FAILED = "the live pass did not verify"
 
 
 def _session_refusal(
@@ -277,7 +288,7 @@ def _session_refusal(
     try:
         return _refusal(call("guard_session_refusal", request))
     except Exception as exc:  # noqa: BLE001 - an unreadable live_pass is no session
-        return REASON_NO_SESSION, f"live_pass_malformed:{type(exc).__name__}"
+        return REASON_NO_SESSION, f"live_pass_malformed:{type(exc).__name__}", DETAIL_PASS_FAILED
 
 
 def _authority_refusal(

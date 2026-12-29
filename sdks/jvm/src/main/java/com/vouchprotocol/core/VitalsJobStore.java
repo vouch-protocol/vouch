@@ -45,7 +45,7 @@ import java.util.concurrent.TimeUnit;
  * are the core's, so this is the same store as Python's, TypeScript's, Go's,
  * C++'s, .NET's and Swift's.
  */
-public final class VitalsJobStore implements JobStore, SignedCallCounter {
+public final class VitalsJobStore implements JobStore, SignedCallCounter, ReportTaker {
 
     private final String url;
     private final String vitals;
@@ -145,6 +145,44 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter {
         } catch (RuntimeException e) {
             return "unavailable";
         }
+    }
+
+    /**
+     * Send a signed report of tries ({@code job.reportBuild}) to the vitals
+     * service. A guard with an identity ({@link Guard.Options#identity}) sends
+     * these itself.
+     *
+     * @param reportJson the signed report
+     * @param cardJson the job card it is under
+     * @return {@code {"counted", "pause"?}}: how many of its tries were new real
+     *     ones, and the pause id when they paused the agent
+     * @throws Vouch.VouchException when the vitals service refused it, could not
+     *     be reached, or sent no signed answer to it
+     */
+    @Override
+    public String report(String reportJson, String cardJson) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("report", JsonReader.parseStrict(reportJson));
+        body.put("card", JsonReader.parseStrict(cardJson));
+        Map<String, Object> reply = postOnceMore("/report", body);
+        if (!Boolean.TRUE.equals(reply.get("ok"))) {
+            Object reasons = reply.get("reasons");
+            String said = reasons instanceof List && !((List<?>) reasons).isEmpty()
+                    ? String.valueOf(((List<?>) reasons).get(0))
+                    : "refused";
+            throw new Vouch.VouchException("the vitals service said " + said);
+        }
+        if (!(reply.get("answer") instanceof Map)) {
+            throw new Vouch.VouchException("the vitals service sent no signed answer");
+        }
+        Map<String, Object> said = verified("report", body, reply.get("answer"), null);
+        if (!"read".equals(said.get("answer"))) {
+            throw new Vouch.VouchException("the vitals service did not say it read the report");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("counted", said.get("counted"));
+        if (said.get("pause") instanceof String) out.put("pause", said.get("pause"));
+        return GuardNative.write(out);
     }
 
     /**

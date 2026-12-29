@@ -71,19 +71,17 @@ fn now_or_host(now_iso: Option<String>) -> String {
 /// JSON text from the caller, read strictly: a key named twice in one object
 /// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, JsError> {
-    vouch_core::authority_state::parse_json_no_duplicates(s)
-        .map_err(|e| JsError::new(&format!("json: {e}")))
+    vouch_core::authority_state::parse_json_no_duplicates(s).map_err(|e| jerr(format!("json: {e}")))
 }
 
 /// A credential's JSON text, read strictly: a key named twice in one object
 /// is refused (readers disagree on which copy wins), so the verifier and
 /// whoever reads the credential after it see the same values.
 fn parse_credential(s: &str) -> Result<Value, JsError> {
-    vouch_core::authority_state::parse_json_no_duplicates(s)
-        .map_err(|e| JsError::new(&format!("json: {e}")))
+    vouch_core::authority_state::parse_json_no_duplicates(s).map_err(|e| jerr(format!("json: {e}")))
 }
 fn jerr<E: std::fmt::Display>(e: E) -> JsError {
-    JsError::new(&e.to_string())
+    JsError::new(&vouch_core::error::plain_words(e.to_string()))
 }
 
 /// A clock skew from JavaScript: a number that is a whole count of seconds
@@ -157,8 +155,7 @@ pub fn code_for(reason: &str, detail: Option<String>) -> Option<String> {
 pub fn canonicalize(json_str: &str) -> Result<String, JsError> {
     // JCS reads any JSON number (an integer past 64 bits as its nearest
     // double), so canonicalization keeps the plain reader.
-    let value: Value =
-        serde_json::from_str(json_str).map_err(|e| JsError::new(&format!("json: {e}")))?;
+    let value: Value = serde_json::from_str(json_str).map_err(|e| jerr(format!("json: {e}")))?;
     Ok(vouch_core::jcs::canonicalize_to_string(&value))
 }
 
@@ -1079,8 +1076,9 @@ pub fn status_list_rules(request_json: &str) -> Result<String, JsError> {
 
 /// Data Integrity proofs and key formats (see
 /// `vouch_core::proof_json::rules_json`): `{op, ...}` to that rule's JSON
-/// answer. A refusal's message starts "crypto error: " for a key or signature
-/// the strict Ed25519 rules refuse, "json error: " otherwise.
+/// answer. A refusal's message is the reference's words; a key or signature
+/// the strict Ed25519 rules refuse starts "Ed25519 public key " or
+/// "Ed25519 signature ".
 #[wasm_bindgen(js_name = proofRules)]
 pub fn proof_rules(request_json: &str) -> Result<String, JsError> {
     vouch_core::proof_json::rules_json_text(request_json.to_string())
@@ -3264,6 +3262,14 @@ pub fn lineage_is_canary_value(value_json: &str) -> Result<bool, JsError> {
 #[wasm_bindgen(js_name = delegationLinks)]
 pub fn delegation_links(request_json: &str) -> Result<String, JsError> {
     json_call(request_json, vouch_core::issuance::delegation_links_json)
+}
+
+/// The intent as a signer signs it under a parent grant or grant chain:
+/// {"parentCredential", "intent"} to the intent, with the currency the grants'
+/// policy names added to an amount or a sub-grant's policy that has none.
+#[wasm_bindgen(js_name = intentInGrantCurrency)]
+pub fn intent_in_grant_currency(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::issuance::intent_in_grant_currency_json)
 }
 
 /// Check the proofs of a parent grant or grant chain with the keys at hand,

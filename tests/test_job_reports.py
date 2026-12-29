@@ -188,7 +188,7 @@ def _wait(guard: Guard) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_three_real_off_card_tries_from_a_named_guard_pause_that_helper_and_its_helpers(job):
+def test_three_real_off_card_tries_from_a_named_guard_pause_that_helper_alone(job):
     drifter = job.helper()
     its_helper = job.helper(drifter)
     sibling = job.helper()
@@ -204,10 +204,10 @@ def test_three_real_off_card_tries_from_a_named_guard_pause_that_helper_and_its_
     assert job.paused() == [drifter.did]
     (held,) = job.counter.pauses.active()
     assert held["by"] == "rule" and len(held["why"]["tries"]) == 3
-    for agent in (drifter, its_helper):
-        decision = job.call(guards[0], agent, "run_tests", {})
-        assert decision.code == "job_paused", decision
-    for agent in (job.lead, sibling):
+    decision = job.call(guards[0], drifter, "run_tests", {})
+    assert decision.code == "job_paused", decision
+    # A rule's pause reaches the agent that tried, never the helpers below it.
+    for agent in (job.lead, sibling, its_helper):
         assert job.call(guards[1], agent, "run_tests", {}).allowed
     # The owner's word lets it go on.
     word = sign_pause(job.owner, job.card, drifter.did, pause=held["pause"], resume=True)
@@ -383,3 +383,95 @@ def test_a_self_report_can_hurt_only_its_signer(job):
     with pytest.raises(ValueError, match="report_refused"):
         store.self_report(stranger, job.card, _refused(3))
     assert job.paused() == []
+
+
+def test_no_part_of_a_secret_argument_is_kept_or_said(job, tmp_path, caplog):
+    """A refused call's arguments go to the owner's own vitals service only,
+    to be checked again there. Nothing it writes, signs or says holds them."""
+    import logging
+
+    from vouch.servers.vitals.pauses import JobPauses
+
+    folder = tmp_path / "store"
+    folder.mkdir()
+    kept = JobPauses(
+        job.counter.store_id,
+        str(tmp_path / "pauses.jsonl"),
+        job.vitals._signer,
+        anchor_folder=str(folder),
+    )
+    job.counter.pauses = kept
+    job.counter._store.pauses = kept
+    drifter = job.helper()
+    job.beat(drifter)
+    guard = job.guard(job.watchers[0])
+    secret = "SSN-078-05-1120-diagnosis-HIV"
+    said = []
+    caplog.set_level(logging.DEBUG)
+    for n in range(3):
+        arguments = {"path": f"/srv/patients/{secret}-{n}.txt"}
+        assert job.call(guard, drifter, "read_file", arguments).code == "job_outside"
+        _wait(guard)
+    assert job.paused() == [drifter.did]
+    said.append(json.dumps(job.store().inbox_as(job.owner, job.card)))
+    said.append(json.dumps(kept.active()))
+    said.append((tmp_path / "pauses.jsonl").read_text())
+    said.extend(p.read_text() for p in folder.rglob("*") if p.is_file())
+    said.append(caplog.text)
+    for text in said:
+        assert "SSN" not in text and "078-05" not in text and "patients" not in text, text[:300]
+
+
+def test_a_guard_dates_its_reports_with_its_own_clock(job, monkeypatch):
+    """A guard given ``clock=`` dates each report with it, as it dates its
+    answers, never with the system clock."""
+    from datetime import datetime, timedelta, timezone
+
+    drifter = job.helper()
+    job.beat(drifter)
+    later = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(minutes=7)
+    rules = Rules(target=TARGET, roots=[job.owner.did])
+    for action in ACTIONS:
+        rules = rules.allow(action, resource="job:*/*")
+    store = VitalsJobStore.of(job.url, job.card)
+    sent: List[Dict[str, Any]] = []
+    monkeypatch.setattr(store, "report", lambda report, card: sent.append(report) or {})
+    guard = Guard(
+        rules,
+        job_store=store,
+        replay_store=MemoryNonceTracker(),
+        audit=False,
+        identity=job.watchers[0],
+        clock=lambda: later,
+    )
+    t = job.attempt(drifter, "read_file", OFF_CARD)
+    guard._reporter.note(
+        t["credential"], Call(action="read_file", resource="r", arguments=OFF_CARD), "job_outside"
+    )
+    _wait(guard)
+    assert [r["validFrom"] for r in sent] == [later.strftime("%Y-%m-%dT%H:%M:%SZ")]
+
+
+def test_the_owner_gets_one_note_per_agent_and_full_line(job):
+    """Each call refused at a full line files its own request, but the
+    owner's inbox shows one entry for each agent and line, with a count of
+    the calls after the first. Each request can still be read by number."""
+    first, second = job.helper(), job.helper()
+    for agent in (first, second):
+        job.beat(agent)
+    guard = job.guard()
+    assert job.call(guard, first, "send_email", {"to": "asha@acme.com", "n": 0}).allowed
+    for n in range(1, 5):
+        said = job.call(guard, first, "send_email", {"to": "asha@acme.com", "n": n})
+        assert said.code == "job_full", said
+    assert job.call(guard, second, "send_email", {"to": "asha@acme.com"}).code == "job_full"
+    inbox = job.store().inbox_as(job.owner, job.card)
+    full = [r for r in inbox["requests"] if r["kind"] == "full"]
+    assert sorted((r["caller"], r.get("more", 0)) for r in full) == sorted(
+        [(first.did, 3), (second.did, 0)]
+    )
+    assert inbox["open"] == 2
+    numbers = {r["n"] for r in full}
+    for n in range(1, 6):
+        (one,) = job.store().requests_as(job.owner, job.card, n)
+        assert one["kind"] == "full" and (one["n"] in numbers or one["caller"] == first.did)

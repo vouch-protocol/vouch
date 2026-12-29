@@ -270,11 +270,22 @@ describe.skipIf(skipPythonVitals && !mustHavePythonVitals)('a TypeScript agent a
           sessionProof: agent.sessionProof(credential),
         });
       };
+      // An honest agent stops asking on a line once it is told the line is
+      // full: three calls on it after that, with any arguments, would pause
+      // it (the counter's rule).
       let allowed = 0;
-      for (let n = 0; n < 100; n++) if ((await call(n, 'crm_lookup', { customer_id: `C${n}` })).allowed) allowed++;
+      for (let n = 0; n < 100; n++) {
+        const said = await call(n, 'crm_lookup', { customer_id: `C${n}` });
+        if (said.allowed) allowed++;
+        else if (said.code === 'job_full') break;
+      }
       expect(allowed).toBe(20);
       let emails = 0;
-      for (let n = 0; n < 20; n++) if ((await call(n, 'send_email', { to: 'asha@acme.com' })).allowed) emails++;
+      for (let n = 0; n < 20; n++) {
+        const said = await call(n, 'send_email', { to: 'asha@acme.com' });
+        if (said.allowed) emails++;
+        else if (said.code === 'job_full') break;
+      }
       expect(emails).toBe(1);
       expect((await call(1, 'run_tests', {})).allowed).toBe(true);
       // Honest restarts keep job passes: no freeze.

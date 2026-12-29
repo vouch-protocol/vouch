@@ -347,6 +347,36 @@ class VitalsJobStore(JobStore):
           ValueError: the vitals service refused the read or could not be
             reached.
         """
+        requests = self._owner_read(owner, card, n).get("requests")
+        if not isinstance(requests, list):
+            raise ValueError("the vitals service sent no requests")
+        return [dict(r) for r in requests if isinstance(r, dict)]
+
+    def inbox_as(self, owner: Any, card: Mapping[str, Any]) -> Dict[str, Any]:
+        """What the owner of ``card`` should know, read as its owner (an
+        ``AgentIdentity`` or ``Signer`` with the owner key), signed by the
+        vitals service: ``{notes, requests, open}``. Each note is
+        ``{kind, words, did?, pause?, at?, command?}``, in plain words: who
+        is paused, why, and the exact command to let it go on; or that many
+        of the job keep trying. ``requests`` are the newest that wait for
+        the owner, and ``open`` how many wait in all.
+
+        Raises:
+          ValueError: the vitals service refused the read or could not be
+            reached.
+        """
+        said = self._owner_read(owner, card, None)
+        notes = said.get("notes") or []
+        requests = said.get("requests")
+        if not isinstance(requests, list) or not isinstance(notes, list):
+            raise ValueError("the vitals service sent no requests")
+        return {
+            "notes": [dict(n) for n in notes if isinstance(n, dict)],
+            "requests": [dict(r) for r in requests if isinstance(r, dict)],
+            "open": int(said.get("open") or 0),
+        }
+
+    def _owner_read(self, owner: Any, card: Mapping[str, Any], n: Optional[int]) -> Dict[str, Any]:
         from vouch.job._rules import card_id_of
 
         intent = (card.get("credentialSubject") or {}).get("intent") or {}
@@ -363,11 +393,7 @@ class VitalsJobStore(JobStore):
         body: Dict[str, Any] = {"card": dict(card), "read": read}
         if n is not None:
             body["n"] = n
-        said = self._owner_post("/requests", body, "requests")
-        requests = said.get("requests")
-        if not isinstance(requests, list):
-            raise ValueError("the vitals service sent no requests")
-        return [dict(r) for r in requests if isinstance(r, dict)]
+        return dict(self._owner_post("/requests", body, "requests"))
 
     def approve(self, n: int, approval: Any, card: Any, now: Optional[str] = None) -> None:
         """Keep the owner's signed yes to request ``n`` at the vitals service.

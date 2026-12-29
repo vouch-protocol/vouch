@@ -56,12 +56,6 @@ inline std::vector<uint8_t> base64_bytes(const std::string& text) {
   return out;
 }
 
-// A core refusal without its "crypto error: " prefix.
-inline std::string core_text(const std::string& message) {
-  const std::string prefix = "crypto error: ";
-  return message.compare(0, prefix.size(), prefix) == 0 ? message.substr(prefix.size()) : message;
-}
-
 // Ask one rule of the core. A refusal throws Error with the core's words.
 template <typename Error>
 detail::Json ask(char* (*rule)(const char*, char**), const detail::Json& request) {
@@ -70,7 +64,7 @@ detail::Json ask(char* (*rule)(const char*, char**), const detail::Json& request
     const std::string answer = take(rule(cstr(request.dump()), &err), err);
     return detail::Json::parse(answer);
   } catch (const VouchError& e) {
-    throw Error(core_text(e.what()));
+    throw Error(std::string(e.what()));
   }
 }
 

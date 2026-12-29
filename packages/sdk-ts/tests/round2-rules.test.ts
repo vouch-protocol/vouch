@@ -24,7 +24,6 @@ import { buildStatusListCredential, buildStatusListEntry, checkCredentialStatus,
 import {
   REASON_KEY_NOT_DID_KEY,
   REASON_NO_KEY,
-  REASON_START_NOT_LISTED,
   untrustedRootReason,
   Verifier,
   verify,

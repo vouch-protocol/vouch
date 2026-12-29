@@ -29,7 +29,8 @@
     "job_pass_stale",
     "job_session_proof_missing",
     "job_session_proof_invalid",
-    "job_paused"
+    "job_paused",
+    "job_frozen"
   ],
   "reasons": [
     {
@@ -543,6 +544,48 @@
       "code": null
     },
     {
+      "reason": "no live session",
+      "detail": "no live pass came with the call",
+      "help": "This action needs a live pass, and none came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "no live session",
+      "detail": "a detail with no row of its own",
+      "help": "This action needs a live session, and no valid live pass came with the call. Keep the agent's heartbeat running, and send its newest live pass with the call.",
+      "code": null,
+      "why": "detail falls back to the reason"
+    },
+    {
+      "reason": "no live session",
+      "detail": "the live pass has expired",
+      "help": "The live pass came, but it has run out. Keep the heartbeat going, and send the newest live pass with the call.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "no live session",
+      "detail": "the live pass is not valid yet",
+      "help": "The live pass starts later than now. Check the clocks of the vitals service and of this machine.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "no live session",
+      "detail": "the live pass is not for this identity",
+      "help": "The live pass is for another agent. Send the live pass the vitals service gave this agent.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "no live session",
+      "detail": "the live pass did not verify",
+      "help": "The live pass did not check out here. Send it unchanged, as a vitals service this server trusts issued it.",
+      "code": null,
+      "why": "detail"
+    },
+    {
       "reason": "trust below threshold",
       "help": "The trust in the agent's session has dropped below what this action needs, usually because its live pass is old. Send the newest live pass with the call.",
       "code": null
@@ -667,7 +710,7 @@
     },
     {
       "reason": "svid_untrusted",
-      "help": "The workload identity does not chain to the trust bundle given. Pass the trust bundle of its own trust domain, as the Workload API gives it.",
+      "help": "The workload identity does not chain to its trust bundle, or a certificate on the way uses a key or signature that is not accepted (the detail names it). Pass the trust bundle of its own trust domain, or issue the certificates again with ECDSA P-256 or P-384, RSA of 2048 to 16384 bits, or ML-DSA.",
       "code": null
     },
     {
@@ -2059,6 +2102,11 @@
       "reason": "scope_exceeds_parent",
       "help": "A step in the chain asks for more than the grant above it gives. Narrow that step so it fits inside the grant above it.",
       "code": "scope_exceeds_parent"
+    },
+    {
+      "reason": "currency_mismatch",
+      "help": "The money limit is in one currency, and this amount names another or none. State the amount in the currency the grant or budget names, spelled the same.",
+      "code": null
     },
     {
       "reason": "delegation_parent_mismatch",
@@ -4013,6 +4061,11 @@
       "reason": "agent paused",
       "help": "The owner paused this agent and any helper it made, or it kept trying things its job card does not allow, while the rest of the job keeps working. Ask the owner to look, and to run vouch job resume if it may go on.",
       "code": "job_paused"
+    },
+    {
+      "reason": "agent frozen",
+      "help": "Two sessions opened on this agent's key, so someone else may hold a copy of it. Give the agent a new key, or ask the owner to run vouch job unfreeze if there is only one copy.",
+      "code": "job_frozen"
     },
     {
       "reason": "Refused by Vouch Protocol, so the tool did not run: no credential",

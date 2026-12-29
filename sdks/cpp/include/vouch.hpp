@@ -758,6 +758,7 @@ class JobStore;
 namespace detail {
 struct CallAccess;
 struct HeartbeatAccess;
+struct ReportAccess;
 }  // namespace detail
 
 // An identity bundled with its signer.
@@ -1177,6 +1178,7 @@ class Agent {
  private:
   friend struct detail::CallAccess;
   friend struct detail::HeartbeatAccess;
+  friend struct detail::ReportAccess;  // a guard signs its reports of tries (vouch_guard.hpp)
   friend class RecordSigner;  // signs what a limit makes (vouch_limits.hpp)
 
   Agent(std::string did, std::string seed_b64, std::string public_b64, int64_t default_expiry)

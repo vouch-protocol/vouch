@@ -246,7 +246,7 @@ public static class Job
         {
             string message = err == IntPtr.Zero ? "unknown error" : (Marshal.PtrToStringUTF8(err) ?? "error");
             if (err != IntPtr.Zero) vouch_string_free(err);
-            throw new VouchException(TrustNative.Words(message));
+            throw new VouchException(message);
         }
         string text = Marshal.PtrToStringUTF8(result) ?? "";
         vouch_string_free(result);
@@ -907,8 +907,11 @@ public partial class VouchAgent
             ? (secret.GetValue<string>(), shown.GetValue<string>())
             : null;
 
-    // This identity's Ed25519 seed as hex, for the core to sign the owner's yes or stop.
-    private string OwnerSeedHex()
+    /// <summary>True when this identity holds its own Ed25519 key here, so the core can sign with it.</summary>
+    internal bool HoldsKey => _backend is null;
+
+    // This identity's Ed25519 seed as hex, for the core to sign the owner's yes or stop, or a guard's report.
+    internal string OwnerSeedHex()
     {
         if (_backend is not null)
             throw new VouchException($"the key of {_did} is held elsewhere, so this identity cannot sign the owner's yes or stop here");

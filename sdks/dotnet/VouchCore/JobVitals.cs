@@ -162,6 +162,29 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
     public string Read()
         => throw new VouchException("the counts are at the vitals service; the owner reads them there: vouch job approve <n> --vitals <url> --card <card file>");
 
+    /// <summary>
+    /// Send a signed report of tries (<c>job.reportBuild</c>) to the vitals service: <c>{counted, pause?}</c>, how many
+    /// of its tries were new real ones, and the pause id when they paused the agent. A guard given
+    /// <see cref="GuardOptions.Identity"/> sends these itself.
+    /// </summary>
+    /// <exception cref="VouchException">The vitals service refused it, could not be reached, or sent no signed answer to it.</exception>
+    public string Report(string reportJson, string cardJson)
+    {
+        var body = new JsonObject { ["report"] = Parse(reportJson), ["card"] = Parse(cardJson) };
+        JsonObject reply = PostOnceMore("/report", body);
+        if (reply["answer"] is not JsonObject signedAnswer)
+        {
+            string said = reply["reasons"] is JsonArray reasons && reasons.Count > 0 && reasons[0] is JsonValue first
+                && first.TryGetValue(out string? text) ? text : "refused";
+            throw new VouchException("the vitals service said " + said);
+        }
+        JsonObject read = Verified("report", body, signedAnswer, null);
+        if (read["answer"]?.GetValue<string>() != "read") throw new VouchException("the vitals service did not say it read the report");
+        var answer = new JsonObject { ["counted"] = read["counted"]?.DeepClone() };
+        if (read["pause"] is JsonValue pause && pause.TryGetValue(out string? id)) answer["pause"] = id;
+        return answer.ToJsonString(TrustNative.Writing);
+    }
+
     /// <summary>The owner approves a request at the vitals service.</summary>
     /// <exception cref="VouchException">Always.</exception>
     public void Approve(long n, string approvalJson, string cardJson, string? now = null)

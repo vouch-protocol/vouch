@@ -265,6 +265,56 @@ class TestHeartbeatScheduler:
         assert isinstance(failures[0], RuntimeError)
 
     @pytest.mark.asyncio
+    async def test_a_paused_agent_beats_again_within_seconds(self):
+        """While the vitals service answers job_paused, the next heartbeat
+        comes in 5 seconds, so the owner's resume takes effect soon; once a
+        heartbeat is taken, the interval is back."""
+        from vouch.heartbeat.scheduler import PAUSED_RETRY_SECONDS
+
+        session = signed_session(AGENT_DID)
+        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
+        paused = [True]
+
+        async def submit(req):
+            if paused.pop() if paused else False:
+                return {"ok": False, "reasons": ["job_paused"]}
+            return {"ok": True, "livePass": vitals.validate(req.to_dict()).live_pass}
+
+        scheduler = HeartbeatScheduler(session=session, interval_seconds=60, submit_callback=submit)
+        assert scheduler._next_wait() == 60
+        with pytest.raises(HeartbeatError, match="job_paused"):
+            await scheduler.beat_once()
+        assert scheduler._next_wait() == PAUSED_RETRY_SECONDS == 5
+        await scheduler.beat_once()
+        assert scheduler._next_wait() == 60
+        # Never later than the interval itself.
+        short = HeartbeatScheduler(session=session, interval_seconds=2, submit_callback=submit)
+        short._paused = True
+        assert short._next_wait() == 2
+
+    @pytest.mark.asyncio
+    async def test_after_a_lapse_the_new_session_opens_within_seconds(self):
+        """A lapse (after an outage, say) starts a new session, and its
+        opening goes 5 seconds later, not a whole interval later."""
+        session = signed_session(AGENT_DID)
+        vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=VITALS_DID)
+        lapsed = [True]
+
+        async def submit(req):
+            if lapsed.pop() if lapsed else False:
+                return {"ok": False, "reasons": ["session_lapsed"]}
+            return {"ok": True, "livePass": vitals.validate(req.to_dict()).live_pass}
+
+        scheduler = HeartbeatScheduler(session=session, interval_seconds=60, submit_callback=submit)
+        before = session.session_id
+        with pytest.raises(HeartbeatError, match="session_lapsed"):
+            await scheduler.beat_once()
+        assert session.session_id != before
+        assert scheduler._next_wait() == 5
+        await scheduler.beat_once()
+        assert scheduler._next_wait() == 60
+
+    @pytest.mark.asyncio
     async def test_scheduler_rejects_zero_interval(self):
         session = signed_session(AGENT_DID)
 

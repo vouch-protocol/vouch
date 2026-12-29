@@ -2037,7 +2037,6 @@ function exceptsOf(rule: Rule): string[] | null {
 }
 
 function denyAll(reason: string): RuleSet {
-  // eslint-disable-next-line no-console
   console.error(`Vouch Protocol rules: denying all calls - ${reason}`);
   return new RuleSet(new Map(), reason);
 }
@@ -2062,7 +2061,7 @@ export function loadRules(document: unknown, source = '<memory>'): RuleSet {
   }
 }
 
-function loadRulesStrict(document: unknown, source: string): RuleSet {
+function loadRulesStrict(document: unknown, _source: string): RuleSet {
   if (!isPlainObject(document)) {
     throw new RuleError('rules document must be a mapping');
   }

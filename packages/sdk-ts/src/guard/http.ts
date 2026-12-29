@@ -246,6 +246,7 @@ function encodedLabel(label: string): boolean {
   const text = punycodeDecode(label.slice(4));
   return (
     text !== undefined &&
+    // eslint-disable-next-line no-control-regex
     /[^\x00-\x7f]/.test(text) &&
     !/^\p{M}/u.test(text) &&
     !NOT_IN_A_NAME.test(text) &&
@@ -554,7 +555,6 @@ function sayElsewhere(action: string, found: string, change: string): void {
   const key = `${action} ${found}`;
   if (ELSEWHERE.has(key) || ELSEWHERE.size >= 1000) return;
   ELSEWHERE.add(key);
-  // eslint-disable-next-line no-console
   console.error(`Vouch Protocol: a request for ${action} ${found}. ${change}`);
 }
 
@@ -564,7 +564,6 @@ const UNSIGNED = new Set<string>();
 function sayUnsigned(action: string): void {
   if (UNSIGNED.has(action) || UNSIGNED.size >= 1000) return;
   UNSIGNED.add(action);
-  // eslint-disable-next-line no-console
   console.error(
     `Vouch Protocol: a signature for ${action} covers its resource and not the request's body or query. Leave ` +
       'resource out, and it covers the whole request',
@@ -579,7 +578,6 @@ function sayFixed(action: string, resource: string, params: string[]): void {
   const key = JSON.stringify([action, resource]);
   if (FIXED.has(key) || FIXED.size >= 1000) return;
   FIXED.add(key);
-  // eslint-disable-next-line no-console
   console.error(
     `Vouch Protocol: the resource '${resource}' for ${action} names none of the route's path parameters ` +
       `(${params.join(', ')}), so one signature covers the route whatever they hold. Name one in it, such as ` +

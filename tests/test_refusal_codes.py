@@ -83,6 +83,7 @@ THE_LIST = [
     "job_session_proof_missing",
     "job_session_proof_invalid",
     "job_paused",
+    "job_frozen",
 ]
 
 HOSTILE = [

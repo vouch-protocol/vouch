@@ -2,17 +2,15 @@
  * Vouch Protocol TypeScript SDK Tests
  */
 
-import { Signer, Verifier, generateIdentity } from '../src';
+import { Signer, generateIdentity } from '../src';
 
 describe('Signer', () => {
     let privateKeyJwk: string;
-    let publicKeyJwk: string;
     let did: string;
 
     beforeAll(async () => {
         const keys = await generateIdentity('test-agent.example.com');
         privateKeyJwk = keys.privateKeyJwk;
-        publicKeyJwk = keys.publicKeyJwk;
         did = keys.did!;
     });
 

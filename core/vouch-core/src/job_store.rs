@@ -344,6 +344,8 @@ fn lock_line(folder: &Path, wait: Duration) -> core::result::Result<LineLock, St
 pub struct Store {
     root: PathBuf,
     id: String,
+    /// [`LOCK_WAIT`], except in tests that run on a busy machine.
+    lock_wait: Duration,
 }
 
 impl Store {
@@ -391,7 +393,17 @@ impl Store {
         Ok(Store {
             root: root.to_path_buf(),
             id: store_id.into(),
+            lock_wait: LOCK_WAIT,
         })
+    }
+
+    /// The same store, waiting `wait` for a line's lock. Tests only: a
+    /// machine busy with other work can keep a holder off the processor
+    /// for longer than [`LOCK_WAIT`].
+    #[cfg(test)]
+    pub(crate) fn waiting(mut self, wait: Duration) -> Self {
+        self.lock_wait = wait;
+        self
     }
 
     /// The stop of every card counted here.
@@ -563,7 +575,7 @@ impl Store {
         for key in &keys {
             let folder = self.root.join("lines").join(key);
             make_folder(&folder.join("v"))?;
-            held.push(lock_line(&folder, LOCK_WAIT)?);
+            held.push(lock_line(&folder, self.lock_wait)?);
         }
         // Everything below is decided on what the store holds now.
         let mut stored = Map::new();

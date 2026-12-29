@@ -196,6 +196,23 @@ agent.stop_heartbeats();
 
 A refusal is a `vouch::HeartbeatRefused` that says why in plain words, the same words as every other Vouch Protocol SDK. A vitals service never gives a pass to a heartbeat from its own DID or key. `vouch::HeartbeatSession` is the step-by-step form, and `vouch::CanaryChain` the chain of secrets that links one heartbeat to the next. To reach a vitals service on another machine, give `start_heartbeats` its DID and your own function that sends the heartbeat and returns the answer.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```cpp
+#include <vouch_guard.hpp>
+
+vouch::GuardOptions options;
+options.spiffe = bindings;  // which workload each agent runs as
+options.peer_certificate = std::make_shared<vouch::PeerCertificate>(
+    std::map<std::string, std::string>{{"example.org", ca_pem}}, verify);
+call.peer_certificate = chain;  // DER or PEM, leaf first, from your TLS layer
+```
+
+Leave `verify` out: the core checks the signatures. Give it only to check them with your own TLS library. Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+`vouch::call_resource(arguments_json, "reports/{path}")` gives what a call must name as its resource.
+
 ## Trust data
 
 `vouch_trust.hpp` has status lists (`vouch::StatusList`), the narrowing check (`vouch::attenuation`), the root of trust (`vouch::root_of_trust`), fleet records (`vouch::VouchFleet::DeviceRegistry`), `did:key`, `vouch::multikey` and protocol times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

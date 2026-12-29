@@ -1,6 +1,8 @@
 package com.vouchprotocol.core;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -26,6 +28,7 @@ public final class Call {
     private String peerSpiffeId;
     private String spiffeBinding;
     private String arguments;
+    private List<byte[]> peerCertificate;
 
     /**
      * A call.
@@ -150,6 +153,24 @@ public final class Call {
     Map<String, Object> jobArguments() {
         String given = arguments;
         return given == null ? null : JsonReader.objectStrict(given);
+    }
+
+    /**
+     * The client certificate the caller's TLS connection showed, in DER, leaf
+     * first. When it is set, or the guard reads certificates
+     * ({@link Guard.Options#peerCertificate}), the workload comes from it
+     * alone and {@link #peerSpiffeId} is ignored.
+     *
+     * @param chain the certificates, each {@code getEncoded()}
+     * @return this call
+     */
+    public Call peerCertificate(List<byte[]> chain) {
+        this.peerCertificate = chain == null ? null : new ArrayList<>(chain);
+        return this;
+    }
+
+    List<byte[]> certificate() {
+        return peerCertificate;
     }
 
     String action() {

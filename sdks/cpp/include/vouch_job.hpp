@@ -298,6 +298,17 @@ class SignedCallCounter {
   virtual std::string last_look(const std::string& credential_json, const std::string& now) = 0;
 };
 
+// A job store that takes reports of tries: a VitalsJobStore. A guard with an
+// identity (GuardOptions::identity) sends its reports here.
+class ReportTaker {
+ public:
+  virtual ~ReportTaker() = default;
+  // Send a signed report (job.reportBuild) with its card: {counted, pause?}
+  // as JSON text. Throws VouchError when it is refused, cannot be sent, or
+  // the answer does not check out.
+  virtual std::string report(const std::string& report_json, const std::string& card_json) = 0;
+};
+
 // The job counter in this process: one lock around the core's decision
 // (job.takeStep), which makes every decision: the counts, which request a call
 // waits on, and whether an owner's yes still checks out. It only keeps what

@@ -486,3 +486,70 @@ func TestAfterAStopACallWithNoJobPassSaysTheJobWasStopped(t *testing.T) {
 	}
 	expectCode(t, stopped.call(t, guard, "run_tests", nil), "job_stopped")
 }
+
+// A guard the card names in watchedBy reports each try outside the card to
+// the vitals service, in the background: its answer comes at once, and the
+// vitals service, checking each try again itself, pauses the agent after
+// three. A guard with a key but no vitals store does not start.
+func TestAGuardTheCardNamesReportsTriesInTheBackground(t *testing.T) {
+	f := newVitalsFamily(t)
+	watcher, err := signer.NewAgentIdentity("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := f.vitals.send(t, map[string]any{"op": "watchedTries", "guard": watcher.DID(), "n": 3})
+	tries, _ := made["tries"].([]any)
+	if len(tries) != 3 {
+		t.Fatalf("no tries: %v", made)
+	}
+	url, _ := made["url"].(string)
+	vitals, _ := made["vitals"].(string)
+	owner, _ := made["owner"].(string)
+	agent, _ := made["agent"].(string)
+	doc := map[string]any{
+		"target": vitalsTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
+		"trust": map[string]any{"roots": []any{owner}},
+	}
+	options := func(extra ...signer.GuardOption) []signer.GuardOption {
+		return append([]signer.GuardOption{
+			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+			signer.WithGuardClock(time.Now),
+			signer.WithGuardLog(nil),
+		}, extra...)
+	}
+	if _, err := loadPolicy(t, doc).Guard(options(signer.WithGuardIdentity(watcher))...); err == nil {
+		t.Fatal("a guard with a key and no vitals store started")
+	}
+	guard, err := loadPolicy(t, doc).Guard(options(
+		signer.WithGuardIdentity(watcher),
+		signer.WithGuardJobStore(vitalsStore(t, url, vitals, vitals)),
+	)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range tries {
+		try := raw.(map[string]any)
+		credential := try["credential"].(map[string]any)
+		resource := credential["credentialSubject"].(map[string]any)["intent"].(map[string]any)["resource"].(string)
+		d := guard.Check(credential, signer.GuardCall{
+			Action: "read_file", Resource: resource, Arguments: try["arguments"].(map[string]any),
+			LivePass: try["livePass"], SessionProof: try["sessionProof"],
+		})
+		expectCode(t, d.Code, "job_outside")
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		said := f.vitals.send(t, map[string]any{"op": "watchedPaused"})
+		paused, _ := said["paused"].([]any)
+		if len(paused) == 1 && paused[0] == agent {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the agent was not paused after three reported tries: %v (reports sent: %d)", said, guard.ReportsSent())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if guard.ReportsSent() < 1 {
+		t.Fatalf("the guard says it sent no report")
+	}
+}

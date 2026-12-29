@@ -195,6 +195,24 @@ fn each_kind_says_only_its_own_words() {
         check_as(&read, &v.did, "requests", &stop_body(), STORE, NOW).unwrap(),
         json!({"requests": [{"n": 1}], "open": 1})
     );
+    // The owner's notes ride in the same signed read; a note needs words.
+    let notes = json!([{"kind": "paused", "words": "did:key:z6Mkh1 is paused."}]);
+    let read = signed(
+        &v,
+        "requests",
+        &stop_body(),
+        json!({"requests": [], "open": 0, "notes": notes}),
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(
+        check_as(&read, &v.did, "requests", &stop_body(), STORE, NOW).unwrap()["notes"],
+        notes
+    );
+    for bad in [json!({"kind": "paused"}), json!("paused")] {
+        let body = json!({"requests": [], "notes": [bad]});
+        assert!(signed(&v, "requests", &stop_body(), body, NOW).is_err());
+    }
     assert!(signed(&v, "family", &stop_body(), json!({}), NOW).is_err());
     // A count needs the signed call; a look may name only the card.
     assert!(signed(
@@ -445,9 +463,51 @@ fn pause_resume_and_report_answers_say_only_their_words() {
         check(&paused, &v.did, &count_body(), NOW).unwrap(),
         json!({"answer": "paused"})
     );
+    // A count may say frozen too; a last look may not.
+    let frozen = answer(&v, json!({"answer": "frozen"}), NOW);
+    assert_eq!(
+        check(&frozen, &v.did, &count_body(), NOW).unwrap(),
+        json!({"answer": "frozen"})
+    );
+    assert!(signed(&v, "look", &look_body(), json!({"answer": "frozen"}), NOW).is_err());
     let look = signed(&v, "look", &look_body(), json!({"answer": "paused"}), NOW).unwrap();
     assert_eq!(
         check_as(&look, &v.did, "look", &look_body(), STORE, NOW).unwrap(),
         json!({"answer": "paused"})
     );
+}
+
+#[test]
+fn a_family_answer_holds_one_view_event_or_code_and_checks_like_any_other() {
+    let v = who(7);
+    let body = json!({"card": {"id": "urn:x"}, "read": {"id": "urn:read"}});
+    for said in [
+        json!({"family": {"members": [], "count": 0}}),
+        json!({"event": {"seq": 3, "name": "count", "data": {"did": "did:key:z6Mk"}}}),
+        json!({"code": "abc123"}),
+    ] {
+        let answer = signed(&v, "family", &body, said.clone(), NOW).unwrap();
+        let back = verify(&answer, &v.did, "family", &body, STORE, NOW).unwrap();
+        assert_eq!(back, said);
+        // The same answer is no answer to another read, nor of another kind.
+        let other = json!({"card": {"id": "urn:x"}, "read": {"id": "urn:other"}});
+        assert!(verify(&answer, &v.did, "family", &other, STORE, NOW).is_err());
+        assert!(verify(&answer, &v.did, "requests", &body, STORE, NOW).is_err());
+        assert!(verify(&answer, &v.did, "family", &body, "st_other", NOW).is_err());
+        assert!(verify(&answer, &who(8).did, "family", &body, STORE, NOW).is_err());
+    }
+    for bad in [
+        json!({}),
+        json!({"family": [1]}),
+        json!({"family": {}, "code": "x"}),
+        json!({"event": {"seq": 1, "name": "count"}}),
+        json!({"event": {"seq": -1, "name": "count", "data": {}}}),
+        json!({"event": {"seq": 1, "name": "count", "data": {}, "extra": 1}}),
+        json!({"code": ""}),
+    ] {
+        assert!(
+            signed(&v, "family", &body, bad.clone(), NOW).is_err(),
+            "{bad}"
+        );
+    }
 }

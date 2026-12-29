@@ -155,6 +155,29 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
                 + "vouch job approve <n> --vitals <url> --card <card file>")
     }
 
+    /// Send a signed report of tries (`job.reportBuild`) to the vitals service:
+    /// `{counted, pause?}`, how many of its tries were new real ones, and the
+    /// pause id when they paused the agent. A guard given an `identity` sends
+    /// these itself.
+    /// - Throws: when the vitals service refused it, could not be reached, or
+    ///   sent no signed answer to it.
+    public func report(_ report: String, card: String) throws -> String {
+        let body = Json.object([
+            Json.Member("report", try JsonReader.read(report)), Json.Member("card", try JsonReader.read(card)),
+        ])
+        let reply = try postOnceMore("/report", body)
+        guard let signed = reply["answer"], signed.members != nil else {
+            throw CoreError.Core(message: "the vitals service said " + (reply["reasons"]?.strings?.first ?? "refused"))
+        }
+        let read = try verified("report", body, signed, nil)
+        guard read["answer"]?.string == "read" else {
+            throw CoreError.Core(message: "the vitals service did not say it read the report")
+        }
+        var answer = [Json.Member("counted", read["counted"] ?? .null)]
+        if let pause = read["pause"]?.string { answer.append(Json.Member("pause", .string(pause))) }
+        return Json.object(answer).text
+    }
+
     /// The owner approves a request at the vitals service.
     public func approve(_ n: Int, approval: String, card: String, now: String?) throws {
         throw CoreError.Core(

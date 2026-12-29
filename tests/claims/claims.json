@@ -61,6 +61,19 @@
       ]
     },
     {
+      "id": "changelog-a-frozen-agents-calls-now-say-it-is-frozen",
+      "source": "CHANGELOG.md",
+      "text": "**A frozen agent's calls now say it is frozen.** When two sessions open on one agent's key, the vitals service freezes that agent, and every guard now refuses its calls as `job_frozen`, with the command the owner runs to lift it.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_a_copy_that_opens_before_the_agent_is_frozen_once_the_agent_opens",
+        "core/vouch-core/src/job_pause_tests.rs::a_frozen_answer_gives_the_frozen_refusal"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-grant-expired-says-when",
       "source": "CHANGELOG.md",
       "text": "**A grant that has ended now says when, and what to do.** For example: `Delegation refused: the parent grant has expired.",
@@ -156,6 +169,16 @@
       ]
     },
     {
+      "id": "cl-refusals-same-in-every-binding",
+      "source": "CHANGELOG.md",
+      "text": "**A refusal now reads the same in Python, TypeScript and the native SDKs.** The core takes `json error: ` off before any language sees the text.",
+      "tests": [
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "tests/claims/test_claims_heartbeat.py::test_text_with_a_key_named_twice_is_refused",
+        "tests/claims/test_claims_heartbeat.py::test_options_of_the_wrong_type_are_errors_never_defaults"
+      ]
+    },
+    {
       "id": "cl-help-1-a-refusal-now-says-what-to-do-next-before-a-refu",
       "source": "CHANGELOG.md",
       "text": "**A refusal now says what to do next.** Before, a refused caller got a reason such as `no credential` and had to work out the rest.",
@@ -166,6 +189,22 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-live-pass-detail",
+      "source": "CHANGELOG.md",
+      "text": "**A refused call says what was wrong with its live pass.** \"no live session\" now comes with one of five details: no live pass came, it has expired, it starts later, it is for another agent, or it did not verify.",
+      "tests": [
+        "core/vouch-core/src/live_pass.rs::guard_session_options_are_read_strictly",
+        "core/vouch-core/src/sdk/guard.rs::every_decision_of_the_shared_vectors_is_the_same",
+        "tests/test_guard_decision_vector.py::test_the_guard_decides_as_the_vector_says",
+        "go-sidecar/policy::TestGuardDecisionVector"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "go"
       ]
     },
     {
@@ -591,7 +630,7 @@
       "source": "CHANGELOG.md",
       "text": "**Refusals in the .NET, Java, Swift and C++ SDKs no longer start with `json error: `.** You now see only the words, such as \"* means nothing special in a grant: wildcards belong in policy rules\".",
       "tests": [
-        "core/uniffi/src/lib.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
         "sdks/dotnet/VouchCore.Tests/GrantStarTests.cs::DelegateMatchesTheSharedVector",
         "sdks/jvm/src/test/java/com/vouchprotocol/core/GrantStarTest.java::delegateMatchesTheSharedVector"
       ]
@@ -1170,6 +1209,17 @@
       ],
       "languages": [
         "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "cl-robot-condition-needs-max-or-min-name",
+      "source": "CHANGELOG.md",
+      "text": "A condition named any other way, such as `minutesAloft`, is now refused as badly formed instead of being read as a lower bound.",
+      "tests": [
+        "core/vouch-core/src/robotics_domain.rs::a_condition_bound_reads_its_direction_from_the_whole_word"
+      ],
+      "languages": [
         "rust"
       ]
     },
@@ -3426,6 +3476,23 @@
       ]
     },
     {
+      "id": "cl-ml-dsa-certificate-marked-for-encryption",
+      "source": "CHANGELOG.md",
+      "text": "An ML-DSA certificate marked for encryption is refused too, and so is a P-256 or P-384 key written in its short (compressed) form, or an RSA key with an unusual public exponent.",
+      "tests": [
+        "tests/test_spiffe_svid_certificates.py::test_the_certificate_is_read_as_the_vector_says",
+        "core/vouch-core/tests/sdk_peer.rs::keys_and_signatures_as_the_vector_says",
+        "go-sidecar/spiffe::TestCertificatesAsTheVectorSays",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::the workload certificate vectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-delib-a-risky-or-waited-action-with-no-witness-is-refused",
       "source": "CHANGELOG.md",
       "text": "An action that is risky, or that sets a wait, with none of these is refused with `window_not_witnessed`.",
@@ -3612,6 +3679,25 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-a-refusal-names-the-limit-that-failed-first",
+      "source": "CHANGELOG.md",
+      "text": "And a call that breaks another limit first, such as an action the grant does not allow, is now refused for that limit, so the refusal names what really went wrong.",
+      "tests": [
+        "tests/test_amount_in_grant_currency.py::test_an_action_outside_the_grant_is_refused_for_that_not_its_currency",
+        "core/vouch-core/src/issuance.rs::a_spending_cap_says_what_an_action_under_it_must_state",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::an action outside the grant is refused for that, not for its currency",
+        "tests/test_delegation_attenuation.py::test_python_matches_delegation_vector",
+        "core/vouch-core/tests/interop_delegation.rs::core_matches_delegation_vectors",
+        "go-sidecar/attenuation::TestGoMatchesDelegationVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
       ]
     },
     {
@@ -3898,7 +3984,7 @@
       "source": "CHANGELOG.md",
       "text": "Each call such a guard refuses as outside the card goes to the vitals service in the background.",
       "tests": [
-        "tests/test_job_reports.py::test_three_real_off_card_tries_from_a_named_guard_pause_that_helper_and_its_helpers",
+        "tests/test_job_reports.py::test_three_real_off_card_tries_from_a_named_guard_pause_that_helper_alone",
         "packages/sdk-ts/tests/job-reports.test.ts::signs a report the vitals service can check, of tries only"
       ],
       "languages": [
@@ -4316,6 +4402,16 @@
       ]
     },
     {
+      "id": "cl-weak-key-refused-in-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "For example, a weak key is now refused as \"Ed25519 public key is a small-order point\" everywhere.",
+      "tests": [
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "tests/test_ed25519_check.py::test_a_weak_key_is_refused_in_the_core_words_alone",
+        "packages/sdk-ts/tests/strict-crypto.test.ts::a weak key never verifies, even when the equation holds for it"
+      ]
+    },
+    {
       "id": "cl-delib-a-wait-counts-from-when-you-saw-the-announcement",
       "source": "CHANGELOG.md",
       "text": "For example, an agent announces a one-day wait and you saw it an hour ago: the action is refused until the day is over.",
@@ -4530,6 +4626,25 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-job-report-4",
+      "source": "CHANGELOG.md",
+      "text": "Guards in Go, C++, .NET, Java and Swift send these reports too, in the background, so the answer never waits for them.",
+      "tests": [
+        "go-sidecar/signer::TestAGuardTheCardNamesReportsTriesInTheBackground",
+        "sdks/cpp/test/test_job_vitals.cpp::the vitals service paused the agent after three reported tries",
+        "sdks/dotnet/VouchCore.Tests/JobVitalsTests.cs::AGuardTheCardNamesReportsTriesInTheBackground",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobVitalsTest.java::aWatchingGuardReportsTriesInTheBackground",
+        "sdks/swift/Tests/VouchCoreTests/JobVitalsTests.swift::testAGuardTheCardNamesReportsTriesInTheBackground"
+      ],
+      "languages": [
+        "go",
+        "cpp",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {
@@ -5147,6 +5262,17 @@
       ]
     },
     {
+      "id": "cl-family-view-2",
+      "source": "CHANGELOG.md",
+      "text": "It never refuses a call.",
+      "tests": [
+        "tests/swarm/test_family_view.py::test_growth_shows_as_information_and_blocks_nothing"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-help-3-it-never-repeats-what-the-caller-sent",
       "source": "CHANGELOG.md",
       "text": "It never repeats what the caller sent.",
@@ -5752,6 +5878,19 @@
       ]
     },
     {
+      "id": "cl-family-view-1",
+      "source": "CHANGELOG.md",
+      "text": "Only the card's owner can read it, and it only reads: it never allows or stops a call.",
+      "tests": [
+        "tests/swarm/test_family_view.py::test_only_the_owner_reads_and_each_read_works_once",
+        "tests/swarm/test_family_view.py::test_a_revoked_owner_reads_nothing",
+        "tests/swarm/test_family_view.py::test_growth_shows_as_information_and_blocks_nothing"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-only-then-do-they-verify-it-or-look-anything",
       "source": "CHANGELOG.md",
       "text": "Only then do they verify it or look anything up.",
@@ -5969,6 +6108,23 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-workload-certificate-keys-and-signatures",
+      "source": "CHANGELOG.md",
+      "text": "Refused: everything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, and the refusal names what it found.",
+      "tests": [
+        "tests/test_spiffe_svid_certificates.py::test_the_certificate_is_read_as_the_vector_says",
+        "core/vouch-core/tests/sdk_peer.rs::keys_and_signatures_as_the_vector_says",
+        "go-sidecar/spiffe::TestCertificatesAsTheVectorSays",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::the workload certificate vectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "typescript"
       ]
     },
     {
@@ -6255,7 +6411,7 @@
       ]
     },
     {
-      "id": "cl-unrel-a-grant-is-never-a-call-credential",
+      "id": "cl-unrel-a-grant-is-never-the-credential-for-a-call",
       "source": "CHANGELOG.md",
       "text": "So a grant is never the credential for a call.",
       "tests": [
@@ -6267,7 +6423,7 @@
       ]
     },
     {
-      "id": "cl-unrel-a-grant-is-never-the-credential-for-a-call",
+      "id": "cl-unrel-a-grant-is-never-a-call-credential",
       "source": "CHANGELOG.md",
       "text": "So a grant is never the credential for a call.",
       "tests": [
@@ -8450,6 +8606,25 @@
       ]
     },
     {
+      "id": "cl-signer-adds-the-grant-currency-to-an-amount",
+      "source": "CHANGELOG.md",
+      "text": "When you sign an amount without a currency, for example with `amount=` or `--max-spend`, the signer now adds the grant's currency for you, so the call is no longer refused.",
+      "tests": [
+        "tests/test_amount_in_grant_currency.py::test_an_amount_with_no_currency_is_signed_in_the_grant_currency",
+        "tests/test_amount_in_grant_currency.py::test_a_sub_grant_cap_keeps_the_grant_currency",
+        "tests/test_governor.py::test_a_call_under_a_cap_in_one_currency_is_signed_in_it",
+        "tests/test_mcp_policy_applied.py::test_an_amount_under_a_grant_in_one_currency_is_signed_in_it",
+        "core/vouch-core/src/issuance.rs::a_signer_states_the_currency_of_the_grant_it_signs_under",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::an amount with no currency is signed in the grant currency and verifies",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::a sub-grant cap with no currency keeps the grant currency, and an action under it verifies"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-except-a-call-must-be-in-a-strict-form",
       "source": "CHANGELOG.md",
       "text": "Where an `except` holds, a call must name a plain path such as `reports/q3.txt` or an https address with a host name such as `https://api.example/items`, and anything else is refused there.",
@@ -8478,6 +8653,18 @@
       "tests": [
         "tests/test_fence.py::test_the_agent_runs_in_a_pid_namespace_of_its_own",
         "tests/test_fence.py::test_everyday_tools_work_in_the_pid_namespace"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-job-report-5",
+      "source": "CHANGELOG.md",
+      "text": "While cut off, it refuses every call under the card.",
+      "tests": [
+        "tests/test_job_cut_off.py::test_cut_off_a_device_refuses_every_job_call_even_lines_allowed_offline",
+        "tests/test_job_cut_off.py::test_tries_a_cut_off_guard_saw_are_sent_with_the_next_try_and_count"
       ],
       "languages": [
         "python"
@@ -10334,6 +10521,22 @@
       ]
     },
     {
+      "id": "spec-signer-may-add-the-policy-currency",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A signer that signs an amount, or a grant whose policy names no `currency`, under a policy that names one MAY add that currency before signing, and only when the intent (or that policy) has no `currency` member at all; it MUST NOT replace one that is there.",
+      "tests": [
+        "core/vouch-core/src/issuance.rs::a_signer_states_the_currency_of_the_grant_it_signs_under",
+        "tests/test_amount_in_grant_currency.py::test_a_currency_the_caller_states_is_kept_and_refused",
+        "tests/test_amount_in_grant_currency.py::test_a_sub_grant_cap_keeps_the_grant_currency",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::a currency the caller states (%j) is kept, and refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "spec-673-a-single-grant-that-carries-parentgrantdigest-wi",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A single grant that carries `parentGrantDigest` without its ancestors is refused at signing, because the signer cannot build the links without them.",
@@ -10768,7 +10971,10 @@
         "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
         "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
         "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
-        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents",
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
+        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with"
       ],
       "languages": [
         "go",
@@ -12278,6 +12484,17 @@
       ]
     },
     {
+      "id": "cl-job-report-6",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The arguments go only to the owner's vitals service, are used in memory for that check, and MUST NOT be stored or logged there.",
+      "tests": [
+        "tests/test_job_reports.py::test_no_part_of_a_secret_argument_is_kept_or_said"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-approval-says-exactly",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "The caller then checks that the subject says exactly what it expects, member for member, and refuses anything else.",
@@ -12484,6 +12701,22 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-currency-reason-only-when-it-fails-first",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The reason is given only when the currency is the first check the link fails: a link that also fails an earlier check (its action, target, resource, time, rate or a weaker policy) is refused on that dimension, with no reason.",
+      "tests": [
+        "tests/test_delegation_attenuation.py::test_python_matches_delegation_vector",
+        "core/vouch-core/tests/interop_delegation.rs::core_matches_delegation_vectors",
+        "go-sidecar/attenuation::TestGoMatchesDelegationVectors",
+        "core/vouch-core/src/issuance.rs::a_spending_cap_says_what_an_action_under_it_must_state"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go"
       ]
     },
     {
@@ -12937,6 +13170,20 @@
         "tests/test_grant_lifetime.py::test_a_long_grant_is_refused_and_the_call_is_not_used_up"
       ],
       "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-policy-currency-holds-every-amount",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the effective policy names a `currency`, every amount under it is in that currency: a link or action that states `intent.amount` MUST state `intent.currency` as exactly the same text, and a verifier refuses one that leaves it out or names another, with `scope_exceeds_parent` on `policy` and the reason `currency_mismatch`.",
+      "tests": [
+        "core/vouch-core/src/attenuation.rs::money_limits_hold_the_policy_currency",
+        "core/vouch-core/src/issuance.rs::a_spending_cap_says_what_an_action_under_it_must_state",
+        "tests/test_delegation_attenuation.py::test_money_limits_hold_the_policy_currency"
+      ],
+      "languages": [
+        "rust",
         "python"
       ]
     },

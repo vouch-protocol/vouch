@@ -272,6 +272,49 @@ fn a_pause_covers_the_agent_and_every_helper_under_it_only() {
 }
 
 #[test]
+fn a_rules_pause_reaches_its_agent_alone_and_a_family_pause_reaches_every_call() {
+    let one =
+        vec![json!({"pause": PAUSE, "did": "did:key:h1", "card": "sha256:card", "reach": "self"})];
+    let covered =
+        |pauses: &[Value], chain: &[&str]| covering(pauses, &check("sha256:card", chain)).is_some();
+    assert!(
+        covered(&one, &["did:key:lead", "did:key:h1"]),
+        "the agent the rule paused"
+    );
+    assert!(
+        !covered(&one, &["did:key:lead", "did:key:h1", "did:key:h1a"]),
+        "not its helper"
+    );
+    assert!(!covered(&one, &["did:key:lead"]), "not the lead");
+    // A rule's pause of the lead pauses the lead alone.
+    let lead = vec![
+        json!({"pause": PAUSE, "did": "did:key:lead", "card": "sha256:card", "reach": "self"}),
+    ];
+    assert!(covered(&lead, &["did:key:lead"]));
+    assert!(
+        !covered(&lead, &["did:key:lead", "did:key:h2"]),
+        "the lead's helpers go on"
+    );
+    // A family pause reaches every call under the card, and only that card.
+    let family = vec![
+        json!({"pause": PAUSE, "did": "did:key:lead", "card": "sha256:card", "reach": "family"}),
+    ];
+    for chain in [
+        &["did:key:lead"][..],
+        &["did:key:lead", "did:key:h2"],
+        &["did:key:lead", "did:key:h2", "did:key:h2a"],
+    ] {
+        assert!(covered(&family, chain), "{chain:?}");
+    }
+    assert!(covering(&family, &check("sha256:other", &["did:key:lead"])).is_none());
+    // Reach is one of three words.
+    assert!(covers_json(&json!({"fn": "job.pauseCovers",
+        "pauses": [{"pause": PAUSE, "did": "did:key:h1", "card": "sha256:card", "reach": "all"}],
+        "check": check("sha256:card", &["did:key:lead"])}))
+    .is_err());
+}
+
+#[test]
 fn only_off_card_calls_and_full_lines_after_being_told_are_tries() {
     use crate::job::*;
     assert!(is_try(CODE_OUTSIDE, false));
@@ -287,6 +330,7 @@ fn only_off_card_calls_and_full_lines_after_being_told_are_tries() {
         CODE_WRONG_STORE,
         CODE_STOPPED,
         CODE_PAUSED,
+        CODE_FROZEN,
         CODE_ASK,
         "nonce_replay",
         "signature_invalid",
@@ -310,6 +354,18 @@ fn a_paused_answer_gives_the_paused_refusal() {
         "check": {"kind": "free"}, "taken": {"answer": "paused"}}))
     .unwrap();
     assert_eq!(free["code"], json!("job_paused"));
+}
+
+#[test]
+fn a_frozen_answer_gives_the_frozen_refusal() {
+    for kind in ["limited", "free", "ask"] {
+        let said = crate::job::rules_json(&json!({"fn": "job.answer",
+            "check": {"kind": kind}, "taken": {"answer": "frozen"}}))
+        .unwrap();
+        assert_eq!(said["allowed"], json!(false), "{kind}");
+        assert_eq!(said["code"], json!("job_frozen"), "{kind}");
+        assert_eq!(said["reason"], json!("agent frozen"), "{kind}");
+    }
 }
 
 #[test]

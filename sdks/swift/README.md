@@ -191,6 +191,20 @@ agent.stopHeartbeats()
 - After a failed send, `agent.heartbeat(to: did, retry: true)` gives the last heartbeat again.
 - An agent cannot be its own vitals service.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```swift
+let gate = try Guard(
+    policy, spiffe: bindings,  // which workload each agent runs as
+    peerCertificate: try PeerCertificate(bundles: ["example.org": caPem]))
+gate.check(credential, Call("read", resource, peerCertificate: chain))  // DER, leaf first
+```
+
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+`Guard.callResource(argumentsJson, template: "reports/{path}")` gives what a call must name as its resource.
+
 ## Trust data
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. `Policy.checkRules` asks the policy rules alone. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

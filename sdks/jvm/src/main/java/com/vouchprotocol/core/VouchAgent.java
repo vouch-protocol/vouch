@@ -806,6 +806,16 @@ public class VouchAgent {
         return hex.toString();
     }
 
+    // The seed a guard signs its reports of tries with (Guard.Options#identity).
+    final String reportSeedHex() {
+        return ownerSeedHex();
+    }
+
+    // True when this identity holds its Ed25519 key itself.
+    final boolean holdsOwnKey() {
+        return backend == null && seedB64 != null;
+    }
+
     // True when this identity keeps an ML-DSA-44 key pair of its own. The card, the
     // yes and the stop then carry two proofs; the core decides by the card.
     private boolean holdsMldsa44() {

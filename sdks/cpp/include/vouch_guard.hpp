@@ -15,13 +15,16 @@
 #define VOUCH_GUARD_HPP
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -35,6 +38,7 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -115,6 +119,36 @@ inline constexpr const char* REASONS[] = {
     REASON_RESOURCE_OUTSIDE_SCOPE,
     REASON_INVALID_RESOURCE,
     REASON_MALFORMED_RULES,
+};
+
+// The same words as names: vouch::GuardReason::Mismatch.
+struct GuardReason {
+  static constexpr const char* NoCredential = REASON_NO_CREDENTIAL;
+  static constexpr const char* NotReadable = REASON_NOT_READABLE;
+  static constexpr const char* BodyTooLarge = REASON_BODY_TOO_LARGE;
+  static constexpr const char* UntrustedIssuer = REASON_UNTRUSTED_ISSUER;
+  static constexpr const char* DidNotVerify = REASON_DID_NOT_VERIFY;
+  static constexpr const char* Mismatch = REASON_MISMATCH;
+  static constexpr const char* AlreadyUsed = REASON_ALREADY_USED;
+  static constexpr const char* Revoked = REASON_REVOKED;
+  static constexpr const char* Suspended = REASON_SUSPENDED;
+  static constexpr const char* StatusUnavailable = REASON_STATUS_UNAVAILABLE;
+  static constexpr const char* GrantRevoked = REASON_GRANT_REVOKED;
+  static constexpr const char* GrantSuspended = REASON_GRANT_SUSPENDED;
+  static constexpr const char* GrantStatusUnavailable = REASON_GRANT_STATUS_UNAVAILABLE;
+  static constexpr const char* NotProtected = REASON_NOT_PROTECTED;
+  static constexpr const char* Busy = REASON_BUSY;
+  static constexpr const char* BusyIssuer = REASON_BUSY_ISSUER;
+  static constexpr const char* NoSession = REASON_NO_SESSION;
+  static constexpr const char* LowTrust = REASON_LOW_TRUST;
+  static constexpr const char* AuthorityNotFresh = REASON_AUTHORITY;
+  static constexpr const char* IntentNotFresh = REASON_INTENT;
+  static constexpr const char* AuditNotWritten = REASON_AUDIT_NOT_WRITTEN;
+  static constexpr const char* UnknownDid = REASON_UNKNOWN_DID;
+  static constexpr const char* NoMatchingRule = REASON_NO_MATCHING_RULE;
+  static constexpr const char* ResourceOutsideScope = REASON_RESOURCE_OUTSIDE_SCOPE;
+  static constexpr const char* InvalidResource = REASON_INVALID_RESOURCE;
+  static constexpr const char* MalformedRules = REASON_MALFORMED_RULES;
 };
 
 // The details this header gives by itself. All others come from the core.
@@ -773,6 +807,10 @@ struct Call {
   // under a job card signs their hash, and the card's lines are checked and
   // counted on them. check_tool_call sets them.
   std::optional<std::string> arguments;
+  // The client certificate the caller's TLS connection showed, leaf first,
+  // each DER bytes or PEM. When it is set, or the guard reads certificates,
+  // the workload comes from it alone and peer_spiffe_id is ignored.
+  std::optional<std::vector<std::string>> peer_certificate;
 };
 
 namespace guard_detail {
@@ -1199,6 +1237,224 @@ class Audit {
 
 // Everything here is optional. The guard calls these functions from every
 // thread that asks it something. One that throws counts as no answer.
+// What a call with these arguments must name as its resource, so the sending
+// side signs the same text a guard checks. `arguments_json` is the call's
+// arguments as a JSON object; an argument named "credential" is left out.
+// Without `resource_template` it is the canonical text of all of them; with
+// one, such as "reports/{path}", the template filled from them. Throws
+// VouchError, saying why, when they cannot make one.
+inline std::string call_resource(const std::string& arguments_json,
+                                 const std::string& resource_template = std::string()) {
+  using guard_detail::Json;
+  Json request = Json::object();
+  request.set("arguments", Json::text(arguments_json));
+  request.set("resource", Json::text_or_null(resource_template));
+  const Json answer = guard_detail::ask_core(vouch_guard_rules, "callResource", std::move(request));
+  if (const Json* problem = answer.find("problem")) throw VouchError(problem->as_text());
+  return answer.at("resource").as_text();
+}
+
+// One question the certificate check asks: did this key sign these bytes?
+struct SignatureCheck {
+  std::string algorithm;   // "ecdsa-sha256", "ecdsa-sha384", "rsa-sha256", "rsa-sha384",
+                           // "rsa-sha512", "rsa-pss-sha256", "rsa-pss-sha384" or
+                           // "rsa-pss-sha512".
+  std::string public_key;  // the signer's key, a DER SubjectPublicKeyInfo
+  std::string message;     // what was signed
+  std::string signature;   // as the certificate holds it (ECDSA in DER)
+};
+
+// Why a certificate names no workload. reason() is a fixed code, the same in
+// every SDK: "svid_unavailable", "svid_malformed", "svid_expired",
+// "svid_not_yet_valid", "svid_untrusted" or "trust_domain_not_accepted".
+// what() adds more in plain words when there is more to say: an algorithm or
+// a key that is not accepted is named there.
+class PeerCertificateError : public VouchError {
+ public:
+  explicit PeerCertificateError(const std::string& reason, const std::string& detail = "")
+      : VouchError(detail.empty() ? reason : reason + ": " + detail), reason_(reason) {}
+  const std::string& reason() const noexcept { return reason_; }
+
+ private:
+  std::string reason_;
+};
+
+namespace guard_detail {
+
+inline std::string base64_bytes(const std::string& text) {
+  return ::vouch::detail::base64_encode(std::vector<uint8_t>(text.begin(), text.end()));
+}
+
+// The bytes of standard base64, as the core writes it.
+inline std::string from_base64(const std::string& text) {
+  std::string out;
+  unsigned value = 0;
+  int bits = 0;
+  for (const char c : text) {
+    int six = -1;
+    if (c >= 'A' && c <= 'Z') six = c - 'A';
+    if (c >= 'a' && c <= 'z') six = c - 'a' + 26;
+    if (c >= '0' && c <= '9') six = c - '0' + 52;
+    if (c == '+') six = 62;
+    if (c == '/') six = 63;
+    if (six < 0) continue;
+    value = (value << 6) | static_cast<unsigned>(six);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push_back(static_cast<char>((value >> bits) & 0xff));
+    }
+  }
+  return out;
+}
+
+}  // namespace guard_detail
+
+// Reads the caller's SPIFFE ID from the client certificate of its TLS
+// connection, with the same rules as the Python SDK: exactly one URI subject
+// alternative name, a SPIFFE ID with a path; no CA; inside its validity
+// window; and a chain to an authority of the trust domain its own ID names.
+//
+// The certificate comes from your TLS layer, which checked that the client
+// holds its key, never from a header. The core checks the signatures: ECDSA
+// P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384 bits with
+// SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87 (which verify is
+// never asked about). Anything else is refused, and what() names it.
+// Give verify to check signatures with your own TLS library instead. Give the
+// reader to a guard as GuardOptions::peer_certificate, and set
+// Call::peer_certificate.
+class PeerCertificate {
+ public:
+  using Verify = std::function<bool(const SignatureCheck&)>;
+
+  // `bundles` holds, for each trust domain you accept, the PEM text of its
+  // certificate authorities. Throws VouchError on one that cannot be used.
+  explicit PeerCertificate(const std::map<std::string, std::string>& bundles, Verify verify = nullptr)
+      : verify_(std::move(verify)) {
+    using guard_detail::Json;
+    for (const auto& [domain, pem] : bundles) bundles_.set(domain, Json::text(pem));
+    Json request = Json::object();
+    request.set("bundles", bundles_);
+    guard_detail::ask_core(vouch_guard_rules, "peerId", std::move(request));
+  }
+
+  // The SPIFFE ID. `chain` is what the client showed, leaf first, each one DER
+  // bytes (or PEM text). Throws PeerCertificateError.
+  std::string read(const std::vector<std::string>& chain,
+                   std::chrono::system_clock::time_point at = std::chrono::system_clock::now()) const {
+    using guard_detail::Json;
+    const auto now_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(at.time_since_epoch()).count();
+    Json certificates = Json::array();
+    for (const std::string& one : chain) {
+      if (one.rfind("-----BEGIN", 0) == 0) {
+        certificates.push(Json::text(one));
+      } else {
+        certificates.push(Json::text(guard_detail::base64_bytes(one)));
+      }
+    }
+    // One look at what was kept, for the whole read: every round asks the
+    // same questions in the same order. The core reads the leaf's domain only.
+    Json kept = Json::object();
+    {
+      std::lock_guard<std::mutex> hold(lock_);
+      for (const auto& [domain, list] : kept_) {
+        Json certs = Json::array();
+        for (const std::string& one : list) certs.push(Json::text(one));
+        kept.set(domain, std::move(certs));
+      }
+    }
+    Json answers = Json::array();
+    // The search asks at most 64 signatures, twice over.
+    for (int round = 0; round <= 128; ++round) {
+      Json request = Json::object();
+      request.set("bundles", bundles_);
+      request.set("chain", certificates);
+      request.set("nowMs", Json::integer(static_cast<int64_t>(now_ms)));
+      request.set("kept", kept);
+      request.set("answers", answers);
+      request.set("builtIn", Json::boolean(!verify_));
+      const Json answer = guard_detail::ask_core(vouch_guard_rules, "peerId", std::move(request));
+      if (answer.at("next").as_text_or_empty() == "verify") {
+        // Each answer names the question it answers.
+        Json one = Json::object();
+        one.set("question", answer.at("question"));
+        one.set("yes", Json::boolean(check(answer)));
+        answers.push(std::move(one));
+        continue;
+      }
+      if (answer.at("spiffeId").is_null()) {
+        const Json* more = answer.find("detail");
+        throw PeerCertificateError(answer.at("reason").as_text(), more ? more->as_text() : "");
+      }
+      const std::string id = answer.at("spiffeId").as_text();
+      keep(id, answer.at("kept"));
+      return id;
+    }
+    throw PeerCertificateError("svid_untrusted");
+  }
+
+  // read, but empty on any refusal, said once on std::clog for each reason.
+  // Only the first one of a reason says its detail too: a detail can quote
+  // what the client sent, so it is never what counts as the same thing.
+  std::optional<std::string> read_or_none(
+      const std::vector<std::string>& chain,
+      std::chrono::system_clock::time_point at = std::chrono::system_clock::now()) const {
+    std::string reason;
+    std::string why;
+    try {
+      return read(chain, at);
+    } catch (const PeerCertificateError& e) {
+      reason = e.reason();
+      why = e.what();
+    } catch (const std::exception&) {
+      reason = why = "svid_malformed";
+    }
+    std::lock_guard<std::mutex> hold(lock_);
+    if (told_.insert(reason).second) {
+      std::clog << "Vouch Protocol: a call's client certificate names no workload this server "
+                   "accepts ("
+                << why << ")" << std::endl;
+    }
+    return std::nullopt;
+  }
+
+ private:
+  bool check(const guard_detail::Json& question) const {
+    if (!verify_) return false;
+    try {
+      SignatureCheck asked;
+      asked.algorithm = question.at("algorithm").as_text();
+      asked.public_key = guard_detail::from_base64(question.at("publicKey").as_text());
+      asked.message = guard_detail::from_base64(question.at("message").as_text());
+      asked.signature = guard_detail::from_base64(question.at("signature").as_text());
+      return verify_(asked);
+    } catch (...) {
+      return false;
+    }
+  }
+
+  // Remember the certificates that signed a leaf: a resumed TLS session shows
+  // the leaf alone. Each is checked again whenever it is used.
+  void keep(const std::string& id, const guard_detail::Json& between) const {
+    const size_t from = id.find("//") + 2;
+    const std::string domain = id.substr(from, id.find('/', from) - from);
+    std::lock_guard<std::mutex> hold(lock_);
+    std::vector<std::string>& list = kept_[domain];
+    for (const guard_detail::Json& one : between.as_list()) {
+      const std::string cert = one.as_text();
+      if (std::find(list.begin(), list.end(), cert) == list.end()) list.push_back(cert);
+    }
+    if (list.size() > 32) list.erase(list.begin(), list.end() - 32);
+  }
+
+  guard_detail::Json bundles_ = guard_detail::Json::object();
+  Verify verify_;
+  mutable std::mutex lock_;
+  mutable std::map<std::string, std::vector<std::string>> kept_;
+  mutable std::set<std::string> told_;
+};
+
 struct GuardOptions {
   // Where used credentials are remembered. Default: this program's memory.
   std::shared_ptr<ReplayStore> replay_store;
@@ -1228,6 +1484,10 @@ struct GuardOptions {
   std::shared_ptr<const AuthorityEpochs> authority_epochs;
   // Check which workload calls, against these bindings.
   std::optional<SpiffeBindings> spiffe;
+  // Read each caller's workload from its client certificate
+  // (Call::peer_certificate). Then an ID your code passes in never counts.
+  // It needs spiffe.
+  std::shared_ptr<const PeerCertificate> peer_certificate;
   // Gets one span for each decision, to put on your tracer, as JSON:
   // {"name", "attributes", "events"}. A span never changes a decision.
   std::function<void(const std::string& span_json)> on_span;
@@ -1248,6 +1508,13 @@ struct GuardOptions {
   // store the card was signed for (JobCardOptions::store). Without one, every
   // call under a job card is refused, with nothing counted.
   std::shared_ptr<job::JobStore> job_store;
+
+  // The guard's own key (a did:key with an Ed25519 key it holds), so it can
+  // report tries to the vitals service of a job card that names it in
+  // watchedBy. Each call it refuses as outside such a card is reported in the
+  // background: the answer never waits for it, and never changes. The job
+  // store must then be a job::VitalsJobStore.
+  std::shared_ptr<const Agent> identity;
 };
 
 // -- stopping an agent from code (new in 4.5.0) -------------------------------------
@@ -1357,6 +1624,202 @@ inline Json script_request(const std::string& policy_file, const std::string& ca
 
 }  // namespace guard_detail
 
+namespace detail {
+// The seed a guard signs its reports of tries with.
+struct ReportAccess {
+  static bool holds_key(const Agent& agent) { return !agent.backend_ && !agent.seed_b64_.empty(); }
+  static std::string seed_hex(const Agent& agent) { return job::detail::seed_hex(agent.seed_b64_); }
+};
+}  // namespace detail
+
+namespace guard_detail {
+
+// A guard's reports of tries, sent to the vitals service a job card counts
+// at. When a card names the guard in watchedBy, each call it refuses as
+// outside the card (job.isTry) is reported, with the signed call, its
+// arguments, its job pass and its session proof. The vitals service checks
+// each one again and may pause that agent. One thread of its own sends them:
+// a report never holds up or changes the guard's answer. One that cannot be
+// sent is logged and sent again with the next try. The core decides which
+// calls go in a report (job.reportNote), so every language reports the same
+// calls. This is Python's vouch.guard._reports.TryReporter, in C++.
+class TryReporter {
+ public:
+  static constexpr size_t kMaxTries = 8;       // the most tries one report carries (the core's limit)
+  static constexpr size_t kMaxKept = 1000;     // the most agents whose unsent tries are kept
+  static constexpr size_t kMaxWaiting = 1000;  // the most reports waiting to be sent
+
+  // `clock` dates each report: the guard passes its own clock (empty is the
+  // computer's clock).
+  TryReporter(std::shared_ptr<const Agent> identity, std::shared_ptr<job::JobStore> store, job::ReportTaker* taker,
+              std::function<std::chrono::system_clock::time_point()> clock = nullptr)
+      : identity_(std::move(identity)), store_(std::move(store)), taker_(taker), clock_(std::move(clock)) {}
+  TryReporter(const TryReporter&) = delete;
+  TryReporter& operator=(const TryReporter&) = delete;
+  ~TryReporter() {
+    {
+      std::lock_guard<std::mutex> hold(mu_);
+      stopping_ = true;
+    }
+    cv_.notify_all();
+    if (worker_.joinable()) worker_.join();
+  }
+
+  // One refused call: reported when it is a try under a card that names this
+  // guard. Never throws, never blocks on the network.
+  void note(const Json& credential_text, const Json& call, const Json& arguments, const std::string& code) noexcept {
+    try {
+      if (!credential_text.is_text()) return;
+      Json ask = Json::object();
+      ask.set("guard", Json::text(identity_->did()));
+      ask.set("code", Json::text(code));
+      ask.set("credential", Json::parse(credential_text.as_text()));
+      if (arguments.is_object()) ask.set("arguments", arguments);
+      for (const char* name : {"livePass", "sessionProof"}) {
+        const Json* given = call.find(name);
+        if (given != nullptr && given->is_object()) ask.set(name, *given);
+      }
+      const Json said = job::detail::ask("job.reportNote", std::move(ask));
+      const Json& found = said.at("try");
+      if (!found.is_object()) return;
+      Send next{found.at("job").as_text(), found.at("member").as_text(), found.at("card")};
+      const std::string mark = found.at("mark").as_text();
+      std::lock_guard<std::mutex> hold(mu_);
+      if (sent_.count(mark) != 0) return;
+      const Key key{next.job, next.member};
+      auto at = unsent_.find(key);
+      if (at == unsent_.end()) {
+        at = unsent_.emplace(key, std::vector<Try>()).first;
+        order_.push_back(key);
+      }
+      for (const Try& t : at->second) {
+        if (t.mark == mark) return;
+      }
+      at->second.push_back(Try{mark, found.at("attempt")});
+      if (at->second.size() > kMaxTries) at->second.erase(at->second.begin());
+      while (order_.size() > kMaxKept) {
+        unsent_.erase(order_.front());
+        order_.pop_front();
+      }
+      if (waiting_.size() >= kMaxWaiting) {
+        std::clog << "Vouch Protocol: too many reports waiting; this one goes with the next" << std::endl;
+        return;
+      }
+      waiting_.push_back(std::move(next));
+      if (!worker_.joinable()) worker_ = std::thread([this] { run(); });
+      cv_.notify_one();
+    } catch (const std::exception& e) {
+      std::clog << "Vouch Protocol: a try could not be noted for its report (" << e.what() << ")" << std::endl;
+    } catch (...) {
+      std::clog << "Vouch Protocol: a try could not be noted for its report" << std::endl;
+    }
+  }
+
+  int64_t sent() const { return done_.load(); }
+
+ private:
+  using Key = std::pair<std::string, std::string>;  // card digest, agent
+  struct Try {
+    std::string mark;
+    Json attempt;
+  };
+  struct Send {
+    std::string job, member;
+    Json card;
+  };
+
+  void run() {
+    for (;;) {
+      Send next;
+      {
+        std::unique_lock<std::mutex> hold(mu_);
+        cv_.wait(hold, [this] { return stopping_ || !waiting_.empty(); });
+        if (stopping_) return;
+        next = std::move(waiting_.front());
+        waiting_.pop_front();
+      }
+      send(next);
+    }
+  }
+
+  void send(const Send& next) {
+    const Key key{next.job, next.member};
+    std::vector<Try> batch;
+    {
+      std::lock_guard<std::mutex> hold(mu_);
+      auto at = unsent_.find(key);
+      if (at != unsent_.end()) batch = at->second;
+    }
+    if (batch.empty()) return;
+    try {
+      Json tries = Json::array();
+      for (const Try& t : batch) tries.push(t.attempt);
+      Json ask = Json::object();
+      ask.set("kind", Json::text("guard"));
+      ask.set("by", Json::text(identity_->did()));
+      std::string seed = detail::ReportAccess::seed_hex(*identity_);
+      ask.set("seed", Json::text(seed));
+      std::fill(seed.begin(), seed.end(), '\0');
+      ask.set("job", Json::text(next.job));
+      ask.set("member", Json::text(next.member));
+      ask.set("tries", std::move(tries));
+      ask.set("now", Json::text(job::detail::protocol_time(clock_ ? clock_() : std::chrono::system_clock::now())));
+      const Json made = job::detail::ask("job.reportBuild", std::move(ask));
+      taker_->report(made.at("report").dump(), next.card.dump());
+    } catch (const std::exception& e) {
+      std::clog << "Vouch Protocol: a report of " << batch.size() << " tries by " << next.member
+                << " could not be sent (" << e.what() << "); it goes with the next try" << std::endl;
+      return;
+    }
+    std::lock_guard<std::mutex> hold(mu_);
+    auto at = unsent_.find(key);
+    if (at != unsent_.end()) {
+      std::vector<Try> left;
+      for (const Try& t : at->second) {
+        bool in_batch = false;
+        for (const Try& b : batch) in_batch = in_batch || b.mark == t.mark;
+        if (!in_batch) left.push_back(t);
+      }
+      if (left.empty()) {
+        unsent_.erase(at);
+        for (auto it = order_.begin(); it != order_.end(); ++it) {
+          if (*it == key) {
+            order_.erase(it);
+            break;
+          }
+        }
+      } else {
+        at->second = std::move(left);
+      }
+    }
+    for (const Try& b : batch) {
+      if (sent_.insert(b.mark).second) sent_list_.push_back(b.mark);
+    }
+    while (sent_list_.size() > kMaxKept * kMaxTries) {
+      sent_.erase(sent_list_.front());
+      sent_list_.pop_front();
+    }
+    done_++;
+  }
+
+  std::shared_ptr<const Agent> identity_;
+  std::shared_ptr<job::JobStore> store_;  // keeps taker_ alive
+  job::ReportTaker* taker_;
+  std::function<std::chrono::system_clock::time_point()> clock_;
+  std::mutex mu_;
+  std::condition_variable cv_;
+  std::map<Key, std::vector<Try>> unsent_;
+  std::deque<Key> order_;
+  std::set<std::string> sent_;
+  std::deque<std::string> sent_list_;
+  std::deque<Send> waiting_;
+  std::thread worker_;
+  bool stopping_ = false;
+  std::atomic<int64_t> done_{0};
+};
+
+}  // namespace guard_detail
+
 // Decides whether a call may run. Make one when your program starts, and use it
 // from as many threads as you like.
 class Guard {
@@ -1364,6 +1827,13 @@ class Guard {
   explicit Guard(Policy policy, GuardOptions options = GuardOptions()) try
       : policy_(std::move(policy)), options_(std::move(options)) {
     using guard_detail::Json;
+    // What is read would be of no use, and a call would run whatever
+    // workspace it came from.
+    if (options_.peer_certificate && !options_.spiffe) {
+      throw PolicyError(
+          "peer_certificate says which workspace a call comes from, and the guard does not check it. Say which "
+          "workspace each agent may call from: options.spiffe = SpiffeBindings::from_file(\"bindings.json\")");
+    }
     if (!options_.replay_store) {
       // The address is not shown: it can hold a password.
       if (policy_.effective_.at("network").at("replayStore").as_text() != "memory") {
@@ -1380,6 +1850,18 @@ class Guard {
     if (options_.last_pulse) can_.push_back("lastPulse");
     if (options_.epochs || options_.authority_epochs) can_.push_back("epochs");
     if (options_.revocation_registry) can_.push_back("registry");
+    if (options_.identity) {
+      const std::string& did = options_.identity->did();
+      if (did.rfind("did:key:", 0) != 0 || !detail::ReportAccess::holds_key(*options_.identity)) {
+        throw PolicyError("a guard's identity is a did:key with an Ed25519 key it holds");
+      }
+      auto* taker = dynamic_cast<job::ReportTaker*>(options_.job_store.get());
+      if (taker == nullptr) {
+        throw PolicyError(
+            "a guard with an identity reports to a vitals service: give it a job::VitalsJobStore as job_store");
+      }
+      reporter_ = std::make_shared<guard_detail::TryReporter>(options_.identity, options_.job_store, taker, options_.clock);
+    }
     const Json& trust = policy_.effective_.at("trust");
     for (const char* name : {"roots", "issuers"}) {
       const Json* dids = trust.find(name);
@@ -1413,6 +1895,10 @@ class Guard {
       : Guard(rules.policy(), std::move(options)) {}
 
   const Policy& policy() const { return policy_; }
+
+  // How many reports of tries this guard sent and the vitals service signed
+  // that it read. Zero for a guard with no identity.
+  int64_t reports_sent() const { return reporter_ ? reporter_->sent() : 0; }
 
   // The file this guard records each decision in, or nothing when recording
   // is off.
@@ -1540,7 +2026,9 @@ class Guard {
   // arguments it reads count.
   Decision check_tool_call(const std::string& params_json, const std::string& resource = std::string(),
                            const std::string& amount = std::string(),
-                           const std::string& input_schema = std::string()) const {
+                           const std::string& input_schema = std::string(),
+                           const std::optional<std::vector<std::string>>& peer_certificate =
+                               std::nullopt) const {
     using guard_detail::Json;
     // The call as the trail shows it: never its arguments.
     return decided("mcp", Json::object(), tool_seen(Json()), [&](Json& seen) -> Decision {
@@ -1559,12 +2047,13 @@ class Guard {
       if (!credential.is_null() && !credential.is_text()) throw JsonError("the credential is not text");
       const std::string tool = read.at("call").at("action").as_text();
       const std::string arguments = read.at("arguments").dump();
-      seen = tool_seen(read.at("call"));
+      Json call = read.at("call");
+      read_peer(call, peer_certificate);
+      seen = tool_seen(call);
       // A job call may sign the arguments as the tool gets them, or as they
       // were sent: the job step reads the ones it signed.
       Json job_arguments = read.at("arguments");
-      const Json asked = job_call(credential, read.at("call"), {read.at("arguments"), as_sent(params_json)},
-                                  &job_arguments);
+      const Json asked = job_call(credential, call, {read.at("arguments"), as_sent(params_json)}, &job_arguments);
       Decision out = ask(input_of(credential, asked), true, nullptr, nullptr, job_arguments);
       if (out.allowed()) {
         out.tool_ = tool;
@@ -1602,7 +2091,8 @@ class Guard {
       }
       Json asked;
       try {
-        asked = json_of(call);
+        asked = json_of(without_passed_peer(call));
+        read_peer(asked, call.peer_certificate);
       } catch (const JsonError&) {
         return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the call is not UTF-8");
       }
@@ -1616,6 +2106,25 @@ class Guard {
       }
       return ask(input_of(Json::text_or_null(credential), asked), call.consume, amount, last, arguments);
     });
+  }
+
+  // Whether the workload comes from a certificate, so that an ID your code
+  // passed in does not count.
+  bool certificate_decides(const std::optional<std::vector<std::string>>& chain) const {
+    return options_.peer_certificate != nullptr || chain.has_value();
+  }
+
+  Call without_passed_peer(const Call& call) const {
+    Call out = call;
+    if (certificate_decides(call.peer_certificate)) out.peer_spiffe_id.reset();
+    return out;
+  }
+
+  void read_peer(Json& call, const std::optional<std::vector<std::string>>& chain) const {
+    if (!options_.peer_certificate || !chain) return;
+    if (const auto id = options_.peer_certificate->read_or_none(*chain, now())) {
+      call.set("peerSpiffeId", Json::text(*id));
+    }
   }
 
   // Record and log a call that was refused before it could be checked.
@@ -1932,7 +2441,14 @@ class Guard {
   Decision ask(const Json& input, bool consume, const Amount& amount = nullptr,
                const LastCheck* last = nullptr, const Json& arguments = Json()) const {
     Decision out = ask_rounds(input, consume, amount, last, arguments);
-    return out.allowed_ ? out : stopped_instead(input, std::move(out));
+    if (out.allowed_) return out;
+    out = stopped_instead(input, std::move(out));
+    if (reporter_) {
+      const Json* credential = input.find("credential");
+      const Json* call = input.find("call");
+      if (credential != nullptr && call != nullptr) reporter_->note(*credential, *call, arguments, out.code_);
+    }
+    return out;
   }
 
   // A call refused for a job pass that is gone, or out of date, when the job
@@ -2324,6 +2840,7 @@ class Guard {
   std::vector<std::string> can_;  // what the core may ask this guard for
   std::chrono::seconds fetch_budget_{0};
   std::optional<Recording> recording_;  // where it records; none when off
+  std::shared_ptr<guard_detail::TryReporter> reporter_;  // sends its reports of tries; none without an identity
 };
 
 // -- the Hasura webhook ----------------------------------------------------------

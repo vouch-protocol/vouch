@@ -587,6 +587,31 @@ def stop_at_vitals(card_path: str, url: str, vitals_did: Optional[str] = None) -
     return store.store_id
 
 
+def cmd_job_watch(args: Any, card_path: str) -> int:
+    """``vouch job watch <card file> [--vitals URL] [--once]``: the job's
+    family, live, read as its owner from the vitals service that counts it,
+    with the link to the live page. Read-only."""
+    from vouch.cli._watch import watch
+    from vouch.servers.vitals.flags import DEFAULT_VITALS_PORT
+
+    card = _yours_checked(_read_json(card_path, "card"))
+    if card is None:
+        raise SystemExit(
+            f"vouch job watch: {card_path} is not a job card signed by an identity on this computer"
+        )
+    url = getattr(args, "vitals", None) or f"http://127.0.0.1:{DEFAULT_VITALS_PORT}"
+    command = f"vouch job watch {card_path} --vitals {url}"
+    store = _vitals_store(url, card, getattr(args, "vitals_did", None), command)
+    # A read only reads: an unlocked owner key may sign it.
+    owner, _ = _owner(True, False)
+    try:
+        return watch(store, owner, card, once=bool(getattr(args, "once", False)))
+    except ValueError as e:
+        raise SystemExit(f"vouch job watch: {e}") from None
+    finally:
+        _forget(owner)
+
+
 def cmd_job_unfreeze(args: Any) -> int:
     """``vouch job unfreeze <agent did> --vitals URL --card FILE``: lift the
     job pass freeze of one agent of your job with your signed word. A
@@ -961,7 +986,45 @@ def cmd_job_resume(args: Any) -> int:
         raise SystemExit(f"vouch job resume: {e}") from None
     finally:
         _forget(owner)
-    print(f"{did} may go on at {args.vitals}, with any helper it made.")
+    print(f"{did} may go on at {args.vitals}: pause {pause} is lifted.")
+    return 0
+
+
+def cmd_job_inbox(args: Any) -> int:
+    """``vouch job inbox --vitals URL --card FILE``: what you should know
+    about your job at the vitals service that counts the card, in plain
+    words: who is paused and why, the exact command to let each one go on,
+    and the requests that wait for you. A read only, so an unlocked owner key
+    may sign it."""
+    card = _card_file(getattr(args, "card", None))
+    command = f"vouch job inbox --vitals {args.vitals} --card {args.card}"
+    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    owner, _ = _owner(True, False)
+    try:
+        said = store.inbox_as(owner, card)
+    except ValueError as e:
+        raise SystemExit(f"vouch job inbox: {e}") from None
+    finally:
+        _forget(owner)
+    for note in said["notes"]:
+        print(f"- {note.get('words')}")
+    for r in said["requests"]:
+        more = int(r.get("more") or 0)
+        also = (
+            f" The line is full, and the same agent asked {more} more time"
+            f"{'' if more == 1 else 's'} since."
+            if more
+            else ""
+        )
+        print(
+            f"- Request {r.get('n')} waits for you: {r.get('action')}.{also} "
+            f"Say yes with: vouch job approve {r.get('n')} --vitals {args.vitals} "
+            f"--card {args.card}"
+        )
+    if not said["notes"] and not said["requests"]:
+        print("Nothing waits for you: nobody in this job is paused.")
+    elif said["open"] > len(said["requests"]):
+        print(f"{said['open']} requests wait in all; the newest are shown.")
     return 0
 
 
@@ -973,7 +1036,9 @@ def add_parser(subparsers: Any) -> None:
         description=(
             "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the "
             "agent under it. With no prompt, show the jobs on this computer. vouch job approve N "
-            "says yes to request N. To stop a job: vouch revoke <its card file>."
+            "says yes to request N. vouch job watch <card file> shows the job's family live, "
+            "from the vitals service that counts it, with a link to the live page. To stop a "
+            "job: vouch revoke <its card file>."
         ),
     )
     p.add_argument(
@@ -981,7 +1046,7 @@ def add_parser(subparsers: Any) -> None:
         nargs="*",
         metavar="prompt",
         help="What the agent is to do, in your words; or: approve N; unfreeze DID; pause DID; "
-        "or: resume DID PAUSE_ID",
+        "resume DID PAUSE_ID; inbox; or: watch <card file>",
     )
     p.add_argument("--tools", metavar="FILE", help="The agent's tools, as a JSON list")
     p.add_argument(
@@ -1029,8 +1094,14 @@ def add_parser(subparsers: Any) -> None:
     p.add_argument(
         "--vitals",
         metavar="URL",
-        help="With approve, unfreeze, pause or resume: the vitals service that counts the job "
-        "for its servers (vouch vitals --counter); give --card too",
+        help="With approve, unfreeze, pause, resume, inbox or watch: the vitals service that counts "
+        "the job for its servers (vouch vitals --counter); give --card too, except for watch. "
+        "Default for watch: http://127.0.0.1:8088",
+    )
+    p.add_argument(
+        "--once",
+        action="store_true",
+        help="With watch: print the family once and stop, instead of following it live",
     )
     p.add_argument("--card", metavar="FILE", help="With --vitals: the job's card file")
     p.add_argument(
@@ -1069,6 +1140,13 @@ def cmd_job(args: Any) -> int:
         return cmd_job_export(args) if export is not None else cmd_job_import(args)
     if words == ["approve"] and file is not None and command is None:
         return cmd_job_approve_file(args)
+    if words[:1] == ["watch"] and command is None:
+        if len(words) != 2:
+            raise SystemExit(
+                "vouch job watch: name the job's card file, as in: "
+                "vouch job watch card.json --vitals http://127.0.0.1:8088"
+            )
+        return cmd_job_watch(args, words[1])
     if words[:1] == ["unfreeze"] and command is None:
         if len(words) != 2 or not words[1].startswith("did:"):
             raise SystemExit(
@@ -1096,6 +1174,10 @@ def cmd_job(args: Any) -> int:
             return cmd_job_pause(args)
         args.pause = words[2]
         return cmd_job_resume(args)
+    if words == ["inbox"] and command is None:
+        if not getattr(args, "vitals", None):
+            raise SystemExit("vouch job inbox: give --vitals URL and --card FILE")
+        return cmd_job_inbox(args)
     if words[:1] == ["approve"] and command is None:
         if len(words) != 2 or not words[1].isdigit():
             raise SystemExit(

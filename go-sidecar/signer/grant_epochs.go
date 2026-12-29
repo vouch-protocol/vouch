@@ -142,6 +142,9 @@ func grantEpochRefusal(links []DelegationLink, source GuardEpochSource) string {
 // revoked list said. A source the host wrote answers for itself, also one
 // that has an AuthorityEpochs in it.
 func epochsThatCount(source GuardEpochSource, listed revokedReading) GuardEpochSource {
+	if from, ok := source.(sourceEpochs); ok {
+		return sourceEpochs{authorityThatCounts(from.source, listed)}
+	}
 	epochs, ours := source.(*AuthorityEpochs)
 	if !ours || !listed.there {
 		return source
@@ -153,7 +156,8 @@ func epochsThatCount(source GuardEpochSource, listed revokedReading) GuardEpochS
 
 // AuthorityEpochs is a reference epoch source, kept in memory: the highest
 // epoch verified for each DID, from the AuthorityStates its trusted
-// authorities publish. Give it to a guard with WithGuardEpochs. To end a
+// authorities publish. Give it to a guard with WithGuardAuthority (or
+// WithGuardEpochs, for grant epochs alone). To end a
 // delegate's grants, the authority signs the delegate's next state and
 // publishes it to every guard before it issues any grant under the new epoch.
 // What an authority on the guard's revoked list published does not count
@@ -162,6 +166,7 @@ type AuthorityEpochs struct {
 	mu      sync.Mutex
 	trusted map[string]ed25519.PublicKey
 	highest map[string]map[string]int64 // subject, authority: the highest it said
+	states  map[string]map[string]any   // digest: a state that verified
 	now     func() time.Time
 }
 
@@ -172,7 +177,7 @@ func NewAuthorityEpochs(trusted map[string]ed25519.PublicKey) (*AuthorityEpochs,
 	if err != nil {
 		return nil, err
 	}
-	return &AuthorityEpochs{trusted: keys, highest: map[string]map[string]int64{}, now: time.Now}, nil
+	return &AuthorityEpochs{trusted: keys, highest: map[string]map[string]int64{}, states: map[string]map[string]any{}, now: time.Now}, nil
 }
 
 // Publish verifies state under a trusted authority and keeps it. It returns
@@ -185,8 +190,13 @@ func (a *AuthorityEpochs) Publish(state map[string]any) (int64, error) {
 	if passport == nil {
 		return 0, errors.New("the authority state does not verify under a trusted authority")
 	}
+	digest, err := AuthorityStateDigest(state)
+	if err != nil {
+		return 0, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.states[digest] = state
 	said := a.highest[passport.SubjectDID]
 	if said == nil {
 		said = map[string]int64{}
@@ -232,4 +242,38 @@ type epochsWithout struct {
 
 func (e epochsWithout) Epoch(did string) (int64, bool, error) {
 	return e.of.epoch(did, e.isRevoked)
+}
+
+func (e epochsWithout) Facts(issuer string, livePass any) (*AuthorityFacts, error) {
+	return e.of.facts(issuer, livePass, e.isRevoked)
+}
+
+// Facts is the guard's authority facts for issuer: its highest epoch, the
+// state the live pass records (by its authorityStateDigest), and the trusted
+// authorities. It makes an AuthorityEpochs an AuthoritySource.
+func (a *AuthorityEpochs) Facts(issuer string, livePass any) (*AuthorityFacts, error) {
+	return a.facts(issuer, livePass, nil)
+}
+
+// WithoutRevoked is the same source without what an authority for which
+// isRevoked is true said.
+func (a *AuthorityEpochs) WithoutRevoked(isRevoked func(did string) bool) AuthoritySource {
+	return epochsWithout{a, isRevoked}
+}
+
+func (a *AuthorityEpochs) facts(issuer string, livePass any, isRevoked func(did string) bool) (*AuthorityFacts, error) {
+	out := &AuthorityFacts{TrustedAuthorities: a.trusted}
+	if epoch, known, _ := a.epoch(issuer, isRevoked); known {
+		out.LastSeenEpoch = &epoch
+	}
+	pass, _ := livePass.(map[string]any)
+	subject, _ := pass["credentialSubject"].(map[string]any)
+	if digest, ok := subject["authorityStateDigest"].(string); ok {
+		a.mu.Lock()
+		if state, ok := a.states[digest]; ok {
+			out.State = state
+		}
+		a.mu.Unlock()
+	}
+	return out, nil
 }

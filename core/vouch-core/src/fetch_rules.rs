@@ -966,7 +966,7 @@ fn request_bytes(
 // =============================================================================
 
 /// The paths a guard sends a vitals service's job counter.
-const VITALS_PATHS: [&str; 2] = ["/count", "/still-allowed"];
+const VITALS_PATHS: [&str; 3] = ["/count", "/still-allowed", "/report"];
 
 /// `{"url", "path", "body", "token"?}` to `{"host", "port", "tls",
 /// "addresses", "tokenSent", "bytesB64"}`, or `{"refusal"}`: one POST of a
@@ -976,7 +976,8 @@ const VITALS_PATHS: [&str; 2] = ["/count", "/still-allowed"];
 /// - `url` is `http://` to this machine only (`localhost`, 127.x.x.x as four
 ///   plain numbers, or ::1), or `https://` to any host, with no user name or
 ///   password. A path it carries is left out.
-/// - `path` is `/count` or `/still-allowed`, `body` the JSON object to send,
+/// - `path` is `/count`, `/still-allowed` or `/report` (a guard's report of
+///   tries), `body` the JSON object to send,
 ///   and `token` the count token (`VOUCH_VITALS_COUNT_TOKEN`), or null.
 /// - Connect to `addresses` when given, else to what `host` stands for; use
 ///   TLS when `tls` is true.
@@ -989,7 +990,7 @@ pub(crate) fn vitals_request_json(request: &Value) -> Result<Value> {
     let path = text_member(members, "path")?;
     if !VITALS_PATHS.contains(&path) {
         return Err(CoreError::Json(
-            "\"path\" must be \"/count\" or \"/still-allowed\"".into(),
+            "\"path\" must be \"/count\", \"/still-allowed\" or \"/report\"".into(),
         ));
     }
     let body = match members.get("body") {

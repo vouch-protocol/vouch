@@ -136,13 +136,15 @@ def check_in_domain(domain: Dict[str, Any], observed: Dict[str, Any]) -> ODDResu
 
     `observed` may carry maxSpeedMps, zones (a list visited), conditions
     (observed values keyed by the same names), and timeHm ("HH:MM"). A
-    condition key prefixed max* is an upper bound, min* a lower bound.
+    condition key named max followed by an uppercase letter, a digit or ``_``
+    (maxWindMps) is an upper bound, and min by the same rule (minVisibilityM)
+    a lower bound.
 
     Every dimension the domain constrains must be observed: a constrained
     dimension with no observation is out of domain (``not_observed``), never
     skipped. A domain or observation value that is malformed (not a finite
     number, not a list of strings, not a strict HH:MM, a condition key that is
-    neither max* nor min*) is out of domain too. An empty observed zone list
+    neither, such as minutesAloft) is out of domain too. An empty observed zone list
     counts as not observed. An empty time-window list allows no time. An absent domain dimension is unconstrained, but a domain
     must limit at least one thing: an empty domain is out of domain.
 

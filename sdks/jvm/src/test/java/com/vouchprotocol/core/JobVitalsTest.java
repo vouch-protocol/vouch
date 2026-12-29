@@ -267,6 +267,52 @@ class JobVitalsTest {
         assertEquals("job_stopped", runTests.get());
     }
 
+    /**
+     * A guard the card names in watchedBy reports each try outside the card to
+     * the vitals service, in the background: its answer comes at once, and the
+     * vitals service, checking each try again itself, pauses the agent after
+     * three. A guard with a key but no vitals store does not start.
+     */
+    @Test
+    void aWatchingGuardReportsTriesInTheBackground() throws Exception {
+        needPython();
+        new Family(); // starts the Python vitals helper
+        AgentIdentity watcher = AgentIdentity.create(null);
+        Map<String, Object> made = vitals.send(command("op", "watchedTries", "guard", watcher.did(), "n", 3));
+        java.util.List<?> tries = list(made.get("tries"));
+        assertEquals(3, tries.size());
+        String did = (String) made.get("vitals");
+        Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
+                + made.get("owner") + "\"]},\"checks\":{\"revocation\":false},"
+                + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+        assertThrows(PolicyException.class, () -> new Guard(policy, new Guard.Options()
+                .replayStore(new MemoryReplayStore()).audit(Audit.off()).identity(watcher)));
+        Guard guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
+                .log((line, d) -> { }).identity(watcher)
+                .jobStore(new VitalsJobStore((String) made.get("url"), did, did)));
+        for (Object raw : tries) {
+            Map<String, Object> t = map(raw);
+            Map<String, Object> credential = map(t.get("credential"));
+            String resource = (String) map(map(credential.get("credentialSubject")).get("intent")).get("resource");
+            Decision d = guard.check(json(credential), new Call("read_file", resource)
+                    .arguments(json(t.get("arguments"))).livePass(json(t.get("livePass")))
+                    .sessionProof(json(t.get("sessionProof"))));
+            assertEquals("job_outside", d.code());
+        }
+        String agent = (String) made.get("agent");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        while (true) {
+            java.util.List<?> paused = list(vitals.send(command("op", "watchedPaused")).get("paused"));
+            if (paused.size() == 1 && agent.equals(paused.get(0))) break;
+            if (System.nanoTime() > deadline) {
+                fail("the agent was not paused after three reported tries: " + paused + " (reports sent: "
+                        + guard.reportsSent() + ")");
+            }
+            Thread.sleep(50);
+        }
+        assertTrue(guard.reportsSent() >= 1, "the guard says it sent a report the vitals service read");
+    }
+
     @Test
     void refusesEveryCallWhileTheCounterIsDownAndCountsNothing() throws Exception {
         needPython();

@@ -227,6 +227,54 @@ public sealed class JobVitalsTests : IDisposable
     }
 
     [Fact]
+    public void AGuardTheCardNamesReportsTriesInTheBackground()
+    {
+        // A guard the card names in watchedBy reports each try outside the card to the vitals service, in the
+        // background: its answer comes at once, and the vitals service, checking each try again itself, pauses
+        // the agent after three. A guard with a key but no vitals store does not start.
+        if (!CanRun()) return;
+        Family f = NewFamily();
+        AgentIdentity watcher = AgentIdentity.Create();
+        JsonObject made = f.Vitals.Send(new JsonObject { ["op"] = "watchedTries", ["guard"] = watcher.Did, ["n"] = 3 });
+        JsonArray tries = made["tries"]!.AsArray();
+        Assert.Equal(3, tries.Count);
+        string vitals = made["vitals"]!.GetValue<string>();
+        string agent = made["agent"]!.GetValue<string>();
+        Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + made["owner"]!.GetValue<string>() + "\"]},"
+            + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+        Assert.Throws<PolicyException>(() => new Guard(policy, new GuardOptions
+        {
+            ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, Identity = watcher,
+        }));
+        var guard = new Guard(policy, new GuardOptions
+        {
+            ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, Identity = watcher,
+            JobStore = new VitalsJobStore(made["url"]!.GetValue<string>(), vitals, vitals),
+        });
+        foreach (JsonNode? one in tries)
+        {
+            JsonObject t = one!.AsObject();
+            string resource = t["credential"]!["credentialSubject"]!["intent"]!["resource"]!.GetValue<string>();
+            Decision d = guard.Check(t["credential"]!.ToJsonString(), new Call("read_file", resource)
+            {
+                Arguments = t["arguments"]!.ToJsonString(), LivePass = t["livePass"]!.ToJsonString(),
+                SessionProof = t["sessionProof"]!.ToJsonString(),
+            });
+            Assert.Equal("job_outside", d.Code);
+        }
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            JsonArray paused = f.Vitals.Send(new JsonObject { ["op"] = "watchedPaused" })["paused"]!.AsArray();
+            if (paused.Count == 1 && paused[0]!.GetValue<string>() == agent) break;
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15),
+                $"the agent was not paused after three reported tries: {paused.ToJsonString()} (reports sent: {guard.ReportsSent()})");
+            System.Threading.Thread.Sleep(50);
+        }
+        Assert.True(guard.ReportsSent() >= 1, "the guard says it sent no report");
+    }
+
+    [Fact]
     public void RefusesEveryCallWhileTheCounterIsDownAndCountsNothing()
     {
         if (!CanRun()) return;

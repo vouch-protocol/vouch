@@ -11,12 +11,19 @@ storeId}``, then answers one JSON command per line on stdin:
   sent to ``POST /pause`` or ``POST /resume``: ``{ok, pause}`` or ``{ok:
   false, error}``;
 - ``{"op": "counts"}``: the store's lines: ``{lines}``;
-- ``{"op": "vitalsCard", "agent"}``: a second vitals service, whose counter
-  counts cards that name it (``countedAt.vitals``), and a card for
-  ``agent`` counted there, signed by an owner of its own: ``{card, url,
-  vitals, storeId, owner}``. Calls under it need a job pass;
+- ``{"op": "vitalsCard", "agent", "watchedBy"?}``: a second vitals service,
+  whose counter counts cards that name it (``countedAt.vitals``), and a card
+  for ``agent`` counted there, signed by an owner of its own, naming the
+  guards in ``watchedBy`` when given (and a ``read_file`` line for
+  files in ``acme-app/``): ``{card, url, vitals, storeId, owner}``. Calls under it need a job pass;
 - ``{"op": "stopVitalsCard"}``: that owner's signed stop of that card, sent
   to the second service: ``{ok}``;
+- ``{"op": "watchedTries", "guard", "n"?}``: ``n`` real tries outside a
+  card there that names ``guard`` in ``watchedBy``, by a Python agent with
+  a job pass: ``{card, url, vitals, storeId, owner, agent, tries: [{credential,
+  arguments, livePass, sessionProof}]}``;
+- ``{"op": "watchedPaused"}``: the agents paused at the second service:
+  ``{paused}``;
 - ``{"op": "down"}`` and ``{"op": "up"}``: stop the service, or start it
   again on the same port.
 
@@ -46,10 +53,16 @@ class Service:
         # A service made for cards that name it counts under its own DID.
         self.store = MemoryJobStore(store_id=self.identity.did) if identity else MemoryJobStore()
         counter = VitalsCounter(self.store, signer=self.identity._signer, owners=[owner])
+        self.counter = counter
+
+        def resolve(did: str) -> Optional[str]:
+            # The second service takes heartbeats from did:key agents.
+            if identity is not None and did.startswith("did:key:"):
+                return did.split(":", 2)[2]
+            return None
+
         self.app = create_vitals_app(
-            coordinator=HeartbeatVitals(
-                key_resolver=lambda did: None, vitals_did=self.identity.did
-            ),
+            coordinator=HeartbeatVitals(key_resolver=resolve, vitals_did=self.identity.did),
             signer=self.identity._signer,
             counter=counter,
         )
@@ -58,6 +71,7 @@ class Service:
         self._thread: Optional[threading.Thread] = None
         self._guard: Any = None
         self._second: Any = None
+        self._watched: Any = None
 
     @property
     def url(self) -> str:
@@ -144,6 +158,12 @@ class Service:
             "vitals": other.identity.did,
             "lines": [{"action": "run_tests"}],
         }
+        if command.get("watchedBy"):
+            # Watched: a line to try outside of, a file outside the app.
+            body["watchedBy"] = sorted(command["watchedBy"])
+            body["lines"].append(
+                {"action": "read_file", "where": {"path": {"within": "acme-app/"}}}
+            )
         card = issue_card(
             owner, command["agent"], body, store_id=new_ids()["storeId"], target=TARGET
         )
@@ -155,6 +175,51 @@ class Service:
             "storeId": other.store.store_id,
             "owner": owner.did,
         }
+
+    def watched_tries(self, command: Dict[str, Any]) -> Dict[str, Any]:
+        """``n`` real tries outside a card that names ``guard`` in
+        ``watchedBy``: each signed by a Python agent with its job pass and
+        session proof, for the guard under test to refuse and report."""
+        from vouch import AgentIdentity
+        from vouch.job._rules import call_resource
+
+        if self._watched is None:
+            agent = AgentIdentity(persist=False)
+            made = self.vitals_card({"agent": agent.did, "watchedBy": [command["guard"]]})
+            other, _, card = self._second
+            agent.start_heartbeats(other.url, every=20, card=card)
+            for _ in range(200):
+                if agent.job_pass is not None:
+                    break
+                time.sleep(0.05)
+            else:
+                raise RuntimeError("no job pass from the vitals service")
+            self._watched = (agent, made)
+        agent, made = self._watched
+        card = made["card"]
+        card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
+        tries = []
+        for n in range(int(command.get("n", 1))):
+            arguments = {"path": f"/srv/payroll/{n}-{time.time_ns()}.csv"}
+            credential = agent.sign(
+                action="read_file",
+                target=TARGET,
+                resource=call_resource(card_id, arguments),
+                parent_credential=[card],
+            )
+            tries.append(
+                {
+                    "credential": credential,
+                    "arguments": arguments,
+                    "livePass": agent.job_pass,
+                    "sessionProof": agent.session_proof(credential),
+                }
+            )
+        return dict(made, agent=agent.did, tries=tries)
+
+    def watched_paused(self) -> Dict[str, Any]:
+        other, _, _ = self._second
+        return {"paused": sorted(p["did"] for p in other.counter.pauses.active())}
 
     def stop_vitals_card(self) -> Dict[str, Any]:
         from vouch.job import sign_stop
@@ -169,6 +234,10 @@ class Service:
             return self.vitals_card(command)
         if op == "stopVitalsCard":
             return self.stop_vitals_card()
+        if op == "watchedTries":
+            return self.watched_tries(command)
+        if op == "watchedPaused":
+            return self.watched_paused()
         if op in ("pause", "resume"):
             return self.word(command)
         if op == "check":
