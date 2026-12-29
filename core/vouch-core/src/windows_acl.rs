@@ -435,13 +435,16 @@ mod calls {
         ))
     }
 
-    /// Make a file whose access list names the current user alone, and takes
-    /// nothing from the folder. The list is set as the file is made, so there
-    /// is no moment when someone else could open it.
+    /// Make a file owned by the current user, whose access list names that
+    /// user alone and takes nothing from the folder. The owner and the list
+    /// are set as the file is made, so there is no moment when someone else
+    /// could open it. The owner is named outright: for an administrator,
+    /// Windows would otherwise give a new file to the Administrators group.
     pub(crate) fn create_owner_only(path: &Path) -> Result<File> {
         let name = wide(path)?;
-        // P: take no entries from the folder. FA: all access.
-        let rule: Vec<u16> = format!("D:P(A;;FA;;;{})\0", current_user()?)
+        let user = current_user()?;
+        // O: the owner. P: take no entries from the folder. FA: all access.
+        let rule: Vec<u16> = format!("O:{user}D:P(A;;FA;;;{user})\0")
             .encode_utf16()
             .collect();
         let mut descriptor: *mut c_void = null_mut();
