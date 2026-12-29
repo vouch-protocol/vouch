@@ -1655,8 +1655,7 @@
         "FileJobStore.take", "AgentIdentity.signJobApproval", "AgentIdentity.signJobStop",
         "signJobApproval", "signJobStop", "checkJobCall", "jobAnswer", "jobCallDigest",
         "jobCardFromText", "jobCardText", "jobFamily", "jobLookAlike", "newJobIds", "showJobCard",
-        "withJobBoot",
-        "jobCallResource", "jobsFolder", "newMemoryJobStore", "openFileJobStore",
+        "withJobBoot", "jobCallResource", "jobsFolder", "newMemoryJobStore", "openFileJobStore",
         "withGuardJobStore", "vouch::job::*", "JobStore*", "Job", "Job.rule", "Job.callResource",
         "JobCardOptions*", "VouchAgent.JobCardOptions*", "Call.arguments",
         "Guard.Options.jobStore"
