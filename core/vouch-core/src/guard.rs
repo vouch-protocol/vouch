@@ -37,7 +37,6 @@ use crate::did_webvh::{self, LogClock, VerifyOptions};
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{
     is_replica_grant, py_repr, py_repr_float, py_repr_str, REASON_REPLICA_CHAIN_TOO_LONG,
-    REPLICA_OF,
 };
 use crate::help::{code_for, help_for};
 use crate::live_pass::{self, key_from_json};
@@ -133,6 +132,10 @@ pub const DETAIL_CHAIN_UNTRUSTED: &str = "delegation chain is not trusted";
 pub const DETAIL_SCOPE: &str = "scope exceeds the delegating grant";
 pub const DETAIL_GRANT_EXPIRED: &str = "a delegating grant has expired";
 pub const DETAIL_GRANT_NOT_YET_VALID: &str = "a delegating grant is not valid yet";
+/// A copy of an agent (a replica) handed on what it may not: anything at all
+/// without a job card, another replica grant under one.
+pub const DETAIL_REPLICA: &str =
+    "a copy of an agent cannot hand this on: ask the agent it was copied from";
 pub const DETAIL_GRANT_WINDOW: &str = "validity window reaches outside the delegating grant's";
 pub const DETAIL_LIFETIME: &str = "validity window is longer than this server accepts";
 pub const DETAIL_GRANT_LIFETIME: &str =
@@ -326,6 +329,9 @@ impl From<Halt> for Stop {
                         .then(|| code_for(REASON_REPLICA_CHAIN_TOO_LONG, None))
                         .flatten()
                 });
+                if why.note.as_deref() == Some(REASON_REPLICA_CHAIN_TOO_LONG) {
+                    return replica_refusal().into();
+                }
                 verify_refusal(&why.reason).note(why.note).code(code).into()
             }
         }
@@ -534,6 +540,9 @@ struct Call<'a> {
     later_round: bool,
     /// A `VouchSpiffeBinding` that came with the call.
     spiffe_binding: Option<&'a Value>,
+    /// The session proof that came beside the call: the call credential
+    /// signed again by the session key its job pass names.
+    session_proof: Option<&'a Value>,
     /// The server looked which workload is calling, whatever it found.
     peer_read: bool,
 }
@@ -557,6 +566,7 @@ impl<'a> Call<'a> {
                 "logArgs",
                 "laterRound",
                 "spiffeBinding",
+                "sessionProof",
                 "peerRead",
             ],
         )?;
@@ -584,6 +594,7 @@ impl<'a> Call<'a> {
             log_args: text("logArgs")?,
             later_round: flag("laterRound", false)?,
             spiffe_binding: members.get("spiffeBinding").filter(|v| !v.is_null()),
+            session_proof: members.get("sessionProof").filter(|v| !v.is_null()),
             peer_read: flag("peerRead", false)?,
         })
     }
@@ -735,8 +746,19 @@ pub(crate) fn verify_credential(
     let clock = LogClock::At(host.now_ns);
     let credential = request["credential"].clone();
     let links = chain_of(&credential);
-    let mut above = links.iter().rev().skip(1);
-    let replica = above.any(|l| l.get("parentCredential").is_some_and(is_replica_grant));
+    // Named only when the chain really breaks the replica rule, not for any
+    // failure of a chain that has a replica in it.
+    let replica = {
+        let flags: Vec<bool> = links
+            .iter()
+            .map(|l| l.get("parentCredential").is_some_and(is_replica_grant))
+            .collect();
+        let under_card = links
+            .first()
+            .and_then(|l| l.get("parentCredential"))
+            .is_some_and(|root| crate::job::job_of(root).is_some());
+        crate::grant_chain::replica_rule_broken(&flags, under_card).is_some()
+    };
     let ask = |rule: fn(&Value, LogClock) -> Result<Value>, request: &Value| {
         let answer = rule(request, clock).map_err(|error| NotVerified {
             reason: error.to_string(),
@@ -1344,9 +1366,9 @@ impl<'a> Check<'a> {
         let issuer = passport["iss"].as_str().unwrap_or_default();
         self.chain_rule(issuer, !links.is_empty())?;
         self.grant_lifetime(links)?;
-        let above = links.iter().rev().skip(1);
-        if above.clone().any(|l| l["intent"].get(REPLICA_OF).is_some()) {
-            return Err(Refusal::failed(Some(REASON_REPLICA_CHAIN_TOO_LONG)).into());
+        let intents: Vec<Value> = links.iter().map(|l| l["intent"].clone()).collect();
+        if crate::grant_chain::replica_rule_broken_intents(&intents).is_some() {
+            return Err(replica_refusal().into());
         }
         let chain: Vec<String> = links
             .iter()
@@ -2008,16 +2030,45 @@ impl<'a> Check<'a> {
         request["revokedList"] = json!(self.revoked);
         let answer = match rule(&request) {
             Ok(answer) => answer,
-            Err(_) => return Err(Refusal::new(otherwise).note(Some(note))),
+            Err(_) => {
+                let refusal = Refusal::new(otherwise).note(Some(note));
+                return Err(match live_pass::live_pass_detail(otherwise, note) {
+                    Some(detail) => refusal.detail(detail),
+                    None => refusal,
+                });
+            }
         };
         match answer.get("refusal") {
             Some(Value::Null) => Ok(()),
             refusal => {
                 let text = |name| refusal.and_then(|r| r.get(name)).and_then(Value::as_str);
+                // A job pass refusal carries the job code, with its own words.
+                if let Some(code) = text("code") {
+                    let code = crate::job::CODES
+                        .iter()
+                        .copied()
+                        .find(|c| *c == code)
+                        .unwrap_or(crate::job::CODE_PASS_MISSING);
+                    return Err(Refusal::new(crate::job::reason_for(code))
+                        .detail(text("detail").unwrap_or_default())
+                        .note(text("note"))
+                        .code(Some(code)));
+                }
                 let reason = [REASON_NO_SESSION, REASON_LOW_TRUST, REASON_AUTHORITY]
                     .into_iter()
                     .find(|r| text("reason") == Some(r));
-                Err(Refusal::new(reason.unwrap_or(otherwise)).note(text("note")))
+                let refusal = Refusal::new(reason.unwrap_or(otherwise)).note(text("note"));
+                // Only the fixed words the core gives (live_pass_detail).
+                match text("detail").and_then(|d| {
+                    live_pass::live_pass_detail(
+                        reason.unwrap_or(otherwise),
+                        text("note").unwrap_or_default(),
+                    )
+                    .filter(|fixed| *fixed == d)
+                }) {
+                    Some(detail) => Err(refusal.detail(detail)),
+                    None => Err(refusal),
+                }
             }
         }
     }
@@ -2035,7 +2086,7 @@ impl<'a> Check<'a> {
             let key = p.trust.key(did).map(|pin| &pin.ed25519);
             vitals_services.insert(did.clone(), json!(key));
         }
-        let request = json!({
+        let mut request = json!({
             "requireSession": tier.require_session,
             "trustThreshold": tier.trust_threshold,
             "livePass": self.call.live_pass,
@@ -2044,6 +2095,20 @@ impl<'a> Check<'a> {
             "vitals": vitals_services,
             "quorum": p.heartbeat.quorum,
         });
+        // A call under a card counted at a vitals service needs that card's
+        // job pass and a proof by the session key the pass names.
+        if let Some(job) = crate::job::pass_context(&verified.credential) {
+            if let Some(did) = job["vitals"].as_str() {
+                if !request["vitals"].get(did).is_some_and(|k| !k.is_null()) {
+                    if let Some(pin) = p.trust.key(did) {
+                        request["vitals"][did] = json!(pin.ed25519);
+                    }
+                }
+            }
+            request["job"] = job;
+            request["sessionProof"] = json!(self.call.session_proof);
+            request["call"] = verified.credential.clone();
+        }
         self.refusal_of(
             live_pass::session_refusal_json,
             request,
@@ -2343,6 +2408,24 @@ fn rules_refusal(rule: &RuleDecision) -> Refusal {
 }
 
 /// The fixed words for a failed verification. Nothing fetched is repeated.
+/// A copy of an agent tried to hand on what it may not (the replica rule).
+///
+/// What a refused chain may say, decided per reason: the caller sent the
+/// chain, and every grant in it is a public, signed document, so a fact about
+/// its shape or its time is safe to name. The verifier names these: a grant
+/// that has expired or not begun (`delegation_expired`, ...), a chain that
+/// does not start with someone this server trusts (`untrusted_principal`),
+/// asking for more than a grant gives (`scope_exceeds_parent`), and here, a
+/// copy that handed on. A bad signature, a wrong key or a broken issuer
+/// binding stays the one sentence [`DETAIL_FAILED`], so a caller never learns
+/// which key or which grant this server tried, or whom it does trust.
+fn replica_refusal() -> Refusal {
+    Refusal::new(REASON_DID_NOT_VERIFY)
+        .detail(DETAIL_REPLICA)
+        .note(Some(REASON_REPLICA_CHAIN_TOO_LONG))
+        .code(code_for(REASON_REPLICA_CHAIN_TOO_LONG, None))
+}
+
 fn verify_refusal(reason: &str) -> Refusal {
     let here = |reason, detail: &str| Refusal::new(reason).detail(detail);
     let did_not = |detail: &str| here(REASON_DID_NOT_VERIFY, detail);
@@ -2571,6 +2654,13 @@ const ADDED_DETAILS: &[&str] = &[
     crate::agent_card::DETAIL_CARD_CHANGED,
     crate::agent_card::DETAIL_CARD_ADDRESS,
     crate::agent_card::DETAIL_CARD_FOREIGN,
+    DETAIL_REPLICA,
+    crate::live_pass::DETAIL_PASS_MISSING,
+    crate::live_pass::DETAIL_PASS_EXPIRED,
+    crate::live_pass::DETAIL_PASS_NOT_YET,
+    crate::live_pass::DETAIL_PASS_OTHER,
+    crate::live_pass::DETAIL_PASS_FAILED,
+    crate::job::DETAIL_SIGNED_CALL,
 ];
 
 /// The SPIFFE details, which are fixed words too.

@@ -4370,15 +4370,18 @@ running and still itself. The agent sends the pass with each call.
 | TypeScript | `await agent.heartbeat({ to: vitals.did })` | `await new Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, { every: 60 })` |
 | Go | `agent.Heartbeat(v.DID())` | `v, _ := signer.NewVitals(identity)`, then `v.Check(heartbeat)` | `agent.StartHeartbeats(v, time.Minute, nil)` |
 | Rust | `agent.heartbeat(vitals.did())` | `Vitals::new(identity)?`, then `vitals.check(&heartbeat)` | `agent.start_heartbeats(&Arc::new(vitals), Duration::from_secs(60))` |
+| C++ (`vouch_heartbeat.hpp`) | `agent.heartbeat(vitals.did())` | `vouch::Vitals vitals(identity)`, then `vitals.check(heartbeat)` | `agent.start_heartbeats(vitals, 60)` |
+| .NET | `agent.Heartbeat(vitals.Did)` | `new Vitals(identity).Check(heartbeat)` | `agent.StartHeartbeats(vitals, every: 60)` |
+| Java | `agent.heartbeat(vitals.did())` | `new Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, 60, System.err::println)` |
+| Swift | `agent.heartbeat(to: vitals.did)` | `Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, every: 60)` |
 
-A refusal says why in plain words, the same in all four. A vitals
+A refusal says why in plain words, the same in all eight. A vitals
 service never gives a pass to a heartbeat from its own DID or key
 (`subject_is_vitals`), so an agent cannot vouch for itself.
 `HeartbeatSession` gives the step-by-step form, and `CanaryChain` the chain of
 secrets that links one heartbeat to the next. The timer resends a refused
 heartbeat and starts a new session after a lapse. A broken canary chain is
 reported to you instead, because it means a second copy of the key is running.
-The same classes for C++, .NET, Java and Swift are planned.
 
 ### Signed media, envelopes and tool checks
 
@@ -5428,6 +5431,8 @@ server.registerTool(
 
 It works with both lines of the MCP TypeScript SDK. On `@modelcontextprotocol/sdk` 1.24 and newer, import `McpServer` from `@vouch-protocol-official/mcp-guard`. On `@modelcontextprotocol/server` 2.x, which speaks the 2026-07-28 revision, import it from `@vouch-protocol-official/mcp-guard/server`. Everything else stays the same, and each call, each round included, needs a credential of its own. A tool's defaults are read when you register it, and the tool gets the value that was counted. A default made anew for each call, such as `() => newId()`, is filled in after the check, so `resource` and `amount` can't read it. When you register the tool, the guard reads its schema. That can run any function zod calls to describe the schema (a default, catch or prefault function, a lazy schema, or a getter in an object shape). The SDK may run those functions too whenever it reads the schema, such as when it lists the tool or, on the 2.x SDK over HTTP, before a call. So keep them free of side effects. On the 2.x SDK over HTTP, a tool's `scopeChallenge` runs before the check too, even for an unsigned call or a tool renamed after the server started. What it returns can only end the request, so keep it free of side effects as well. Each round of a tool that asks for more input needs its own credential. On `@modelcontextprotocol/server`, serve it with `serveStdio(() => server)` from `@modelcontextprotocol/server/stdio` to speak the newest revision over stdio. A tool that an extension registers as the server starts is guarded too.
 
+A call under a job card is counted through the core: by default in the card's counter folder on this computer (`~/.vouch/jobs/<store id>`, the one `vouch job` makes and every language shares), or in a store you pass as `jobStore`. It may be signed for its arguments as sent or with the tool's defaults filled in. A call off the card, over a limit, or with a value that only looks like the allowed one is refused in the card's own words, and the tool never runs. A refused call uses no slot and no yes. On Windows the folder must be yours alone too, and a folder others may change is refused with the `icacls` command that fixes it.
+
 For a server built another way, `guardServer(server)` from the same package guards it, and a refusal shows up as `VouchRefusedError`. Say what its tools act on with `guardServer(server, { resource: { read_report: 'reports/{path}' } })`. `amount: 'amount'` works there too, in the tool's config or by tool name. The rules are in both SDKs too, and both are checked against the same shared decision vectors.
 
 ### n8n
@@ -5521,7 +5526,9 @@ The server offers the full Vouch Protocol trust surface as MCP tools:
 - reputation and authorship attribution (`reputation`, `attribute`),
 - offline and disconnected-edge decisions (`evaluate_freshness`, `verify_disconnected_edge`).
 
-The server exposes 24 tools in all, including `check_action_aat` and four `robot_*` checks (`robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential`).
+The server exposes 25 tools in all, including `check_action_aat`, `job_status` and four `robot_*` checks (`robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential`).
+
+Under a job card (the one grant an owner signs for a whole job with `vouch job`), give `sign` the tool call's `arguments` as a JSON object, the ones the tool will run with, and leave `resource` out. The credential then names the call by the hash of those arguments. A call the card does not allow is refused before anything is signed, in the card's own words, with its `code` and `help`. `job_status` shows the card's counts, its helpers and the calls waiting for the owner's yes, in plain words. Saying yes and stopping the job stay with the owner (`vouch job approve N`, `vouch revoke`), because this server never holds the owner's key.
 
 Every tool that signs (`sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state`) checks the policy's `rules` first, using the rule for the server's own DID. So that DID needs an entry in your policy (or `signing.allowAnyAction`).
 
@@ -6048,8 +6055,10 @@ vitals = Vitals(Agent(persist=False))   # the vitals service has an identity of 
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
 call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
 
-# For an agent that keeps running: a timer, and the latest pass.
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# For an agent that keeps running: a timer, and the latest pass. Pin the
+# vitals service's DID (the did:key `vouch vitals` prints when it starts):
+# the service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 ```
@@ -6101,10 +6110,10 @@ itself. A guard (`vouch.Guard`) applies all of this from the policy file: see
 "Freshness is part of the policy" below.
 
 The heartbeat runtime (sending heartbeats and running a vitals service) is in
-Python, TypeScript, Go and Rust: `agent.heartbeat`, `agent.start_heartbeats`,
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift: `agent.heartbeat`, `agent.start_heartbeats`,
 `Vitals(identity).check`, `HeartbeatSession` and `CanaryChain`, named in each
-language's style (see `language-sdks.md`). All four run the same rules from the
-Rust core and give the same refusals, and all four check what it produces,
+language's style (see `language-sdks.md`). All eight run the same rules from the
+Rust core and give the same refusals, and all eight check what it produces,
 such as live passes.
 `vouch.status.authority` is the exception: it ships in the Rust core and in
 Python, TypeScript and Go.
@@ -6391,13 +6400,13 @@ The agent records signals as it runs. At each heartbeat, the collector produces 
 `behavioralDigest`:
 
 ```python
-from vouch.heartbeat.behavioral import BehavioralCollector, ewma_drift_scorer
+from vouch.heartbeat.behavioral import BehavioralCollector
 
-collector = BehavioralCollector(intent_drift_scorer=ewma_drift_scorer(alpha=0.3))
+collector = BehavioralCollector()
 
 # During the interval
 collector.record_api_call("https://api.example.com/orders", tokens=120)
-collector.record_api_call("https://api.example.com/users", tokens=50, drift=0.1)
+collector.record_api_call("https://api.example.com/users", tokens=50)
 collector.record_resource_access("order:42")
 
 # At heartbeat time
@@ -6406,17 +6415,16 @@ digest = collector.digest()
 #     "apiCalls": 2,
 #     "tokensConsumed": 170,
 #     "resourcesAccessed": ["order:42"],
-#     "intentDriftScore": 0.1
+#     "lastCallAt": "2026-04-26T09:59:41Z"
 # }
 collector.reset()  # start fresh for next interval
 ```
 
-Three ready-made drift scorers (drift is how far the agent wandered from what it
-said it would do):
-
-- `mean_drift_scorer` (default): arithmetic mean of samples
-- `max_drift_scorer`: most cautious, highest sample wins
-- `ewma_drift_scorer(alpha)`: exponential weighted moving average, recent samples weighted more
+The digest holds facts only: how many calls, how many tokens, which resources,
+and when the last call was. The vitals service shows them and never decides with
+them. There is no drift score any more: a score the agent gives itself can't
+warn you about that agent, so a heartbeat that still sends `intentDriftScore`
+is refused.
 
 The resource list is capped at `DEFAULT_MAX_RESOURCES` (64), so it can't grow
 without limit. Beyond the cap, `apiCalls` still counts correctly, but individual
@@ -7360,8 +7368,8 @@ reference values. Tune them to your own risk.
 ### What's NOT here
 
 The Python implementation is the reference. The heartbeat runtime runs in
-Python, TypeScript, Go and Rust, and the data formats it produces work in every
-language.
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift, and the data formats it produces
+work in every language.
 
 There are no ready-made persistence backends (Redis, Postgres, Kafka, S3) for
 `HeartbeatStoreInterface`. Implement the interface over the store you use.
@@ -9257,6 +9265,12 @@ that code too, when it stops such a call before it is sent.
 | `job_store_unavailable` | The job's counter could not be read or written. |
 | `job_stopped` | The owner stopped the job. |
 | `job_already_used` | This signed call was counted once already. |
+| `job_pass_missing` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
+| `job_pass_wrong_vitals` | The job pass is not signed by the vitals service the job card names. |
+| `job_pass_stale` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
+| `job_session_proof_missing` | The call came without a proof by the session key its job pass names. |
+| `job_session_proof_invalid` | The session proof is not by the pass's session key, is for another call, or is too old. |
+| `job_held` | The vitals service put this member's work under the card on hold until the owner decides. |
 
 Where you find the code:
 
@@ -11812,8 +11826,8 @@ grant cases). They exit 0 when each comes out as expected.
 
 ### Gemini Robotics-ER 2: check every tool call before the robot moves
 
-New in the next release, in Python and TypeScript. Gemini Robotics-ER 2 plans a
-task and asks for the robot's tools through Gemini API function calling.
+New in the next release, in Python, TypeScript, Rust, Go, C++, .NET, Java and
+Swift. Gemini Robotics-ER 2 plans a task and asks for the robot's tools through Gemini API function calling.
 Vouch Protocol sits between that call and the hardware, and checks the call
 against the robot's signed grant:
 
@@ -11898,6 +11912,10 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
 - **TypeScript.** The same guard is `guardRobotTools` with `issueRobotGrant`, and
   names are in camelCase. A grant with a call rate needs the
   `@vouch-protocol-official/core-wasm` from the same release.
+- **Entry points by language.** Python `guard_robot_tools`, TypeScript
+  `guardRobotTools`, Rust `vouch_core::sdk::RobotTools::new`, Go
+  `robotics.GuardRobotTools`, C++ `vouch::robotics::RobotTools`, .NET
+  `RobotTools`, Java `RobotTools`, Swift `RobotTools`.
 - **Record.** `vouch audit export robot-audit.jsonl --format bigquery --out robot-actions`
   writes rows and a schema ready for `bq load`.
 
@@ -13964,7 +13982,24 @@ guard = Guard(rules)
 
 `Rules` writes the policy file's own text and reads it with the same loader, so the checks and the messages are the same. `Rules()` allows nothing. Each `.allow(...)` adds one rule, and every rule needs a resource. A rule is for every caller the policy trusts, unless `did=` names one. Use it wherever a policy goes: `Guard`, `FastMCP(policy=...)`, the MCP signer and `vouch.verify(..., policy=...)`, which then checks the credential against the rules too. `rules.to_dict()` gives the policy file's JSON.
 
-### Session Live passes (Heartbeat Protocol)
+### Job cards in a few lines
+
+A job card is the one grant an owner signs for a whole job (`vouch job`, or `owner.job_card(...)`). Under it, a lead makes helpers and each one signs calls in one line:
+
+```python
+helper = lead.helper(actions=["look_up_customer", "send_email"], parent_credential=card)
+request = helper.sign_call("look_up_customer", customer_id="C1")
+decision = guard.check_call(request)   # on the tool's server
+```
+
+- `lead.helper(actions=[...])` makes a new identity and a grant for those actions under the card. A helper is never wider than the agent that made it, and its calls count against the card's limits with the whole family's. Give the card once as `parent_credential=`; a helper remembers its chain, and so does an agent run under `VOUCH_GRANT`.
+- `helper.sign_call(action, **arguments)` finds the card and signs the call for exactly these arguments. It refuses, before signing, an action that is not on the card or not in the helper's grant. `target=` picks the service when the grant names more than one.
+- `guard.check_call(request)` takes the request as a dict or as JSON text, and gives the same decision as `guard.check`. Run the tool with exactly the request's `arguments`: a changed argument is refused.
+- `vouch job` lists what waits for the owner short: ask-first requests first, each with its `vouch job approve N`, then one line per full limit, such as "80 refused: look_up_customer limit 20 reached".
+- A copy of an agent (`issue_replica_identity`) comes back as an `AgentIdentity`. Under a job card it may make helpers too, never another copy. Without a card it hands nothing on.
+- The same names are in every language, in its own style (`helper`, `signCall`, `checkCall` in TypeScript; `Helper`, `SignCall`, `CheckCall` in Go and .NET).
+
+## Session Live passes (Heartbeat Protocol)
 
 A live pass lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops.
 
@@ -16673,6 +16708,11 @@ What to know:
   languages, can share it. Python keeps its own database file, so give Python
   and the others different files. For several computers, write a store over
   your own database: two methods, `read` and `swap`.
+- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
+  folder and who may change them, and a new file is made for your user only. If
+  other users could change them, the store refuses and shows the command that
+  fixes it. In TypeScript the file store does not open on Windows, so use a
+  `MemoryLimitStore` there.
 - **Money is exact.** Pass amounts as text, such as `"40.25"`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.

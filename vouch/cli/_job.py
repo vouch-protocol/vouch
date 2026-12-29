@@ -45,7 +45,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from vouch.job import FileJobStore, approve_request, sign_approval
 from vouch.job._rules import card_id_of, issue_card, jobs_folder, job_of, rule
+from vouch.job._report import report_lines
 from vouch.job.store import CARD_FILE
+from vouch.job.vitals import NotConfirmed
 
 
 def _say(text: str) -> None:
@@ -384,62 +386,12 @@ def cmd_job_show(args: Any) -> int:
             print(f"{store_id}: cannot be read ({e})")
             continue
         card = _card_of(store_id)
-        title = (job_of(card) or {}).get("title", "") if card else "(its card cannot be checked)"
-        stopped = state.get("stopped") or (
+        stopped = bool(state.get("stopped")) or (
             card is not None and _card_digest(card) in (state.get("stoppedCards") or [])
         )
-        print(f"{store_id}  {title}" + ("  (stopped)" if stopped else ""))
-        family = rule("job.family", members=state.get("members") or [])
-        for line in _family_lines(family):
-            print("  " + line)
-        counted = {line["keyHex"]: line for line in state.get("lines") or []}
-        for line in rule("job.lines", card=card)["lines"] if card else []:
-            if "max" not in line and "total" not in line:
-                continue
-            got = counted.get(line["keyHex"], {})
-            limit = line.get("max") or (line.get("total") or {}).get("max")
-            used = got.get("total", 0) if "total" in line else got.get("n", 0)
-            print(f"  {line['action']}: {used} of {limit} {line['counts']} used")
-        for r in state.get("requests") or []:
-            if r.get("used"):
-                continue
-            mark = "approved" if r.get("approved") else "waiting"
-            args_text = json.dumps(r.get("arguments"), ensure_ascii=False, sort_keys=True)
-            print(f"  request {r['n']} ({mark}): {r.get('action')} {args_text}")
+        for line in report_lines(store_id, card, state, stopped=stopped):
+            print(line)
     return 0
-
-
-#: The most family members ``vouch job`` lists one by one.
-FAMILY_SHOWN = 50
-
-
-def _family_lines(family: Dict[str, Any]) -> List[str]:
-    """The family as a tree: the agent first, each helper under the agent
-    that made it."""
-    count, helpers, depth = family["count"], family["helpers"], family["depth"]
-    if not count:
-        return ["family: no calls yet"]
-    lines = [
-        f"family: the agent and {helpers} helper{'' if helpers == 1 else 's'}, "
-        f"{depth} level{'' if depth == 1 else 's'} deep"
-    ]
-    members = family.get("members") or []
-    known = {m["did"] for m in members}
-    children: Dict[Optional[str], List[str]] = {}
-    for m in members:
-        parent = m.get("parent") if m.get("parent") in known else None
-        children.setdefault(parent, []).append(m["did"])
-    shown = 0
-    todo = [(did, 0) for did in reversed(children.get(None, []))]
-    while todo and shown < FAMILY_SHOWN:
-        did, level = todo.pop()
-        role = "agent " if level == 0 else "helper"
-        lines.append(f"  {'  ' * level}{role} {did}")
-        shown += 1
-        todo.extend((kid, level + 1) for kid in reversed(children.get(did, [])))
-    if count > shown:
-        lines.append(f"  ... and {count - shown} more")
-    return lines
 
 
 def _card_digest(card: Dict[str, Any]) -> str:
@@ -490,8 +442,135 @@ def _ask_about(n: Any, request: Dict[str, Any]) -> bool:
     return True
 
 
+def _vitals_store(url: str, card: Dict[str, Any], vitals_did: Optional[str], command: str) -> Any:
+    """The card's counter at the vitals service ``url``, with the count token
+    from ``VOUCH_VITALS_COUNT_TOKEN`` when it is set. The vitals service's
+    DID comes from the card or ``--vitals-did``, never from the service:
+    ``command`` is the command to run again with it."""
+    from vouch.job.vitals import MissingVitalsDid, VitalsJobStore
+    from vouch.servers.vitals.flags import VITALS_COUNT_TOKEN_ENV
+
+    try:
+        return VitalsJobStore.of(
+            url, card, vitals_did=vitals_did, token=os.environ.get(VITALS_COUNT_TOKEN_ENV)
+        )
+    except MissingVitalsDid as e:
+        raise SystemExit(
+            f"vouch: {e}.\nRun: {command} --vitals-did <the vitals service's did:key>"
+        ) from None
+    except ValueError as e:
+        raise SystemExit(f"vouch job: {e}") from None
+
+
+def _card_file(path: Optional[str]) -> Dict[str, Any]:
+    """A job card file you signed, for --card."""
+    if not path:
+        raise SystemExit(
+            "vouch job approve: with --vitals, name the job's card too: --card <card file>"
+        )
+    card = _yours_checked(_read_json(path, "card"))
+    if card is None:
+        raise SystemExit(
+            f"vouch job approve: {path} is not a job card signed by an identity on this computer"
+        )
+    return card
+
+
+def cmd_job_approve_at_vitals(args: Any) -> int:
+    """``vouch job approve <n> --vitals URL --card FILE``: read request n at
+    the vitals service that counts the card, show it, and keep your signed
+    yes there. It is used once, at whichever server the call comes to."""
+    card = _card_file(getattr(args, "card", None))
+    owner, _ = _owner(args.unlocked_owner_key, _can_fence())
+    try:
+        command = f"vouch job approve {args.n} --vitals {args.vitals} --card {args.card}"
+        store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+        try:
+            filed = store.requests_as(owner, card, args.n)
+        except ValueError as e:
+            raise SystemExit(f"vouch job approve: {e}") from None
+        request = next((r for r in filed if r.get("n") == args.n and not r.get("used")), None)
+        if request is None:
+            raise SystemExit(
+                f"vouch job approve: there is no open request {args.n} for this card at "
+                f"{args.vitals}"
+            )
+        if not _ask_about(args.n, request):
+            return 1
+        again = command + (f" --vitals-did {store.vitals}" if args.vitals_did else "")
+        try:
+            approve_request(owner, store, args.n, card)
+        except NotConfirmed as e:
+            raise SystemExit(_not_confirmed("yes", e, again)) from None
+        except ValueError as e:
+            raise SystemExit(f"vouch job approve: {e}") from None
+        # A second, signed read: the request now holds the yes.
+        try:
+            kept = store.requests_as(owner, card, args.n)
+        except ValueError as e:
+            raise SystemExit(_not_confirmed("yes", e, again)) from None
+        if not any(r.get("n") == args.n and (r.get("approved") or r.get("used")) for r in kept):
+            raise SystemExit(
+                _not_confirmed("yes", "the vitals service does not show it on the request", again)
+            )
+    finally:
+        _forget(owner)
+    print(f"Approved request {args.n}, once, at {args.vitals}.")
+    return 0
+
+
+def _not_confirmed(what: str, why: Any, again: str) -> str:
+    """The words for a stop or yes the vitals service did not confirm."""
+    if what == "stop":
+        lead = "The stop is NOT confirmed, so the job may still be running."
+    else:
+        lead = "The yes is NOT confirmed, so the call may not run."
+    return f"{lead}\nWhy: {why}.\nCheck again with: {again}"
+
+
+def stop_at_vitals(card_path: str, url: str, vitals_did: Optional[str] = None) -> str:
+    """``vouch revoke <card file> --vitals URL``: sign the owner's stop of the
+    card and send it to the vitals service that counts it. Every guard that
+    counts there refuses the card's calls from its next one on. Returns the
+    card's store id."""
+    from vouch.job import sign_stop
+
+    card = _yours_checked(_read_json(card_path, "card"))
+    if card is None:
+        raise SystemExit(
+            f"vouch revoke: {card_path} is not a job card signed by an identity on this computer"
+        )
+    command = f"vouch revoke {card_path} --vitals {url}"
+    store = _vitals_store(url, card, vitals_did, command)
+    # Sending the same card's stop again changes nothing more, so the check
+    # is the same command.
+    again = command + (f" --vitals-did {vitals_did}" if vitals_did else "")
+    # A stop only stops: an unlocked owner key may sign one.
+    owner, _ = _owner(True, False)
+    try:
+        store.stop(sign_stop(owner, card), card)
+    except NotConfirmed as e:
+        raise SystemExit(_not_confirmed("stop", e, again)) from None
+    except ValueError as e:
+        raise SystemExit(f"vouch revoke: {e}") from None
+    finally:
+        _forget(owner)
+    # A second, signed look: the vitals service says the card is stopped.
+    looked = store.look_card(card)
+    if looked != "stopped":
+        why = (
+            "the vitals service gave no signed answer to the check"
+            if looked == "unavailable"
+            else "the vitals service says the job still runs"
+        )
+        raise SystemExit(_not_confirmed("stop", why, again))
+    return store.store_id
+
+
 def cmd_job_approve(args: Any) -> int:
     """``vouch job approve <n>``: show the exact call first, then sign the yes."""
+    if getattr(args, "vitals", None):
+        return cmd_job_approve_at_vitals(args)
     store_id, request = _find_request(args.n, args.job)
     card = _card_of(store_id)
     if card is None:
@@ -845,6 +924,19 @@ def add_parser(subparsers: Any) -> None:
         "--file",
         metavar="FILE",
         help="With approve: sign your yes to a request file, as a file, with no connection",
+    )
+    p.add_argument(
+        "--vitals",
+        metavar="URL",
+        help="With approve: the vitals service that counts the job for its servers "
+        "(vouch vitals --counter); give --card too",
+    )
+    p.add_argument("--card", metavar="FILE", help="With approve --vitals: the job's card file")
+    p.add_argument(
+        "--vitals-did",
+        metavar="DID",
+        help="With --vitals, when the card does not name its vitals service: the did:key "
+        "`vouch vitals` prints when it starts. Its answers must be signed by this DID",
     )
     p.add_argument(
         "--unlocked-owner-key",

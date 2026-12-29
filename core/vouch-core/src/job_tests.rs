@@ -200,9 +200,25 @@ fn a_card_that_is_not_well_formed_is_refused() {
         "acme-app/./x",
         "a%2e%2e",
         "acme\u{7}",
+        "acme-app/\u{2025}/secrets",
+        "acme-app/\u{ff0e}\u{ff0e}/secrets",
+        "acme-app/\u{2024}\u{2024}/x",
+        "acme-app/\u{fe52}\u{fe52}/x",
+        "acme-app\u{2215}x",
+        "acme-app\u{ff0f}x",
+        "acme-app\u{2044}x",
+        "acme\u{2010}app/x",
+        "acme-app/a\u{a0}b",
     ] {
         assert!(
             with(&|b| b["lines"][0]["where"]["path"]["within"] = json!(path)).is_err(),
+            "{path}"
+        );
+    }
+    // Letters and accents outside ASCII are fine.
+    for path in ["caf\u{e9}/", "cafe\u{301}/", "\u{6587}\u{4ef6}/"] {
+        assert!(
+            with(&|b| b["lines"][0]["where"]["path"]["within"] = json!(path)).is_ok(),
             "{path}"
         );
     }
@@ -993,10 +1009,17 @@ fn a_chain_handed_to_a_replica_may_end_with_its_replica_grant() {
     );
     let chain = crate::grant_chain::grant_chain(&card, &grant).unwrap();
     assert_eq!(chain.len(), 2);
-    // Signing a grant under it is still refused.
-    let err = crate::grant_chain::check_grant_chain(
+    // Under the card, the replica may sign a helper grant, never another
+    // replica grant.
+    crate::grant_chain::check_grant_chain(
         &chain,
         &json!({"action": "crm_lookup", "target": "acme-dev", "resource": "x", "delegatee": owner.did}),
+    )
+    .unwrap();
+    let err = crate::grant_chain::check_grant_chain(
+        &chain,
+        &json!({"action": "crm_lookup", "target": "acme-dev", "resource": "x",
+                "delegatee": owner.did, "replicaOf": replica.did}),
     )
     .unwrap_err();
     assert!(err.0.contains("replica_chain_too_long"), "{}", err.0);
@@ -1104,7 +1127,9 @@ fn argument_names_alike_but_for_letter_case_are_refused() {
     let mut written = serde_json::Map::new();
     written.insert("customerid".into(), json!("C9"));
     written.insert("customerId".into(), json!("C1"));
-    let why = arguments_object(&Value::Object(written)).unwrap_err().to_string();
+    let why = arguments_object(&Value::Object(written))
+        .unwrap_err()
+        .to_string();
     assert!(why.contains("'customerId' and 'customerid'"), "{why}");
     // Other spellings Unicode folds alike: the long s and the Kelvin sign.
     assert!(call_resource(CARD_ID, &json!({"s": 1, "\u{17f}": 2})).is_err());

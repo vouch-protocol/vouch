@@ -139,6 +139,9 @@ class Agent:
     _key_elsewhere = False
     #: The identity was made by this process (so its history starts here).
     _minted_here = False
+    #: The grant chain this identity works under (root first), when it was
+    #: made by :meth:`helper`; None otherwise.
+    _held: Optional[List[Dict[str, Any]]] = None
 
     def __init__(
         self,
@@ -183,10 +186,12 @@ class Agent:
                     keypair.did,
                     e,
                 )
+        elif not persist:
+            _minted_in_memory(keypair.did, is_did_key)
         else:
             note = "did:key, " if is_did_key else ""
             logger.warning(
-                "vouch.Agent minted identity %s (%sin memory only, not persisted). "
+                "AgentIdentity minted identity %s (%sin memory only, not persisted). "
                 "It is lost when this process exits; call agent.save(...) or set a "
                 "store/password to keep it.",
                 keypair.did,
@@ -537,7 +542,7 @@ class Agent:
         An ``amount`` must be a number from 0 to 2**53 - 1, never True or
         False, as a grant that caps spending needs.
         """
-        under = signer_grant(self._signer, parent_credential)
+        under = signer_grant(self._signer, self._under(parent_credential))
         merged = _merge_intent(
             intent, action=action, target=target, resource=resource, amount=amount
         )
@@ -562,6 +567,8 @@ class Agent:
         ends_in: Optional[int] = None,
         workspace: Optional[str] = None,
         store: Any = None,
+        vitals: Optional[str] = None,
+        vitals_did: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Sign a job card for the agent ``to``, with this identity as the
         owner: one grant for a whole job, which the agent and every helper it
@@ -584,6 +591,10 @@ class Agent:
         ``$VOUCH_DIR/jobs`` (default ``~/.vouch/jobs``), where ``vouch job``
         finds them. Pass the same store to the guard as ``job_store``.
 
+        For guards on several servers, count the card at a vitals service:
+        ``vitals="http://127.0.0.1:8088", vitals_did=vitals.did``. Each guard
+        then counts with ``VitalsJobStore.of(vitals_url, card)``.
+
         Raises:
           ValueError: nobody said yes, or the card is not one the core takes.
         """
@@ -601,6 +612,8 @@ class Agent:
             ends_in=ends_in,
             workspace=workspace,
             store=store,
+            vitals=vitals,
+            vitals_did=vitals_did,
         )
 
     def sign_job_approval(
@@ -678,7 +691,7 @@ class Agent:
             helper = AgentIdentity(persist=False)
             grant = agent.delegate(to=helper.did, action=["crm_lookup"])
         """
-        under = signer_grant(self._signer, parent_credential)
+        under = signer_grant(self._signer, self._under(parent_credential))
         intent: Dict[str, Any] = {
             "action": _action_value(action),
             "target": _inherited(target, "target", under.parent),
@@ -693,6 +706,120 @@ class Agent:
         return under.grant(
             self._signer, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
         )
+
+    def _under(self, parent_credential: Optional[ParentCredential]) -> Any:
+        """The grant (chain) a call is signed under: the one given, else the
+        chain this identity was made with (:meth:`helper`), else None (then
+        ``VOUCH_GRANT``)."""
+        return parent_credential if parent_credential is not None else self._held
+
+    def _held_chain(self, parent_credential: Optional[ParentCredential]) -> List[Dict[str, Any]]:
+        """The whole chain this identity works under, root first: the one
+        given, the one it was made with, or the one ``VOUCH_GRANT`` names.
+
+        Raises:
+          ValueError: it holds none.
+        """
+        held = signer_grant(self._signer, self._under(parent_credential)).parent
+        if held is None:
+            raise ValueError(
+                "this agent holds no job card. Give the card the owner signed for it once, as "
+                "parent_credential=card, or run it under: vouch job"
+            )
+        if isinstance(held, Mapping):
+            return [dict(held)]
+        return [dict(g) for g in held]
+
+    def helper(
+        self,
+        *,
+        actions: Sequence[str],
+        parent_credential: Optional[ParentCredential] = None,
+    ) -> "Agent":
+        """Make a helper: a new identity, kept in memory, with a grant from
+        this agent for ``actions`` under the job card this agent holds::
+
+            helper = lead.helper(actions=["crm_lookup"])
+            request = helper.sign_call("crm_lookup", customer_id="C1")
+
+        The helper's calls count against the card's limits with the whole
+        family's. It may do only what this agent may, and only the actions
+        named; a helper may make helpers of its own the same way.
+
+        The card is the one this agent was made with, or the one
+        ``VOUCH_GRANT`` names (``vouch job`` sets it). In one program where you
+        signed the card yourself, give it once: ``parent_credential=card``.
+        This agent keeps it, so later calls need no ``parent_credential``.
+
+        Raises:
+          ValueError: this agent holds no job card, or the actions are not ones
+            it may hand on.
+        """
+        if isinstance(actions, str):
+            raise ValueError('actions must be a list of tool names, such as ["crm_lookup"]')
+        chain = self._held_chain(parent_credential)
+        root = chain[0].get("credentialSubject", {}).get("intent", {})
+        if not isinstance(root.get("policy"), Mapping) or "job" not in root["policy"]:
+            raise ValueError(
+                "this agent holds no job card: the first grant of its chain is not one. "
+                "A helper is made under a job card (vouch job, or owner.job_card(...))"
+            )
+        made = Agent(persist=False)
+        from vouch.delegation.grants import grant_chain
+
+        grant = self.delegate(to=made.did, action=list(actions), parent_credential=chain)
+        made._held = grant if isinstance(grant, list) else grant_chain(chain, grant)
+        self._keep(chain, parent_credential)
+        return made
+
+    def _keep(self, chain: List[Dict[str, Any]], given: Optional[ParentCredential]) -> None:
+        """Remember the card given once, so later calls need no
+        ``parent_credential``. A chain this identity already holds is kept."""
+        if given is not None and self._held is None:
+            self._held = chain
+
+    def sign_call(
+        self,
+        action: str,
+        /,
+        *,
+        target: Optional[str] = None,
+        parent_credential: Optional[ParentCredential] = None,
+        **arguments: Any,
+    ) -> Dict[str, Any]:
+        """Sign one tool call under the job card this agent holds::
+
+            request = helper.sign_call("look_up_customer", customer_id="C1")
+            decision = guard.check_call(request)
+
+        The keyword arguments are the tool's arguments. ``target`` is the
+        guard's target; left out, it is the card's. What comes back is the
+        signed call, ``{"action", "arguments", "credential"}``: send it to the
+        tool's server as it is, which checks it with
+        :meth:`vouch.Guard.check_call` and then runs the tool with exactly
+        these arguments. A tool argument may not be called ``target``,
+        ``parent_credential`` or ``credential``.
+
+        The card is found as :meth:`helper` finds it.
+
+        Raises:
+          ValueError: this agent holds no job card, the action is not on the
+            card or not in this agent's grant, or an argument has no JSON form.
+        """
+        from vouch.guard._resource import json_ready
+        from vouch.job._rules import rule
+
+        chain = self._held_chain(parent_credential)
+        given = json_ready(dict(arguments))
+        try:
+            made = rule(
+                "job.callIntent", chain=chain, action=action, arguments=given, target=target
+            )
+        except ValueError as e:
+            raise ValueError(f"cannot sign {action!r}: {e}") from None
+        credential = self.sign(intent=made["intent"], parent_credential=chain)
+        self._keep(chain, parent_credential)
+        return {"action": action, "arguments": given, "credential": credential}
 
     # -- post-quantum ---------------------------------------------------------
 
@@ -741,7 +868,7 @@ class Agent:
             print(len(credential["proof"]))  # 2
         """
         chosen = self._held_suites(suites)
-        under = signer_grant(self._signer, parent_credential)
+        under = signer_grant(self._signer, self._under(parent_credential))
         merged = _merge_intent(
             intent, action=action, target=target, resource=resource, amount=amount
         )
@@ -982,6 +1109,8 @@ class Agent:
         *,
         every: float = 60,
         on_problem: Optional[Callable[[Exception], Any]] = None,
+        vitals_did: Any = None,
+        card: Any = None,
     ) -> None:
         """Keep sending heartbeats on a timer, until :meth:`stop_heartbeats`.
 
@@ -993,20 +1122,33 @@ class Agent:
 
         Args:
           to: a vitals service's address (``https://...``, the ``vouch vitals``
-            service; its DID is read once from ``GET /healthz``), a
-            :class:`~vouch.heartbeat.vitals.Vitals` in this program, or a
-            list of them.
+            service), a :class:`~vouch.heartbeat.vitals.Vitals` in this
+            program, or a list of them.
           every: seconds between heartbeats; the same as the vitals service's.
           on_problem: called with each problem the timer meets (a refused
             heartbeat, a vitals service out of reach). By default it is logged.
+          vitals_did: for an address in ``to``, the vitals service's DID (the
+            did:key ``vouch vitals`` prints when it starts), or one per
+            address. The service is never asked who it is: something on the
+            way could name its own key.
+          card: instead of ``vitals_did``, a job card that names its vitals
+            service (``countedAt.vitals``). Left out, it is the card this
+            identity holds (from :meth:`helper`, or the one given once),
+            when that card names one.
 
         Raises:
-          HeartbeatError: the timer already runs, ``to`` cannot be used, or a
-            vitals service's DID cannot be read.
+          HeartbeatError: the timer already runs, ``to`` cannot be used, or an
+            address in ``to`` has no DID from ``vitals_did`` or ``card``.
         """
         from vouch.heartbeat import _beats as beats
 
-        beats.start(self, to, every, on_problem)
+        if card is None and vitals_did is None and self._held:
+            from vouch.job._rules import job_of
+
+            counted = (job_of(dict(self._held[0])) or {}).get("countedAt") or {}
+            if counted.get("vitals"):
+                card = self._held[0]
+        beats.start(self, to, every, on_problem, vitals_did, card)
 
     def stop_heartbeats(self) -> None:
         """Stop the heartbeats and end the session. It waits for the send in
@@ -1025,6 +1167,45 @@ class Agent:
         from vouch.heartbeat import _beats as beats
 
         return beats.live_pass(self)
+
+    @property
+    def job_pass(self) -> Optional[Dict[str, Any]]:
+        """The job pass for the card given to :meth:`start_heartbeats`, when
+        that card is counted at a vitals service (``countedAt.vitals``), or
+        None. It is asked for when there is none or it has less than 10
+        seconds left, so each read may wait for the vitals service. A job
+        pass names this agent's session key, which lives in memory only, and
+        lasts 30 seconds at most. Send it with each call under the card in
+        place of :attr:`live_pass`, together with :meth:`session_proof`::
+
+            Call(..., live_pass=agent.job_pass,
+                 session_proof=agent.session_proof(credential))
+        """
+        from vouch.heartbeat import _beats as beats
+
+        return beats.job_pass(self)
+
+    def session_proof(self, credential: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The session proof of a signed call ``credential``: a proof by this
+        agent's session key, which a call under a card counted at a vitals
+        service needs beside its job pass (:attr:`job_pass`). Send it as
+        ``Call(session_proof=...)``, the ``Vouch-Session-Proof`` header, or
+        the MCP ``_meta`` key ``com.vouch-protocol/session-proof``. A signed
+        call from :meth:`sign_call` may be given whole::
+
+            guard.check_call(request, live_pass=agent.job_pass,
+                             session_proof=agent.session_proof(request))
+
+        None before :meth:`start_heartbeats`."""
+        from vouch.heartbeat import _beats as beats
+
+        if isinstance(credential, Mapping) and set(credential) == {
+            "action",
+            "arguments",
+            "credential",
+        }:
+            credential = credential["credential"]
+        return beats.session_proof(self, credential)
 
     @property
     def heartbeat_session(self) -> Any:
@@ -1256,6 +1437,43 @@ class Agent:
 
     def __repr__(self) -> str:
         return f"Agent(did={self.did!r})"
+
+
+_minted_lock = threading.Lock()
+_minted_count = 0
+
+
+def _minted_in_memory(did: str, is_did_key: bool) -> None:
+    """Say once that identities made with ``persist=False`` are not saved,
+    and count the rest: a lead with 20 helpers prints one line, and one
+    summary when the program ends. The logger at DEBUG lists each one."""
+    import atexit
+
+    global _minted_count
+    with _minted_lock:
+        _minted_count += 1
+        first = _minted_count == 1
+    if first:
+        logger.warning(
+            "AgentIdentity minted identity %s (%sin memory only, not persisted). It is lost "
+            "when this process exits; call agent.save(...) or set a store/password to keep "
+            "it. More identities made in memory are counted, not listed (set the vouch "
+            "logger to DEBUG to list each).",
+            did,
+            "did:key, " if is_did_key else "",
+        )
+        atexit.register(_say_minted)
+    else:
+        logger.debug("AgentIdentity minted identity %s (in memory only)", did)
+
+
+def _say_minted() -> None:
+    """The one summary line at exit, when more than one was made."""
+    if _minted_count > 1:
+        logger.warning(
+            "AgentIdentity: %d identities made in memory only in this run; none were saved.",
+            _minted_count,
+        )
 
 
 def _action_value(action: Union[str, Sequence[str]]) -> Union[str, List[str]]:

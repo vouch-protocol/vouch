@@ -2851,6 +2851,11 @@ pub fn tool_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::tool_rules::rules_json_text)
 }
 
+/// The guard for a robot's tools (see `vouch_robot_tools_rules`).
+pub fn robot_tools_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::robot_tools::rules_json_text)
+}
+
 /// The media rules that read a whole file or sound (see `vouch_media_bytes`).
 /// `data` in the answer is the marked sound of "watermarkEmbed", else None.
 pub fn media_bytes(request_json: String, data: Vec<u8>) -> Result<MediaBytes, CoreError> {

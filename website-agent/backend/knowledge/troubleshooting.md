@@ -90,6 +90,12 @@ that code too, when it stops such a call before it is sent.
 | `job_store_unavailable` | The job's counter could not be read or written. |
 | `job_stopped` | The owner stopped the job. |
 | `job_already_used` | This signed call was counted once already. |
+| `job_pass_missing` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
+| `job_pass_wrong_vitals` | The job pass is not signed by the vitals service the job card names. |
+| `job_pass_stale` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
+| `job_session_proof_missing` | The call came without a proof by the session key its job pass names. |
+| `job_session_proof_invalid` | The session proof is not by the pass's session key, is for another call, or is too old. |
+| `job_held` | The vitals service put this member's work under the card on hold until the owner decides. |
 
 Where you find the code:
 

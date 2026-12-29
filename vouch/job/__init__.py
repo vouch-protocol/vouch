@@ -95,6 +95,8 @@ def job_card(
     workspace: Optional[str] = None,
     store: Optional[JobStore] = None,
     key_locked: bool = False,
+    vitals: Optional[str] = None,
+    vitals_did: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Make and sign a job card for the agent ``to``, for a service owner.
 
@@ -121,11 +123,32 @@ def job_card(
         ``FileJobStore`` with an explicit ``folder``.
       key_locked: True only when the owner's key is locked with a passphrase.
         Otherwise the card's screen says the key is not locked.
+      vitals: the address of the vitals service that counts the card, such
+        as ``http://127.0.0.1:8088``, for a family whose guards run on
+        several servers. Give ``vitals_did`` with it.
+      vitals_did: that service's did:key. The card names it
+        (``countedAt.vitals``), so every guard believes only its answers, and
+        every agent gets its job passes from it. Each guard then counts with
+        ``VitalsJobStore.of(vitals, card)``.
 
     Raises:
       ValueError: the request, the proposal or the card is not one the core
         takes, nobody is there to say yes, or the owner said no.
     """
+    if (vitals is None) != (vitals_did is None):
+        raise ValueError(
+            "give both vitals= (the vitals service's address) and vitals_did= (its did:key)"
+        )
+    if vitals is not None and store is not None:
+        raise ValueError(
+            "a card counted at a vitals service is counted there: leave store out, and give "
+            "each guard VitalsJobStore.of(vitals, card)"
+        )
+    if vitals is not None:
+        from vouch.job.vitals import VitalsJobStore
+
+        # The same checks a guard's store makes: a real address and a did:key.
+        VitalsJobStore(vitals, vitals=str(vitals_did), store_id=str(vitals_did))
     entries = [_tool_entry(t) for t in tools]
     request: Dict[str, Any] = {"prompt": prompt, "tools": entries}
     if contacts:
@@ -139,12 +162,16 @@ def job_card(
         body = _rule("job.review", proposal=dict(proposal), **request)["body"]
     if ends_in is not None:
         body["endsIn"] = ends_in
+    if vitals_did is not None:
+        body["vitals"] = vitals_did
     labels = {e["name"]: e["label"] for e in entries if e.get("label")}
     screen = _rule(
         "job.show", body=body, agentDid=to, labels=labels, fence="off", keyLocked=key_locked
     )["text"]
     if not (approve or _ask_at_terminal)(screen, body):
         raise ValueError("the owner said no, so no job card was signed")
+    if vitals_did is not None:
+        return _issue_card(owner, to, body, store_id=_new_ids()["storeId"], target=target)
     counter = store if store is not None else FileJobStore(_new_ids()["storeId"], create=True)
     card = _issue_card(owner, to, body, store_id=counter.store_id, target=target)
     if isinstance(counter, FileJobStore):
@@ -218,7 +245,10 @@ def approve_request(
       ValueError: there is no such request, the job was stopped, the key is
         not the card owner's, or the request was approved already.
     """
-    request = next((r for r in store.read()["requests"] if r.get("n") == n), None)
+    # A counter on another server shows a card's requests to its owner only.
+    requests_as = getattr(store, "requests_as", None)
+    filed = requests_as(owner, card, n) if callable(requests_as) else store.read()["requests"]
+    request = next((r for r in filed if r.get("n") == n), None)
     if request is None:
         raise ValueError(f"there is no request {n}")
     approval = sign_approval(owner, card, request, seconds=seconds)

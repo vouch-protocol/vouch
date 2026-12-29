@@ -1,5 +1,5 @@
 {
- "did": "did:key:z6MkgGbkGGtmkDjVTwfNjVTXPugKmar8FX2aXTGt61VLtVLB",
+ "did": "did:key:z6MkmoPHh3iD1JrBvA1RVHnM5rZPZf3E6cna5MPcRPo2xRvv",
  "cases": [
   {
    "name": "everything",
@@ -10,10 +10,10 @@
     "audit_heads": [
      "files/audit-head.json"
     ],
-    "audit_head_key": "z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F",
+    "audit_head_key": "z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU",
     "keys": {
-     "did:key:z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F": "z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F",
-     "did:key:z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF": "z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF"
+     "did:key:z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU": "z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU",
+     "did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX": "z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX"
     },
     "flight_recorders": [
      "files/flight.log"
@@ -30,10 +30,10 @@
     "live_passes": [
      "files/live_passes.json"
     ],
-    "log_public_key": "z6MkoCy8sWso8mxanFebt4sWWcGsUaSdbrXkUkHb22oZEuc6"
+    "log_public_key": "z6MkfSAJBqMogPEAHBan7tW6HuuZh2brjbQyM9HjUEhLdM1L"
    },
    "answer": {
-    "did": "did:key:z6MkgGbkGGtmkDjVTwfNjVTXPugKmar8FX2aXTGt61VLtVLB",
+    "did": "did:key:z6MkmoPHh3iD1JrBvA1RVHnM5rZPZf3E6cna5MPcRPo2xRvv",
     "counts": {
      "verified": 10,
      "failed": 0,
@@ -46,9 +46,9 @@
       "source": "revocation",
       "event": "revocation seen",
       "status": "unsigned",
-      "summary": "revoked: key copied (by did:key:z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF)",
+      "summary": "revoked: key copied (by did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX)",
       "reason": "local_record_has_no_signature",
-      "ref": "files/vitals/revocations.json#0"
+      "ref": "files/vitals/revocations.json#1"
      },
      {
       "time": "2026-12-01T10:00:00Z",
@@ -67,7 +67,39 @@
       "ref": "files/audit.jsonl:3 seq 2"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:51Z",
+      "source": "lineage",
+      "event": "session opened",
+      "status": "verified",
+      "summary": "session urn:uuid:822137ea-310b-42ad-a981-14521ee4a179 follows genesis",
+      "ref": "files/vitals/lineage.jsonl:1"
+     },
+     {
+      "time": "2026-12-29T07:20:51Z",
+      "source": "lineage",
+      "event": "session opened",
+      "status": "verified",
+      "summary": "session urn:uuid:one follows urn:uuid:822137ea-310b-42ad-a981-14521ee4a179",
+      "ref": "files/vitals/lineage.jsonl:3"
+     },
+     {
+      "time": "2026-12-29T07:20:51Z",
+      "source": "lineage",
+      "event": "equivocation proven",
+      "status": "verified",
+      "summary": "key held twice: sessions urn:uuid:one and urn:uuid:two",
+      "ref": "files/vitals/lineage.jsonl:5"
+     },
+     {
+      "time": "2026-12-29T07:20:51Z",
+      "source": "livePass",
+      "event": "live pass issued",
+      "status": "verified",
+      "summary": "from did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX, session urn:uuid:822137ea-310b-42ad-a981-1452..., until 2026-12-29T07:22:51Z",
+      "ref": "files/live_passes.json#0"
+     },
+     {
+      "time": "2026-12-29T07:20:52Z",
       "source": "flight-recorder",
       "event": "tool call logged",
       "status": "unsigned",
@@ -76,7 +108,7 @@
       "ref": "files/flight.log:1"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "flight-recorder",
       "event": "tool call logged",
       "status": "unsigned",
@@ -85,7 +117,7 @@
       "ref": "files/flight.log:2"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "transparency",
       "event": "action logged",
       "status": "verified",
@@ -93,7 +125,7 @@
       "ref": "files/transparency.jsonl:1"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "transparency",
       "event": "action logged",
       "status": "verified",
@@ -101,56 +133,24 @@
       "ref": "files/transparency.jsonl:2"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "grant",
       "event": "grant issued",
       "status": "verified",
-      "summary": "read, list to did:key:z6Mko7sCmtjUpW7PMgzkoC1Wu3hkU9rBTDEenXU4TmQjbJJQ, until 2026-12-26T23:56:28Z",
+      "summary": "read, list to did:key:z6MktQX1SZiUJBY5BjjuGRde5cqYMr2FtMECfhZbgrzfZT54, until 2026-12-29T07:30:52Z",
       "ref": "files/grants/issued.json"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "grant",
       "event": "grant received",
       "status": "verified",
-      "summary": "read from did:key:z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F, until 2026-12-27T00:46:28Z",
+      "summary": "read from did:key:z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU, until 2026-12-29T08:20:52Z",
       "ref": "files/grants/received.json"
-     },
-     {
-      "time": "2026-12-26T23:46:28Z",
-      "source": "lineage",
-      "event": "session opened",
-      "status": "verified",
-      "summary": "session urn:uuid:6d036bc0-2d13-4608-a6b6-97e6ceed6caa follows genesis",
-      "ref": "files/vitals/lineage.jsonl:1"
-     },
-     {
-      "time": "2026-12-26T23:46:28Z",
-      "source": "lineage",
-      "event": "session opened",
-      "status": "verified",
-      "summary": "session urn:uuid:one follows urn:uuid:6d036bc0-2d13-4608-a6b6-97e6ceed6caa",
-      "ref": "files/vitals/lineage.jsonl:3"
-     },
-     {
-      "time": "2026-12-26T23:46:28Z",
-      "source": "lineage",
-      "event": "equivocation proven",
-      "status": "verified",
-      "summary": "key held twice: sessions urn:uuid:one and urn:uuid:two",
-      "ref": "files/vitals/lineage.jsonl:5"
-     },
-     {
-      "time": "2026-12-26T23:46:28Z",
-      "source": "livePass",
-      "event": "live pass issued",
-      "status": "verified",
-      "summary": "from did:key:z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF, session urn:uuid:6d036bc0-2d13-4608-a6b6-97e6..., until 2026-12-26T23:48:28Z",
-      "ref": "files/live_passes.json#0"
      }
     ]
    },
-   "table": "History of did:key:z6MkgGbkGGtmkDjVTwfNjVTXPugKmar8FX2aXTGt61VLtVLB\n\nTIME                  SOURCE           EVENT                CHECK     DETAIL\n2025-12-01T12:00:00Z  revocation       revocation seen      unsigned  revoked: key copied (by did:key:z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF)\n2026-12-01T10:00:00Z  audit-trail      audit entry          ok        tool_call -> allow on calendar/work\n2026-12-01T10:02:00Z  audit-trail      audit entry          ok        tool_call -> deny on calendar/home\n2026-12-26T23:46:28Z  flight-recorder  tool call logged     unsigned  ALLOWED send_email\n2026-12-26T23:46:28Z  flight-recorder  tool call logged     unsigned  BLOCKED delete_repo (not allowed)\n2026-12-26T23:46:28Z  transparency     action logged        ok        pay, logged at index 0\n2026-12-26T23:46:28Z  transparency     action logged        ok        refund, logged at index 1\n2026-12-26T23:46:28Z  grant            grant issued         ok        read, list to did:key:z6Mko7sCmtjUpW7PMgzkoC1Wu3hkU9rBTDEenXU4TmQjbJJQ, until 2026-12-26T23:56:28Z\n2026-12-26T23:46:28Z  grant            grant received       ok        read from did:key:z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F, until 2026-12-27T00:46:28Z\n2026-12-26T23:46:28Z  lineage          session opened       ok        session urn:uuid:6d036bc0-2d13-4608-a6b6-97e6ceed6caa follows genesis\n2026-12-26T23:46:28Z  lineage          session opened       ok        session urn:uuid:one follows urn:uuid:6d036bc0-2d13-4608-a6b6-97e6ceed6caa\n2026-12-26T23:46:28Z  lineage          equivocation proven  ok        key held twice: sessions urn:uuid:one and urn:uuid:two\n2026-12-26T23:46:28Z  livePass         live pass issued     ok        from did:key:z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF, session urn:uuid:6d036bc0-2d13-4608-a6b6-97e6..., until 2026-12-26T23:48:28Z\n\n13 records: 10 verified, 0 failed, 0 not checkable here, 3 unsigned\n"
+   "table": "History of did:key:z6MkmoPHh3iD1JrBvA1RVHnM5rZPZf3E6cna5MPcRPo2xRvv\n\nTIME                  SOURCE           EVENT                CHECK     DETAIL\n2025-12-01T12:00:00Z  revocation       revocation seen      unsigned  revoked: key copied (by did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX)\n2026-12-01T10:00:00Z  audit-trail      audit entry          ok        tool_call -> allow on calendar/work\n2026-12-01T10:02:00Z  audit-trail      audit entry          ok        tool_call -> deny on calendar/home\n2026-12-29T07:20:51Z  lineage          session opened       ok        session urn:uuid:822137ea-310b-42ad-a981-14521ee4a179 follows genesis\n2026-12-29T07:20:51Z  lineage          session opened       ok        session urn:uuid:one follows urn:uuid:822137ea-310b-42ad-a981-14521ee4a179\n2026-12-29T07:20:51Z  lineage          equivocation proven  ok        key held twice: sessions urn:uuid:one and urn:uuid:two\n2026-12-29T07:20:51Z  livePass         live pass issued     ok        from did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX, session urn:uuid:822137ea-310b-42ad-a981-1452..., until 2026-12-29T07:22:51Z\n2026-12-29T07:20:52Z  flight-recorder  tool call logged     unsigned  ALLOWED send_email\n2026-12-29T07:20:52Z  flight-recorder  tool call logged     unsigned  BLOCKED delete_repo (not allowed)\n2026-12-29T07:20:52Z  transparency     action logged        ok        pay, logged at index 0\n2026-12-29T07:20:52Z  transparency     action logged        ok        refund, logged at index 1\n2026-12-29T07:20:52Z  grant            grant issued         ok        read, list to did:key:z6MktQX1SZiUJBY5BjjuGRde5cqYMr2FtMECfhZbgrzfZT54, until 2026-12-29T07:30:52Z\n2026-12-29T07:20:52Z  grant            grant received       ok        read from did:key:z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU, until 2026-12-29T08:20:52Z\n\n13 records: 10 verified, 0 failed, 0 not checkable here, 3 unsigned\n"
   },
   {
    "name": "no_keys",
@@ -178,7 +178,7 @@
     ]
    },
    "answer": {
-    "did": "did:key:z6MkgGbkGGtmkDjVTwfNjVTXPugKmar8FX2aXTGt61VLtVLB",
+    "did": "did:key:z6MkmoPHh3iD1JrBvA1RVHnM5rZPZf3E6cna5MPcRPo2xRvv",
     "counts": {
      "verified": 4,
      "failed": 0,
@@ -191,9 +191,9 @@
       "source": "revocation",
       "event": "revocation seen",
       "status": "unsigned",
-      "summary": "revoked: key copied (by did:key:z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF)",
+      "summary": "revoked: key copied (by did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX)",
       "reason": "local_record_has_no_signature",
-      "ref": "files/vitals/revocations.json#0"
+      "ref": "files/vitals/revocations.json#1"
      },
      {
       "time": "2026-12-01T10:00:00Z",
@@ -214,7 +214,40 @@
       "ref": "files/audit.jsonl:3 seq 2"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:51Z",
+      "source": "lineage",
+      "event": "session opened",
+      "status": "verified",
+      "summary": "session urn:uuid:822137ea-310b-42ad-a981-14521ee4a179 follows genesis",
+      "ref": "files/vitals/lineage.jsonl:1"
+     },
+     {
+      "time": "2026-12-29T07:20:51Z",
+      "source": "lineage",
+      "event": "session opened",
+      "status": "verified",
+      "summary": "session urn:uuid:one follows urn:uuid:822137ea-310b-42ad-a981-14521ee4a179",
+      "ref": "files/vitals/lineage.jsonl:3"
+     },
+     {
+      "time": "2026-12-29T07:20:51Z",
+      "source": "lineage",
+      "event": "equivocation proven",
+      "status": "verified",
+      "summary": "key held twice: sessions urn:uuid:one and urn:uuid:two",
+      "ref": "files/vitals/lineage.jsonl:5"
+     },
+     {
+      "time": "2026-12-29T07:20:51Z",
+      "source": "livePass",
+      "event": "live pass issued",
+      "status": "unverifiable",
+      "summary": "from did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX, session urn:uuid:822137ea-310b-42ad-a981-1452..., until 2026-12-29T07:22:51Z",
+      "reason": "vitals_not_given",
+      "ref": "files/live_passes.json#0"
+     },
+     {
+      "time": "2026-12-29T07:20:52Z",
       "source": "flight-recorder",
       "event": "tool call logged",
       "status": "unsigned",
@@ -223,7 +256,7 @@
       "ref": "files/flight.log:1"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "flight-recorder",
       "event": "tool call logged",
       "status": "unsigned",
@@ -232,7 +265,7 @@
       "ref": "files/flight.log:2"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "transparency",
       "event": "action logged",
       "status": "unverifiable",
@@ -241,7 +274,7 @@
       "ref": "files/transparency.jsonl:1"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "transparency",
       "event": "action logged",
       "status": "unverifiable",
@@ -250,58 +283,25 @@
       "ref": "files/transparency.jsonl:2"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "grant",
       "event": "grant issued",
       "status": "verified",
-      "summary": "read, list to did:key:z6Mko7sCmtjUpW7PMgzkoC1Wu3hkU9rBTDEenXU4TmQjbJJQ, until 2026-12-26T23:56:28Z",
+      "summary": "read, list to did:key:z6MktQX1SZiUJBY5BjjuGRde5cqYMr2FtMECfhZbgrzfZT54, until 2026-12-29T07:30:52Z",
       "ref": "files/grants/issued.json"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "grant",
       "event": "grant received",
       "status": "unverifiable",
-      "summary": "read from did:key:z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F, until 2026-12-27T00:46:28Z",
+      "summary": "read from did:key:z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU, until 2026-12-29T08:20:52Z",
       "reason": "issuer_not_given",
       "ref": "files/grants/received.json"
-     },
-     {
-      "time": "2026-12-26T23:46:28Z",
-      "source": "lineage",
-      "event": "session opened",
-      "status": "verified",
-      "summary": "session urn:uuid:6d036bc0-2d13-4608-a6b6-97e6ceed6caa follows genesis",
-      "ref": "files/vitals/lineage.jsonl:1"
-     },
-     {
-      "time": "2026-12-26T23:46:28Z",
-      "source": "lineage",
-      "event": "session opened",
-      "status": "verified",
-      "summary": "session urn:uuid:one follows urn:uuid:6d036bc0-2d13-4608-a6b6-97e6ceed6caa",
-      "ref": "files/vitals/lineage.jsonl:3"
-     },
-     {
-      "time": "2026-12-26T23:46:28Z",
-      "source": "lineage",
-      "event": "equivocation proven",
-      "status": "verified",
-      "summary": "key held twice: sessions urn:uuid:one and urn:uuid:two",
-      "ref": "files/vitals/lineage.jsonl:5"
-     },
-     {
-      "time": "2026-12-26T23:46:28Z",
-      "source": "livePass",
-      "event": "live pass issued",
-      "status": "unverifiable",
-      "summary": "from did:key:z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF, session urn:uuid:6d036bc0-2d13-4608-a6b6-97e6..., until 2026-12-26T23:48:28Z",
-      "reason": "vitals_not_given",
-      "ref": "files/live_passes.json#0"
      }
     ]
    },
-   "table": "History of did:key:z6MkgGbkGGtmkDjVTwfNjVTXPugKmar8FX2aXTGt61VLtVLB\n\nTIME                  SOURCE           EVENT                CHECK                               DETAIL\n2025-12-01T12:00:00Z  revocation       revocation seen      unsigned                            revoked: key copied (by did:key:z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF)\n2026-12-01T10:00:00Z  audit-trail      audit entry          unchecked (no_key_for_signed_head)  tool_call -> allow on calendar/work\n2026-12-01T10:02:00Z  audit-trail      audit entry          unchecked (no_key_for_signed_head)  tool_call -> deny on calendar/home\n2026-12-26T23:46:28Z  flight-recorder  tool call logged     unsigned                            ALLOWED send_email\n2026-12-26T23:46:28Z  flight-recorder  tool call logged     unsigned                            BLOCKED delete_repo (not allowed)\n2026-12-26T23:46:28Z  transparency     action logged        unchecked (no_log_key)              pay, logged at index 0\n2026-12-26T23:46:28Z  transparency     action logged        unchecked (no_log_key)              refund, logged at index 1\n2026-12-26T23:46:28Z  grant            grant issued         ok                                  read, list to did:key:z6Mko7sCmtjUpW7PMgzkoC1Wu3hkU9rBTDEenXU4TmQjbJJQ, until 2026-12-26T23:56:28Z\n2026-12-26T23:46:28Z  grant            grant received       unchecked (issuer_not_given)        read from did:key:z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F, until 2026-12-27T00:46:28Z\n2026-12-26T23:46:28Z  lineage          session opened       ok                                  session urn:uuid:6d036bc0-2d13-4608-a6b6-97e6ceed6caa follows genesis\n2026-12-26T23:46:28Z  lineage          session opened       ok                                  session urn:uuid:one follows urn:uuid:6d036bc0-2d13-4608-a6b6-97e6ceed6caa\n2026-12-26T23:46:28Z  lineage          equivocation proven  ok                                  key held twice: sessions urn:uuid:one and urn:uuid:two\n2026-12-26T23:46:28Z  livePass         live pass issued     unchecked (vitals_not_given)        from did:key:z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF, session urn:uuid:6d036bc0-2d13-4608-a6b6-97e6..., until 2026-12-26T23:48:28Z\n\n13 records: 4 verified, 0 failed, 6 not checkable here, 3 unsigned\n"
+   "table": "History of did:key:z6MkmoPHh3iD1JrBvA1RVHnM5rZPZf3E6cna5MPcRPo2xRvv\n\nTIME                  SOURCE           EVENT                CHECK                               DETAIL\n2025-12-01T12:00:00Z  revocation       revocation seen      unsigned                            revoked: key copied (by did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX)\n2026-12-01T10:00:00Z  audit-trail      audit entry          unchecked (no_key_for_signed_head)  tool_call -> allow on calendar/work\n2026-12-01T10:02:00Z  audit-trail      audit entry          unchecked (no_key_for_signed_head)  tool_call -> deny on calendar/home\n2026-12-29T07:20:51Z  lineage          session opened       ok                                  session urn:uuid:822137ea-310b-42ad-a981-14521ee4a179 follows genesis\n2026-12-29T07:20:51Z  lineage          session opened       ok                                  session urn:uuid:one follows urn:uuid:822137ea-310b-42ad-a981-14521ee4a179\n2026-12-29T07:20:51Z  lineage          equivocation proven  ok                                  key held twice: sessions urn:uuid:one and urn:uuid:two\n2026-12-29T07:20:51Z  livePass         live pass issued     unchecked (vitals_not_given)        from did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX, session urn:uuid:822137ea-310b-42ad-a981-1452..., until 2026-12-29T07:22:51Z\n2026-12-29T07:20:52Z  flight-recorder  tool call logged     unsigned                            ALLOWED send_email\n2026-12-29T07:20:52Z  flight-recorder  tool call logged     unsigned                            BLOCKED delete_repo (not allowed)\n2026-12-29T07:20:52Z  transparency     action logged        unchecked (no_log_key)              pay, logged at index 0\n2026-12-29T07:20:52Z  transparency     action logged        unchecked (no_log_key)              refund, logged at index 1\n2026-12-29T07:20:52Z  grant            grant issued         ok                                  read, list to did:key:z6MktQX1SZiUJBY5BjjuGRde5cqYMr2FtMECfhZbgrzfZT54, until 2026-12-29T07:30:52Z\n2026-12-29T07:20:52Z  grant            grant received       unchecked (issuer_not_given)        read from did:key:z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU, until 2026-12-29T08:20:52Z\n\n13 records: 4 verified, 0 failed, 6 not checkable here, 3 unsigned\n"
   },
   {
    "name": "damaged",
@@ -315,10 +315,10 @@
      "files/audit-head.json",
      "files/missing-head.json"
     ],
-    "audit_head_key": "z6Mko7sCmtjUpW7PMgzkoC1Wu3hkU9rBTDEenXU4TmQjbJJQ",
+    "audit_head_key": "z6MktQX1SZiUJBY5BjjuGRde5cqYMr2FtMECfhZbgrzfZT54",
     "keys": {
-     "did:key:z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F": "z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F",
-     "did:key:z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF": "z6MkhTSaFmfzbZJ5Dv4fNEwoeozyZiv9d1JJEjTZiGqyLqTF"
+     "did:key:z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU": "z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU",
+     "did:key:z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX": "z6Mkrvfz3gh2hUktR1iDKwG7voQbBxdSLjtQs1xPpPNy3bPX"
     },
     "transparency": [
      "files/transparency-forged.jsonl"
@@ -326,10 +326,10 @@
     "grants": [
      "files/grants-forged"
     ],
-    "log_public_key": "z6Mko7sCmtjUpW7PMgzkoC1Wu3hkU9rBTDEenXU4TmQjbJJQ"
+    "log_public_key": "z6MktQX1SZiUJBY5BjjuGRde5cqYMr2FtMECfhZbgrzfZT54"
    },
    "answer": {
-    "did": "did:key:z6MkgGbkGGtmkDjVTwfNjVTXPugKmar8FX2aXTGt61VLtVLB",
+    "did": "did:key:z6MkmoPHh3iD1JrBvA1RVHnM5rZPZf3E6cna5MPcRPo2xRvv",
     "counts": {
      "verified": 0,
      "failed": 9,
@@ -374,7 +374,7 @@
       "ref": "files/audit.jsonl:3 seq 2"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "transparency",
       "event": "action logged",
       "status": "failed",
@@ -383,7 +383,7 @@
       "ref": "files/transparency-forged.jsonl:1"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "transparency",
       "event": "action logged",
       "status": "failed",
@@ -392,11 +392,11 @@
       "ref": "files/transparency-forged.jsonl:2"
      },
      {
-      "time": "2026-12-26T23:46:28Z",
+      "time": "2026-12-29T07:20:52Z",
       "source": "grant",
       "event": "grant received",
       "status": "failed",
-      "summary": "everything from did:key:z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F, until 2026-12-27T00:46:28Z",
+      "summary": "everything from did:key:z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU, until 2026-12-29T08:20:52Z",
       "reason": "signature_invalid",
       "ref": "files/grants-forged/forged.json"
      },
@@ -420,13 +420,13 @@
      }
     ]
    },
-   "table": "History of did:key:z6MkgGbkGGtmkDjVTwfNjVTXPugKmar8FX2aXTGt61VLtVLB\n\nTIME                  SOURCE        EVENT                CHECK                              DETAIL\n2026-12-01T10:00:00Z  audit-trail   audit entry          FAILED (hash_mismatch)             tool_call -> deny on calendar/work\n2026-12-01T10:00:00Z  audit-trail   audit entry          FAILED (signed_head_unreadable)    tool_call -> allow on calendar/work\n2026-12-01T10:02:00Z  audit-trail   audit entry          FAILED (after_broken_link)         tool_call -> deny on calendar/home\n2026-12-01T10:02:00Z  audit-trail   audit entry          FAILED (signed_head_unreadable)    tool_call -> deny on calendar/home\n2026-12-26T23:46:28Z  transparency  action logged        FAILED (invalid_signed_tree_head)  steal, logged at index 0\n2026-12-26T23:46:28Z  transparency  action logged        FAILED (invalid_signed_tree_head)  refund, logged at index 1\n2026-12-26T23:46:28Z  grant         grant received       FAILED (signature_invalid)         everything from did:key:z6MkuHfvfBDsiYMh2byT5bei5D4j4KMG9Ybf75sTBitVa95F, until 2026-12-27T00:46:28Z\n-                     audit-trail   source not readable  FAILED (source_unreadable)         FileNotFoundError\n-                     grant         unreadable grant     FAILED (grant_malformed)           \n\n9 records: 0 verified, 9 failed, 0 not checkable here, 0 unsigned\n"
+   "table": "History of did:key:z6MkmoPHh3iD1JrBvA1RVHnM5rZPZf3E6cna5MPcRPo2xRvv\n\nTIME                  SOURCE        EVENT                CHECK                              DETAIL\n2026-12-01T10:00:00Z  audit-trail   audit entry          FAILED (hash_mismatch)             tool_call -> deny on calendar/work\n2026-12-01T10:00:00Z  audit-trail   audit entry          FAILED (signed_head_unreadable)    tool_call -> allow on calendar/work\n2026-12-01T10:02:00Z  audit-trail   audit entry          FAILED (after_broken_link)         tool_call -> deny on calendar/home\n2026-12-01T10:02:00Z  audit-trail   audit entry          FAILED (signed_head_unreadable)    tool_call -> deny on calendar/home\n2026-12-29T07:20:52Z  transparency  action logged        FAILED (invalid_signed_tree_head)  steal, logged at index 0\n2026-12-29T07:20:52Z  transparency  action logged        FAILED (invalid_signed_tree_head)  refund, logged at index 1\n2026-12-29T07:20:52Z  grant         grant received       FAILED (signature_invalid)         everything from did:key:z6Mkfx3Amws2KDYNY9Rq68fffDmNW71uTeaY5ZmQwudoD1AU, until 2026-12-29T08:20:52Z\n-                     audit-trail   source not readable  FAILED (source_unreadable)         FileNotFoundError\n-                     grant         unreadable grant     FAILED (grant_malformed)           \n\n9 records: 0 verified, 9 failed, 0 not checkable here, 0 unsigned\n"
   },
   {
    "name": "nothing",
    "args": {},
    "answer": {
-    "did": "did:key:z6MkgGbkGGtmkDjVTwfNjVTXPugKmar8FX2aXTGt61VLtVLB",
+    "did": "did:key:z6MkmoPHh3iD1JrBvA1RVHnM5rZPZf3E6cna5MPcRPo2xRvv",
     "counts": {
      "verified": 0,
      "failed": 0,
@@ -435,7 +435,7 @@
     },
     "records": []
    },
-   "table": "History of did:key:z6MkgGbkGGtmkDjVTwfNjVTXPugKmar8FX2aXTGt61VLtVLB\n\nNo records found for this DID in the sources given.\n"
+   "table": "History of did:key:z6MkmoPHh3iD1JrBvA1RVHnM5rZPZf3E6cna5MPcRPo2xRvv\n\nNo records found for this DID in the sources given.\n"
   }
  ]
 }

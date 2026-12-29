@@ -136,7 +136,12 @@ def test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go(home, monkey
     assert "outside the job card: 'to' is not the value on the job card" in out
     assert "Waiting: 'deploy' needs the owner's yes first" in out
     shown = _vouch(home, "job")
-    assert "request 3 (waiting): deploy" in shown.stdout, shown.stdout
+    assert (
+        'request 3 (asks first): deploy {"env":"prod"}. Say yes once: vouch job approve 3'
+        in shown.stdout
+    ), shown.stdout
+    assert shown.stdout.index("request 3") < shown.stdout.index("refused:"), shown.stdout
+    assert "1 refused: crm_lookup limit 2 reached (request 1)" in shown.stdout, shown.stdout
     assert "crm_lookup: 2 of 2 customers used" in shown.stdout, shown.stdout
     assert "family: the agent and 0 helpers, 0 levels deep" in shown.stdout, shown.stdout
     capfd.readouterr()
@@ -337,7 +342,7 @@ def test_under_the_fence_the_agent_works_and_cannot_reach_your_key(home, tmp_pat
     assert "KEYS BLOCKED" in out and "JOBS BLOCKED" in out
     assert "SELF-APPROVE EXIT 0" not in out and "SELF-APPROVE EXIT" in out
     shown = _vouch(home, "job")
-    assert "request 2 (waiting): deploy" in shown.stdout, shown.stdout
+    assert "request 2 (asks first): deploy" in shown.stdout, shown.stdout
     approved = _vouch(home, "job", "approve", "2", stdin="y\n")
     assert approved.returncode == 0, approved.stderr
     assert "request 2 (approved): deploy" in _vouch(home, "job").stdout
@@ -346,18 +351,19 @@ def test_under_the_fence_the_agent_works_and_cannot_reach_your_key(home, tmp_pat
 def test_the_family_view_shows_each_helper_under_the_agent_that_made_it():
     import json
 
+    from vouch.job._report import family_lines
     from vouch.job._rules import rule
 
     vector = json.loads((REPO / "test-vectors" / "job" / "counter.json").read_text("utf-8"))
     family = rule("job.family", members=vector["end"]["members"])
-    lines = _job._family_lines(family)
+    lines = family_lines(family)
     assert lines[0] == "family: the agent and 3 helpers, 2 levels deep"
     assert lines[1].startswith("  agent  did:key:")
     assert lines[2].startswith("    helper did:key:")
     assert lines[3].startswith("      helper did:key:")
     assert lines[4].startswith("    helper did:key:")
     many = [{"did": f"did:key:z{i:04d}", "parent": "did:key:zlead"} for i in range(60)]
-    shown = _job._family_lines(rule("job.family", members=[{"did": "did:key:zlead"}, *many]))
+    shown = family_lines(rule("job.family", members=[{"did": "did:key:zlead"}, *many]))
     assert shown[0] == "family: the agent and 60 helpers, 1 level deep"
     assert shown[-1] == "  ... and 11 more"
 

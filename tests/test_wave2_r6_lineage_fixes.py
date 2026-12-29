@@ -634,7 +634,7 @@ def test_a_fleet_chain_past_a_replica_grant_is_refused():
 
     resource = "https://mail.example/inbox"
     sub = bound(
-        replica,
+        replica.signer,
         {"action": "read", "target": "inbox", "resource": resource, "delegatee": third.did},
         grant,
     )
@@ -669,11 +669,11 @@ def test_a_chain_past_a_replica_grant_fails_plain_verification():
     # digest, then a credential carrying both grants as its links.
     from vouch.crypto import data_integrity
 
-    root_like = replica.sign(intent=onward_intent)
+    root_like = replica.signer.sign(intent=onward_intent)
     body = {k: v for k, v in root_like.items() if k != "proof"}
     body["credentialSubject"]["parentGrantDigest"] = gc.grant_digest(grant)
     body["proof"] = data_integrity.build_proof(
-        body, replica._raw_priv, replica.verification_method_id()
+        body, replica.signer._raw_priv, replica.signer.verification_method_id()
     )
     sub = body
     onward_links = gc.chain_links(

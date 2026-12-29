@@ -16,6 +16,9 @@ public struct Call: Sendable {
     public var amount: Double?
     /// The live pass that came with the call, or a list of them, as JSON.
     public var livePass: String?
+    /// The session proof that came with a call under a job card counted at a
+    /// vitals service, as JSON. The session key its job pass names made it.
+    public var sessionProof: String?
     /// Whether the credential works once. Leave it true for every call. False is
     /// for a published document that many may read.
     public var consume: Bool
@@ -33,7 +36,7 @@ public struct Call: Sendable {
     public init(
         _ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
         livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil,
-        arguments: String? = nil
+        arguments: String? = nil, sessionProof: String? = nil
     ) {
         self.action = action
         self.resource = resource
@@ -45,6 +48,7 @@ public struct Call: Sendable {
         self.peerSpiffeId = peerSpiffeId
         self.spiffeBinding = spiffeBinding
         self.arguments = arguments
+        self.sessionProof = sessionProof
     }
 }
 
@@ -591,7 +595,9 @@ public final class Guard: @unchecked Sendable {
                 if let value = value { members.append(Json.Member(name, .string(value))) }
             }
             if amount == nil, let spent = call.amount { members.append(Json.Member("amount", .number(String(spent)))) }
-            for (name, value) in [("livePass", call.livePass), ("spiffeBinding", call.spiffeBinding)] {
+            for (name, value) in [
+                ("livePass", call.livePass), ("sessionProof", call.sessionProof), ("spiffeBinding", call.spiffeBinding),
+            ] {
                 if let value = value { members.append(Json.Member(name, try JsonReader.read(value))) }
             }
             members.append(Json.Member("consume", .bool(call.consume)))

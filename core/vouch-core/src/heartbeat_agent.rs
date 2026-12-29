@@ -145,7 +145,9 @@ pub struct Collector {
     pub resources: Vec<String>,
     /// Other resources touched, each once, counted in `resourcesTotal`.
     pub more: Vec<String>,
-    pub drift: Vec<f64>,
+    /// When the last call was (the `now` of the record that carried it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_call_at: Option<String>,
 }
 
 impl Collector {
@@ -158,14 +160,6 @@ impl Collector {
         } else {
             self.more.push(resource.to_string());
         }
-    }
-
-    fn add_drift(&mut self, drift: f64) -> Result<()> {
-        if !(0.0..=1.0).contains(&drift) {
-            return Err(no(format!("drift must be in [0, 1], got {drift:?}")));
-        }
-        self.drift.push(drift);
-        Ok(())
     }
 
     fn add_tokens(&mut self, tokens: &Value) -> Result<()> {
@@ -186,17 +180,12 @@ impl Collector {
 
     /// The `behavioralDigest` for what was collected.
     pub fn digest(&self) -> Result<Map<String, Value>> {
-        let drift = if self.drift.is_empty() {
-            0.0
-        } else {
-            self.drift.iter().sum::<f64>() / self.drift.len() as f64
-        };
         behavioral::build(&Activity {
             api_calls: self.api_calls,
             tokens_consumed: self.tokens,
             resources: self.resources.clone(),
             resources_total: Some((self.resources.len() + self.more.len()) as u64),
-            drift,
+            last_call_at: self.last_call_at.clone(),
         })
     }
 }
@@ -249,13 +238,6 @@ impl LineageFile {
     }
 
     fn save(&mut self) {
-        for name in ["pending", "openings"] {
-            match self.data.get_mut(name) {
-                Some(Value::Array(list)) => list.iter_mut().for_each(float_drift),
-                Some(one @ Value::Object(_)) => float_drift(one),
-                _ => {}
-            }
-        }
         self.text = Some(
             dumps_with(&Value::Object(self.data.clone()), FILE_STYLE, None).unwrap_or_default(),
         );
@@ -312,21 +294,6 @@ impl LineageFile {
         if waiting {
             self.data.insert("pending".into(), Value::Null);
             self.save();
-        }
-    }
-}
-
-/// A heartbeat's drift score is a float in the reference's file (`0.0`), even
-/// after a host's own JSON reader wrote it as `0`.
-fn float_drift(heartbeat: &mut Value) {
-    if let Some(score) = heartbeat
-        .get_mut("behavioralDigest")
-        .and_then(|d| d.get_mut("intentDriftScore"))
-    {
-        if let Some(f) = score.as_f64() {
-            if let Some(n) = serde_json::Number::from_f64(f) {
-                *score = Value::Number(n);
-            }
         }
     }
 }
@@ -628,8 +595,24 @@ impl AgentSession {
     }
 
     /// Record actions and calls the agent made since the last heartbeat.
-    /// Nothing is kept when any of them is refused.
+    /// `now` (a protocol time) is when the calls were made: the digest's
+    /// `lastCallAt`. Nothing is kept when any of them is refused.
     pub fn record(&mut self, members: &Map<String, Value>) -> Result<()> {
+        if let Some(name) = members.keys().find(|k| {
+            !["type", "actions", "leafHashes", "calls", "tokens", "resources", "now"]
+                .contains(&k.as_str())
+        }) {
+            return Err(no(format!("a record takes no {name}")));
+        }
+        let now = match members.get("now") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_str()
+                    .filter(|t| crate::time::parse_protocol_time_ns(t).is_ok())
+                    .ok_or_else(|| no("now must be a protocol time"))?
+                    .to_string(),
+            ),
+        };
         let mut next = self.clone();
         if let Some(actions) = members.get("actions") {
             for action in actions
@@ -660,20 +643,13 @@ impl AgentSession {
         }
         if let Some(calls) = members.get("calls") {
             for call in calls.as_array().ok_or_else(|| no("calls must be a list"))? {
-                let call = object(call, &["endpoint", "tokens", "resource", "drift"])?;
+                let call = object(call, &["endpoint", "tokens", "resource"])?;
                 call.get("endpoint")
                     .and_then(Value::as_str)
                     .ok_or_else(|| no("endpoint must be text"))?;
                 let tokens = call.get("tokens").cloned().unwrap_or(json!(0));
-                let drift = match call.get("drift") {
-                    None | Some(Value::Null) => None,
-                    Some(v) => Some(v.as_f64().ok_or_else(|| no("drift must be a number"))?),
-                };
                 if let Some(n) = tokens.as_i64().filter(|n| *n < 0) {
                     return Err(no(format!("tokens must be non-negative, got {n}")));
-                }
-                if let Some(d) = drift.filter(|d| !(0.0..=1.0).contains(d)) {
-                    return Err(no(format!("drift must be in [0, 1], got {d:?}")));
                 }
                 next.collector.api_calls += 1;
                 next.collector.add_tokens(&tokens)?;
@@ -684,8 +660,8 @@ impl AgentSession {
                             .ok_or_else(|| no("resource must be text"))?,
                     );
                 }
-                if let Some(d) = drift {
-                    next.collector.add_drift(d)?;
+                if now.is_some() {
+                    next.collector.last_call_at = now.clone();
                 }
             }
         }
@@ -702,15 +678,6 @@ impl AgentSession {
                     .filter(|r| !r.is_empty())
                     .ok_or_else(|| no("resource is required"))?;
                 next.collector.add_resource(r);
-            }
-        }
-        if let Some(samples) = members.get("drift") {
-            for d in samples
-                .as_array()
-                .ok_or_else(|| no("drift must be a list"))?
-            {
-                next.collector
-                    .add_drift(d.as_f64().ok_or_else(|| no("drift must be a number"))?)?;
             }
         }
         *self = next;
@@ -1456,7 +1423,7 @@ pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
 /// One event of the session: `{"agent", "event"}` to `{"agent", ...}`.
 ///
 /// Events: `record` `{"actions"?, "leafHashes"?, "calls"?, "tokens"?,
-/// "resources"?, "drift"?}`; `build` `{"now", "commitment", "reveal"}` (the host's canary step), `resend` `{"now"}`
+/// "resources"?, "now"?}` (`now`: when the calls were made); `build` `{"now", "commitment", "reveal"}` (the host's canary step), `resend` `{"now"}`
 /// and `openingResend` `{"now"}` answer `{"sign": {"signingInput"}}` (`sign`
 /// is null when there is no opening to send again); `signed`
 /// `{"signature"}` (base64) answers `{"request"}` to send; `newSession`

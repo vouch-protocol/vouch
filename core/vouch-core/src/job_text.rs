@@ -30,6 +30,22 @@
 //!   - crm_lookup: { different: customer_id, max: 10, shares: { Drone A: 4, Drone B: 6 } }
 //! ```
 //!
+//! A card counted at a vitals service names it with `counted_at`, may name
+//! the guards that watch it under `watched_by`, and may say what may still
+//! run when the vitals service cannot be reached, under `offline`. A step
+//! names actions (every line of that action) or, for one line of an action
+//! that has several, the line's id (`f2`, `l1`, `a1`):
+//!
+//! ```yaml
+//! counted_at: did:web:vitals.acme.com
+//! watched_by:
+//!   - did:web:guard-a.acme.com
+//! offline:
+//!   - at once: [run_tests, read_file]
+//!   - after 10m: [run_tests]
+//!   - after 1h: []
+//! ```
+//!
 //! The names live only in the text and on the owner's screen (`names`:
 //! store id to name): the card itself names stores. An argument whose name
 //! is one of the line's own words (`max`, `different`, `total`, `shares`) is
@@ -48,7 +64,10 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
-use crate::job::{read_body, store_id_ok, Card, Kind, Line, Rule, MAX_ALONE};
+use crate::job::{
+    read_body, read_offline, read_watchers, store_id_ok, vitals_did_ok, Card, Kind, Line, Offline,
+    Rule, MAX_ALONE,
+};
 use crate::rule_request::object;
 
 fn bad(message: impl Into<String>) -> CoreError {
@@ -62,11 +81,18 @@ const TOP_KEYS: &[&str] = &[
     "job",
     "ends_in",
     "target",
+    "counted_at",
+    "watched_by",
     "alone",
     "free",
     "limited",
     "ask_first",
+    "offline",
 ];
+
+/// What the text says of a vitals card: `counted_at`, `watched_by`, `offline`.
+const VITALS_ONLY: &str =
+    "\"watched_by\" and \"offline\" are for a card counted at a vitals service: add \"counted_at: <its DID>\"";
 const LINE_WORDS: &[&str] = &["different", "max", "total", "shares"];
 
 /// The longest name of a device, in characters.
@@ -305,6 +331,20 @@ pub fn to_text_named(body: &Value, target: Option<&str>, names: &Names) -> Resul
     if let Some(target) = target {
         out.push_str(&format!("target: {}\n", flow(&json!(target))));
     }
+    if let Some(vitals) = body.get("vitals") {
+        match vitals.as_str() {
+            Some(did) if vitals_did_ok(did) => {
+                out.push_str(&format!("counted_at: {}\n", flow(&json!(did))))
+            }
+            _ => return Err(bad("\"vitals\" must be the vitals service's DID")),
+        }
+    }
+    if let Some(list) = body.get("watchedBy") {
+        out.push_str("watched_by:\n");
+        for did in watchers_sorted(list)? {
+            out.push_str(&format!("  - {}\n", flow(&json!(did))));
+        }
+    }
     if !devices.is_empty() {
         out.push_str("alone:\n");
         for store in &devices {
@@ -336,7 +376,132 @@ pub fn to_text_named(body: &Value, target: Option<&str>, names: &Names) -> Resul
             out.push('\n');
         }
     }
+    let offline = read_offline(body.get("offline"), &lines)?;
+    if !offline.is_empty() {
+        out.push_str("offline:\n");
+        for step in &offline {
+            let items = offline_items(step, &lines)?;
+            out.push_str(&format!(
+                "  - {}: {}\n",
+                when_text(step.after),
+                flow(&Value::Array(items))
+            ));
+        }
+    }
     Ok(out)
+}
+
+/// `watchedBy` as the card will hold it: sorted, each once.
+fn watchers_sorted(list: &Value) -> Result<Vec<String>> {
+    let mut dids: Vec<Value> = list
+        .as_array()
+        .ok_or_else(|| bad("\"watchedBy\" lists guard DIDs"))?
+        .clone();
+    dids.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    dids.dedup();
+    read_watchers(Some(&Value::Array(dids)))
+}
+
+/// When an offline step starts: "at once", or "after 10m".
+fn when_text(after: u64) -> String {
+    if after == 0 {
+        "at once".into()
+    } else {
+        format!("after {}", duration_text(after as i64))
+    }
+}
+
+/// The seconds of "at once" or "after 10m".
+fn when_of(text: &str) -> Option<u64> {
+    if text == "at once" {
+        return Some(0);
+    }
+    let seconds = duration_of(text.strip_prefix("after ")?)?;
+    (seconds > 0).then_some(seconds as u64)
+}
+
+/// An offline step's lines as the text names them: the action when the step
+/// holds every line of it, else the line's id.
+fn offline_items(step: &Offline, lines: &[Line]) -> Result<Vec<Value>> {
+    let mut items: Vec<Value> = Vec::new();
+    for id in &step.lines {
+        let Some(line) = lines.iter().find(|l| &l.id == id) else {
+            return Err(bad(format!("an \"offline\" step names {id}, which is not a line on the card")));
+        };
+        let all = lines
+            .iter()
+            .filter(|l| l.action == line.action)
+            .all(|l| step.lines.contains(&l.id));
+        let item = if all { &line.action } else { id };
+        if !all && lines.iter().any(|l| &l.action == id) {
+            return Err(bad(format!(
+                "an \"offline\" step names line {id}, and an action has that name too: \
+                 the text cannot say which"
+            )));
+        }
+        if !items.iter().any(|i| i.as_str() == Some(item)) {
+            items.push(json!(item));
+        }
+    }
+    Ok(items)
+}
+
+/// The line ids an offline step's items name, in the card's order.
+fn offline_lines(items: &[String], lines: &[Line], line_no: usize) -> Result<Vec<String>> {
+    let mut wanted: BTreeSet<&str> = BTreeSet::new();
+    for item in items {
+        let by_action: Vec<&Line> = lines.iter().filter(|l| &l.action == item).collect();
+        let by_id = lines.iter().find(|l| &l.id == item);
+        match (by_action.is_empty(), by_id) {
+            (false, Some(_)) => {
+                return Err(bad(format!(
+                    "line {line_no}: \"{item}\" is both an action and a line id on the card"
+                )))
+            }
+            (false, None) => wanted.extend(by_action.iter().map(|l| l.id.as_str())),
+            (true, Some(line)) => {
+                wanted.insert(line.id.as_str());
+            }
+            (true, None) => {
+                return Err(bad(format!(
+                    "line {line_no}: \"{item}\" is not an action or a line id on this card"
+                )))
+            }
+        }
+    }
+    Ok(lines
+        .iter()
+        .filter(|l| wanted.contains(l.id.as_str()))
+        .map(|l| l.id.clone())
+        .collect())
+}
+
+/// `- at once: [run_tests]` or `- after 10m: [run_tests, l1]`.
+fn read_offline_step(text: &str, line_no: usize) -> Result<(u64, Vec<String>)> {
+    let mut r = Reader::new(text, line_no);
+    let when = item_name(&mut r)?;
+    let after = when_of(&when).ok_or_else(|| {
+        bad(format!(
+            "line {line_no}: an offline step starts \"at once:\" or \"after 10m:\""
+        ))
+    })?;
+    r.skip_space();
+    if r.peek() != Some(':') {
+        return Err(r.err("after the time comes \":\" and the list of what may run"));
+    }
+    r.at += 1;
+    let Flow::List(items) = r.value(false, 0)? else {
+        return Err(r.err("an offline step lists what may run, such as [run_tests]"));
+    };
+    r.end()?;
+    let mut names = Vec::with_capacity(items.len());
+    for item in items {
+        match item {
+            Flow::Plain(t) | Flow::Quoted(t) => names.push(t),
+            _ => return Err(bad(format!("line {line_no}: an offline step lists names"))),
+        }
+    }
+    Ok((after, names))
 }
 
 // ---------------------------------------------------------------------------
@@ -784,6 +949,9 @@ pub fn from_text(text: &str) -> Result<Value> {
     let mut devices: Vec<String> = Vec::new();
     let mut names = Names::new();
     let mut by_name: BTreeMap<String, String> = BTreeMap::new();
+    let mut vitals: Option<String> = None;
+    let mut watchers: Vec<String> = Vec::new();
+    let mut offline: Vec<(usize, u64, Vec<String>)> = Vec::new();
     for (i, raw) in text.lines().enumerate() {
         let n = i + 1;
         let trimmed = raw.trim_end();
@@ -797,11 +965,30 @@ pub fn from_text(text: &str) -> Result<Value> {
         if let Some(item) = content.strip_prefix("- ") {
             let Some(g) = group else {
                 return Err(bad(format!(
-                    "line {n}: a \"- \" line belongs under alone, free, limited or ask_first"
+                    "line {n}: a \"- \" line belongs under watched_by, alone, free, limited, \
+                     ask_first or offline"
                 )));
             };
             if trimmed.len() == content.len() {
                 return Err(bad(format!("line {n}: indent the lines under {g}")));
+            }
+            if g == "watched_by" {
+                let mut r = Reader::new(item, n);
+                let did = match r.value(false, 0)? {
+                    Flow::Plain(t) | Flow::Quoted(t) => t,
+                    _ => return Err(bad(format!("line {n}: a watcher is a guard's DID"))),
+                };
+                r.end()?;
+                if watchers.contains(&did) {
+                    return Err(bad(format!("line {n}: {did} is listed twice")));
+                }
+                watchers.push(did);
+                continue;
+            }
+            if g == "offline" {
+                let (after, items) = read_offline_step(item, n)?;
+                offline.push((n, after, items));
+                continue;
             }
             if g == "alone" {
                 let (name, store) = read_device(item, n)?;
@@ -843,7 +1030,7 @@ pub fn from_text(text: &str) -> Result<Value> {
         }
         let rest = rest.trim();
         match key {
-            "alone" | "free" | "limited" | "ask_first" => {
+            "watched_by" | "offline" | "alone" | "free" | "limited" | "ask_first" => {
                 if !rest.is_empty() {
                     return Err(bad(format!(
                         "line {n}: the lines of {key} go below it, each starting \"- \""
@@ -868,6 +1055,15 @@ pub fn from_text(text: &str) -> Result<Value> {
                 match key {
                     "job" => title = Some(value),
                     "target" => target = Some(value),
+                    "counted_at" => {
+                        if !vitals_did_ok(&value) {
+                            return Err(bad(format!(
+                                "line {n}: \"counted_at\" is the vitals service's DID: a did:key \
+                                 with an Ed25519 key, or a did:web"
+                            )));
+                        }
+                        vitals = Some(value)
+                    }
                     _ => {
                         ends = Some(duration_of(&value).ok_or_else(|| {
                             bad(format!(
@@ -912,7 +1108,25 @@ pub fn from_text(text: &str) -> Result<Value> {
     if !devices.is_empty() {
         body["alone"] = json!(devices);
     }
-    read_body(&body)?;
+    if vitals.is_none() && (!watchers.is_empty() || !offline.is_empty()) {
+        return Err(bad(VITALS_ONLY));
+    }
+    if let Some(did) = vitals {
+        body["vitals"] = json!(did);
+    }
+    if !watchers.is_empty() {
+        body["watchedBy"] = json!(watchers_sorted(&json!(watchers))?);
+    }
+    let (_, _, card_lines) = read_body(&body)?;
+    if !offline.is_empty() {
+        let mut steps = Vec::with_capacity(offline.len());
+        for (n, after, items) in &offline {
+            let lines = offline_lines(items, &card_lines, *n)?;
+            steps.push(json!({"after": after, "lines": lines}));
+        }
+        body["offline"] = Value::Array(steps);
+        read_offline(body.get("offline"), &card_lines)?;
+    }
     let mut out = json!({ "body": body });
     if let Some(target) = target {
         out["target"] = json!(target);
@@ -993,23 +1207,43 @@ const TLDS: &[&str] = &[
     "ai", "app", "co", "com", "dev", "edu", "gov", "io", "net", "org",
 ];
 
+/// The marks a sentence puts around a word: they are never part of an
+/// address or a domain, so "asha@acme.com." names acme.com.
+const SENTENCE_MARKS: &[char] = &[
+    '.', ',', ';', ':', '!', '?', '(', ')', '[', ']', '{', '}', '"', '\'', '<', '>', '\u{201c}',
+    '\u{201d}', '\u{2018}', '\u{2019}', '\u{ab}', '\u{bb}',
+];
+
 /// Why a value shown on the screen may not be what it looks like, if it may
-/// not.
+/// not. The answer follows "it", as in "Check the title: it ...".
+///
+/// The text is read word by word, each word without the sentence marks
+/// around it ([`SENTENCE_MARKS`]), so a full stop or a bracket next to an
+/// address is never read as part of its domain. A word that mixes scripts,
+/// holds a letter that only looks Latin, or names a domain that only starts
+/// like a familiar one (acme.com.evil.io) is flagged.
 pub fn look_alike(text: &str) -> Option<String> {
-    let scripts: BTreeSet<&str> = text.chars().filter_map(script_of).collect();
+    text.split_whitespace()
+        .map(|word| word.trim_matches(SENTENCE_MARKS))
+        .filter(|word| !word.is_empty())
+        .find_map(word_look_alike)
+}
+
+fn word_look_alike(word: &str) -> Option<String> {
+    let scripts: BTreeSet<&str> = word.chars().filter_map(script_of).collect();
     if scripts.len() > 1 {
         return Some(format!(
             "mixes letters from {} scripts",
             scripts.into_iter().collect::<Vec<_>>().join(" and ")
         ));
     }
-    if let Some(c) = text.chars().find(|c| confusable(*c)) {
+    if let Some(c) = word.chars().find(|c| confusable(*c)) {
         return Some(format!(
             "has \"{c}\" (U+{:04X}), which looks like a Latin letter",
             c as u32
         ));
     }
-    let domain = text.rsplit_once('@').map(|(_, d)| d).unwrap_or(text);
+    let domain = word.rsplit_once('@').map(|(_, d)| d).unwrap_or(word);
     if domain.contains('.') && !domain.contains('/') {
         let labels: Vec<&str> = domain.split('.').collect();
         if labels.len() > 2
@@ -1019,11 +1253,11 @@ pub fn look_alike(text: &str) -> Option<String> {
                 .any(|l| TLDS.contains(l))
         {
             return Some(format!(
-                "the domain {domain} only starts like a familiar one"
+                "names the domain {domain}, which only starts like a familiar one"
             ));
         }
         if domain.chars().count() > 40 {
-            return Some(format!("the domain {domain} is very long"));
+            return Some(format!("names the domain {domain}, which is very long"));
         }
     }
     None
@@ -1053,6 +1287,30 @@ pub fn duration_words(seconds: i64) -> String {
             unit(m, "minute", "minutes")
         ),
     }
+}
+
+/// One line per `offline` step: from when on, which actions still run.
+fn offline_words(steps: &[Offline], lines: &[Line]) -> String {
+    let mut out = String::new();
+    for step in steps {
+        let actions: Vec<&str> = step
+            .lines
+            .iter()
+            .filter_map(|id| lines.iter().find(|l| &l.id == id))
+            .map(|l| l.action.as_str())
+            .collect();
+        let what = if actions.is_empty() {
+            "nothing".to_string()
+        } else {
+            actions.join(", ")
+        };
+        let when = match step.after {
+            0 => "at once".to_string(),
+            s => format!("after {}", duration_words(s as i64)),
+        };
+        out.push_str(&format!("  {when}: {what}\n"));
+    }
+    out
 }
 
 fn value_words(value: &Value) -> String {
@@ -1096,6 +1354,9 @@ fn line_words(line: &Line, warnings: &mut Vec<String>) -> String {
             }
         }
         parts.push(shown);
+    }
+    if crate::job_suggest::sends_to_anyone(line) {
+        parts.push("to anyone".into());
     }
     parts.join(", ")
 }
@@ -1171,15 +1432,19 @@ pub fn show(request: &Value) -> Result<Value> {
             "names",
         ],
     )?;
-    let (title, seconds, lines, devices) = match (m.get("body"), m.get("card")) {
+    let (title, seconds, lines, devices, vitals, watchers, offline) = match (m.get("body"), m.get("card")) {
         (Some(body), None) => {
             let (title, seconds, lines) = read_body(body)?;
             let devices = devices_of(body, &lines)?;
-            (title, seconds, lines, devices)
+            let vitals = body.get("vitals").and_then(Value::as_str).map(String::from);
+            let watchers = body.get("watchedBy").and_then(Value::as_array).map_or(0, Vec::len);
+            let offline = read_offline(body.get("offline"), &lines)?;
+            (title, seconds, lines, devices, vitals, watchers, offline)
         }
         (None, Some(card)) => {
             let card = Card::read(card)?;
-            (card.title, 0, card.lines, card.alone)
+            let watchers = card.watched_by.len();
+            (card.title, 0, card.lines, card.alone, card.vitals, watchers, card.offline)
         }
         _ => {
             return Err(bad(
@@ -1194,10 +1459,14 @@ pub fn show(request: &Value) -> Result<Value> {
     let labels = m.get("labels").and_then(Value::as_object);
     let fence = m.get("fence").and_then(Value::as_str).unwrap_or("off");
     let key_locked = m.get("keyLocked").and_then(Value::as_bool).unwrap_or(false);
-    let counted = m
-        .get("countedAt")
-        .and_then(Value::as_str)
-        .unwrap_or("this computer");
+    let vitals_words = vitals.as_deref().map(|did| format!("the vitals service {}", short_did(did)));
+    let counted = match &vitals_words {
+        Some(words) => words.as_str(),
+        None => m
+            .get("countedAt")
+            .and_then(Value::as_str)
+            .unwrap_or("this computer"),
+    };
     let names = read_names(m.get("names"))?;
     names_fit(&names, &devices)?;
     let device_name = |store: &str| {
@@ -1269,6 +1538,20 @@ pub fn show(request: &Value) -> Result<Value> {
     }
     out.push_str("\nEverything else is refused.\n");
     out.push_str(&format!("Counted at: {counted}\n"));
+    if vitals.is_some() {
+        out.push_str(
+            "Each call needs a pass from it, renewed every 30 seconds, and the agent's session key.\n",
+        );
+        match watchers {
+            0 => {}
+            1 => out.push_str("Watched by: 1 guard\n"),
+            n => out.push_str(&format!("Watched by: {n} guards\n")),
+        }
+        if !offline.is_empty() {
+            out.push_str(&format!("If {counted} cannot be reached:\n"));
+            out.push_str(&offline_words(&offline, &lines));
+        }
+    }
     if !devices.is_empty() {
         let listed: Vec<String> = devices
             .iter()
@@ -1422,6 +1705,121 @@ pub(crate) fn look_alike_json(request: &Value) -> Result<Value> {
         .and_then(Value::as_str)
         .ok_or_else(|| bad("\"text\" must be text"))?;
     Ok(json!({ "warning": look_alike(text) }))
+}
+
+/// The owner's list of open requests, in plain words, one line each:
+/// `{lines: [...]}`.
+///
+/// Requests for an ask-first line come first, one line each with the exact
+/// command that says yes to it. Requests refused because a line is full come
+/// next, one line per line of the card with how many there are ("80
+/// refused: crm_lookup limit 20 reached"), since the owner decides about a
+/// limit, not about each call. Requests already said yes to are listed last.
+/// A used request is left out.
+///
+/// `requests` is what a counter's `read()` gives. `card` (its `policy.job`),
+/// when given, adds each line's limit. `command` is how the owner says yes,
+/// with `{n}` for the request's number (default `vouch job approve {n}`).
+pub fn requests_lines(requests: &[Value], card: Option<&Card>, command: &str) -> Vec<String> {
+    let open: Vec<&Value> = requests
+        .iter()
+        .filter(|r| !r.get("used").and_then(Value::as_bool).unwrap_or(false))
+        .collect();
+    let text = |r: &Value, name: &str| {
+        r.get(name)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let number = |r: &Value| r.get("n").and_then(Value::as_u64).unwrap_or(0);
+    let approved = |r: &Value| r.get("approved").and_then(Value::as_bool).unwrap_or(false);
+    let say_yes = |n: u64| command.replace("{n}", &n.to_string());
+    let call_words = |r: &Value| {
+        let arguments = r
+            .get("arguments")
+            .map(|a| crate::jcs::canonicalize_to_string(a))
+            .unwrap_or_else(|| "{}".into());
+        format!("{} {arguments}", text(r, "action"))
+    };
+    let mut out = Vec::new();
+    for r in open
+        .iter()
+        .filter(|r| !approved(r) && text(r, "kind") != "full")
+    {
+        let n = number(r);
+        out.push(format!(
+            "request {n} (asks first): {}. Say yes once: {}",
+            call_words(r),
+            say_yes(n)
+        ));
+    }
+    // One line per full line of the card, in the order each first filled.
+    let mut groups: Vec<(String, String, Vec<u64>)> = Vec::new();
+    for r in open
+        .iter()
+        .filter(|r| !approved(r) && text(r, "kind") == "full")
+    {
+        let (line, action) = (text(r, "lineId"), text(r, "action"));
+        match groups
+            .iter_mut()
+            .find(|(l, a, _)| *l == line && *a == action)
+        {
+            Some((_, _, ns)) => ns.push(number(r)),
+            None => groups.push((line, action, vec![number(r)])),
+        }
+    }
+    for (line, action, mut ns) in groups {
+        ns.sort_unstable();
+        let limit = card
+            .and_then(|c| c.line(&line))
+            .and_then(|l| l.kind.limit())
+            .map(|max| format!(" {max}"))
+            .unwrap_or_default();
+        let listed = match ns.as_slice() {
+            [one] => format!("request {one}"),
+            [a, b] => format!("requests {a} and {b}"),
+            [a, b, c] => format!("requests {a}, {b} and {c}"),
+            [a, b, c, .., last] => format!("requests {a}, {b}, {c} ... {last}"),
+            [] => String::new(),
+        };
+        out.push(format!(
+            "{} refused: {action} limit{limit} reached ({listed}). To let one more through: {}",
+            ns.len(),
+            say_yes_template(command)
+        ));
+    }
+    for r in open.iter().filter(|r| approved(r)) {
+        out.push(format!(
+            "request {} (approved): {}. The agent's next try of it runs once",
+            number(r),
+            call_words(r)
+        ));
+    }
+    out
+}
+
+/// The command with `<number>` in place of `{n}`.
+fn say_yes_template(command: &str) -> String {
+    command.replace("{n}", "<number>")
+}
+
+pub(crate) fn requests_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "requests", "card", "command"])?;
+    let requests = match m.get("requests") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(r)) if r.iter().all(Value::is_object) => r.clone(),
+        Some(_) => return Err(bad("\"requests\" must be the list a counter's read gives")),
+    };
+    let card = match m.get("card") {
+        None | Some(Value::Null) => None,
+        Some(card) => Some(Card::read(card)?),
+    };
+    let command = match m.get("command") {
+        None | Some(Value::Null) => "vouch job approve {n}",
+        Some(Value::String(c)) if c.contains("{n}") && !c.contains(['\n', '\r']) => c.as_str(),
+        Some(_) => return Err(bad("\"command\" must be one line of text with {n} in it")),
+    };
+    Ok(json!({"lines": requests_lines(&requests, card.as_ref(), command)}))
 }
 
 pub(crate) fn from_text_json(request: &Value) -> Result<Value> {

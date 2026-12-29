@@ -126,7 +126,15 @@ jobs:
         cache: pip
         cache-dependency-path: pyproject.toml
 
+    # GitHub's artifact service sometimes drops the connection; try once more.
     - uses: actions/download-artifact@v8
+      id: built-core
+      continue-on-error: true
+      with:
+        name: built-core
+        path: ${{ runner.temp }}/built
+    - uses: actions/download-artifact@v8
+      if: steps.built-core.outcome == 'failure'
       with:
         name: built-core
         path: ${{ runner.temp }}/built
@@ -332,7 +340,15 @@ jobs:
         cache: pip
         cache-dependency-path: pyproject.toml
 
+    # GitHub's artifact service sometimes drops the connection; try once more.
     - uses: actions/download-artifact@v8
+      id: built-core
+      continue-on-error: true
+      with:
+        name: built-core
+        path: ${{ runner.temp }}/built
+    - uses: actions/download-artifact@v8
+      if: steps.built-core.outcome == 'failure'
       with:
         name: built-core
         path: ${{ runner.temp }}/built

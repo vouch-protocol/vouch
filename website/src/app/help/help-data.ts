@@ -2373,7 +2373,8 @@ Say you run three copies of one agent. If they all use one DID, you cannot tell 
 So each copy gets a DID of its own. Your agent signs each copy a **replica grant**: a permission slip that says "this copy may do this, for me".
 
 - The copy can never do more than the grant says.
-- The copy cannot hand its permission on to anyone else.
+- Outside a job card, the copy cannot hand its permission on to anyone else.
+- Under a job card, the copy may make helpers with no more than it holds, and they count against the same card. It can never make another copy.
 - You can cut off one copy, and the others keep working.
 
 A replica grant lasts one day unless you choose another length.
@@ -2499,7 +2500,11 @@ You can also give the grant a status list entry when you issue it (\`credential_
 
 ## Why a copy cannot pass it on
 
-A signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`. To give permission to another agent, issue the grant from your original agent.
+Outside a job card, a signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`. To give permission to another agent, issue the grant from your original agent.
+
+Under a job card, a copy may make helpers, as the lead does, because the card already caps the whole family: every helper counts against the same limits and stops with the same stop. So \`copy.helper(actions=["look_up_customer"])\` works. A copy of a copy is still refused, so the number of copies stays the number the original agent made. A guard that refuses such a chain says "a copy of an agent cannot hand this on: ask the agent it was copied from".
+
+\`issue_replica_identity\` gives back the copy as an \`AgentIdentity\` that remembers its grant, so \`copy.sign(...)\` and \`copy.sign_call(...)\` need no \`parent_credential\`.
 
 ## Try it yourself {#try-replicas}
 
@@ -2924,6 +2929,12 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`job_store_unavailable\` | The job's counter could not be read or written. |
 | \`job_stopped\` | The owner stopped the job. |
 | \`job_already_used\` | This signed call was counted once already. |
+| \`job_pass_missing\` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
+| \`job_pass_wrong_vitals\` | The job pass is not signed by the vitals service the job card names. |
+| \`job_pass_stale\` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
+| \`job_session_proof_missing\` | The call came without a proof by the session key its job pass names. |
+| \`job_session_proof_invalid\` | The session proof is not by the pass's session key, is for another call, or is too old. |
+| \`job_held\` | The vitals service put this member's work under the card on hold until the owner decides. |
 
 Where you find the code:
 
@@ -3164,9 +3175,11 @@ What to know:
   languages, can share it. Python keeps its own database file, so give Python
   and the others different files. For several computers, write a store over
   your own database: two methods, \`read\` and \`swap\`.
-- **Not on Windows.** The file store does not open there, because on Windows it
-  cannot check who else may change the file. Use a \`MemoryLimitStore\` there,
-  or keep the file on Linux or macOS.
+- **On Windows.** Go, Rust, C++, .NET and Java check who owns the file and its
+  folder and who may change them, and a new file is made for your user only. If
+  other users could change them, the store refuses and shows the command that
+  fixes it. In TypeScript the file store does not open on Windows, so use a
+  \`MemoryLimitStore\` there.
 - **Money is exact.** Pass amounts as text, such as \`"40.25"\`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
@@ -6271,7 +6284,7 @@ A **heartbeat** is a short signed report the agent sends every minute or so. It 
 Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working.
 
 
-This runs in Python, TypeScript, Go and Rust. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1. The Python steps come first, and the other three follow under "In TypeScript, Go and Rust".
+This runs in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1. The Python steps come first, and the other seven follow under "In the other languages".
 
 ## Install
 
@@ -6302,14 +6315,15 @@ call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
 For an agent that keeps running, one call keeps the heartbeats going on a timer, and one stops them:
 
 \`\`\`python
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# vitals_did: the did:key \`vouch vitals\` prints when it starts. The service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 \`\`\`
 
 The timer also resends a heartbeat whose answer was lost, opens a new session after a lapse, and sends a lost opening again after a restart. Over HTTP the live pass goes in the \`Vouch-Live-Pass\` header, and over MCP in \`_meta["com.vouch-protocol/live-pass"]\`.
 
-## In TypeScript, Go and Rust
+## In the other languages
 
 The same calls, in each language's style. Each one checks with the same shared rules, and a refusal says why in the same words as Python.
 
@@ -6350,6 +6364,54 @@ let live_pass = vitals.check(&agent.heartbeat(vitals.did())?)?;
 agent.start_heartbeats(&vitals, Duration::from_secs(60))?;
 let pass = agent.live_pass();
 agent.stop_heartbeats();
+\`\`\`
+
+C++ (include \`vouch_heartbeat.hpp\`):
+
+\`\`\`cpp
+vouch::Vitals vitals(vitals_identity);
+std::string live_pass = vitals.check(agent.heartbeat(vitals.did()));
+
+agent.stop_heartbeats();
+agent.start_heartbeats(vitals, 60);
+std::string pass = agent.live_pass();
+agent.stop_heartbeats();
+\`\`\`
+
+.NET:
+
+\`\`\`csharp
+var vitals = new Vitals(vitalsIdentity);
+JsonObject livePass = vitals.Check(agent.Heartbeat(vitals.Did));   // a refusal throws HeartbeatRefused
+
+agent.StopHeartbeats();
+agent.StartHeartbeats(vitals, every: 60);
+JsonObject? pass = agent.LivePass;
+agent.StopHeartbeats();
+\`\`\`
+
+Java:
+
+\`\`\`java
+Vitals vitals = new Vitals(vitalsIdentity);
+String livePass = vitals.check(agent.heartbeat(vitals.did()));   // a refusal throws HeartbeatRefused
+
+agent.stopHeartbeats();
+agent.startHeartbeats(vitals, 60, System.err::println);
+String pass = agent.livePass();
+agent.stopHeartbeats();
+\`\`\`
+
+Swift:
+
+\`\`\`swift
+let vitals = try Vitals(vitalsIdentity)
+let livePass = try vitals.check(agent.heartbeat(to: vitals.did))   // a refusal throws HeartbeatRefused
+
+agent.stopHeartbeats()
+try agent.startHeartbeats(vitals, every: 60)
+let pass = agent.livePass
+agent.stopHeartbeats()
 \`\`\`
 
 \`HeartbeatSession\` (\`signer.NewHeartbeatSession\` in Go) is the step-by-step form, and \`CanaryChain\` holds the chain of secrets that links one heartbeat to the next.
@@ -6997,9 +7059,9 @@ Each secret is a fresh random value, and the commitment is its hash. A vitals se
 
 ## Going further
 
-- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here are the Python ones. TypeScript, Go and Rust have their own, under "In TypeScript, Go and Rust" in the Heartbeat quickstart.
+- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here are the Python ones. The other seven languages have their own, under "In the other languages" in the Heartbeat quickstart.
 - Sessions are kept in \`MemoryHeartbeatStore\` by default. To keep them elsewhere, write a store on \`HeartbeatStoreInterface\` (\`get\`, \`put\`, \`delete\`, \`known_sessions\`).
-- Behaviour drift is scored with \`mean_drift_scorer\`, \`max_drift_scorer\` or \`ewma_drift_scorer\`. Subclass \`BehavioralCollector\` to add your own.
+- The digest holds facts only: calls, tokens, resources and \`lastCallAt\`, the time of the last call. The vitals service shows them and never decides with them.
 - Heartbeats, LivePasses and AuthorityState credentials carry an Ed25519 proof.
 - The \`heartbeat\` section of the policy file also sets how a client sends heartbeats (\`heartbeat.client.vitals\`, \`interval\`).
 
@@ -9607,7 +9669,9 @@ This guide helps you put a permission check between Gemini Robotics-ER 2 and you
 
 Think of a work permit. The operator writes down which jobs the robot may do, where, and how hard. A guard reads the permit before every move.
 
-Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python and TypeScript, new in the next release.
+Vouch Protocol is the permission and record layer. It works alongside the robot's own stop, limits and safety controller, which stay in place. It works in Python, TypeScript, Rust, Go, C++, .NET, Java and Swift, new in the next release.
+
+The guard's entry point in each language: Python \`guard_robot_tools\`, TypeScript \`guardRobotTools\`, Rust \`RobotTools::new\`, Go \`robotics.GuardRobotTools\`, C++ \`vouch::robotics::RobotTools\`, and \`RobotTools\` in .NET, Java and Swift.
 
 ## Install {#robotics-gemini-install}
 

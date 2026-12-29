@@ -34,6 +34,9 @@ const (
 	CredentialMetaKey = "com.vouch-protocol/credential"
 	// LivePassMetaKey holds a live pass.
 	LivePassMetaKey = "com.vouch-protocol/live-pass"
+	// SessionProofMetaKey holds the session proof of a call under a card
+	// counted at a vitals service.
+	SessionProofMetaKey = "com.vouch-protocol/session-proof"
 	// credentialArgument is the argument that carries the credential for a
 	// client that cannot send _meta. It is never part of what is signed.
 	credentialArgument = "credential"
@@ -109,6 +112,7 @@ func (g *Guard) CheckToolCall(params any, opts ToolCallOptions) ToolCallDecision
 	read, problem := readToolCall(params)
 	call := opts.Call
 	call.Action, call.Resource, call.Amount, call.LivePass = read.name, "", nil, read.livePass
+	call.SessionProof = read.sessionProof
 	if problem != "" {
 		decision := g.concluded(call, "-", nil, func() GuardDecision {
 			d := guardDeny(GuardReasonMismatch, GuardDetailNotCanonical)
@@ -421,13 +425,14 @@ func argumentsDigest(args callArguments) string {
 
 // toolCall is one tools/call, read.
 type toolCall struct {
-	name       string
-	credential any            // nil when none was sent
-	livePass   any            // nil when none was sent
-	arguments  map[string]any // without the credential
-	bothPlaces bool           // a credential came in _meta, and an argument of that name too
-	laterRound bool           // it answers a question the tool asked
-	problem    error          // why the arguments cannot be read, when they cannot
+	name         string
+	credential   any            // nil when none was sent
+	livePass     any            // nil when none was sent
+	sessionProof any            // nil when none was sent
+	arguments    map[string]any // without the credential
+	bothPlaces   bool           // a credential came in _meta, and an argument of that name too
+	laterRound   bool           // it answers a question the tool asked
+	problem      error          // why the arguments cannot be read, when they cannot
 }
 
 // readToolCall reads the params of a tools/call. The second value says why they
@@ -471,6 +476,9 @@ func readToolCall(params any) (toolCall, string) {
 	}
 	if livePass := meta[LivePassMetaKey]; sentValue(livePass) != nil {
 		out.livePass = livePass
+	}
+	if proof := meta[SessionProofMetaKey]; sentValue(proof) != nil {
+		out.sessionProof = proof
 	}
 	out.laterRound = isGiven(fields["inputResponses"]) || isGiven(fields["requestState"])
 	if out.problem != nil {

@@ -1938,6 +1938,13 @@ public func revokedListFile(requestJson: String)throws  -> String {
     )
 })
 }
+public func robotToolsRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_robot_tools_rules(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func roboticsAcceptTrustStateUpdate(paramsJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_accept_trust_state_update(
@@ -4072,6 +4079,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_revoked_list_file() != 51869) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_robot_tools_rules() != 30820) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_accept_trust_state_update() != 22935) {

@@ -311,6 +311,34 @@
    "shown": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name"
   },
   {
+   "detail": "a copy of an agent cannot hand this on: ask the agent it was copied from",
+   "shown": "a copy of an agent cannot hand this on: ask the agent it was copied from"
+  },
+  {
+   "detail": "no live pass came with the call",
+   "shown": "no live pass came with the call"
+  },
+  {
+   "detail": "the live pass has expired",
+   "shown": "the live pass has expired"
+  },
+  {
+   "detail": "the live pass is not valid yet",
+   "shown": "the live pass is not valid yet"
+  },
+  {
+   "detail": "the live pass is not for this identity",
+   "shown": "the live pass is not for this identity"
+  },
+  {
+   "detail": "the live pass did not verify",
+   "shown": "the live pass did not verify"
+  },
+  {
+   "detail": "a signed call holds a tool name, its arguments and a credential, and nothing else",
+   "shown": "a signed call holds a tool name, its arguments and a credential, and nothing else"
+  },
+  {
    "detail": "intent.resource does not match these arguments",
    "shown": "intent.resource does not match these arguments"
   },

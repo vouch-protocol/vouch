@@ -53,6 +53,9 @@ pub struct AgentIdentity {
     /// Other issuers this one accepts, and their Ed25519 keys.
     trusted: BTreeMap<String, Vec<u8>>,
     store: Arc<dyn ReplayStore>,
+    /// The grant chain this identity works under (root first), when it was
+    /// made by [`AgentIdentity::helper`] or as a replica.
+    pub(super) held: Option<Value>,
 }
 
 /// A function that signs for a key that never enters this program: it gets
@@ -335,6 +338,7 @@ impl AgentIdentity {
             default_expiry_seconds: DEFAULT_VALID_SECONDS,
             trusted: BTreeMap::new(),
             store: default_replay_store(),
+            held: None,
         }
     }
 
@@ -548,7 +552,9 @@ impl AgentIdentity {
         match &self.key {
             Key::Here(key) => {
                 let copy = Ed25519KeyPair::from_seed_slice(&key.seed())?;
-                Ok(Arc::new(move |message: &[u8]| Ok(copy.sign(message).to_vec())))
+                Ok(Arc::new(move |message: &[u8]| {
+                    Ok(copy.sign(message).to_vec())
+                }))
             }
             Key::Elsewhere { sign, .. } => Ok(sign.clone()),
         }

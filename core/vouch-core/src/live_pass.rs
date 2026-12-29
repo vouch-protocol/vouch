@@ -826,6 +826,11 @@ pub fn session_refusal(
         Ok(Err(why)) => return refuse(REASON_NO_SESSION, note(&why)),
         Ok(Ok(())) => {}
     }
+    subject_and_trust(one, issuer, trust_threshold, at_us)
+}
+
+/// The pass names the caller, and its trust is above the threshold.
+fn subject_and_trust(one: &Value, issuer: &str, trust_threshold: f64, at_us: i128) -> Refusal {
     let subject = subject_id(one).filter(|s| !s.is_empty());
     let Some(subject) = subject else {
         return refuse(REASON_NO_SESSION, "live_pass_subject_missing");
@@ -844,6 +849,157 @@ pub fn session_refusal(
             ),
         ),
         Ok(_) => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The job pass
+// ---------------------------------------------------------------------------
+
+/// What a call under a card counted at a vitals service is checked against.
+pub(crate) struct JobPassCheck<'a> {
+    /// The card's vitals service (`countedAt.vitals`).
+    pub vitals: &'a str,
+    /// Its Ed25519 key: the guard's pin, or the did:key's own. None when the
+    /// guard has no key for it, or revoked it.
+    pub vitals_key: Option<Vec<u8>>,
+    /// The digest of the card the call works under.
+    pub card_digest: &'a str,
+    /// When the card ends, in Unix seconds, when known.
+    pub card_until_s: Option<i64>,
+    /// The session proof that came beside the call.
+    pub session_proof: Option<&'a Value>,
+    /// The signed call credential, its proofs included.
+    pub call: Option<&'a Value>,
+}
+
+/// A job refusal of the session step: (code, detail).
+pub(crate) type JobRefusal = Option<(&'static str, String)>;
+
+fn job_refuse(code: &'static str, detail: impl Into<String>) -> JobRefusal {
+    Some((code, detail.into()))
+}
+
+fn seconds_of(live_pass: &Value, name: &str) -> Option<i64> {
+    let text = live_pass.get(name).and_then(Value::as_str)?;
+    parse_protocol_time_ns(text)
+        .ok()
+        .map(|ns| ns.div_euclid(1_000_000_000) as i64)
+}
+
+/// Why the live pass is not a job pass this call may use, or None. In order:
+/// a pass is there; it names the card's vitals alone; it lasts at most 30
+/// seconds, ends by the card's end, and its time is within 5 seconds of the
+/// guard's clock whatever the guard's own skew setting; the vitals signed it;
+/// it is for this card; it names a session key; and the session proof by that
+/// key holds for this call.
+pub(crate) fn job_pass_refusal(
+    live_pass: Option<&Value>,
+    job: &JobPassCheck,
+    issuer_key: Option<&[u8]>,
+    at_us: i128,
+) -> JobRefusal {
+    use crate::job::{
+        CODE_PASS_MISSING, CODE_PASS_STALE, CODE_PASS_WRONG_VITALS, CODE_PROOF_INVALID,
+        CODE_PROOF_MISSING, JOB_PASS_SECONDS, JOB_SKEW_SECONDS,
+    };
+    let Some(live_pass) = live_pass else {
+        return job_refuse(
+            CODE_PASS_MISSING,
+            format!("the call came with no job pass from {}", job.vitals),
+        );
+    };
+    let Some(obj) = live_pass.as_object() else {
+        return job_refuse(
+            CODE_PASS_WRONG_VITALS,
+            "a job pass is one pass from the card's vitals, never a set of copies",
+        );
+    };
+    if issuer_ids(obj) != [job.vitals] {
+        return job_refuse(
+            CODE_PASS_WRONG_VITALS,
+            format!(
+                "the pass is not from the card's vitals {} alone",
+                job.vitals
+            ),
+        );
+    }
+    // The times first: a job pass lasts at most 30 seconds, ends by the
+    // card's end, and is within 5 seconds of this clock, whatever the
+    // guard's own skew setting.
+    let (Some(from), Some(until)) = (
+        seconds_of(live_pass, "validFrom"),
+        seconds_of(live_pass, "validUntil"),
+    ) else {
+        return job_refuse(CODE_PASS_STALE, "a job pass names when it starts and ends");
+    };
+    if until - from > JOB_PASS_SECONDS {
+        return job_refuse(CODE_PASS_STALE, "a job pass lasts at most 30 seconds");
+    }
+    if job.card_until_s.is_some_and(|end| until > end) {
+        return job_refuse(CODE_PASS_STALE, "the pass runs past the end of the card");
+    }
+    let now = at_us.div_euclid(1_000_000) as i64;
+    if from - now > JOB_SKEW_SECONDS {
+        return job_refuse(CODE_PASS_STALE, "the pass starts in the future");
+    }
+    if now - from > JOB_PASS_SECONDS {
+        return job_refuse(CODE_PASS_STALE, "the pass is more than 30 seconds old");
+    }
+    let Some(key) = job.vitals_key.as_deref() else {
+        return job_refuse(
+            CODE_PASS_WRONG_VITALS,
+            format!(
+                "this guard has no key it trusts for the card's vitals {}",
+                job.vitals
+            ),
+        );
+    };
+    let key_text = Value::String(crate::multikey::encode_ed25519_public(key).unwrap_or_default());
+    match verify_live_pass(
+        live_pass,
+        Some(&key_text),
+        at_us,
+        JOB_SKEW_SECONDS,
+        false,
+        issuer_key,
+    ) {
+        Err(_) => return job_refuse(CODE_PASS_MISSING, "the job pass cannot be read"),
+        Ok(Err(why)) if why == "live_pass_expired" || why == "live_pass_not_yet_valid" => {
+            return job_refuse(CODE_PASS_STALE, note(&why))
+        }
+        Ok(Err(why)) if why.starts_with("live_pass_malformed") => {
+            return job_refuse(CODE_PASS_MISSING, note(&why))
+        }
+        Ok(Err(why)) => return job_refuse(CODE_PASS_WRONG_VITALS, note(&why)),
+        Ok(Ok(())) => {}
+    }
+    let subject = obj.get("credentialSubject");
+    let member = |name: &str| subject.and_then(|s| s.get(name)).and_then(Value::as_str);
+    if member("job") != Some(job.card_digest) {
+        return job_refuse(
+            CODE_PASS_MISSING,
+            "the pass is not a job pass for this card",
+        );
+    }
+    let Some(session_key) = member("sessionKey") else {
+        return job_refuse(CODE_PASS_MISSING, "the pass names no session key");
+    };
+    let Some(proof) = job.session_proof else {
+        return job_refuse(
+            CODE_PROOF_MISSING,
+            "the call came with no proof by the session key its pass names",
+        );
+    };
+    let Some(call) = job.call else {
+        return job_refuse(
+            CODE_PROOF_INVALID,
+            "there is no signed call for the session proof",
+        );
+    };
+    match crate::session_proof::problem(proof, call, session_key, now) {
+        None => None,
+        Some(why) => job_refuse(CODE_PROOF_INVALID, why),
     }
 }
 
@@ -1148,8 +1304,46 @@ fn opt_key(obj: &Map<String, Value>, name: &str) -> Result<Option<Vec<u8>>> {
 fn refusal_json(r: Refusal) -> Value {
     match r {
         None => json!({ "refusal": null }),
-        Some((reason, note)) => json!({ "refusal": { "reason": reason, "note": note } }),
+        Some((reason, note)) => match live_pass_detail(&reason, &note) {
+            Some(detail) => {
+                json!({ "refusal": { "reason": reason, "detail": detail, "note": note } })
+            }
+            None => json!({ "refusal": { "reason": reason, "note": note } }),
+        },
     }
+}
+
+/// Details under "no live session", shown to the caller.
+pub const DETAIL_PASS_MISSING: &str = "no live pass came with the call";
+pub const DETAIL_PASS_EXPIRED: &str = "the live pass has expired";
+pub const DETAIL_PASS_NOT_YET: &str = "the live pass is not valid yet";
+pub const DETAIL_PASS_OTHER: &str = "the live pass is not for this identity";
+pub const DETAIL_PASS_FAILED: &str = "the live pass did not verify";
+
+/// The detail the caller is told for a "no live session" refusal with this
+/// note, or None for any other reason.
+///
+/// What is safe to say, decided per note: a live pass is a public document
+/// the caller sent itself, so naming which of its public facts failed tells
+/// the caller nothing it could not read off the pass: that none came, that
+/// its window is over or not begun, or that it names someone else. Every
+/// failure of its signatures (a bad signature, an untrusted or revoked vitals
+/// service, too few signers, self-issued, copies that differ, unreadable) is
+/// one sentence, "did not verify", so a caller cannot probe which vitals keys
+/// this guard trusts, how many it needs, or which one it refused. The note
+/// with the exact cause stays in the guard's own log.
+pub fn live_pass_detail(reason: &str, note: &str) -> Option<&'static str> {
+    if reason != REASON_NO_SESSION {
+        return None;
+    }
+    let code = note.split(':').next().unwrap_or_default();
+    Some(match code {
+        "live_pass_missing" => DETAIL_PASS_MISSING,
+        "live_pass_expired" => DETAIL_PASS_EXPIRED,
+        "live_pass_not_yet_valid" => DETAIL_PASS_NOT_YET,
+        "live_pass_subject_mismatch" | "live_pass_subject_missing" => DETAIL_PASS_OTHER,
+        _ => DETAIL_PASS_FAILED,
+    })
 }
 
 /// [`session_refusal`] as JSON: `{"requireSession", "trustThreshold",
@@ -1157,6 +1351,13 @@ fn refusal_json(r: Refusal) -> Value {
 /// did:keys), "revokedList" (the text of the server's own
 /// [`crate::revoked_list`]: a vitals service it names does not count), "quorum",
 /// "now", "clockSkewSeconds"}` to `{"refusal": null or {"reason", "note"}}`.
+///
+/// For a call under a card counted at a vitals service the request also
+/// holds `"job": {vitals, cardDigest, cardUntil?}` (what `job.passContext`
+/// says), the `"sessionProof"` that came beside the call, and the signed
+/// `"call"` credential. Then the live pass must be that card's job pass
+/// ([`job_pass_refusal`]), whatever `requireSession` says, and a refusal
+/// carries the job `code` and its `detail` too.
 pub fn session_refusal_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
@@ -1193,6 +1394,63 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
     let require_session = strict_bool(obj, "requireSession")?.unwrap_or(false);
     let issuer = obj.get("issuer").and_then(Value::as_str).unwrap_or("");
     let live_pass = obj.get("livePass").filter(|v| !v.is_null());
+    if let Some(job) = obj.get("job").filter(|v| !v.is_null()) {
+        let job = crate::rule_request::object(job, &["vitals", "cardDigest", "cardUntil"])
+            .map_err(|_| bad("job must be {vitals, cardDigest, cardUntil?}"))?;
+        let text = |name: &str| {
+            job.get(name)
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
+                .ok_or_else(|| bad(format!("job.{name} must be text")))
+        };
+        let vitals = text("vitals")?;
+        let card_digest = text("cardDigest")?;
+        let card_until_s = match job.get("cardUntil").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => Some(
+                v.as_str()
+                    .and_then(|t| parse_protocol_time_ns(t).ok())
+                    .map(|ns| ns.div_euclid(1_000_000_000) as i64)
+                    .ok_or_else(|| bad("job.cardUntil must be a protocol time"))?,
+            ),
+        };
+        // The card's vitals: the guard's own pin for it, or the did:key's key.
+        // A vitals the server revoked has no key.
+        let pinned = match obj.get("vitals") {
+            Some(Value::Object(m)) => m.get(vitals).filter(|k| !k.is_null()).cloned(),
+            _ => None,
+        };
+        let vitals_key = match pinned {
+            Some(k) => Some(
+                key_from_json(&k)
+                    .map(|(k, _)| k)
+                    .ok_or_else(|| bad(format!("the key for {vitals} is not an Ed25519 key")))?,
+            ),
+            None if vitals.starts_with("did:key:") => authority_state::did_key_ed25519(vitals),
+            None => None,
+        }
+        .filter(|_| !revoked.as_ref().is_some_and(|list| list.names(vitals)));
+        let check = JobPassCheck {
+            vitals,
+            vitals_key,
+            card_digest,
+            card_until_s,
+            session_proof: obj.get("sessionProof").filter(|v| !v.is_null()),
+            call: obj.get("call").filter(|v| !v.is_null()),
+        };
+        let issuer_key = opt_key(obj, "issuerKey")?;
+        if let Some((code, detail)) = job_pass_refusal(live_pass, &check, issuer_key.as_deref(), at)
+        {
+            return Ok(json!({"refusal": {
+                "reason": crate::job::reason_for(code),
+                "note": note(&detail),
+                "code": code,
+                "detail": detail,
+            }}));
+        }
+        let one = live_pass.expect("a job pass was checked");
+        return Ok(refusal_json(subject_and_trust(one, issuer, threshold, at)));
+    }
     Ok(refusal_json(session_refusal(
         require_session,
         threshold,

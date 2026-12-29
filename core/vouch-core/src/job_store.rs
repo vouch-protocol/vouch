@@ -80,8 +80,9 @@ fn io(what: &str, path: &Path, e: &std::io::Error) -> String {
     format!("cannot {what} {}: {e}", path.display())
 }
 
-/// A folder made for this user alone (0700 on Unix; on Windows an access
-/// list that names this user alone, which what is made inside takes on).
+/// A folder made for this user alone (0700 on Unix; on Windows owned by this
+/// user, with an access list that names this user alone, which what is made
+/// inside takes on).
 fn make_folder(path: &Path) -> core::result::Result<(), String> {
     #[cfg(windows)]
     {
@@ -161,28 +162,31 @@ fn check_owner(path: &Path) -> core::result::Result<(), String> {
 }
 
 /// On Windows the folder's owner must be this user (or the system or the
-/// Administrators) and its access list must let nobody else in: the rule the
-/// key files follow.
+/// Administrators), and nobody else may change anything in it, or in what it
+/// hands down to the files made in it. Nobody else may rename a folder above
+/// it, or what is in one, since that would put another folder in the store's
+/// place: the rule the limit file's folders follow.
 #[cfg(windows)]
 fn windows_owner(path: &Path) -> core::result::Result<(), String> {
-    use std::os::windows::fs::OpenOptionsExt;
-    // FILE_FLAG_BACKUP_SEMANTICS, the flag that opens a folder.
-    let folder = OpenOptions::new()
-        .read(true)
-        .custom_flags(0x0200_0000)
-        .open(path)
-        .map_err(|e| io("open", path, &e))?;
-    let (owner, list) =
-        crate::windows_acl::owner_and_list(&folder).map_err(|e| io("look at", path, &e))?;
-    let me = crate::windows_acl::current_user().map_err(|e| io("look at", path, &e))?;
-    match crate::windows_acl::judge(&owner, list.as_deref(), &me) {
+    use crate::windows_acl::{self as acl, Described};
+    let me = acl::current_user().map_err(|e| io("look at", path, &e))?;
+    let described = |at: &Path, shown: &Path| -> core::result::Result<Described, String> {
+        let folder = acl::open_folder(at).map_err(|e| io("open", at, &e))?;
+        let (owner, list) = acl::owner_and_list(&folder).map_err(|e| io("look at", at, &e))?;
+        Ok(Described {
+            path: shown.display().to_string(),
+            owner,
+            list,
+        })
+    };
+    let mut folders = vec![described(path, path)?];
+    let real = fs::canonicalize(path).map_err(|e| io("look at", path, &e))?;
+    for above in real.ancestors().skip(1) {
+        folders.push(described(above, above)?);
+    }
+    match acl::jobs_folder_problem(&me, &folders) {
+        Some(why) => Err(why),
         None => Ok(()),
-        Some(why) => Err(format!(
-            "others may change the job counter in {} ({why}), so its counts cannot be \
-             trusted; make it private with: {}",
-            path.display(),
-            crate::windows_acl::fix(&path.to_string_lossy(), &me, &owner, list.as_deref())
-        )),
     }
 }
 

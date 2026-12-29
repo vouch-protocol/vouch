@@ -304,6 +304,10 @@ type GuardCall struct {
 	// SpiffeBinding is a VouchSpiffeBinding that came with the call. Used
 	// only by a peer check that accepts presented bindings.
 	SpiffeBinding any
+	// SessionProof is the session proof that came beside the call: the call
+	// credential signed again by the session key its job pass names. A call
+	// under a card counted at a vitals service needs it.
+	SessionProof any
 	// Amount is what this call really spends, read by the tool from its own
 	// arguments. When set, the credential's intent.amount must equal it, so
 	// an agent cannot state a small amount and spend a large one. A finite
@@ -835,7 +839,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 
 	// 8. Freshness for the tier: a live pass when the tier needs one
 	// (or one came), and its decayed trust, decided by the core.
-	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
+	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
 		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
 	}
 	// The last pulse is asked for once: the checks after the look-ups reuse it.
@@ -912,7 +916,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 			return d, true
 		}
 		if call.LivePass != nil {
-			if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
+			if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
 				return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}, true
 			}
 		}
@@ -1686,7 +1690,7 @@ func guardVerifyRefusal(reason string) GuardDecision {
 // sessionRefusal is step 8's session part, decided by the core
 // (vouch_guard_session_refusal): ("", "") when the call may go on.
 // verifiedKey is the key the credential was checked with.
-func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading) (string, string) {
+func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading, credential map[string]any) (string, string) {
 	// As VerifyLivePass: a live pass read with json.Unmarshal that holds a
 	// whole float outside the 64-bit range has no exact reading, so the
 	// signature would be checked over another number than its text holds.
@@ -1721,6 +1725,18 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verif
 	if listed.there {
 		// A vitals service this server revoked does not count.
 		request["revokedList"] = listed.text
+	}
+	// A call under a card counted at a vitals service needs that card's job
+	// pass and a proof by the session key the pass names. A card the core
+	// cannot read gives no context here: the job step refuses that call.
+	if credential != nil && maybeJob(credential, call.Resource) {
+		if context, err := jobRule("job.passContext", map[string]any{"credential": credential}); err == nil {
+			if job, ok := context["job"].(map[string]any); ok {
+				request["job"] = job
+				request["sessionProof"] = call.SessionProof
+				request["call"] = credential
+			}
+		}
 	}
 	answer, err := core.GuardSessionRefusal(request)
 	if err != nil {

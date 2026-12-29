@@ -77,6 +77,12 @@ THE_LIST = [
     "job_store_unavailable",
     "job_stopped",
     "job_already_used",
+    "job_pass_missing",
+    "job_pass_wrong_vitals",
+    "job_pass_stale",
+    "job_session_proof_missing",
+    "job_session_proof_invalid",
+    "job_held",
 ]
 
 HOSTILE = [

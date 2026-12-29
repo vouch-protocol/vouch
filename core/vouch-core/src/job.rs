@@ -69,6 +69,15 @@ pub const RESOURCE_PREFIX: &str = "job:";
 pub const RESERVED_ARGUMENT: &str = "credential";
 /// The most devices that count on their own under one card.
 pub const MAX_ALONE: usize = 64;
+/// The most guards a card names in `watchedBy`.
+pub const MAX_WATCHERS: usize = 16;
+/// The most steps in a card's `offline` list.
+pub const MAX_OFFLINE_STEPS: usize = 8;
+/// How long a job pass lasts, in seconds. A pass that lasts longer is refused.
+pub const JOB_PASS_SECONDS: i64 = 30;
+/// How far a job pass's time may be from the guard's clock, in seconds. The
+/// guard's own clock skew setting does not widen it.
+pub const JOB_SKEW_SECONDS: i64 = 5;
 /// The most `where` rules on one line, and values in one `oneOf`.
 const MAX_WHERES: usize = 16;
 const MAX_ONE_OF: usize = 64;
@@ -90,6 +99,12 @@ pub const CODE_WRONG_STORE: &str = "job_wrong_store";
 pub const CODE_UNAVAILABLE: &str = "job_store_unavailable";
 pub const CODE_STOPPED: &str = "job_stopped";
 pub const CODE_ALREADY_USED: &str = "job_already_used";
+pub const CODE_PASS_MISSING: &str = "job_pass_missing";
+pub const CODE_PASS_WRONG_VITALS: &str = "job_pass_wrong_vitals";
+pub const CODE_PASS_STALE: &str = "job_pass_stale";
+pub const CODE_PROOF_MISSING: &str = "job_session_proof_missing";
+pub const CODE_PROOF_INVALID: &str = "job_session_proof_invalid";
+pub const CODE_HELD: &str = "job_held";
 
 /// Every code, sorted.
 pub const CODES: &[&str] = &[
@@ -98,8 +113,14 @@ pub const CODES: &[&str] = &[
     CODE_ASK,
     CODE_MISPLACED,
     CODE_FULL,
+    CODE_HELD,
     CODE_NO_CARD,
     CODE_OUTSIDE,
+    CODE_PASS_MISSING,
+    CODE_PASS_STALE,
+    CODE_PASS_WRONG_VITALS,
+    CODE_PROOF_INVALID,
+    CODE_PROOF_MISSING,
     CODE_STOPPED,
     CODE_UNAVAILABLE,
     CODE_WRONG_STORE,
@@ -118,6 +139,12 @@ pub fn reason_for(code: &str) -> &'static str {
         CODE_UNAVAILABLE => "job counter unavailable",
         CODE_STOPPED => "job stopped",
         CODE_ALREADY_USED => "call already counted",
+        CODE_PASS_MISSING => "no job pass",
+        CODE_PASS_WRONG_VITALS => "job pass from the wrong vitals",
+        CODE_PASS_STALE => "job pass out of date",
+        CODE_PROOF_MISSING => "no session proof",
+        CODE_PROOF_INVALID => "session proof does not hold",
+        CODE_HELD => "job on hold",
         _ => "outside the job card",
     }
 }
@@ -176,7 +203,7 @@ impl Kind {
         }
     }
 
-    fn limit(&self) -> Option<u64> {
+    pub fn limit(&self) -> Option<u64> {
         match self {
             Kind::Calls { max } | Kind::Different { max, .. } | Kind::Total { max, .. } => {
                 Some(*max)
@@ -211,6 +238,124 @@ pub struct Card {
     /// The stores that count on their own, each only its share of a line and
     /// never at the hub (sorted, at most [`MAX_ALONE`]).
     pub alone: Vec<String>,
+    /// The vitals service that counts this card and gives its job passes,
+    /// when the card is counted at one (`countedAt.vitals`). `store` is then
+    /// that same DID.
+    pub vitals: Option<String>,
+    /// The guards whose reports the vitals hears (sorted, at most
+    /// [`MAX_WATCHERS`]). Only on a card counted at a vitals.
+    pub watched_by: Vec<String>,
+    /// What still runs while the vitals cannot be reached: from `after`
+    /// seconds on, only these lines. Only on a card counted at a vitals.
+    pub offline: Vec<Offline>,
+}
+
+/// One step of a card's `offline` list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offline {
+    /// Seconds since the last good job pass.
+    pub after: u64,
+    /// The line ids that may still run, in the card's order.
+    pub lines: Vec<String>,
+}
+
+/// True for the DID a card may name as its vitals: a `did:key` with an
+/// Ed25519 key, or a `did:web`.
+pub fn vitals_did_ok(did: &str) -> bool {
+    if did.len() > MAX_NAME || has_control(did) || did.contains(char::is_whitespace) {
+        return false;
+    }
+    if did.starts_with("did:key:") {
+        return crate::authority_state::did_key_ed25519(did).is_some();
+    }
+    did.strip_prefix("did:web:")
+        .is_some_and(|rest| !rest.is_empty())
+}
+
+/// `watchedBy`: 1 to [`MAX_WATCHERS`] guard DIDs, sorted, once each.
+pub(crate) fn read_watchers(value: Option<&Value>) -> Result<Vec<String>> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let wrong = || {
+        bad(format!(
+            "\"watchedBy\" must list 1 to {MAX_WATCHERS} guard DIDs, sorted, each once"
+        ))
+    };
+    let items = value
+        .as_array()
+        .filter(|a| !a.is_empty() && a.len() <= MAX_WATCHERS)
+        .ok_or_else(wrong)?;
+    let mut out: Vec<String> = Vec::with_capacity(items.len());
+    for item in items {
+        match item.as_str() {
+            Some(did) if did.starts_with("did:") && name_ok(did) && !did.contains(' ') => {
+                if out.last().is_some_and(|last| last.as_str() >= did) {
+                    return Err(wrong());
+                }
+                out.push(did.into());
+            }
+            _ => return Err(wrong()),
+        }
+    }
+    Ok(out)
+}
+
+/// `offline`: 1 to [`MAX_OFFLINE_STEPS`] steps `{after, lines}`, `after` a
+/// whole number of seconds that goes up from step to step, and `lines` the
+/// card's line ids, each once.
+pub(crate) fn read_offline(value: Option<&Value>, lines: &[Line]) -> Result<Vec<Offline>> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let items = value
+        .as_array()
+        .filter(|a| !a.is_empty() && a.len() <= MAX_OFFLINE_STEPS)
+        .ok_or_else(|| {
+            bad(format!(
+                "\"offline\" must hold 1 to {MAX_OFFLINE_STEPS} steps"
+            ))
+        })?;
+    let mut out: Vec<Offline> = Vec::with_capacity(items.len());
+    for item in items {
+        let step = object(item, &["after", "lines"]).map_err(|_| {
+            bad("an \"offline\" step is {\"after\": seconds, \"lines\": [line ids]}")
+        })?;
+        let after = step
+            .get("after")
+            .and_then(|a| whole(a, 0, MAX_SECONDS as u64))
+            .ok_or_else(|| {
+                bad(format!(
+                    "\"offline\" \"after\" must be a whole number of seconds from 0 to {MAX_SECONDS}"
+                ))
+            })?;
+        if out.last().is_some_and(|last| last.after >= after) {
+            return Err(bad("the \"offline\" steps must go up in \"after\""));
+        }
+        let ids = step
+            .get("lines")
+            .and_then(Value::as_array)
+            .ok_or_else(|| bad("an \"offline\" step lists the card's line ids in \"lines\""))?;
+        let mut kept: Vec<String> = Vec::with_capacity(ids.len());
+        for id in ids {
+            match id.as_str() {
+                Some(id) if lines.iter().any(|l| l.id == id) => {
+                    if kept.iter().any(|k| k == id) {
+                        return Err(bad(format!("an \"offline\" step lists {id} twice")));
+                    }
+                    kept.push(id.into());
+                }
+                Some(id) => {
+                    return Err(bad(format!(
+                        "an \"offline\" step names {id}, which is not a line on the card"
+                    )))
+                }
+                None => return Err(bad("an \"offline\" step lists line ids")),
+            }
+        }
+        out.push(Offline { after, lines: kept });
+    }
+    Ok(out)
 }
 
 fn has_control(text: &str) -> bool {
@@ -247,11 +392,19 @@ pub fn store_id_ok(text: &str) -> bool {
 /// one. A file tool reads every character of a path as it is, so unlike a URL
 /// nothing ends at `?` or `#`: those, `%`, a backslash and control characters
 /// are refused anywhere, and so is a `.` or `..` segment anywhere in the text.
+///
+/// When in doubt it refuses. Outside ASCII only letters, digits and the
+/// combining accents (U+0300 to U+036F) may appear: a two-dot leader, a
+/// fullwidth full stop or a fraction slash can read as `.`, `..` or `/` to a
+/// file system or a tool that normalizes names, so a path holding one is
+/// refused before the `..` check rather than trusted after it.
 pub fn path_unsafe(path: &str) -> bool {
     path.is_empty()
-        || path
-            .chars()
-            .any(|c| matches!(c, '?' | '#' | '%' | '\\') || c.is_control())
+        || path.chars().any(|c| {
+            matches!(c, '?' | '#' | '%' | '\\')
+                || c.is_control()
+                || (!c.is_ascii() && !c.is_alphanumeric() && !('\u{300}'..='\u{36f}').contains(&c))
+        })
         || path
             .split('/')
             .any(|segment| segment == "." || segment == "..")
@@ -276,7 +429,8 @@ fn read_rule(name: &str, value: &Value) -> Result<Rule> {
             if path.chars().count() > MAX_PATH || path_unsafe(path) {
                 return Err(bad(format!(
                     "the path for argument \"{name}\" must be a plain path with no \".\" or \
-                     \"..\" part, and no ?, #, %, backslash or control character"
+                     \"..\" part, and no ?, #, %, backslash, control character or \
+                     non-ASCII sign"
                 )));
             }
             Ok(Rule::Within(path.into()))
@@ -633,8 +787,20 @@ impl Card {
     /// Read a card's `policy.job` strictly.
     pub fn read(value: &Value) -> Result<Card> {
         crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
-        let members = object(value, &["format", "title", "lines", "countedAt"])
-            .map_err(|_| bad("a job card holds only: format, title, lines, countedAt"))?;
+        let members = object(
+            value,
+            &[
+                "format",
+                "title",
+                "lines",
+                "countedAt",
+                "watchedBy",
+                "offline",
+            ],
+        )
+        .map_err(|_| {
+            bad("a job card holds only: format, title, lines, countedAt, watchedBy, offline")
+        })?;
         if members.get("format").and_then(Value::as_u64) != Some(FORMAT) {
             return Err(bad(
                 "this job card's \"format\" is not 1, the one this build reads",
@@ -645,39 +811,81 @@ impl Card {
         let counted = members
             .get("countedAt")
             .ok_or_else(|| bad("a job card names where it is counted (\"countedAt\")"))?;
-        let at = object(counted, &["store", "alone"])
-            .map_err(|_| bad("\"countedAt\" must be {\"store\": id, \"alone\"?: [ids]}"))?;
-        let store = match at.get("store").and_then(Value::as_str) {
-            Some(store) if store_id_ok(store) => store.to_string(),
+        let at = object(counted, &["store", "vitals", "alone"]).map_err(|_| {
+            bad("\"countedAt\" must be {\"store\": id, \"alone\"?: [ids]} or {\"vitals\": DID, \"alone\"?: [ids]}")
+        })?;
+        let (store, vitals) = match (at.get("store"), at.get("vitals")) {
+            (Some(store), None) => match store.as_str() {
+                Some(store) if store_id_ok(store) => (store.to_string(), None),
+                _ => {
+                    return Err(bad(
+                        "\"countedAt.store\" must be \"st_\" and 16 bytes in base58",
+                    ))
+                }
+            },
+            (None, Some(vitals)) => match vitals.as_str() {
+                Some(did) if vitals_did_ok(did) => (did.to_string(), Some(did.to_string())),
+                _ => {
+                    return Err(bad(
+                        "\"countedAt.vitals\" must be the vitals service's DID: a did:key with an Ed25519 key, or a did:web",
+                    ))
+                }
+            },
             _ => {
                 return Err(bad(
-                    "\"countedAt.store\" must be \"st_\" and 16 bytes in base58",
+                    "\"countedAt\" names one counter: \"store\" or \"vitals\"",
                 ))
             }
         };
         let alone = read_alone(at.get("alone"), &store)?;
         shares_fit(&lines, &store, &alone)?;
+        let watched_by = read_watchers(members.get("watchedBy"))?;
+        let offline = read_offline(members.get("offline"), &lines)?;
+        if vitals.is_none() && (!watched_by.is_empty() || !offline.is_empty()) {
+            return Err(bad(
+                "\"watchedBy\" and \"offline\" are for a card counted at a vitals service (\"countedAt.vitals\")",
+            ));
+        }
         Ok(Card {
             title,
             lines,
             store,
             alone,
+            vitals,
+            watched_by,
+            offline,
         })
     }
 
     /// The card as `policy.job` writes it.
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut out = json!({
             "format": FORMAT,
             "title": self.title,
             "lines": self.lines.iter().map(Line::to_json).collect::<Vec<_>>(),
             "countedAt": self.counted_at(),
-        })
+        });
+        if !self.watched_by.is_empty() {
+            out["watchedBy"] = json!(self.watched_by);
+        }
+        if !self.offline.is_empty() {
+            out["offline"] = Value::Array(
+                self.offline
+                    .iter()
+                    .map(|s| json!({"after": s.after, "lines": s.lines}))
+                    .collect(),
+            );
+        }
+        out
     }
 
-    /// `countedAt`: the hub, and the stores that count on their own.
+    /// `countedAt`: the hub (a store or a vitals service), and the stores
+    /// that count on their own.
     fn counted_at(&self) -> Value {
-        let mut at = json!({"store": self.store});
+        let mut at = match &self.vitals {
+            Some(did) => json!({"vitals": did}),
+            None => json!({"store": self.store}),
+        };
         if !self.alone.is_empty() {
             at["alone"] = json!(self.alone);
         }
@@ -714,8 +922,21 @@ pub fn job_of(grant: &Value) -> Option<&Value> {
 /// lines}` with no line ids. Its lines and how long it lasts.
 pub fn read_body(body: &Value) -> Result<(String, i64, Vec<Line>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); body);
-    let members = object(body, &["title", "endsIn", "lines", "alone"])
-        .map_err(|_| bad("a card body holds only: title, endsIn, lines, alone"))?;
+    let members = object(
+        body,
+        &[
+            "title",
+            "endsIn",
+            "lines",
+            "alone",
+            "vitals",
+            "watchedBy",
+            "offline",
+        ],
+    )
+    .map_err(|_| {
+        bad("a card body holds only: title, endsIn, lines, alone, vitals, watchedBy, offline")
+    })?;
     let title = read_title(members.get("title"))?;
     let ends_in = members
         .get("endsIn")
@@ -784,11 +1005,38 @@ pub fn issue(
         return Err(bad("\"target\" must be the guard's target, as text"));
     }
     let from = crate::time::iso_to_epoch_seconds(now_iso)?;
+    // A card counted at a vitals service names it, and the vitals is the
+    // counter: the owner's own store id is not on the card.
+    let vitals = match body.get("vitals") {
+        None => None,
+        Some(Value::String(did)) if vitals_did_ok(did) => Some(did.clone()),
+        Some(_) => {
+            return Err(bad(
+                "\"vitals\" must be the vitals service's DID: a did:key with an Ed25519 key, or a did:web",
+            ))
+        }
+    };
+    let watched_by = match body.get("watchedBy") {
+        None => Vec::new(),
+        Some(list) => {
+            let mut dids: Vec<Value> = list
+                .as_array()
+                .ok_or_else(|| bad("\"watchedBy\" lists guard DIDs"))?
+                .clone();
+            dids.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+            dids.dedup();
+            read_watchers(Some(&Value::Array(dids)))?
+        }
+    };
+    let offline = read_offline(body.get("offline"), &lines)?;
     let card = Card {
         title,
         lines,
-        store: store_id.into(),
+        store: vitals.clone().unwrap_or_else(|| store_id.into()),
         alone,
+        vitals,
+        watched_by,
+        offline,
     };
     let job = card.to_json();
     // What is issued reads back as the same card.
@@ -906,6 +1154,190 @@ pub fn call_resource(card_id: &str, arguments: &Value) -> Result<String> {
         "{RESOURCE_PREFIX}{card_id}/sha256:{}",
         arguments_hex(arguments)?
     ))
+}
+
+/// The card id in a job call resource (`job:<card id>/sha256:<hex>`), or in a
+/// card's own resource (`job:<card id>`), when it is one.
+pub fn card_id_in(resource: &str) -> Option<&str> {
+    let rest = resource.strip_prefix(RESOURCE_PREFIX)?;
+    let id = rest.split_once('/').map_or(rest, |(id, _)| id);
+    card_id_ok(id).then_some(id)
+}
+
+/// What one signed call under a card holds: the action, its arguments and
+/// the credential, and nothing else.
+pub const SIGNED_CALL_MEMBERS: &[&str] = &["action", "arguments", "credential"];
+
+/// The detail of a signed call that is not `{action, arguments, credential}`.
+pub const DETAIL_SIGNED_CALL: &str =
+    "a signed call holds a tool name, its arguments and a credential, and nothing else";
+
+/// The intent a call under a job card signs, for an agent that holds `chain`
+/// (the card first, then each grant down to its own; or the card alone):
+/// `{intent: {action, target, resource}, cardId}`.
+///
+/// The card id comes from the card itself, the target from the grant the
+/// agent holds (a `target` given must be that one), and the resource is
+/// [`call_resource`] of the arguments. An action that is not on the card, or
+/// not in the agent's own grant, is refused here, before anything is signed,
+/// in words that name what is allowed. Nothing here reads a key or checks a
+/// signature: the guard does that.
+pub fn call_intent(
+    chain: &[Value],
+    action: &str,
+    arguments: &Value,
+    target: Option<&str>,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); chain, arguments);
+    let (Some(root), Some(held)) = (chain.first(), chain.last()) else {
+        return Err(bad(
+            "this agent holds no job card. Sign calls under the card the owner gave it, or \
+             make it with helper() from an agent that holds one",
+        ));
+    };
+    let intent_of = |grant: &Value| {
+        grant
+            .get("credentialSubject")
+            .and_then(|s| s.get("intent"))
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let Some(job) = job_of(root) else {
+        return Err(bad(
+            "the first grant this agent holds is not a job card, so it cannot sign a call \
+             under one",
+        ));
+    };
+    let card = Card::read(job)?;
+    let card_id = intent_of(root)
+        .get("resource")
+        .and_then(Value::as_str)
+        .filter(|r| !r.contains('/'))
+        .and_then(card_id_in)
+        .map(String::from)
+        .ok_or_else(|| bad("the job card's resource is not job:<card id>"))?;
+    if action.is_empty() || has_control(action) {
+        return Err(bad("the action must be a tool name"));
+    }
+    let on_card = card.actions();
+    if !on_card.iter().any(|a| a == action) {
+        return Err(bad(format!(
+            "'{action}' is not on this job card. It has: {}",
+            on_card.join(", ")
+        )));
+    }
+    let own = intent_of(held);
+    let granted: Vec<&str> = match own.get("action") {
+        Some(Value::String(a)) => vec![a.as_str()],
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    if !granted.contains(&action) {
+        return Err(bad(format!(
+            "this agent's grant does not give it '{action}'. It gives: {}",
+            granted.join(", ")
+        )));
+    }
+    let targets: Vec<&str> = match own.get("target") {
+        Some(Value::String(t)) => vec![t.as_str()],
+        Some(Value::Array(t)) => t.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    let target = match (target, targets.as_slice()) {
+        (Some(t), _) if targets.contains(&t) => t,
+        (Some(t), _) => {
+            return Err(bad(format!(
+                "this agent's grant is for {}, not '{t}'. Leave target out to use it",
+                quoted_list(&targets)
+            )))
+        }
+        (None, [only]) => only,
+        (None, _) => {
+            return Err(bad(format!(
+                "this agent's grant names {}: give target= to say which",
+                quoted_list(&targets)
+            )))
+        }
+    };
+    let resource = call_resource(&card_id, arguments)?;
+    Ok(json!({
+        "intent": {"action": action, "target": target, "resource": resource},
+        "cardId": card_id,
+    }))
+}
+
+fn quoted_list(items: &[&str]) -> String {
+    match items {
+        [] => "no target".into(),
+        items => items
+            .iter()
+            .map(|t| format!("'{t}'"))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
+/// A signed call, as a guard reads it: the credential, and the call it is
+/// for, `{credential, call: {action, resource, arguments}}`. The resource is
+/// worked out here from the card id the credential names and the arguments
+/// sent, never taken from the caller, so arguments other than the ones signed
+/// give a resource the credential does not name, and the guard refuses it.
+///
+/// A signed call that cannot be read is `{refusal: {reason, detail}}` in a
+/// guard's own fixed words: no credential, a credential that is not an
+/// object, members other than action, arguments and credential, or a
+/// credential that is not for a call under a job card with these arguments.
+#[cfg(feature = "std")]
+pub fn read_call(signed: &Value) -> Value {
+    crate::nesting::deep_guard!(
+        json!({"refusal": {"reason": crate::guard::REASON_NOT_READABLE,
+                           "detail": crate::guard::DETAIL_TOO_DEEP}});
+        signed
+    );
+    use crate::guard::{
+        DETAIL_NOT_CANONICAL, DETAIL_NOT_OBJECT, DETAIL_RESOURCE, REASON_MISMATCH,
+        REASON_NOT_READABLE, REASON_NO_CREDENTIAL,
+    };
+    let refuse = |reason: &str, detail: Option<&str>| json!({"refusal": {"reason": reason, "detail": detail}});
+    let Some(members) = signed.as_object() else {
+        return refuse(REASON_MISMATCH, Some(DETAIL_SIGNED_CALL));
+    };
+    if members
+        .keys()
+        .any(|k| !SIGNED_CALL_MEMBERS.contains(&k.as_str()))
+    {
+        return refuse(REASON_MISMATCH, Some(DETAIL_SIGNED_CALL));
+    }
+    let credential = match members.get("credential") {
+        None | Some(Value::Null) => return refuse(REASON_NO_CREDENTIAL, None),
+        Some(c) if c.is_object() => c,
+        Some(_) => return refuse(REASON_NOT_READABLE, Some(DETAIL_NOT_OBJECT)),
+    };
+    let action = members
+        .get("action")
+        .and_then(Value::as_str)
+        .filter(|a| !a.is_empty());
+    let arguments = members.get("arguments").filter(|a| a.is_object());
+    let (Some(action), Some(arguments)) = (action, arguments) else {
+        return refuse(REASON_MISMATCH, Some(DETAIL_SIGNED_CALL));
+    };
+    let claimed = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("intent"))
+        .and_then(|i| i.get("resource"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let Some(card_id) = card_id_in(claimed).filter(|_| claimed.contains('/')) else {
+        return refuse(REASON_MISMATCH, Some(DETAIL_RESOURCE));
+    };
+    let Ok(resource) = call_resource(card_id, arguments) else {
+        return refuse(REASON_MISMATCH, Some(DETAIL_NOT_CANONICAL));
+    };
+    json!({
+        "credential": credential,
+        "call": {"action": action, "resource": resource, "arguments": arguments},
+    })
 }
 
 /// What an owner's approval names: SHA-256 (hex) of the JCS of `{action,
@@ -1287,6 +1719,9 @@ pub fn check(
         if let Some(store) = alone {
             out["countStore"] = json!(store);
             out["cardUntil"] = card_until.clone();
+        }
+        if let Some(vitals) = &card.vitals {
+            out["cardVitals"] = json!(vitals);
         }
         out
     };
@@ -1681,10 +2116,31 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
     #[allow(unused_mut)]
     let mut table: Vec<(&'static str, JobRule)> = vec![
         ("job.reasons", reasons_json),
+        ("job.sessionProofBuild", crate::session_proof::build_json),
+        ("job.sessionProofVerify", crate::session_proof::verify_json),
+        ("job.passContext", pass_context_json),
+        (
+            "job.passRequestBuild",
+            crate::job_pass_issue::request_build_json,
+        ),
+        (
+            "job.passRequestVerify",
+            crate::job_pass_issue::request_verify_json,
+        ),
+        (
+            "job.passRequestToSign",
+            crate::job_pass_issue::request_to_sign_json,
+        ),
+        (
+            "job.passRequestAttach",
+            crate::job_pass_issue::request_attach_json,
+        ),
+        ("job.passBuild", crate::job_pass_issue::pass_build_json),
         ("job.validate", validate_json),
         ("job.issue", issue_json),
         ("job.newIds", new_ids_json),
         ("job.callResource", call_resource_json),
+        ("job.callIntent", call_intent_json),
         ("job.callDigest", call_digest_json),
         ("job.check", check_json),
         ("job.answer", answer_json),
@@ -1708,7 +2164,22 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
         ("job.show", crate::job_text::show),
         ("job.family", crate::job_text::family),
         ("job.lookAlike", crate::job_text::look_alike_json),
+        ("job.readCall", read_call_json),
+        ("job.requests", crate::job_text::requests_json),
+        // A job counter folder on Windows, for a package that cannot ask
+        // Windows itself (the core in WebAssembly, under Node).
+        (
+            "job.windowsFolderRule",
+            crate::windows_acl::jobs_folder_json,
+        ),
+        (
+            "job.windowsFolderCheck",
+            crate::windows_acl::jobs_folder_json,
+        ),
     ]);
+    // Counting at a vitals service, for guards on many servers.
+    #[cfg(feature = "std")]
+    table.extend_from_slice(crate::job_count::RULES);
     #[cfg(feature = "revoked-file")]
     table.extend_from_slice(crate::job_store::RULES);
     table
@@ -1738,6 +2209,37 @@ fn reasons_json(request: &Value) -> Result<Value> {
         .map(|c| json!({"code": c, "reason": reason_for(c)}))
         .collect();
     Ok(json!({ "reasons": reasons }))
+}
+
+/// What the guard's session step needs of a call under a card counted at a
+/// vitals service: `{vitals, cardDigest, cardUntil}`. None for any other call,
+/// and for a card that cannot be read (the job step refuses that one).
+pub fn pass_context(credential: &Value) -> Option<Value> {
+    crate::nesting::deep_guard!(None; credential);
+    // A call, or a grant made from the card: the first grant of its chain.
+    // The card itself: the card.
+    let root = chain_grants(credential)
+        .first()
+        .copied()
+        .unwrap_or(credential);
+    let card = Card::read(job_of(root)?).ok()?;
+    let vitals = card.vitals?;
+    Some(json!({
+        "vitals": vitals,
+        "cardDigest": card_digest(root).ok()?,
+        "cardUntil": root.get("validUntil").cloned().unwrap_or(Value::Null),
+    }))
+}
+
+/// `job.passContext`: `{credential}` to `{job}`, what [`pass_context`] says
+/// (null when the call needs no job pass).
+fn pass_context_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "credential"])?;
+    let credential = m
+        .get("credential")
+        .filter(|c| c.is_object())
+        .ok_or_else(|| bad("\"credential\" must be the verified credential, as an object"))?;
+    Ok(json!({"job": pass_context(credential)}))
 }
 
 fn validate_json(request: &Value) -> Result<Value> {
@@ -1815,6 +2317,37 @@ fn call_resource_json(request: &Value) -> Result<Value> {
     Ok(json!({ "resource": resource }))
 }
 
+fn call_intent_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "chain", "action", "arguments", "target"])?;
+    let chain: Vec<Value> =
+        match m.get("chain") {
+            Some(Value::Array(grants)) if grants.iter().all(Value::is_object) => grants.clone(),
+            Some(grant) if grant.is_object() => vec![grant.clone()],
+            _ => return Err(bad(
+                "\"chain\" must be the job card, or the card and the grants under it, root first",
+            )),
+        };
+    let target = match m.get("target") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(t)) => Some(t.as_str()),
+        Some(_) => return Err(bad("\"target\" must be text")),
+    };
+    let empty = Value::Object(Map::new());
+    call_intent(
+        &chain,
+        text(m, "action")?,
+        m.get("arguments").unwrap_or(&empty),
+        target,
+    )
+}
+
+#[cfg(feature = "std")]
+fn read_call_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "request"])?;
+    let signed = m.get("request").cloned().unwrap_or(Value::Null);
+    Ok(read_call(&signed))
+}
+
 fn call_digest_json(request: &Value) -> Result<Value> {
     let m = object(request, &["fn", "action", "target", "resource"])?;
     Ok(json!({
@@ -1877,3 +2410,7 @@ fn answer_json(request: &Value) -> Result<Value> {
 #[cfg(all(test, feature = "std"))]
 #[path = "job_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "job_calls_tests.rs"]
+mod calls_tests;

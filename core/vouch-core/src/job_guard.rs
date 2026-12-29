@@ -242,3 +242,7 @@ pub fn guard_json(request: &Value) -> Result<Value> {
 #[cfg(all(test, feature = "std"))]
 #[path = "job_guard_tests.rs"]
 mod tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "job_pass_tests.rs"]
+mod job_pass_tests;

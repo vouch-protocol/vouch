@@ -12,8 +12,8 @@ The protocol assembles three primitives from sibling modules:
 
 - canary.py: commit/reveal chain that makes a skipped heartbeat
  cryptographically detectable.
-- behavioral_attestation.py: per-interval signal collection
- (api calls, tokens, resources, intent drift).
+- behavioral.py: per-interval signal collection
+ (api calls, tokens, resources, the time of the last call).
 - merkle.py: actionMerkleRoot over the agent's actions in the interval.
 - trust.py and live_pass.py: decay parameters and live_pass checks for verifiers.
 
@@ -163,6 +163,7 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+import os
 import re
 import threading
 import uuid
@@ -467,6 +468,15 @@ class HeartbeatRequest:
     # and (on an opening) the session this one follows.
     authority_state_digest: Optional[str] = None
     predecessor: Optional[Any] = None
+    # Signed, on an opening only: the session key this session's job passes
+    # name (an Ed25519 Multikey), when the agent works under a job card.
+    session_key: Optional[str] = None
+    # Signed, on an opening of a session with a session key: the commitment
+    # to the session's restart secret, which no heartbeat ever reveals.
+    restart_commitment: Optional[str] = None
+    # Signed, on an opening that follows such a session of this agent: that
+    # session's restart secret, which only its holder knows.
+    predecessor_reveal: Optional[str] = None
     # Outside the signed body (sidecars): the AuthorityState itself, and the
     # earlier signed openings that link a vitals service's chain head to this
     # session.
@@ -505,6 +515,12 @@ class HeartbeatRequest:
             d["predecessor"] = (
                 dict(self.predecessor) if isinstance(self.predecessor, dict) else self.predecessor
             )
+        if self.session_key is not None:
+            d["sessionKey"] = self.session_key
+        if self.restart_commitment is not None:
+            d["restartCommitment"] = self.restart_commitment
+        if self.predecessor_reveal is not None:
+            d["predecessorReveal"] = self.predecessor_reveal
         return d
 
     def sign(self, signer: Any) -> None:
@@ -548,6 +564,9 @@ class HeartbeatRequest:
             canary_earlier_reveals=d.get("canaryEarlierReveals"),
             authority_state_digest=d.get("authorityStateDigest"),
             predecessor=d.get("predecessor"),
+            session_key=d.get("sessionKey"),
+            restart_commitment=d.get("restartCommitment"),
+            predecessor_reveal=d.get("predecessorReveal"),
             authority_state=d.get("authorityState"),
             lineage=d.get("lineage"),
         )
@@ -608,6 +627,10 @@ def _validate_request_shape(d: Dict[str, Any]) -> None:
         check_canary_value(d["canaryCommitment"], "canaryCommitment")
         if "canaryReveal" in d:
             check_canary_value(d["canaryReveal"], "canaryReveal")
+        if "predecessorReveal" in d:
+            check_canary_value(d["predecessorReveal"], "predecessorReveal")
+        if "restartCommitment" in d:
+            check_canary_value(d["restartCommitment"], "restartCommitment")
         if "canaryEarlierReveals" in d:
             earlier = d["canaryEarlierReveals"]
             if not isinstance(earlier, list) or not 1 <= len(earlier) <= MAX_EARLIER_REVEALS:
@@ -627,8 +650,6 @@ def _validate_request_shape(d: Dict[str, Any]) -> None:
             raise HeartbeatError(
                 f"behavioralDigest.{counter} must be a whole number from 0 to 2^53 - 1"
             )
-    if isinstance(digest.get("intentDriftScore"), bool):
-        raise HeartbeatError("behavioralDigest.intentDriftScore must be a number")
     if "audience" in d and _audience_list(d["audience"]) is None:
         raise HeartbeatError(
             f"audience must be a vitals service DID or a list of 1 to {MAX_AUDIENCE} of them"
@@ -652,6 +673,8 @@ def _validate_request_shape(d: Dict[str, Any]) -> None:
         problem = predecessor_problem(d["predecessor"])
         if problem is not None:
             raise HeartbeatError(problem)
+    if "sessionKey" in d and not _is_session_key(d["sessionKey"]):
+        raise HeartbeatError("sessionKey must be an Ed25519 Multikey")
     if "lineage" in d:
         links = d["lineage"]
         if not isinstance(links, list) or not 1 <= len(links) <= MAX_LINEAGE_LINKS + 1:
@@ -679,7 +702,35 @@ def _first_heartbeat_problem(request: HeartbeatRequest) -> Optional[str]:
             return "a session's first heartbeat has no canary reveal"
     elif request.predecessor is not None:
         return "only a session's first heartbeat names a predecessor"
+    elif request.session_key is not None or request.restart_commitment is not None:
+        return "only a session's first heartbeat names its session key"
+    if request.predecessor_reveal is not None and not (
+        isinstance(request.predecessor, dict) and request.interval_index == 0
+    ):
+        return "only a first heartbeat that follows a session shows that session's secret"
     return None
+
+
+def _new_job_seed(session_id: str) -> Tuple[str, bytes, str, bytes]:
+    """A fresh session seed for ``session_id``, its session key, and a fresh
+    restart secret."""
+    from vouch.job._rules import session_key
+
+    seed = os.urandom(32)
+    return session_id, seed, session_key(seed), os.urandom(32)
+
+
+def _is_session_key(value: Any) -> bool:
+    """True for an Ed25519 public key written as a Multikey."""
+    if not isinstance(value, str) or not value.startswith("z6Mk") or len(value) > 64:
+        return False
+    from vouch.crypto.multikey import decode
+
+    try:
+        algorithm, _ = decode(value)
+    except (ValueError, TypeError):
+        return False
+    return algorithm.lower() == "ed25519"
 
 
 # ---------------------------------------------------------------------------
@@ -757,7 +808,8 @@ class HeartbeatSession:
       audience: The vitals service DID (or, for a quorum, the list of vitals service
         DIDs) the heartbeats are meant for. It is signed into every
         heartbeat, so a vitals service refuses a copy meant for another one. Set
-        it whenever the vitals service is known (its /healthz names it).
+        it whenever the vitals service is known (pin the did:key `vouch vitals`
+        prints when it starts, never what the service itself says).
       earlier_reveals: How many earlier canary reveals each heartbeat
         carries (`canaryEarlierReveals`), 0 to 16. A vitals service that missed
         up to that many heartbeats (a quorum member that was down, or a
@@ -819,6 +871,14 @@ class HeartbeatSession:
     authority_state: Optional[Dict[str, Any]] = None
     predecessor: Any = None
     lineage_store: Optional[Any] = field(default=None, repr=False)
+    # Make a session key for each session, in memory only, and name it in
+    # the session's opening: a job pass names it (`job_session`).
+    job_key: bool = False
+    # With job_key: the restart secret of the session before this one, shown
+    # in this session's opening (an in-process restart has it).
+    predecessor_reveal: Optional[str] = field(default=None, repr=False)
+    # (session id, session seed, session key, restart secret).
+    _job_seed: Optional[Tuple[str, bytes, str, bytes]] = field(default=None, init=False, repr=False)
     # Send the session's openings beside every heartbeat, the later ones
     # too (set by the scheduler after a vitals service could not place this
     # session in its chain).
@@ -884,6 +944,8 @@ class HeartbeatSession:
             raise HeartbeatError(problem)
         if self.authority_state is not None:
             self.set_authority_state(self.authority_state)
+        if self.job_key:
+            self._job_seed = _new_job_seed(self.session_id)
         store = self.lineage_store
         if store is not None:
             if getattr(store, "did", None) != self.subject_did:
@@ -988,6 +1050,27 @@ class HeartbeatSession:
         """The number of the next heartbeat in this session, from 0."""
         return self._interval_index
 
+    def _restart_text(self) -> Optional[str]:
+        from vouch.heartbeat.canary import _encode
+
+        held = self._job_seed
+        return _encode(held[3]) if held is not None else None
+
+    def restart_secret(self) -> Optional[str]:
+        """This session's restart secret, as a canary value, or None. Its
+        opening committed to it and no heartbeat reveals it: only the session
+        that follows it does, to show it comes from the same holder."""
+        with self._lock:
+            return self._restart_text()
+
+    def job_session(self) -> Optional[Tuple[str, bytes, str]]:
+        """``(session id, session seed, session key)`` of the current session,
+        made with it (``job_key=True``), or None. A new session gets a new
+        seed and key, so a seed works only for the session it was made for."""
+        with self._lock:
+            held = self._job_seed
+        return held[:3] if held is not None else None
+
     def start_new_session(self, *, follow: Optional[str] = None) -> str:
         """Start a new session: a new `session_id`, a fresh canary chain and
         interval 0. The next heartbeat built is the first of the new session.
@@ -1009,6 +1092,9 @@ class HeartbeatSession:
             raise HeartbeatError(problem)
         with self._lock:
             self.predecessor = predecessor
+            if self.job_key:
+                # This session's restart secret, shown by the next one.
+                self.predecessor_reveal = self._restart_text() if follow is None else None
             self.session_id = f"urn:uuid:{uuid.uuid4()}"
             self.chain = CanaryChain()
             self._interval_index = 0
@@ -1016,6 +1102,8 @@ class HeartbeatSession:
             self._sent_reveals = []
             self._signed = OrderedDict()
             self._signed_forgotten_below = 0
+            if self.job_key:
+                self._job_seed = _new_job_seed(self.session_id)
             return self.session_id
 
     def _lineage_links(self, req: HeartbeatRequest) -> List[Dict[str, Any]]:
@@ -1237,6 +1325,13 @@ class HeartbeatSession:
                     req.authority_state = self.authority_state
                 if opening:
                     req.predecessor = self.predecessor
+                    if self._job_seed is not None:
+                        from vouch.heartbeat.canary import compute_commitment
+
+                        req.session_key = self._job_seed[2]
+                        req.restart_commitment = compute_commitment(self._job_seed[3])
+                        if isinstance(self.predecessor, dict):
+                            req.predecessor_reveal = self.predecessor_reveal
                 if opening or self.attach_lineage:
                     req.lineage = self._lineage_links(req) or None
                 if self.signer is not None:
