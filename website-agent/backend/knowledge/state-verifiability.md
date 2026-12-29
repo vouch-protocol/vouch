@@ -1,7 +1,7 @@
 # State Verifiability Reference
 
-State Verifiability answers one question: is this agent still behaving correctly
-right now, after we let it in?
+State Verifiability answers one question: is this agent still running and allowed
+to act right now, after we let it in?
 
 A signed credential proves who the agent is at the door. This layer keeps
 checking after that. The agent sends a regular signed check-in, called a
@@ -14,6 +14,8 @@ agent has to keep checking in.
 Think of a visitor badge that must be stamped again at the front desk every
 minute. The desk is the vitals service, and the stamp is the live pass. The
 guard at each door only looks at the badge.
+
+A missed heartbeat cuts an agent off only where the guard requires a live pass.
 
 ## The short way (release 4.5.0 or later)
 
@@ -167,6 +169,9 @@ consequence tier. For those, a live pass whose `authorityEpoch` is lower than th
 highest epoch the verifier has verified for that authority is rejected. That
 holds even when its time-decay trust still passes. Epochs are whole numbers from
 0 to 2^53 - 1.
+
+This applies to sensitive and critical actions, where the guard requires a live pass
+and has the new counter from the authority.
 
 `status` is one of `active`, `suspended`, `incident`, `exposure_breached` or
 `revoked`. `active` is the only value under which a state-freshness action may go
@@ -1380,7 +1385,8 @@ Set `max_missed_intervals` (`heartbeat.vitalsService.maxMissed`).
 
 - When an agent goes quiet for more intervals than that, its session lapses. The
   vitals service issues no new LivePass until the session is reset.
-- The existing live pass expires on its own at `validUntil`.
+- The existing live pass expires on its own at `validUntil`. This applies where
+  the guard requires a live pass.
 - A heartbeat that arrives with the wrong canary reveal breaks the chain. The
   vitals service refuses it, and every later heartbeat of that session, until the
   session is reset.

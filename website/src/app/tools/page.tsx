@@ -161,7 +161,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'Authority freshness',
-                blurb: 'A signed authority state with a counter that only goes up. The instant a mandate is suspended the counter moves, and a verifier that has seen the new one refuses a live pass minted under the old one for a high-consequence action, even while its time-decay trust still passes. The check is a local comparison, and the highest tier adds a live M-of-N co-sign read at the moment of the action.',
+                blurb: 'A signed authority state with a counter that only goes up. The instant a mandate is suspended the counter moves, and a verifier that has seen the new one refuses a live pass minted under the old one for a high-consequence action, even while its time-decay trust still passes. This applies where the guard requires a live pass. The check is a local comparison, and the highest tier adds a live M-of-N co-sign read at the moment of the action.',
             },
             {
                 name: 'Outcome evidence',

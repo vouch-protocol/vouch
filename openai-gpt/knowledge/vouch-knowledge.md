@@ -66,13 +66,17 @@ Vouch Protocol replaces "bot-prod did it" with something you can check:
 
 "did:web:claims-agent issued a signed credential at 14:02:18 UTC, authorizing action=submit_claim, target=HC-001, with an Ed25519 proof and an ML-DSA-44 proof, verifiable against the agent's published DID Document, with the issuer's DID present in the registry of trusted principals and not revoked."
 
+### Can Vouch Protocol tell if my agent is still doing what I meant?
+
+No. It checks each guarded action against the limits you set, and it records signed actions.
+
 ### Layers
 
 1. **Credential layer**: Verifiable Credentials 2.0, with intent fields (what the agent wants to do) specific to the protocol. Signed with Ed25519 by default. A post-quantum profile is available for deployments that want to plan ahead.
 2. **State Verifiability layer**: LivePass credentials that carry a trust score that decays over time.
    - Agents renew them with the Heartbeat Protocol. It includes behavioral attestation and a canary commitment chain, which catches an agent that has silently failed.
    - Authority Freshness adds the authority's own state to the same decision. An authority publishes a signed `AuthorityState` with a counter that only goes up.
-   - For a high-consequence action, a verifier refuses a live pass minted under an older counter, even when its time-decay trust still passes.
+   - For a high-consequence action, a verifier refuses a live pass minted under an older counter, even when its time-decay trust still passes. This applies to sensitive and critical actions, where the guard requires a live pass and has the new counter from the authority.
 3. **Delegation layer**: chains of credentials that prove an action was authorized down a line of principals (the people or agents handing on authority).
    - Each link carries the signed grant it came from.
    - No link may be broader than the one before it on action, target, resource, time, rate, or policy.
@@ -179,7 +183,7 @@ https://github.com/vouch-protocol/vouch
 
 ### Accountable-autonomy runtime
 
-These five modules record and limit what an agent does after it's already authorized. They make harm hard to hide, even if the agent itself is misaligned (working against its owner's goals):
+These five modules record and limit what an agent does after it's already authorized. They make what an agent did hard to hide, even if the agent itself is misaligned (working against its owner's goals):
 
 - Reasoned Action Proofs (`vouch.profiles.reasoning`): the agent states why it acted, and can't fabricate or rewrite that reason.
 - Proof of Deliberation (`vouch.profiles.reasoning.deliberation`): irreversible actions wait out a challenge window, and a human can veto them.
@@ -6043,8 +6047,8 @@ Spec: section 17 (Conformance Levels).
 
 ## State Verifiability Reference
 
-State Verifiability answers one question: is this agent still behaving correctly
-right now, after we let it in?
+State Verifiability answers one question: is this agent still running and allowed
+to act right now, after we let it in?
 
 A signed credential proves who the agent is at the door. This layer keeps
 checking after that. The agent sends a regular signed check-in, called a
@@ -6057,6 +6061,8 @@ agent has to keep checking in.
 Think of a visitor badge that must be stamped again at the front desk every
 minute. The desk is the vitals service, and the stamp is the live pass. The
 guard at each door only looks at the badge.
+
+A missed heartbeat cuts an agent off only where the guard requires a live pass.
 
 ### The short way (release 4.5.0 or later)
 
@@ -6210,6 +6216,9 @@ consequence tier. For those, a live pass whose `authorityEpoch` is lower than th
 highest epoch the verifier has verified for that authority is rejected. That
 holds even when its time-decay trust still passes. Epochs are whole numbers from
 0 to 2^53 - 1.
+
+This applies to sensitive and critical actions, where the guard requires a live pass
+and has the new counter from the authority.
 
 `status` is one of `active`, `suspended`, `incident`, `exposure_breached` or
 `revoked`. `active` is the only value under which a state-freshness action may go
@@ -7423,7 +7432,8 @@ Set `max_missed_intervals` (`heartbeat.vitalsService.maxMissed`).
 
 - When an agent goes quiet for more intervals than that, its session lapses. The
   vitals service issues no new LivePass until the session is reset.
-- The existing live pass expires on its own at `validUntil`.
+- The existing live pass expires on its own at `validUntil`. This applies where
+  the guard requires a live pass.
 - A heartbeat that arrives with the wrong canary reveal breaks the chain. The
   vitals service refuses it, and every later heartbeat of that session, until the
   session is reset.
@@ -7775,8 +7785,8 @@ log entry as text.
 
 ### How they compose
 
-None of these read an agent's mind. Together they make harm pointless and
-impossible to hide, even for an agent that's gone wrong. It must:
+None of these read an agent's mind. Together they make what an agent did hard
+to hide, even for an agent that's gone wrong. It must:
 
 1. state a reason on the record (reasoning)
 2. wait out a window a human can veto (deliberation)
@@ -10420,8 +10430,8 @@ Security boundary:
 `vouch.profiles.robotics.liveness`
 
 What it is: a `RobotHeartbeatCredential` that a robot signs about itself at
-regular intervals. Use it to keep proving a robot is still behaving, long after
-it was first trusted.
+regular intervals. Use it to keep proving a robot is still inside its limits, long
+after it was first trusted.
 
 Each heartbeat carries a "motion digest": a summary of what the robot physically
 did over the interval. That's peak force in newtons, peak speed in m/s, peak
@@ -13966,7 +13976,7 @@ guard = Guard(rules)
 
 ### Session Live passes (Heartbeat Protocol)
 
-A live pass lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops.
+A live pass lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops. This applies where the guard requires a live pass.
 
 ```python
 from vouch.credential import build_live_pass
@@ -15880,7 +15890,7 @@ except ValueError:
 
 ### Step 7: Stop an agent the moment its authority changes
 
-Suspend an agent and its old live passes stop working at once.
+Suspend an agent, and a guard that requires a live pass and has the new authority counter refuses old passes for sensitive and critical actions.
 
 Demo: https://vouch-protocol.org/demos/authority-freshness/ . Example file: `examples/demos/authority-freshness.py`.
 
