@@ -57,7 +57,6 @@ describe('requireGuard', () => {
     await open({ to: 'bob', amount: 5000, credential: await signed(5) });
     await open({ to: 'bob', amount: 5000, credential: await signed(5) });
     expect(logged().filter((line) => line.includes('a grant caps what pay may spend'))).toHaveLength(1);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const bad of [5, '', null] as any[]) expect(() => requireGuard(guard, body, { amount: bad })).toThrow('amount');
   });
 });
@@ -83,7 +82,6 @@ describe('checkRequest', () => {
     for (const total of ['5000', 'much', '5e0', '']) expect(await send(5, '{"total": 5}', { total }), total).toContain('amount');
     expect(logged().filter((line) => line.includes("covers its resource and not the request's body"))).toHaveLength(1);
     const request = new Request('https://api.example/pay/bob');
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const bad of [5, '', 'query:', () => 5] as any[]) {
       await expect(checkRequest(guard, request, { action: 'pay', amount: bad })).rejects.toThrow('amount');
     }

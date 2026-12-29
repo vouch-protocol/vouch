@@ -892,7 +892,6 @@ export class SpiffeBindings {
       kept.told.add(check.reason);
       const by = showableDid(did) ? `, by ${did}` : '';
       const next = check.reason === REASON_BINDING_SIGNATURE ? '. If the agent has a new key, run vouch bind again' : '';
-      // eslint-disable-next-line no-console
       console.error(`Vouch Protocol: a SPIFFE binding does not count: ${check.reason} (${kept.spiffeId}${by})${next}`);
     }
     return check.valid;
@@ -908,7 +907,6 @@ export class SpiffeBindings {
       if (this.read?.text !== text) {
         const { held, wrong } = this.verified(bindingsIn(text));
         this.read = { text, held };
-        // eslint-disable-next-line no-console
         for (const one of wrong) console.error(`Vouch Protocol: a SPIFFE binding does not count: ${one.message}`);
       }
       this.told = undefined;
@@ -919,7 +917,6 @@ export class SpiffeBindings {
     }
     if (why !== this.told) {
       this.told = why;
-      // eslint-disable-next-line no-console
       console.error(`Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: ${why} (${pathAsFound(this.file)})`);
     }
     return added;

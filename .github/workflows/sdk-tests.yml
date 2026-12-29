@@ -260,6 +260,9 @@ jobs:
           # registry has. The change to package.json stays in this checkout.
           npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
+          # Lint: catches a promise that is never awaited, code that is never
+          # used, and other common mistakes (eslint.config.js has the rules).
+          npm run lint
           # Type-check the AgentIdentity test: the two names are one type, and
           # neither can call the private constructor. Vitest runs tests
           # without checking types, so this is the step that would catch it.

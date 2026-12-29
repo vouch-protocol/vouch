@@ -97,7 +97,6 @@ class JsonText {
   constructor(readonly text: string) {}
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fs = any;
 
 /** The file system, or a clear error where there is none (a browser, an edge runtime). */
