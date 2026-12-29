@@ -2547,6 +2547,10 @@
             {
               "signature": "public string Reason",
               "summary": "The fixed code."
+            },
+            {
+              "signature": "public string? Detail",
+              "summary": "More in plain words, when there is more to say: an algorithm or a key that is not accepted."
             }
           ],
           "file": "sdks/dotnet/VouchCore/PeerCertificate.cs",
@@ -2559,7 +2563,7 @@
           "members": [
             {
               "signature": "public PeerCertificate(IReadOnlyDictionary<string, string> bundles, Func<SignatureCheck, bool>? verify = null)",
-              "summary": "bundles holds, for each trust domain you accept, the PEM text of its certificate authorities. ECDSA and RSA signatures are checked with .NET's own cryptography; give verify to check them yourself."
+              "summary": "bundles holds, for each trust domain you accept, the PEM text of its certificate authorities. Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87 (checked in the core); anything else is refused by name. Signatures are checked with .NET's own cryptography; give verify to check them yourself."
             },
             {
               "signature": "public string Read(IReadOnlyList<byte[]> chain, DateTimeOffset? at = null)",
@@ -2567,7 +2571,7 @@
             },
             {
               "signature": "public string? ReadOrNull(IReadOnlyList<byte[]> chain, DateTimeOffset? at = null)",
-              "summary": "`Read`, but null on any refusal, said once on standard error."
+              "summary": "`Read`, but null on any refusal, said once on standard error for each reason. Only the first one of a reason says its detail too: a detail can quote what the client sent, so it is never what counts as the same thing."
             }
           ],
           "file": "sdks/dotnet/VouchCore/PeerCertificate.cs",
@@ -5915,7 +5919,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1134,
+      "memberCount": 1135,
       "undocumented": 206
     },
     {
@@ -8540,7 +8544,7 @@
           "members": [
             {
               "signature": "public PeerCertificate(Map<String, String> bundles)",
-              "summary": "ECDSA and RSA signatures are checked with Java's own cryptography.\n\ncertificate authorities"
+              "summary": "Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87. Signatures are checked with Java's own cryptography, and ML-DSA ones in the core.\n\ncertificate authorities"
             },
             {
               "signature": "public PeerCertificate(Map<String, String> bundles, Predicate<SignatureCheck> verify)",
@@ -8556,7 +8560,7 @@
             },
             {
               "signature": "public String readOrNull(List<byte[]> chain, Instant at)",
-              "summary": "`#read(List)`, but null on any refusal, said once to the log."
+              "summary": "`#read(List)`, but null on any refusal, said once to the log for each reason. Only the first one of a reason says its detail too: a detail can quote what the client sent, so it is never what counts as the same thing."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PeerCertificate.java",
@@ -8570,6 +8574,10 @@
             {
               "signature": "public String reason()",
               "summary": ""
+            },
+            {
+              "signature": "public String detail()",
+              "summary": "key that is not accepted), else null"
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PeerCertificateException.java",
@@ -9669,7 +9677,7 @@
           "members": [
             {
               "signature": "public String algorithm()",
-              "summary": "The signature algorithm.\n\n\"rsa-sha384\", \"rsa-sha512\", \"rsa-pss-sha256\", \"rsa-pss-sha384\" or \"rsa-pss-sha512\". Ed25519 is checked in the core."
+              "summary": "The signature algorithm.\n\n\"rsa-sha512\", \"rsa-pss-sha256\", \"rsa-pss-sha384\" or \"rsa-pss-sha512\". No other algorithm is ever asked about."
             },
             {
               "signature": "public byte[] publicKey()",
@@ -11829,7 +11837,7 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 1229,
+      "memberCount": 1230,
       "undocumented": 122
     },
     {
@@ -14007,7 +14015,7 @@
           "members": [
             {
               "signature": "public let algorithm: String",
-              "summary": "`\"ecdsa-sha256\"`, `\"ecdsa-sha384\"`, `\"ecdsa-sha512\"`, `\"rsa-sha256\"`, `\"rsa-sha384\"`, `\"rsa-sha512\"`, `\"rsa-pss-sha256\"`, `\"rsa-pss-sha384\"` or `\"rsa-pss-sha512\"`. Ed25519 is checked in the core."
+              "summary": "`\"ecdsa-sha256\"`, `\"ecdsa-sha384\"`, `\"rsa-sha256\"`, `\"rsa-sha384\"`, `\"rsa-sha512\"`, `\"rsa-pss-sha256\"`, `\"rsa-pss-sha384\"` or `\"rsa-pss-sha512\"`. No other algorithm is ever asked about."
             },
             {
               "signature": "public let publicKey: Data",
@@ -14033,6 +14041,10 @@
             {
               "signature": "public let reason: String",
               "summary": ""
+            },
+            {
+              "signature": "public let detail: String?",
+              "summary": "More in plain words, when there is more to say: an algorithm or a key that is not accepted."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/PeerCertificate.swift",
@@ -14041,11 +14053,11 @@
         {
           "name": "PeerCertificate",
           "kind": "class",
-          "summary": "Reads the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules as the Python SDK: exactly one URI subject alternative name, a SPIFFE ID with a path; no CA; inside its validity window; and a chain to an authority of the trust domain its own ID names.\n\nThe certificate comes from your TLS layer, which checked that the client holds its key, never from a header. Give it to a guard as `Guard(policy, peerCertificate: reader)` and set `Call/peerCertificate` on each call.",
+          "summary": "Reads the caller's SPIFFE ID from the client certificate of its TLS connection, with the same rules as the Python SDK: exactly one URI subject alternative name, a SPIFFE ID with a path; no CA; inside its validity window; and a chain to an authority of the trust domain its own ID names.\n\nAccepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87 (checked in the core). Anything else is refused by name.\n\nThe certificate comes from your TLS layer, which checked that the client holds its key, never from a header. Give it to a guard as `Guard(policy, peerCertificate: reader)` and set `Call/peerCertificate` on each call.",
           "members": [
             {
               "signature": "public init(bundles: [String: String], verify: Verify? = nil) throws",
-              "summary": "- Parameters: - bundles: for each trust domain you accept, the PEM text of its certificate authorities. - verify: checks an ECDSA or RSA signature. On Apple platforms leave it out, and the Security framework checks them. Elsewhere give one, or a certificate signed with ECDSA or RSA is refused. - Throws: when a bundle cannot be used."
+              "summary": "- Parameters: - bundles: for each trust domain you accept, the PEM text of its certificate authorities. - verify: checks a signature with your own library. Leave it out: the Security framework checks them on Apple platforms, and the core elsewhere. - Throws: when a bundle cannot be used."
             },
             {
               "signature": "public func read(_ chain: [Data], at: Date = Date()) throws -> String",
@@ -14053,7 +14065,7 @@
             },
             {
               "signature": "public func readOrNil(_ chain: [Data], at: Date = Date()) -> String?",
-              "summary": "`read(_:at:)`, but nil on any refusal, said once on standard error."
+              "summary": "`read(_:at:)`, but nil on any refusal, said once on standard error for each reason. Only the first one of a reason says its detail too: a detail can quote what the client sent, so it is never what counts as the same thing."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/PeerCertificate.swift",
@@ -17347,7 +17359,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1046,
+      "memberCount": 1047,
       "undocumented": 282
     }
   ],

@@ -615,7 +615,7 @@
     },
     {
       "id": "guard.workspace_identity",
-      "what": "Check that a call comes from the workload (SPIFFE) its credential is tied to.",
+      "what": "Check that a call comes from the workload (SPIFFE) its credential is tied to. All eight SDKs accept certificates with ECDSA P-256 or P-384 (SHA-256 or SHA-384), RSA of 2048 to 16384 bits (SHA-256, SHA-384 or SHA-512), or ML-DSA-44, -65 or -87, and refuse other keys and signatures by name, and an ML-DSA certificate marked for encryption.",
       "names": {
         "python": "vouch.identity.spiffe.SpiffeBindings",
         "typescript": "SpiffeBindings",

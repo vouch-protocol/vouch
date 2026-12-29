@@ -91,6 +91,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "registryRead" => crate::did_registry::registry_read_json(request),
         "callResource" => call_resource_json(request),
         "peerId" => crate::peer_cert::peer_id_json(request),
+        "certificateUse" => crate::peer_cert::certificate_use_json(request),
         _ => unknown_rule(RULES),
     }
 }

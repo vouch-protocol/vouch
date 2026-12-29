@@ -40,7 +40,10 @@ public final class PeerCertificate {
     private final Set<String> told = new HashSet<>();
 
     /**
-     * ECDSA and RSA signatures are checked with Java's own cryptography.
+     * Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048
+     * to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and
+     * -87. Signatures are checked with Java's own cryptography, and ML-DSA ones
+     * in the core.
      *
      * @param bundles for each trust domain you accept, the PEM text of its
      *     certificate authorities
@@ -91,8 +94,8 @@ public final class PeerCertificate {
         }
         List<Object> answers = new ArrayList<>();
         // One look at what was kept, for the whole read: every round asks the
-        // same questions in the same order.
-        List<Object> kept = keptCertificates();
+        // same questions in the same order. The core reads the leaf's domain only.
+        Map<String, Object> kept = keptCertificates();
         // The search asks at most 64 signatures, twice over.
         for (int round = 0; round <= 128; round++) {
             Map<String, Object> request = new LinkedHashMap<>();
@@ -114,7 +117,9 @@ public final class PeerCertificate {
             Object id = answer.get("spiffeId");
             if (!(id instanceof String)) {
                 Object reason = answer.get("reason");
-                throw new PeerCertificateException(reason instanceof String ? (String) reason : "svid_untrusted");
+                Object detail = answer.get("detail");
+                throw new PeerCertificateException(reason instanceof String ? (String) reason : "svid_untrusted",
+                        detail instanceof String ? (String) detail : null);
             }
             keep((String) id, GuardNative.texts(answer.get("kept")));
             return (String) id;
@@ -123,23 +128,28 @@ public final class PeerCertificate {
     }
 
     /**
-     * {@link #read(List)}, but null on any refusal, said once to the log.
+     * {@link #read(List)}, but null on any refusal, said once to the log for
+     * each reason. Only the first one of a reason says its detail too: a detail
+     * can quote what the client sent, so it is never what counts as the same thing.
      *
      * @param chain the certificates, in DER, leaf first
      * @param at the time
      * @return the SPIFFE ID, or null
      */
     public String readOrNull(List<byte[]> chain, Instant at) {
+        String reason;
         String why;
         try {
             return read(chain, at);
         } catch (PeerCertificateException e) {
-            why = e.reason();
+            reason = e.reason();
+            why = e.getMessage();
         } catch (RuntimeException e) {
-            why = "svid_malformed";
+            reason = "svid_malformed";
+            why = reason;
         }
         synchronized (told) {
-            if (told.add(why)) {
+            if (told.add(reason)) {
                 LOGGER.warning("Vouch Protocol: a call's client certificate names no workload this server accepts ("
                         + why + ")");
             }
@@ -182,10 +192,10 @@ public final class PeerCertificate {
         }
     }
 
-    private List<Object> keptCertificates() {
-        List<Object> all = new ArrayList<>();
+    private Map<String, Object> keptCertificates() {
+        Map<String, Object> all = new LinkedHashMap<>();
         synchronized (kept) {
-            kept.values().forEach(all::addAll);
+            kept.forEach((domain, list) -> all.put(domain, new ArrayList<Object>(list)));
         }
         return all;
     }
