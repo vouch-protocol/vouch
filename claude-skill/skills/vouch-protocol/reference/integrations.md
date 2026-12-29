@@ -23,7 +23,7 @@ The framework code is under `vouch/integrations/`, and the imports are `from vou
 Set up an identity once with `vouch init` (it saves to the keystore at `~/.vouch/keys`), or export two environment variables:
 
 ```
-VOUCH_KEY   # the agent's private key: a key file path, keyring:<did>, kms:..., or the key itself
+VOUCH_KEY   # the agent's private key: a key file path, kms:..., or the key itself
 VOUCH_DID   # the agent's DID (e.g. did:web:agent.example.com)
 ```
 

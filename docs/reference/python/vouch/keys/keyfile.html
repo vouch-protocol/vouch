@@ -41,9 +41,6 @@
                     <a class="variable" href="#SLHDSA128_SECRET_SIZE">SLHDSA128_SECRET_SIZE</a>
             </li>
             <li>
-                    <a class="variable" href="#KEYRING_SERVICE">KEYRING_SERVICE</a>
-            </li>
-            <li>
                     <a class="variable" href="#BRIDGE_KEYRING_SERVICE">BRIDGE_KEYRING_SERVICE</a>
             </li>
             <li>
@@ -181,7 +178,7 @@ secret keys use the <code>ed25519-priv</code> (0x1300), <code>mldsa-44-priv</cod
 <code>slhdsa-sha2-128s-priv</code> (0x131d) multicodecs. The Ed25519 and ML-DSA-44
 keys are base58btc (<code>z</code>); the SLH-DSA key is base64url (<code>u</code>), as the W3C
 Quantum-Resistant Cryptosuites draft writes it. The sidecar's <code>--key</code> reads
-this file, and a keyring entry (<code>--key keyring:&lt;name&gt;</code>) holds the same text.</p>
+this file.</p>
 
 <p>Older key files (a private Ed25519 JWK, or an identity file copied out of the
 keystore) are not read here. <code>vouch keys convert</code> turns one into a key file,
@@ -224,18 +221,6 @@ once and on purpose.</p>
         
     </div>
     <a class="headerlink" href="#SLHDSA128_SECRET_SIZE"></a>
-    
-    
-
-                </section>
-                <section id="KEYRING_SERVICE">
-                    <div class="attr variable">
-            <span class="name">KEYRING_SERVICE</span>        =
-<span class="default_value">$GITHUB_REPOSITORY_OWNER</span>
-
-        
-    </div>
-    <a class="headerlink" href="#KEYRING_SERVICE"></a>
     
     
 

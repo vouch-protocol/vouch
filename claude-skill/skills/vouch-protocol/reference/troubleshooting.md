@@ -488,15 +488,17 @@ tool's `credential` argument instead.
 names a signing key. It takes:
 
 - a key file path
-- `keyring:<did>`
 - `kms:aws:<key>` or `kms:gcp:<key version>`
 - the key inline
 - `ephemeral` (a throwaway key, never a silent fallback)
 
 With it unset, the keystore folder `$VOUCH_DIR/keys` (default `~/.vouch/keys`,
 written by `vouch init`) is used, and `VOUCH_DID` picks the identity.
-`vouch init --env` prints the two `export` lines. A locked key opens with
-`VOUCH_KEY_PASSPHRASE`.
+`vouch init --env` prints the two `export` lines. A key saved with a passphrase
+opens with `VOUCH_KEY_PASSPHRASE`. A key whose lock is in the OS vault needs
+nothing: if the vault is locked (a locked desktop keyring, say), unlock it and
+try again. A file copied from another computer or user cannot be opened, since
+its lock stayed behind.
 
 **Older settings.** If a service stops at start naming an older setting
 (`VOUCH_PRIVATE_KEY`, `VOUCH_ED25519_SEED`, `VOUCH_KEYSTORE` and similar),

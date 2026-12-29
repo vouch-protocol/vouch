@@ -721,7 +721,7 @@ def startup_notes(settings: BridgeSettings) -> List[str]:
     if not settings.held_keys:
         notes.append(
             "No signing key, so POST /sign, /audio/sign and /audio/embed answer 403. "
-            "Set VOUCH_KEY to a key file (`vouch keys convert` writes one), keyring:<did>, "
+            "Set VOUCH_KEY to a key file (`vouch keys convert` writes one), "
             "or ephemeral for a throwaway test identity."
         )
     else:
