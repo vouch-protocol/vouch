@@ -1,11 +1,21 @@
-//! Who may change a file or folder on Windows.
+//! Who may read or change a file or folder on Windows.
 //!
 //! File modes such as 0o600 do nothing there. What decides is the access list
 //! (DACL): entries that each name a user or group by its SID, a string like
-//! `S-1-5-21-...`, and what it may do. The policy is the one of the ROS 2
-//! gate's replay store (`integrations/ros2/vouch_ros2/_winacl.py`): the owner,
-//! and everyone the list lets write, must be the current user, the system or
-//! the Administrators. Both can take any file anyway, as root can on Linux.
+//! `S-1-5-21-...`, and what it may do. The owner, and everyone the list gives
+//! a right that counts, must be the current user, the system or the
+//! Administrators. The last two can take any file anyway, as root can on
+//! Linux.
+//!
+//! Two files use it, with different rights that count ([`Rights`]):
+//!
+//! - A key file holds a secret, so reading it counts as much as changing it:
+//!   the rule `chmod 600` sets on Unix ([`Rights::Key`]).
+//! - The limit file and its folders only need to be safe from change, as the
+//!   ROS 2 gate's replay store does it
+//!   (`integrations/ros2/vouch_ros2/_winacl.py`): others may read them
+//!   ([`Rights::File`], [`Rights::Folder`], [`Rights::Above`],
+//!   [`Rights::Root`]).
 //!
 //! Reading a list is plain Rust over its bytes, so it is tested on every
 //! system. Only the calls into Windows itself are in `calls`.
@@ -39,9 +49,26 @@ const DELETE: u32 = 0x0001_0000;
 const TAKE_OVER: u32 = 0x0004_0000 | 0x0008_0000 | 0x0200_0000 | 0x1000_0000;
 const GENERIC_WRITE: u32 = 0x4000_0000;
 
+/// Read the file, change it, delete it, or give oneself any right:
+/// FILE_READ_DATA, FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_WRITE_EA,
+/// FILE_WRITE_ATTRIBUTES, DELETE, WRITE_DAC, WRITE_OWNER, MAXIMUM_ALLOWED,
+/// GENERIC_ALL, GENERIC_WRITE and GENERIC_READ.
+const READ_OR_CHANGE: u32 = 0x0001
+    | FILE_WRITE_DATA
+    | FILE_APPEND_DATA
+    | FILE_WRITE_EA
+    | FILE_WRITE_ATTRIBUTES
+    | DELETE
+    | TAKE_OVER
+    | GENERIC_WRITE
+    | 0x8000_0000;
+
 /// What only trusted users may hold.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Rights {
+    /// Read, change, delete or re-permission a key file, which holds a
+    /// secret: the rule `chmod 600` sets on Unix.
+    Key,
     /// Change, replace, delete or re-permission a file.
     File,
     /// Add or delete files or folders in the limit file's folder, or delete
@@ -57,6 +84,7 @@ pub(crate) enum Rights {
 impl Rights {
     fn mask(self) -> u32 {
         match self {
+            Rights::Key => READ_OR_CHANGE,
             Rights::File => {
                 FILE_WRITE_DATA
                     | FILE_APPEND_DATA
@@ -90,6 +118,14 @@ impl Rights {
             || sid == SYSTEM
             || sid == ADMINISTRATORS
             || above && (sid == TRUSTED_INSTALLER || sid.starts_with("S-1-15-"))
+    }
+
+    /// What the rights let someone do, for the reason a file is refused.
+    fn what(self) -> &'static str {
+        match self {
+            Rights::Key => "read or change",
+            _ => "change",
+        }
     }
 }
 
@@ -190,10 +226,14 @@ pub(crate) fn judge(
     rights: Rights,
 ) -> Option<String> {
     if !rights.trusts(owner, user) {
-        return Some(format!("it is owned by {owner}"));
+        return Some(format!("it is owned by {}", named(owner)));
     }
     let Some(list) = list else {
-        return Some("it has no access list, so everyone can change it".into());
+        let what = match rights {
+            Rights::Key => "read and change",
+            _ => "change",
+        };
+        return Some(format!("it has no access list, so everyone can {what} it"));
     };
     let Some(entries) = entries(list) else {
         return Some("its access list cannot be read".into());
@@ -210,8 +250,13 @@ pub(crate) fn judge(
     }
     let others = others(&entries, user, rights);
     let named: Vec<String> = others.iter().map(|sid| named(sid)).collect();
-    (!others.is_empty())
-        .then(|| format!("other users or groups can change it: {}", named.join(", ")))
+    (!others.is_empty()).then(|| {
+        format!(
+            "other users or groups can {} it: {}",
+            rights.what(),
+            named.join(", ")
+        )
+    })
 }
 
 /// A SID with the name Windows gives it, for the groups every Windows has,
@@ -241,10 +286,11 @@ pub(crate) fn fix(
     list: Option<&[u8]>,
     rights: Rights,
 ) -> String {
-    let inherit = if rights == Rights::File {
-        ""
-    } else {
-        "(OI)(CI)"
+    // A folder hands the entry down to what is made in it; a file has
+    // nothing to hand it to.
+    let inherit = match rights {
+        Rights::Key | Rights::File => "",
+        _ => "(OI)(CI)",
     };
     let mut command = format!("icacls \"{path}\" /inheritance:r /grant:r \"*{user}:{inherit}F\"");
     let others = others(&list.and_then(entries).unwrap_or_default(), user, rights);
@@ -609,5 +655,101 @@ mod tests {
         let fix = fix("C:\\l\\f", USER, EVERYONE, Some(&shared), Rights::File);
         assert!(fix.contains("/setowner"), "{fix}");
         assert!(fix.contains(&format!("/remove:g \"*{EVERYONE}\"")), "{fix}");
+    }
+
+    #[test]
+    fn only_the_user_the_system_and_administrators_may_read_or_change_it() {
+        let ours = [
+            (0, 0, FULL, USER),
+            (0, 0, FULL, SYSTEM),
+            (0, 0, FULL, ADMINISTRATORS),
+            (0, 0, FULL, OWNER_RIGHTS),
+        ];
+        for owner in [USER, SYSTEM, ADMINISTRATORS] {
+            assert_eq!(judged(owner, &ours, Rights::Key), None);
+        }
+        let why = judged(EVERYONE, &ours, Rights::Key).unwrap();
+        assert!(why.contains("owned by Everyone"), "{why}");
+        // Reading counts, as on Unix with chmod 600: read only, FILE_READ_DATA
+        // or GENERIC_READ.
+        for right in [
+            0x0012_0089,
+            0x1,
+            0x8000_0000,
+            0x2,
+            0x4,
+            0x1_0000,
+            0x4_0000,
+            0x1000_0000,
+        ] {
+            let why = judged(USER, &[(0, 0, right, "S-1-5-32-545")], Rights::Key);
+            assert!(why.unwrap().contains("Users (S-1-5-32-545)"), "{right:x}");
+        }
+        assert!(judge(USER, None, USER, Rights::Key).is_some());
+        assert!(judge(USER, Some(&[2, 0, 99, 0, 1, 0, 0, 0]), USER, Rights::Key).is_some());
+        assert!(judged(USER, &[(9, 0, FULL, EVERYONE)], Rights::Key).is_some());
+        // Denied, handed down to new files only, or a right that reads only
+        // the file's attributes or its access list: none lets anyone in.
+        let nothing = [
+            (1, 0, FULL, EVERYONE),
+            (0, INHERIT_ONLY, FULL, EVERYONE),
+            (0, 0, 0x0002_0080, EVERYONE),
+        ];
+        assert_eq!(judged(USER, &nothing, Rights::Key), None);
+    }
+
+    #[test]
+    fn the_key_fix_names_who_to_remove() {
+        let shared = list(&[(0, 0, FULL, EVERYONE)]);
+        let fix = fix("C:\\l\\f", USER, EVERYONE, Some(&shared), Rights::Key);
+        assert!(fix.contains("/setowner"), "{fix}");
+        assert!(fix.contains(&format!("/remove:g \"*{EVERYONE}\"")), "{fix}");
+        assert!(fix.contains("/inheritance:r"), "{fix}");
+        assert!(fix.contains(&format!("\"*{USER}:F\"")), "{fix}");
+    }
+
+    /// The key file's rule stays the one main had: every right below.
+    #[test]
+    fn a_key_counts_reading_and_every_way_to_change_it() {
+        assert_eq!(Rights::Key.mask(), 0xD20D_0117);
+        // Every right that changes a limit file counts for a key file too.
+        // FILE_DELETE_CHILD only means something on a folder.
+        let file = Rights::File.mask() & !FILE_DELETE_CHILD;
+        assert_eq!(Rights::Key.mask() & file, file);
+    }
+
+    /// The limit file's rule lets others read, a key file's does not: a key
+    /// that another user can read is still refused.
+    #[test]
+    fn a_key_file_others_can_read_is_refused_and_a_limit_file_is_not() {
+        let read = [(0, 0, 0x0012_0089, "S-1-5-32-545")];
+        assert_eq!(judged(USER, &read, Rights::File), None);
+        let why = judged(USER, &read, Rights::Key).unwrap();
+        assert!(why.contains("can read or change it"), "{why}");
+        let generic = [(0, 0, 0x8000_0000, EVERYONE)];
+        assert_eq!(judged(USER, &generic, Rights::File), None);
+        assert!(judged(USER, &generic, Rights::Key).is_some());
+    }
+
+    /// What is trusted above the limit file's folder is never trusted for a
+    /// key: Windows' app SIDs and TrustedInstaller are refused there.
+    #[test]
+    fn what_is_trusted_above_the_limit_file_is_not_trusted_for_a_key() {
+        let app = [(0, 0, FULL, "S-1-15-2-1")];
+        let add = [(0, 0, 0x6, "S-1-15-3-1024-5")];
+        for rights in [Rights::Above, Rights::Root] {
+            assert_eq!(judged(USER, &app, rights), None, "{rights:?}");
+            assert_eq!(judged(USER, &add, rights), None, "{rights:?}");
+            assert_eq!(judged(TRUSTED_INSTALLER, &add, rights), None, "{rights:?}");
+        }
+        for rights in [Rights::Key, Rights::File, Rights::Folder] {
+            assert!(judged(USER, &app, rights).is_some(), "{rights:?}");
+            assert!(
+                judged(TRUSTED_INSTALLER, &[], rights).is_some(),
+                "{rights:?}"
+            );
+        }
+        let trusted = [(0, 0, FULL, TRUSTED_INSTALLER)];
+        assert!(judged(USER, &trusted, Rights::Key).is_some());
     }
 }

@@ -30,7 +30,14 @@ let package = Package(
         .target(
             name: "VouchCore",
             dependencies: ["vouch_coreFFI"],
-            path: "Sources/VouchCore"
+            path: "Sources/VouchCore",
+            // The core keeps a saved identity's lock in the macOS Keychain,
+            // through Apple's Security framework, so an app that links the
+            // static core links these too.
+            linkerSettings: [
+                .linkedFramework("Security", .when(platforms: [.macOS])),
+                .linkedFramework("CoreFoundation", .when(platforms: [.macOS])),
+            ]
         ),
         .testTarget(
             name: "VouchCoreTests",

@@ -19,7 +19,7 @@
   "settings": [
     {
       "name": "Signing key",
-      "description": "Where the signing key is: a key file path (vouch init prints one), keyring:<did>, or ephemeral. Leave empty to use the identity vouch init saved.",
+      "description": "Where the signing key is: a key file path (vouch init prints one) or ephemeral. Leave empty to use the identity vouch init saved.",
       "envVar": "VOUCH_KEY",
       "sensitive": true
     },
