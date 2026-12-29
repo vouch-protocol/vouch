@@ -836,6 +836,12 @@ class Guard:
         self._log(decision, call)
         return decision
 
+    def _audit_ready(self) -> bool:
+        """False when the policy requires an audit entry and none could be
+        written now."""
+        audit = self._audit
+        return audit is None or not audit.required or audit.ready()
+
     def _recorded(self, decision: Decision, call: Call) -> Decision:
         """Write the decision to the audit trail, before it goes back. When
         the policy requires an entry and it could not be written, the answer
@@ -1299,6 +1305,13 @@ class Guard:
                     return refusal
                 done["late"] = True
             elif next_step == "take":
+                # An entry the policy requires must be writable before a slot
+                # or a yes is taken: a call refused for want of one takes
+                # nothing, and its credential may be sent again.
+                if not self._audit_ready():
+                    if done.get("marked"):
+                        self._unmark(credential)
+                    return _deny(REASON_AUDIT_NOT_WRITTEN, note="audit_not_written")
                 done["taken"] = self._job_take(step, call)
             else:
                 break
@@ -1767,6 +1780,15 @@ class _Recording:
         self.required = required
         self.policy_id = policy_id
         self.on = on
+
+    def ready(self) -> bool:
+        """Whether an entry could be written now. It never raises."""
+        from vouch._corecall import call as core_call
+
+        try:
+            return core_call("guard_audit", {"fn": "ready", "path": self.path}).get("ready") is True
+        except Exception:  # noqa: BLE001 - not ready
+            return False
 
     def write(self, decision: Decision, call: Call, now: datetime) -> bool:
         """Write one entry through the core's trail writer, the same one

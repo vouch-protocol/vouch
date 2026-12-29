@@ -175,7 +175,7 @@ def _play_edge(make: Any) -> Dict[str, Any]:
             if event["kind"] == "approve":
                 store.approve(event["n"], event["approval"], card, event["now"])
             else:
-                store.stop(stop=event["stop"], card=card, now=event["now"])
+                store.stop(stop=event["stop"], card=event.get("card", card), now=event["now"])
         checked = rule(
             "job.check", credential=step["credential"], call=step["call"], storeId=step["store"]
         )
@@ -197,7 +197,8 @@ def _play_edge(make: Any) -> Dict[str, Any]:
 def test_devices_on_their_own_play_the_edge_vector_on_memory_counters():
     from vouch.job import MemoryJobStore
 
-    stores = _play_edge(MemoryJobStore)
+    # boot "": the vector's request ids are the ones with no boot text.
+    stores = _play_edge(lambda s: MemoryJobStore(s, boot=""))
     for store_id, end in EDGE["end"].items():
         got = stores[store_id].read()
         if store_id in EDGE["alone"]:
@@ -215,6 +216,7 @@ def test_devices_on_their_own_play_the_edge_vector_on_file_counters(tmp_path):
         got = stores[store_id].read()
         assert got["lines"] == end["lines"], store_id
         assert got["stopped"] == end["stopped"], store_id
+        assert got.get("stoppedCards") == end.get("stoppedCards"), store_id
         if store_id in EDGE["alone"]:
             ids = [r["requestId"] for r in got["requests"]]
             assert ids == [r["requestId"] for r in end["requests"]], store_id
@@ -224,7 +226,7 @@ def test_a_stop_file_from_anyone_but_the_owner_stops_nothing():
     from vouch.job import MemoryJobStore
 
     card = EDGE["card"]
-    stop = next(e["stop"] for e in EDGE["events"] if e["kind"] == "stop")
+    stop = next(e["stop"] for e in EDGE["events"] if e["kind"] == "stop" and "card" not in e)
     device = MemoryJobStore(EDGE["alone"][0])
     forged = json.loads(json.dumps(stop))
     forged["credentialSubject"]["job"] = "uEiAnother"
@@ -233,3 +235,57 @@ def test_a_stop_file_from_anyone_but_the_owner_stops_nothing():
     with pytest.raises(ValueError):
         MemoryJobStore(EDGE["other"]).stop(stop=stop, card=card, now="2026-12-28T10:30:00Z")
     assert device.read()["stopped"] is False
+
+
+def asked_digest() -> str:
+    return str(EDGE["steps"][0]["check"]["cardDigest"])
+
+
+def _stranger_stop() -> Dict[str, Any]:
+    return next(e for e in EDGE["events"] if e["kind"] == "stop" and "card" in e)
+
+
+@pytest.mark.parametrize("kind", ["memory", "file"])
+def test_a_strangers_stop_for_their_own_card_stops_only_that_card(kind, tmp_path):
+    from vouch.job import FileJobStore, MemoryJobStore
+
+    device_id = EDGE["alone"][0]
+    if kind == "memory":
+        device: Any = MemoryJobStore(device_id, boot="")
+    else:
+        device = FileJobStore(device_id, folder=str(tmp_path / "device"), create=True)
+    event = _stranger_stop()
+    # It checks out (the stranger signed their own card), and stops that card.
+    device.stop(stop=event["stop"], card=event["card"], now=event["now"])
+    held = device.read()
+    assert held["stopped"] is False
+    digest = rule("job.stopVerify", stop=event["stop"], card=event["card"], now=event["now"])
+    assert held["stoppedCards"] == [digest["cardDigest"]]
+    assert digest["cardDigest"] != asked_digest()
+    # The owner's card still runs there: device B's free call, shown at A.
+    free = next(s for s in EDGE["steps"] if s["what"] == "device B, a free line")
+    checked = rule("job.check", credential=free["credential"], call=free["call"], storeId=device_id)
+    assert device.free(checked) == {"answer": "allowed"}
+    # Shown with the owner's card, the stranger's stop does not check out.
+    with pytest.raises(ValueError):
+        device.stop(stop=event["stop"], card=EDGE["card"], now=event["now"])
+
+
+def test_a_memory_store_gives_each_start_its_own_request_ids():
+    from vouch.job import MemoryJobStore
+
+    asked = next(s for s in EDGE["steps"] if s["what"] == "device A asks the owner")
+    checked = asked["check"]
+    ids = []
+    for _ in range(2):
+        device = MemoryJobStore(EDGE["alone"][0])
+        assert device.take(checked, asked["call"]["arguments"], asked["now"])["answer"] == (
+            "need_approval"
+        )
+        ids.append(device.read()["requests"][0]["requestId"])
+    assert ids[0] != ids[1]
+    # So the owner's yes from the vector, made for a store with no boot
+    # text, is no yes after a restart.
+    approve = next(e for e in EDGE["events"] if e["kind"] == "approve")
+    with pytest.raises(ValueError):
+        device.approve(1, approve["approval"], EDGE["card"], approve["now"])

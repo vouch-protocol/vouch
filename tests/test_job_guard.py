@@ -603,3 +603,54 @@ def test_a_misplaced_card_has_its_own_words():
         r == {"code": "job_card_misplaced", "reason": "job card in the wrong place"}
         for r in rule("job.reasons")["reasons"]
     )
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="needs a folder this user cannot write in",
+)
+def test_a_call_refused_for_want_of_an_audit_entry_takes_no_slot_and_no_yes(tmp_path):
+    from vouch.guard import Call
+
+    trail_folder = tmp_path / "trail"
+    trail_folder.mkdir()
+    trail = trail_folder / "audit.jsonl"
+    job = Job()
+    rules = Rules(target=TARGET, roots=[job.owner.did])
+    for action in ACTIONS:
+        rules = rules.allow(action, resource="job:*/*")
+    guard = Guard(rules, job_store=job.store, audit={"file": str(trail), "required": True})
+    args = {"to": "asha@acme.com"}
+    credential = job.sign(job.lead, job.card, "send_email", **args)
+    call = Call("send_email", call_resource(job.card_id, args), target=TARGET, arguments=args)
+    trail.unlink()
+    os.chmod(trail_folder, 0o500)
+    try:
+        refused = guard.check(credential, call)
+    finally:
+        os.chmod(trail_folder, 0o700)
+    assert refused.reason == "audit not written"
+    # Nothing was taken, and the same credential goes through once the trail
+    # can be written again.
+    assert job.store.read()["lines"] == []
+    assert guard.check(credential, call).allowed
+    assert job.store.read()["lines"][0]["n"] == 1
+
+
+def test_the_owner_signs_a_yes_and_a_stop_with_their_own_identity():
+    job = Job()
+    asked = job.refused(job.lead, job.card, "deploy", env="prod")
+    assert asked.decision.code == "job_ask"
+    request = job.store.read()["requests"][0]
+    # Only the card's owner can sign them.
+    with pytest.raises(ValueError):
+        job.lead.sign_job_approval(job.card, request)
+    with pytest.raises(ValueError):
+        job.lead.sign_job_stop(job.card)
+    yes = job.owner.sign_job_approval(job.card, request)
+    job.store.approve(request["n"], yes, job.card)
+    assert job.call(job.lead, job.card, "deploy", env="prod") == "prod"
+    stop = job.owner.sign_job_stop(job.card)
+    job.store.stop(stop=stop, card=job.card)
+    refused = job.refused(job.lead, job.card, "run_tests")
+    assert refused.decision.code == "job_stopped"

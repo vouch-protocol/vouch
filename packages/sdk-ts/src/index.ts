@@ -1158,7 +1158,21 @@ export * from './tools';
 
 // Job cards: one owner-signed grant for a whole job, and its counter. An
 // owner signs one with AgentIdentity.jobCard; everything else is the core's.
-export { MemoryJobStore } from './job';
+export {
+  MemoryJobStore,
+  checkJobCall,
+  jobAnswer,
+  jobCallDigest,
+  jobCallResource,
+  jobCardFromText,
+  jobCardText,
+  jobFamily,
+  jobLookAlike,
+  newJobIds,
+  showJobCard,
+  signJobApproval,
+  signJobStop,
+} from './job';
 export type {
   JobCardBody,
   JobCardLine,

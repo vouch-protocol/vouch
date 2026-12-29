@@ -19,7 +19,7 @@ const BODY = {
   ],
 };
 
-async function family(withStore = true) {
+async function family(withStore = true, audit?: unknown) {
   const owner = await Agent.create(undefined, { persist: false });
   const agent = await Agent.create(undefined, { persist: false });
   const store = new MemoryJobStore();
@@ -35,14 +35,18 @@ async function family(withStore = true) {
     },
     { env: {} },
   );
-  const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), ...(withStore ? { jobStore: store } : {}) });
+  const guard = new Guard(policy, {
+    replayStore: new MemoryReplayStore(),
+    ...(withStore ? { jobStore: store } : {}),
+    ...(audit !== undefined ? { audit: audit as never } : {}),
+  });
   const sign = (action: string, args: Record<string, unknown>) =>
     agent.sign({
       intent: { action, target: 'acme-dev', resource: jobCallResource(cardId, args) },
       parentCredential: card,
     });
   const tool = (action: string) => requireGuard(guard, async (a: Record<string, unknown>) => a, { action });
-  return { store, sign, tool, guard };
+  return { store, sign, tool, guard, owner, card };
 }
 
 async function code(run: Promise<unknown>): Promise<string> {
@@ -107,5 +111,64 @@ describe('the guard counts calls under a job card', () => {
     const { store, sign, tool } = await family();
     store.stop();
     expect(await code(tool('run_tests')({ credential: await sign('run_tests', {}) }))).toBe('job_stopped');
+  });
+});
+
+describe('owners, entries and the package entry', () => {
+  it('lets the owner sign a yes and a stop with their own identity', async () => {
+    const { store, sign, tool, owner, card } = await family();
+    const prod = { env: 'prod' };
+    expect(await code(tool('deploy')({ ...prod, credential: await sign('deploy', prod) }))).toBe('job_ask');
+    const request = store.read().requests[0];
+    const yes = await owner.signJobApproval(card, request);
+    store.approve(request.n, yes, card);
+    expect(await code(tool('deploy')({ ...prod, credential: await sign('deploy', prod) }))).toBe('allowed');
+    const stop = await owner.signJobStop(card);
+    store.stop(stop, card);
+    expect(await code(tool('run_tests')({ credential: await sign('run_tests', {}) }))).toBe('job_stopped');
+  });
+
+  it('refuses a yes or a stop signed by anyone but the owner', async () => {
+    const { store, sign, tool, card } = await family();
+    const prod = { env: 'prod' };
+    await code(tool('deploy')({ ...prod, credential: await sign('deploy', prod) }));
+    const stranger = await Agent.create(undefined, { persist: false });
+    await expect(stranger.signJobApproval(card, store.read().requests[0])).rejects.toThrow();
+    await expect(stranger.signJobStop(card)).rejects.toThrow();
+  });
+
+  it('exports what an agent needs to sign under a card from the package entry', async () => {
+    const entry = (await import('../src/index')) as Record<string, unknown>;
+    const names = ['jobCallResource', 'newJobIds', 'jobCardText', 'jobCardFromText', 'showJobCard'];
+    for (const name of [...names, 'signJobApproval', 'signJobStop']) expect(typeof entry[name], name).toBe('function');
+  });
+
+  it('takes no slot when the audit entry the policy requires cannot be written', async () => {
+    if (process.platform === 'win32' || (typeof process.geteuid === 'function' && process.geteuid() === 0)) return;
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-job-audit-'));
+    const trail = path.join(folder, 'audit.jsonl');
+    const { store, sign, tool } = await family(true, { file: trail, required: true });
+    const send = tool('send_email');
+    const args = { to: 'asha@acme.com' };
+    const credential = await sign('send_email', args);
+    fs.rmSync(trail, { force: true });
+    fs.chmodSync(folder, 0o500);
+    let first: string;
+    try {
+      first = await send({ ...args, credential }).then(
+        () => 'allowed',
+        (e) => String((e as { decision?: { reason?: string } }).decision?.reason),
+      );
+    } finally {
+      fs.chmodSync(folder, 0o700);
+    }
+    expect(first).toBe('audit not written');
+    expect(store.read().lines).toEqual([]);
+    // The same credential goes through once the trail can be written.
+    expect(await code(send({ ...args, credential }))).toBe('allowed');
+    expect(store.read().lines.map((l) => l.n)).toEqual([1]);
   });
 });

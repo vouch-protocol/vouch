@@ -104,7 +104,9 @@ def _owner(unlocked_ok: bool, fenced: bool = False) -> Tuple[Any, bool]:
         raise SystemExit("vouch job: no identity is saved. Run: vouch init")
     if wanted is None:
         raise SystemExit(
-            "vouch job: several identities are saved. Set VOUCH_DID to the one that is you"
+            "vouch job: several identities are saved. Say which one is you, by running the "
+            "same command with VOUCH_DID in front, one of:\n"
+            + "\n".join(f"  VOUCH_DID={did} vouch job ..." for did in saved)
         )
     locked = km.is_locked(wanted)
     if not locked and not unlocked_ok and not fenced:
@@ -383,7 +385,10 @@ def cmd_job_show(args: Any) -> int:
             continue
         card = _card_of(store_id)
         title = (job_of(card) or {}).get("title", "") if card else "(its card cannot be checked)"
-        print(f"{store_id}  {title}" + ("  (stopped)" if state.get("stopped") else ""))
+        stopped = state.get("stopped") or (
+            card is not None and _card_digest(card) in (state.get("stoppedCards") or [])
+        )
+        print(f"{store_id}  {title}" + ("  (stopped)" if stopped else ""))
         family = rule("job.family", members=state.get("members") or [])
         for line in _family_lines(family):
             print("  " + line)
@@ -437,6 +442,13 @@ def _family_lines(family: Dict[str, Any]) -> List[str]:
     return lines
 
 
+def _card_digest(card: Dict[str, Any]) -> str:
+    """The digest a counter names a card by."""
+    from vouch.delegation.grants import grant_digest
+
+    return grant_digest(card)
+
+
 def _find_request(n: int, store_id: Optional[str]) -> Tuple[str, Dict[str, Any]]:
     stores = [store_id] if store_id else _stores()
     found = []
@@ -448,7 +460,9 @@ def _find_request(n: int, store_id: Optional[str]) -> Tuple[str, Dict[str, Any]]
         except ValueError:
             continue
     if not found:
-        raise SystemExit(f"vouch job: there is no open request {n}")
+        raise SystemExit(
+            f"vouch job: there is no open request {n}. See the open requests with: vouch job"
+        )
     if len(found) > 1:
         raise SystemExit(
             f"vouch job: request {n} is open in several jobs. Name one: --job "
@@ -483,7 +497,9 @@ def cmd_job_approve(args: Any) -> int:
     if card is None:
         raise SystemExit(
             f"vouch job: the card of {store_id} is not on this computer, or it is not one you "
-            "signed"
+            f"signed. The card should be in {os.path.join(jobs_folder(), store_id, CARD_FILE)}: "
+            "the service that counts this job keeps it there with keep_card(card) on its "
+            "FileJobStore."
         )
     if not _ask_about(args.n, request):
         return 1

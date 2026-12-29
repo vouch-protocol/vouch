@@ -409,8 +409,12 @@ def test_revoke_writes_a_signed_stop_file_that_a_device_on_its_own_honours(
     # On the device: the owner's file stops every counter of the card there.
     assert cli.main(["revoke", str(stop_path)]) == 0
     assert "Stopped the job" in capfd.readouterr().out
-    assert FileJobStore(device).read()["stopped"] is True
-    assert FileJobStore(spare).read()["stopped"] is True
+    # It stops that card there, and no other.
+    from vouch.delegation.grants import grant_digest
+
+    assert FileJobStore(device).read()["stoppedCards"] == [grant_digest(card)]
+    assert FileJobStore(spare).read()["stoppedCards"] == [grant_digest(card)]
+    assert FileJobStore(device).read()["stopped"] is False
 
 
 def test_change_lets_the_owner_give_devices_their_shares_by_name(home, monkeypatch, capfd):

@@ -66,9 +66,12 @@ import {
   issueJobCard,
   reviewJobCard,
   showJobCard,
+  signJobApproval,
+  signJobStop,
   suggestJobCard,
   type JobCardBody,
   type JobContact,
+  type JobRequest,
   type JobStore,
   type JobSuggestRequest,
   type JobTool,
@@ -530,6 +533,38 @@ export class Agent {
       throw new Error('the owner said no, so no job card was signed');
     }
     return issueJobCard(this, opts.to, body, { storeId: opts.store.storeId, target: opts.target });
+  }
+
+  /**
+   * Sign your yes, as the card's owner, to one request a job counter filed
+   * (`store.read().requests`). A yes to a request a device filed on its own
+   * names that device, so only it may spend it, and lasts until the card ends
+   * by default; any other yes lasts 300 seconds by default and at most 900.
+   *
+   * @example
+   * ```ts
+   * const yes = await owner.signJobApproval(card, request);
+   * store.approve(request.n, yes, card);
+   * ```
+   * @throws Error this identity is not the card's owner, or the request is not one the core takes.
+   */
+  async signJobApproval(
+    card: VouchCredential | Record<string, unknown>,
+    request: JobRequest | Record<string, unknown>,
+    seconds?: number
+  ): Promise<Record<string, unknown>> {
+    return signJobApproval(this, card, request, seconds);
+  }
+
+  /**
+   * Sign your stop of a card, as its owner: a file every counter of that card
+   * honours (`store.stop(stop, card)`), for the card's whole window. It stops
+   * that card and no other.
+   *
+   * @throws Error this identity is not the card's owner.
+   */
+  async signJobStop(card: VouchCredential | Record<string, unknown>): Promise<Record<string, unknown>> {
+    return signJobStop(this, card);
   }
 
   /**

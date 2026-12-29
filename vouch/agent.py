@@ -32,7 +32,19 @@ import json
 import logging
 import os
 import threading
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 from vouch._names import one_of
 from vouch._operator_grant import NOT_SIGNED, NoCredentialError, signer_grant
@@ -590,6 +602,44 @@ class Agent:
             workspace=workspace,
             store=store,
         )
+
+    def sign_job_approval(
+        self,
+        card: Mapping[str, Any],
+        request: Mapping[str, Any],
+        *,
+        seconds: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Sign your yes, as the card's owner, to one request a job counter
+        filed (``store.read()["requests"]``)::
+
+            yes = owner.sign_job_approval(card, request)
+            store.approve(request["n"], yes, card)
+
+        A yes to a request a device filed on its own (it names its
+        ``store``) names that store, so only that device may spend it, and it
+        lasts until the card ends by default. Any other yes lasts 300 seconds
+        by default and at most 900.
+
+        Raises:
+          ValueError: this identity is not the card's owner, or the request is
+            not one the core takes.
+        """
+        from vouch.job import sign_approval
+
+        return sign_approval(self._signer, card, request, seconds=seconds)
+
+    def sign_job_stop(self, card: Mapping[str, Any]) -> Dict[str, Any]:
+        """Sign your stop of a card, as its owner: a file every counter of
+        that card honours (``store.stop(stop, card)``), for the card's whole
+        window. It stops that card and no other.
+
+        Raises:
+          ValueError: this identity is not the card's owner.
+        """
+        from vouch.job import sign_stop
+
+        return sign_stop(self._signer, card)
 
     def delegate(
         self,

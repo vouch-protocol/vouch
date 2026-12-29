@@ -154,11 +154,6 @@ def guard_step(
     )
 
 
-def answer(checked: Mapping[str, Any], taken: Any) -> Dict[str, Any]:
-    """The decision from the check and the counter's answer."""
-    return rule("job.answer", check=dict(checked), taken=taken)
-
-
 def job_of(grant: Any) -> Optional[Dict[str, Any]]:
     """``policy.job`` of a grant, when it is a card."""
     if not isinstance(grant, Mapping):
@@ -216,7 +211,6 @@ def jobs_folder() -> str:
 __all__: List[str] = [
     "RESOURCE_PREFIX",
     "issue_card",
-    "answer",
     "call_resource",
     "card_id_of",
     "check",

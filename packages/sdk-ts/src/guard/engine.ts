@@ -76,7 +76,14 @@ import {
 import type { RuleDecision, RuleSet } from '../policy/rules';
 import { type ReplayStore } from '../replay';
 import { jobCallResource, jobOf, jobRule, jobTime, JOB_RESOURCE_PREFIX, type JobCheck, type JobDecision, type JobStore, type JobTaken } from '../job';
-import { REASON_AUDIT_NOT_WRITTEN, record, startRecording, type AuditSetting, type Recording } from './audit';
+import {
+  REASON_AUDIT_NOT_WRITTEN,
+  ready as auditReady,
+  record,
+  startRecording,
+  type AuditSetting,
+  type Recording,
+} from './audit';
 import { epochsLeftOut, type EpochSource, grantEpochRefusal, NOTE_AHEAD, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
@@ -1278,6 +1285,14 @@ export class Guard {
           if (refusal) return refusal;
           jobDone.late = true;
         } else if (job.next === 'take') {
+          // An entry the policy requires must be writable before a slot or a
+          // yes is taken: a call refused for want of one takes nothing, and
+          // its credential may be sent again.
+          if (this.recording?.required && !auditReady(this.recording)) {
+            const key = this.marked.get(allowed);
+            if (key !== undefined) (this.store as { releaseKey?: (key: string) => void }).releaseKey?.(key);
+            return deny(REASON_AUDIT_NOT_WRITTEN, undefined, { issuer: shown, note: 'audit_not_written' });
+          }
           jobDone.taken = this.jobTake(job, call);
         } else {
           break;
