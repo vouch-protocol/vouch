@@ -1,6 +1,7 @@
 /**
  * Graduated pace control and weight-bound load authorization (new in the next
- * release), as `vouch.profiles.pacing.pace` and `load_auth` do them in Python.
+ * release), as `vouch.profiles.pacing.pace`, `load_auth` and `census` do them
+ * in Python.
  * The rules, and every reason, are the Rust core's. Records are JSON objects.
  * An error is a refusal.
  */
@@ -608,4 +609,214 @@ export function checkLoad(options: CheckLoadOptions): LoadDecision {
     at: protocolNow(options.at),
   });
   return { ...decision, admitted: decision.admitted === true };
+}
+
+// The device census.
+
+/**
+ * An operator's enrolled devices for one period (new in the next release).
+ *
+ * @example
+ * ```ts
+ * import { Census } from '@vouch-protocol-official/sdk';
+ *
+ * const census = new Census({
+ *   operator: 'did:web:operator.example',
+ *   root: 'uAAAA',
+ *   cardinality: 1,
+ *   deviceDids: ['did:web:gpu.example'],
+ *   commitmentDigest: 'uAAAA',
+ * });
+ * console.log(census.contains('did:web:gpu.example')); // true
+ * ```
+ */
+export class Census {
+  readonly operator: string;
+  readonly root: string;
+  readonly cardinality: number;
+  readonly deviceDids: readonly string[];
+  readonly commitmentDigest: string;
+
+  constructor(fields: {
+    operator: string;
+    root: string;
+    cardinality: number;
+    deviceDids: readonly string[];
+    commitmentDigest: string;
+  }) {
+    this.operator = fields.operator;
+    this.root = fields.root;
+    this.cardinality = fields.cardinality;
+    this.deviceDids = Object.freeze([...fields.deviceDids]);
+    this.commitmentDigest = fields.commitmentDigest;
+  }
+
+  /** What is published: the operator, the root and the number of devices. */
+  get commitment(): { operator: string; root: string; cardinality: number } {
+    return { operator: this.operator, root: this.root, cardinality: this.cardinality };
+  }
+
+  /** True when the device is in this census. */
+  contains(deviceDid: string): boolean {
+    return this.deviceDids.includes(deviceDid);
+  }
+}
+
+/** A census, or why there is none. With any reason there is no census. */
+export interface CensusAnswer {
+  census: Census | null;
+  reasons: string[];
+}
+
+function censusAnswer(name: string, request: Json): CensusAnswer {
+  const answer = limitsCall<{ census: (Census & Json) | null; reasons: string[] }>({
+    ...request,
+    fn: `pacing.${name}`,
+  });
+  return {
+    census: answer.census === null ? null : new Census(answer.census),
+    reasons: answer.reasons,
+  };
+}
+
+/** The members of the census that the core reads back. */
+function censusMembers(census: Census): Json {
+  const { operator, root, cardinality, deviceDids, commitmentDigest } = census;
+  return { operator, root, cardinality, deviceDids, commitmentDigest };
+}
+
+/**
+ * The operator's signed record that a device joins its census. The hardware
+ * attestation is carried as you give it. `deviceClass` is `"accelerator"` when
+ * left out.
+ *
+ * @example
+ * ```ts
+ * import { enrollCensusDevice, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const id = await generateDidKeyIdentity();
+ * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const record = await enrollCensusDevice(operator, {
+ *   deviceDid: 'did:web:gpu.example',
+ *   deviceId: 'serial-1',
+ *   hardwareAttestation: { quote: 'evidence from the device' },
+ * });
+ * console.log(record.proof);
+ * ```
+ */
+export function enrollCensusDevice(
+  operator: Signer,
+  options: {
+    deviceDid: string;
+    deviceId: string;
+    hardwareAttestation: Json;
+    deviceClass?: string;
+  }
+): Promise<Json> {
+  return signed(operator, 'census.enrollDevice', 'operator', { ...options });
+}
+
+/**
+ * The operator's signed record of why a device does no work in a period.
+ *
+ * @example
+ * ```ts
+ * import { decommissionCensusDevice, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const id = await generateDidKeyIdentity();
+ * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const record = await decommissionCensusDevice(operator, {
+ *   deviceDid: 'did:web:gpu.example',
+ *   period: '2027-01',
+ *   reason: 'retired',
+ * });
+ * console.log(record.proof);
+ * ```
+ */
+export function decommissionCensusDevice(
+  operator: Signer,
+  options: { deviceDid: string; period: string; reason: string; censusCommitment?: string }
+): Promise<Json> {
+  return signed(operator, 'census.decommissionDevice', 'operator', { ...options });
+}
+
+/**
+ * The census over enrollments the operator signed. `publicKeys` maps the
+ * operator's DID to its key.
+ *
+ * @example
+ * ```ts
+ * import { buildCensus, enrollCensusDevice, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const id = await generateDidKeyIdentity();
+ * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const record = await enrollCensusDevice(operator, {
+ *   deviceDid: 'did:web:gpu.example',
+ *   deviceId: 'serial-1',
+ *   hardwareAttestation: { quote: 'q' },
+ * });
+ * const keys = { [operator.getDid()]: await operator.getPublicKeyMultikey() };
+ * const { census, reasons } = buildCensus(operator.getDid(), [record], keys);
+ * console.log(census?.cardinality, reasons); // 1 []
+ * ```
+ */
+export function buildCensus(
+  operator: string,
+  enrollments: readonly Json[],
+  publicKeys: Record<string, BudgetPublicKey>
+): CensusAnswer {
+  return censusAnswer('census.buildCensus', { operator, enrollments, publicKeys: holderKeys(publicKeys) });
+}
+
+/**
+ * The next period's census, from the last one and the signed changes.
+ * `priorEnrollments` are the records behind `prior`.
+ *
+ * @example
+ * ```ts
+ * import { buildCensus, chainCensus, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const id = await generateDidKeyIdentity();
+ * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const keys = { [operator.getDid()]: await operator.getPublicKeyMultikey() };
+ * const empty = buildCensus(operator.getDid(), [], keys).census!;
+ * const next = chainCensus(empty, {
+ *   period: '2027-01',
+ *   enrollments: [],
+ *   decommissions: [],
+ *   priorEnrollments: [],
+ *   publicKeys: keys,
+ * });
+ * console.log(next.census?.cardinality); // 0
+ * ```
+ */
+export function chainCensus(
+  prior: Census,
+  options: {
+    period: string;
+    enrollments: readonly Json[];
+    decommissions: readonly Json[];
+    priorEnrollments: readonly Json[];
+    publicKeys: Record<string, BudgetPublicKey>;
+  }
+): CensusAnswer {
+  return censusAnswer('census.chainCensus', {
+    ...options,
+    prior: censusMembers(prior),
+    publicKeys: holderKeys(options.publicKeys),
+  });
+}
+
+/**
+ * The devices a set of enrollments names, in order.
+ *
+ * @example
+ * ```ts
+ * import { censusDeviceDids } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(censusDeviceDids([{ credentialSubject: { id: 'did:web:gpu.example' } }]));
+ * ```
+ */
+export function censusDeviceDids(enrollments: readonly Json[]): string[] {
+  return ask('census.censusDeviceDids', { enrollments }, 'deviceDids');
 }
