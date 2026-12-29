@@ -37,7 +37,7 @@ const LEADS_NOWHERE: &str = "is a link that leads to no file that can be opened.
 const OR_CONVERT: &str = ", or convert it with `vouch keys convert <file> --out <key file>` and \
      set VOUCH_KEY to the new file, which has no passphrase";
 const RAW_KEY: &str = "VOUCH_KEY looks like raw key material, which it does not accept: give a \
-     key file path, keyring:<did>, kms:aws:<key-arn>, kms:gcp:<resource>, a private Multikey \
+     key file path, kms:aws:<key-arn>, kms:gcp:<resource>, a private Multikey \
      (z...), a private JWK ({...}), or ephemeral";
 const REMOVED: [(&str, &str); 8] = [
     (
@@ -52,7 +52,7 @@ const REMOVED: [(&str, &str); 8] = [
         "VOUCH_PRIVATE_SEED",
         "VOUCH_KEY (a private Multikey inline, or a file path)",
     ),
-    ("VOUCH_KEYSTORE", "VOUCH_KEY=keyring:<did> or a file path"),
+    ("VOUCH_KEYSTORE", "VOUCH_KEY (a key file path)"),
     (
         "VOUCH_SIDECAR_KMS",
         "VOUCH_KEY=kms:aws:<key-arn> or kms:gcp:<resource>",
@@ -64,6 +64,11 @@ const REMOVED: [(&str, &str); 8] = [
     ("VOUCH_AUTO_IDENTITY_DOMAIN", "VOUCH_KEY=ephemeral:<domain>"),
     ("VOUCH_KEY_PASSWORD", "VOUCH_KEY_PASSPHRASE"),
 ];
+
+const KEYRING_REMOVED: &str = "VOUCH_KEY=keyring:<did> was removed: a saved \
+     identity now stays in ~/.vouch/keys, and its lock is kept in the OS vault (the macOS \
+     Keychain, Windows DPAPI, or the TPM or Secret Service on Linux). Unset VOUCH_KEY to use \
+     the identity `vouch init` saved, or run `vouch init` to make one";
 
 /// A refusal in words, or an error of the request itself.
 type Said<T> = core::result::Result<T, String>;
@@ -99,6 +104,25 @@ impl Env {
                 None => path.into(),
             },
             _ => path.into(),
+        }
+    }
+
+    /// What the OS vault reads: VOUCH_VAULT, PATH and the session bus.
+    fn vault(&self) -> crate::os_vault::Setting {
+        let bus = self.set("DBUS_SESSION_BUS_ADDRESS").is_some()
+            || self
+                .set("XDG_RUNTIME_DIR")
+                .is_some_and(|run| Path::new(&join(&run, "bus")).exists());
+        let passed = ["HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]
+            .into_iter()
+            .filter_map(|name| self.set(name).map(|value| (name.to_string(), value)))
+            .collect();
+        crate::os_vault::Setting {
+            choice: self.get("VOUCH_VAULT"),
+            path: self.get("PATH"),
+            bus,
+            wait: std::time::Duration::from_secs(60),
+            passed,
         }
     }
 
@@ -227,6 +251,57 @@ fn owner_rule(_: &std::fs::Metadata) -> Said<()> {
     Ok(())
 }
 
+/// On Windows the opened file must belong to this user (or to the system
+/// or the Administrators, who can take any file anyway), and its access list
+/// must let no one else read or change it: the rule `chmod 600` sets on Unix.
+#[cfg(windows)]
+fn windows_owner(file: &std::fs::File, path: &str) -> Said<()> {
+    let (owner, list) = crate::windows_acl::owner_and_list(file)
+        .map_err(|e| format!("the owner of the key file cannot be read ({})", words(&e)))?;
+    let me = crate::windows_acl::current_user().map_err(|e| {
+        format!(
+            "the user this program runs as cannot be read ({})",
+            words(&e)
+        )
+    })?;
+    owner_is_trusted(&owner, &me)?;
+    windows_list_rule(path, &owner, list.as_deref(), &me)
+}
+
+#[cfg(not(windows))]
+fn windows_owner(_: &std::fs::File, _: &str) -> Said<()> {
+    Ok(())
+}
+
+/// Refuse a key file whose access list lets someone besides `me`, the
+/// system and the Administrators read or change it, with the command that
+/// makes it private.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_list_rule(path: &str, owner: &str, list: Option<&[u8]>, me: &str) -> Said<()> {
+    match crate::windows_acl::judge(owner, list, me) {
+        None => Ok(()),
+        Some(why) => Err(format!(
+            "the key file can be read or changed by other users ({why}), so it is not used; \
+             make it private with: {}",
+            crate::windows_acl::fix(path, me, owner, list)
+        )),
+    }
+}
+
+/// Whether a file owned by `owner` may hold the key of `me` (both SIDs).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn owner_is_trusted(owner: &str, me: &str) -> Said<()> {
+    if owner == me || owner == "S-1-5-18" || owner == "S-1-5-32-544" {
+        Ok(())
+    } else {
+        Err(
+            "the key file belongs to another user, so it is not used; it must belong to \
+             you"
+            .into(),
+        )
+    }
+}
+
 /// A link on the way to a key file must belong to this user or to root.
 #[cfg(unix)]
 fn link_owner(path: &str) -> Said<()> {
@@ -302,7 +377,7 @@ fn read_identity(
         return Err(damaged("it is not a regular file"));
     }
     if owner_only {
-        if let Err(said) = owner_rule(&meta) {
+        if let Err(said) = owner_rule(&meta).and_then(|()| windows_owner(&file, path)) {
             let said = said
                 .replacen("the key file", &format!("the identity file {path}"), 1)
                 .replace(
@@ -565,25 +640,45 @@ impl Keystore {
         read_identity(&path, true)
     }
 
+    /// Whether the identity is locked with a passphrase. One locked by the
+    /// OS vault is not: it opens without one.
     fn is_locked(&self, did: &str) -> bool {
-        self.read(did)
-            .is_ok_and(|(_, data)| data["encrypted"] == Value::Bool(true))
+        self.read(did).is_ok_and(|(_, data)| {
+            data["encrypted"] == Value::Bool(true) && vault_params(&data).is_none()
+        })
     }
 
-    /// The keys of `did`, as the core opens its file.
-    fn load(&self, did: &str, passphrase: Option<&str>) -> core::result::Result<Value, Unopened> {
-        let (raw, _) = self.read(did).map_err(|e| match e {
+    /// The keys of `did`, as the core opens its file. A file locked by the
+    /// OS vault is opened with the lock the vault keeps, and `passphrase` is
+    /// not used.
+    fn load(
+        &self,
+        env: &Env,
+        did: &str,
+        passphrase: Option<&str>,
+    ) -> core::result::Result<Value, Unopened> {
+        let (raw, data) = self.read(did).map_err(|e| match e {
             Unread::Damaged(t) => Unopened::Damaged(t),
             Unread::Exposed(t) => Unopened::Exposed(t),
             Unread::Other(t) => Unopened::Other(t),
         })?;
-        let mut answer = rules_json(&json!({
-            "fn": "openFile",
-            "textB64": STANDARD.encode(&raw[..]),
-            "did": did,
-            "passphrase": passphrase,
-        }))
-        .map_err(|e| Unopened::Other(e.to_string()))?;
+        let mut answer = match vault_params(&data) {
+            Some(params) => {
+                let found = crate::os_vault::read_params(params).ok_or_else(|| {
+                    Unopened::Damaged(damaged_words("its OS vault settings are malformed"))
+                })?;
+                let lock = crate::os_vault::get(&env.vault(), did, &found)
+                    .map_err(|why| Unopened::Vault(vault_refused(did, found.kind(), &why)))?;
+                crate::identity_file::open_with_lock(&raw, did, &lock)
+            }
+            None => rules_json(&json!({
+                "fn": "openFile",
+                "textB64": STANDARD.encode(&raw[..]),
+                "did": did,
+                "passphrase": passphrase,
+            }))
+            .map_err(|e| Unopened::Other(e.to_string()))?,
+        };
         if let Some(problem) = answer.get("problem") {
             let text = problem["text"].as_str().unwrap_or_default().to_string();
             return Err(match problem["kind"].as_str() {
@@ -600,7 +695,26 @@ enum Unopened {
     Damaged(String),
     Password,
     Exposed(String),
+    /// The OS vault did not give the lock back: the text says why.
+    Vault(String),
     Other(String),
+}
+
+/// The `kdf` params of an identity file locked by the OS vault, else None.
+fn vault_params(data: &Value) -> Option<&Value> {
+    (data["encrypted"] == Value::Bool(true) && data["kdf"]["algo"] == crate::os_vault::ALGO)
+        .then(|| &data["kdf"]["params"])
+}
+
+/// Why the identity `did` was not opened: the vault `kind` said `why`.
+fn vault_refused(did: &str, kind: crate::os_vault::Kind, why: &str) -> String {
+    format!(
+        "the identity {did} is locked with a lock kept in {}, and the lock could not be \
+         read ({why}). Unlock the vault and try again. A file copied from another computer or \
+         another user cannot be opened here: open it where it was saved, or run `vouch init` \
+         to make a new identity here",
+        kind.words()
+    )
 }
 
 /// The saved identity to sign as: the one named, else VOUCH_DID's, else the
@@ -661,7 +775,7 @@ fn open_saved(env: &Env, store: &Keystore, wanted_did: Option<&str>) -> Said<Opt
             "the identity {did} is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it"
         ));
     }
-    match store.load(&did, passphrase.as_deref()) {
+    match store.load(env, &did, passphrase.as_deref()) {
         Ok(keys) => Ok(Some(keys)),
         Err(Unopened::Damaged(e)) => Err(format!(
             "the identity in {} is damaged ({e}). Restore it from a backup",
@@ -670,7 +784,7 @@ fn open_saved(env: &Env, store: &Keystore, wanted_did: Option<&str>) -> Said<Opt
         Err(Unopened::Password) => Err(format!(
             "VOUCH_KEY_PASSPHRASE is not the passphrase of {did}"
         )),
-        Err(Unopened::Exposed(e)) => Err(e),
+        Err(Unopened::Exposed(e) | Unopened::Vault(e)) => Err(e),
         Err(Unopened::Other(e)) => Err(format!("the identity {did} cannot be read ({e})")),
     }
 }
@@ -680,7 +794,6 @@ fn open_saved(env: &Env, store: &Keystore, wanted_did: Option<&str>) -> Said<Opt
 enum Spec {
     Inline(Zeroizing<String>),
     File(String),
-    Keyring,
     Kms,
     Ephemeral,
 }
@@ -731,11 +844,8 @@ fn key_spec(env: &Env) -> Said<Option<Spec>> {
             return Err("VOUCH_KEY=ephemeral: needs a domain after the colon".into());
         }
         Spec::Ephemeral
-    } else if let Some(did) = text.strip_prefix("keyring:") {
-        if !did.trim().starts_with("did:") {
-            return Err("VOUCH_KEY=keyring: needs a DID, like keyring:did:web:a.example".into());
-        }
-        Spec::Keyring
+    } else if text.starts_with("keyring:") {
+        return Err(KEYRING_REMOVED.into());
     } else if let Some(rest) = text.strip_prefix("kms:") {
         match rest.split_once(':') {
             Some(("aws" | "gcp", r)) if !r.is_empty() => Spec::Kms,
@@ -832,11 +942,6 @@ fn from_key_text(text: &str, where_: &str, place: &str) -> Said<EnvKey> {
 fn load_env_key(spec: &Spec) -> Said<EnvKey> {
     match spec {
         Spec::Inline(value) => from_key_text(value, "the inline value", "VOUCH_KEY"),
-        Spec::Keyring => Err(
-            "VOUCH_KEY: the OS keyring entry cannot be read (this SDK does not \
-                              read the OS keyring)"
-                .into(),
-        ),
         Spec::File(path) => {
             link_owner(path).map_err(|e| format!("VOUCH_KEY: {e}"))?;
             let cannot = |e: std::io::Error| {
@@ -847,7 +952,9 @@ fn load_env_key(spec: &Spec) -> Said<EnvKey> {
             if cfg!(unix) && !meta.is_file() {
                 return Err("VOUCH_KEY: the key file is not a regular file".into());
             }
-            owner_rule(&meta).map_err(|e| format!("VOUCH_KEY: {e}"))?;
+            owner_rule(&meta)
+                .and_then(|()| windows_owner(&file, path))
+                .map_err(|e| format!("VOUCH_KEY: {e}"))?;
             let raw = read_up_to(file, MAX_FILE).map_err(cannot)?;
             let text = core::str::from_utf8(&raw[..raw.len().min(MAX_FILE)]).map_err(|_| {
                 "VOUCH_KEY: cannot read the key file (UnicodeDecodeError)".to_string()
@@ -896,7 +1003,7 @@ fn attach_post_quantum(env: &Env, did: &str, keys: &mut Value) {
         .is_locked(did)
         .then(|| env.set("VOUCH_KEY_PASSPHRASE"))
         .flatten();
-    let Ok(saved) = store.load(did, passphrase.as_deref()) else {
+    let Ok(saved) = store.load(env, did, passphrase.as_deref()) else {
         return;
     };
     for name in ["mldsa44SecretKey", "mldsa44PublicKey"] {
@@ -961,8 +1068,7 @@ fn load(env: &Env, did: Option<&str>) -> Said<Value> {
     let Some(keys) = open_saved(env, &store, did)? else {
         return Err(format!(
             "no identity is saved in {}. Run `vouch init` once to make one, and \
-             AgentIdentity.load() opens it on every run after that. (An identity AgentIdentity() \
-             saved in the OS keyring opens when VOUCH_KEY is keyring:<its DID>.)",
+             AgentIdentity.load() opens it on every run after that.",
             store.dir
         ));
     };
@@ -976,61 +1082,205 @@ fn load(env: &Env, did: Option<&str>) -> Said<Value> {
     Ok(keys)
 }
 
-fn save(env: &Env, keys: &Value, passphrase: Option<&str>, key_dir: Option<&str>) -> Said<String> {
+/// What a new identity file is locked with.
+enum Seal {
+    Passphrase(String),
+    Vault(crate::os_vault::Lock),
+    Plain,
+}
+
+/// Save `keys` in the keystore. The lock, in this order: the `passphrase`
+/// given; none at all with `plain` (the `--no-passphrase` flag); a new lock
+/// kept in the OS vault; `VOUCH_KEY_PASSPHRASE`. With none of these the save
+/// is refused, and the refusal says how to go on.
+fn save(
+    env: &Env,
+    keys: &Value,
+    passphrase: Option<&str>,
+    plain: bool,
+    key_dir: Option<&str>,
+) -> Said<String> {
+    use crate::os_vault::{self, Put};
     let keys = crate::identity_file::keys_from_json(keys).map_err(|e| e.to_string())?;
     let dir = key_dir.map_or_else(|| env.keys_dir(), String::from);
     let store = Keystore::open(dir)?;
     let path = store.filename(&keys.did)?;
-    let passphrase = passphrase.filter(|p| !p.is_empty());
-    let text = match passphrase {
-        Some(p) => crate::identity_file::sealed_text(&keys, p),
-        None => crate::identity_file::plain_text(&keys),
-    }
-    .map_err(|e| e.to_string())?;
-
-    let mut suffix = [0u8; 4];
-    crate::random::fill(&mut suffix).map_err(|e| format!("no random bytes: {e}"))?;
-    let temporary = format!(
-        "{path}.{}.{:08x}.tmp",
-        std::process::id(),
-        u32::from_le_bytes(suffix)
-    );
-    let write = || -> std::io::Result<()> {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&temporary)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        std::fs::rename(&temporary, &path)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-        }
-        Ok(())
+    let vault = env.vault();
+    let seal = match passphrase.filter(|p| !p.is_empty()) {
+        Some(p) => Seal::Passphrase(p.into()),
+        None if plain => Seal::Plain,
+        None => match os_vault::put(&vault, &keys.did)? {
+            Put::Kept(lock) => Seal::Vault(lock),
+            Put::NoVault(why) => match env.set("VOUCH_KEY_PASSPHRASE") {
+                Some(p) => Seal::Passphrase(p),
+                None => return Err(no_vault(&keys.did, &why)),
+            },
+        },
     };
-    if let Err(e) = write() {
-        let _ = std::fs::remove_file(&temporary);
+    // The lock the file there now is opened with, to take out of the vault
+    // once the new file is in place. Only a file that is this user's alone
+    // and names this very identity counts: a file planted there, naming the
+    // lock of another identity, must not make the save forget that lock.
+    let old_lock = read_identity(&path, true)
+        .ok()
+        .filter(|(_, data)| data["id"] == keys.did.as_str())
+        .and_then(|(_, data)| vault_params(&data).and_then(os_vault::read_params));
+    let text = match &seal {
+        Seal::Passphrase(p) => crate::identity_file::sealed_text(&keys, p),
+        Seal::Vault(lock) => {
+            crate::identity_file::vault_sealed_text(&keys, &lock.key, &lock.params)
+        }
+        Seal::Plain => crate::identity_file::plain_text(&keys),
+    };
+    let new_lock = match &seal {
+        Seal::Vault(lock) => os_vault::read_params(&lock.params),
+        _ => None,
+    };
+    let text = match text {
+        Ok(text) => text,
+        Err(e) => {
+            if let Some(lock) = &new_lock {
+                os_vault::forget(&vault, lock);
+            }
+            return Err(e.to_string());
+        }
+    };
+    if let Err(e) = write_owner_only(&path, text.as_bytes()) {
+        if let Some(lock) = &new_lock {
+            os_vault::forget(&vault, lock);
+        }
         return Err(format!(
             "cannot save the identity in {}: {}",
             store.dir,
             words(&e)
         ));
     }
+    if let Some(old) = old_lock {
+        os_vault::forget(&vault, &old);
+    }
     Ok(format!(
         "{} ({})",
         store.dir,
-        if passphrase.is_some() {
-            "encrypted"
-        } else {
-            "plaintext"
+        match &seal {
+            Seal::Passphrase(_) => "encrypted".to_string(),
+            Seal::Vault(lock) => format!("locked by {}", lock.kind.words()),
+            Seal::Plain => "plaintext".to_string(),
         }
     ))
+}
+
+/// Why a save found no lock, and how to go on.
+fn no_vault(did: &str, why: &str) -> String {
+    format!(
+        "the identity {did} was not saved: this computer has no OS vault to keep its lock in \
+         ({why}), and no passphrase was given. Set VOUCH_KEY_PASSPHRASE to a passphrase to lock \
+         it with, or save it with no lock at all with `vouch init --no-passphrase`. In CI and \
+         containers, VOUCH_KEY can name a key from the platform's secret store instead"
+    )
+}
+
+/// Write `bytes` to `path` through a new temporary file only its owner can
+/// read or change, moved into place once it is on the disk.
+fn write_owner_only(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let mut suffix = [0u8; 4];
+    crate::random::fill(&mut suffix).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let temporary = format!(
+        "{path}.{}.{:08x}.tmp",
+        std::process::id(),
+        u32::from_le_bytes(suffix)
+    );
+    let write = || -> std::io::Result<()> {
+        #[cfg(windows)]
+        let mut file = crate::windows_acl::create_owner_only(Path::new(&temporary))?;
+        #[cfg(not(windows))]
+        let mut file = {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            options.open(&temporary)?
+        };
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        #[cfg(windows)]
+        crate::windows_acl::replace(Path::new(&temporary), Path::new(path))?;
+        #[cfg(not(windows))]
+        std::fs::rename(&temporary, path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        Ok(())
+    };
+    let written = write();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
+/// For a host that writes identity files itself (Python, and TypeScript
+/// through the sidecar): a new lock kept in the OS vault for `did`, as
+/// `{"lock": {"keyB64", "params", "vault"}}`, or `{"lock": null, "why"}`
+/// when there is no vault.
+fn vault_put(env: &Env, did: &str) -> Said<Value> {
+    if !did.starts_with("did:") {
+        return Err("vaultPut needs the DID of the identity".into());
+    }
+    Ok(match crate::os_vault::put(&env.vault(), did)? {
+        crate::os_vault::Put::Kept(lock) => json!({"lock": {
+            "keyB64": STANDARD.encode(&lock.key[..]),
+            "params": lock.params,
+            "vault": lock.kind.name(),
+            "words": lock.kind.words(),
+        }}),
+        crate::os_vault::Put::NoVault(why) => json!({"lock": null, "why": no_vault(did, &why)}),
+    })
+}
+
+/// The lock the OS vault keeps for `did`, found by the `params` of its
+/// identity file's `kdf`: `{"keyB64"}`.
+fn vault_get(env: &Env, did: &str, params: &Value) -> Said<Value> {
+    let found = crate::os_vault::read_params(params)
+        .ok_or_else(|| damaged_words("its OS vault settings are malformed"))?;
+    let lock = crate::os_vault::get(&env.vault(), did, &found)
+        .map_err(|why| vault_refused(did, found.kind(), &why))?;
+    Ok(json!({"keyB64": STANDARD.encode(&lock[..])}))
+}
+
+/// For a host that writes identity files itself: put `text` at `path`, a
+/// `.json` file in a folder that exists, through a new file only its owner
+/// can read or change (on Windows an access list that names this user
+/// alone). A link at `path` is refused, never followed.
+fn write_identity_file(path: &str, text: &str) -> Said<Value> {
+    let raw = Zeroizing::new(
+        STANDARD
+            .decode(text)
+            .map_err(|_| "\"textB64\" must be standard base64".to_string())?,
+    );
+    if !path.ends_with(".json") || !Path::new(path).parent().is_some_and(Path::is_dir) {
+        return Err(format!(
+            "{path} is not an identity file in a folder that exists"
+        ));
+    }
+    if is_link(path) {
+        return Err(format!("the identity file {path} {IS_A_LINK}"));
+    }
+    write_owner_only(path, &raw).map_err(|e| format!("cannot save {path}: {}", words(&e)))?;
+    Ok(Value::Bool(true))
+}
+
+/// Take a lock that is no longer used out of the vault.
+fn vault_forget(env: &Env, params: &Value) -> Said<Value> {
+    let found = crate::os_vault::read_params(params)
+        .ok_or_else(|| damaged_words("its OS vault settings are malformed"))?;
+    crate::os_vault::forget(&env.vault(), &found);
+    Ok(Value::Bool(true))
 }
 
 /// The grant `VOUCH_GRANT` names for the agent `did`, or null when it names
@@ -1112,8 +1362,10 @@ fn text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<Option<&'a st
 }
 
 /// Every rule of this area as one JSON request, with the rule's name in `fn`:
-/// `load` ({"did"?}), `save` ({"keys", "passphrase"?, "keyDir"?}) and `grant`
-/// ({"did"}) and `sidecarToken`. Each takes `env`, a map of the variables it reads, or reads this
+/// `load` ({"did"?}), `save` ({"keys", "passphrase"?, "plain"?, "keyDir"?}),
+/// `grant` ({"did"}), `sidecarToken`, and for hosts that write identity files
+/// themselves `vaultPut` ({"did"}), `vaultGet` ({"did", "params"}) and
+/// `vaultForget` ({"params"}), and `writeIdentityFile` ({"path", "textB64"}). Each takes `env`, a map of the variables it reads, or reads this
 /// process's when there is none.
 pub fn rules_json_text(request: String) -> Result<Value> {
     crate::rule_request::with_secrets(request, rules)
@@ -1143,10 +1395,40 @@ fn rules(request: &Value) -> Result<Value> {
                 &env,
                 members.get("keys").unwrap_or(&Value::Null),
                 text(members, "passphrase")?,
+                match members.get("plain") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(b)) => *b,
+                    Some(_) => {
+                        return Err(CoreError::Json("\"plain\" must be true or false".into()))
+                    }
+                },
                 text(members, "keyDir")?,
             )
             .map(Value::String),
             "location",
+        ),
+        Some("vaultPut") => match vault_put(&env, text(members, "did")?.unwrap_or_default()) {
+            Ok(answer) => answer,
+            Err(why) => json!({ "refusal": why }),
+        },
+        Some("vaultGet") => match vault_get(
+            &env,
+            text(members, "did")?.unwrap_or_default(),
+            members.get("params").unwrap_or(&Value::Null),
+        ) {
+            Ok(answer) => answer,
+            Err(why) => json!({ "refusal": why }),
+        },
+        Some("writeIdentityFile") => said(
+            write_identity_file(
+                text(members, "path")?.unwrap_or_default(),
+                text(members, "textB64")?.unwrap_or_default(),
+            ),
+            "written",
+        ),
+        Some("vaultForget") => said(
+            vault_forget(&env, members.get("params").unwrap_or(&Value::Null)),
+            "forgotten",
         ),
         Some("grant") => said(
             grant(&env, text(members, "did")?.unwrap_or_default()),
@@ -1155,8 +1437,206 @@ fn rules(request: &Value) -> Result<Value> {
         Some("sidecarToken") => said(sidecar_token(&env), "token"),
         _ => {
             return Err(CoreError::Json(
-                "fn is \"load\", \"save\", \"grant\" or \"sidecarToken\"".into(),
+                "fn is \"load\", \"save\", \"grant\", \"sidecarToken\", \"vaultPut\", \
+                 \"vaultGet\", \"vaultForget\" or \"writeIdentityFile\""
+                    .into(),
             ))
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_windows_key_file_others_can_read_is_refused() {
+        let me = "S-1-5-21-1-2-3-1001";
+        // An access list with one entry: Users (S-1-5-32-545) may read.
+        let mut list = vec![2, 0, 0, 0, 1, 0, 0, 0];
+        let users = [1u8, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 0x21, 2, 0, 0];
+        list.extend_from_slice(&[0, 0, (8 + users.len()) as u8, 0]);
+        list.extend_from_slice(&0x0012_0089u32.to_le_bytes());
+        list.extend_from_slice(&users);
+        let size = list.len() as u16;
+        list[2..4].copy_from_slice(&size.to_le_bytes());
+        let said = windows_list_rule("C:\\k.json", me, Some(&list), me).unwrap_err();
+        assert!(said.contains("Users (S-1-5-32-545)"), "{said}");
+        assert!(
+            said.contains("icacls \"C:\\k.json\" /inheritance:r"),
+            "{said}"
+        );
+        assert!(windows_list_rule("C:\\k.json", me, None, me).is_err());
+    }
+
+    #[test]
+    fn a_key_file_of_another_windows_user_is_refused() {
+        let me = "S-1-5-21-1-2-3-1001";
+        for owner in [me, "S-1-5-18", "S-1-5-32-544"] {
+            assert!(owner_is_trusted(owner, me).is_ok(), "{owner}");
+        }
+        for owner in ["S-1-5-21-1-2-3-1002", "S-1-1-0", "S-1-5-32-545"] {
+            let said = owner_is_trusted(owner, me).unwrap_err();
+            assert!(said.contains("belongs to another user"), "{said}");
+        }
+    }
+
+    /// A host that writes identity files itself (Python on Windows) gets a
+    /// file only this user can read or change.
+    #[test]
+    fn a_host_that_writes_its_own_file_gets_one_only_this_user_can_open() {
+        let dir = std::env::temp_dir().join(format!("vouch-write-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("did-key-x.json");
+        let path_text = path.to_str().unwrap();
+        let ask = |path: &str, text: &str| {
+            rules(&json!({"fn": "writeIdentityFile", "path": path, "textB64": text})).unwrap()
+        };
+        assert_eq!(ask(path_text, "e30=")["written"], true);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+        #[cfg(windows)]
+        {
+            let opened = std::fs::File::open(&path).unwrap();
+            let (owner, list) = crate::windows_acl::owner_and_list(&opened).unwrap();
+            let me = crate::windows_acl::current_user().unwrap();
+            assert_eq!(owner, me);
+            assert_eq!(crate::windows_acl::allowed(&list.unwrap()), vec![me]);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // Written again, it is replaced whole.
+        assert_eq!(ask(path_text, "eyJhIjoxfQ==")["written"], true);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
+        // Only a .json file in a folder that exists, never through a link.
+        assert!(ask(dir.join("x.txt").to_str().unwrap(), "e30=")["refusal"].is_string());
+        assert!(
+            ask(dir.join("no").join("x.json").to_str().unwrap(), "e30=")["refusal"].is_string()
+        );
+        assert!(ask(path_text, "not base64")["refusal"].is_string());
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.json");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(ask(link.to_str().unwrap(), "e30=")["refusal"].is_string());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// On Windows a key file that other users can read is refused, as
+    /// `chmod 600` refuses it on Unix, and the command the refusal prints
+    /// makes it private.
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_key_file_others_can_read_is_refused_until_it_is_fixed() {
+        let home = std::env::temp_dir().join(format!("vouch-win-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let keys = crate::identity::rules_json(&json!({"fn": "create"})).unwrap()["keys"].clone();
+        let env = json!({"USERPROFILE": home.to_str().unwrap(), "VOUCH_VAULT": "none"});
+        let ask = |request: Value| {
+            let mut request = request;
+            request["env"] = env.clone();
+            rules(&request).unwrap()
+        };
+        let saved = ask(json!({"fn": "save", "keys": keys, "plain": true}));
+        assert!(saved["location"].is_string(), "{saved}");
+        assert_eq!(ask(json!({"fn": "load"}))["keys"], keys);
+        let file = std::fs::read_dir(home.join(".vouch").join("keys"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let granted = std::process::Command::new("icacls")
+            .arg(&file)
+            .arg("/grant")
+            .arg("*S-1-5-32-545:R")
+            .output()
+            .unwrap();
+        assert!(granted.status.success(), "{granted:?}");
+        let said = ask(json!({"fn": "load"}));
+        let refusal = said["refusal"].as_str().unwrap_or_else(|| panic!("{said}"));
+        assert!(refusal.contains("Users (S-1-5-32-545)"), "{refusal}");
+        let fix = &refusal[refusal.find("icacls").unwrap()..];
+        // As typed at a prompt: raw, so no quotes are added around it.
+        use std::os::windows::process::CommandExt;
+        let fixed = std::process::Command::new("cmd")
+            .arg("/C")
+            .raw_arg(fix)
+            .output()
+            .unwrap();
+        assert!(fixed.status.success(), "{fix}: {fixed:?}");
+        assert_eq!(ask(json!({"fn": "load"}))["keys"], keys);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// On Windows a saved identity is locked by DPAPI, and its file lets in
+    /// this user alone, whatever the folder hands down.
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_file_is_this_users_alone_and_dpapi_keeps_the_lock() {
+        let home = std::env::temp_dir().join(format!("vouch-win-vault-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let home_text = home.to_str().unwrap().to_string();
+        let keys = crate::identity::rules_json(&json!({"fn": "create"})).unwrap()["keys"].clone();
+        let env = json!({"USERPROFILE": home_text, "VOUCH_VAULT": "dpapi"});
+        let ask = |request: Value| {
+            let mut request = request;
+            request["env"] = env.clone();
+            rules(&request).unwrap()
+        };
+        let saved = ask(json!({"fn": "save", "keys": keys}));
+        assert!(
+            saved["location"].as_str().unwrap().contains("DPAPI"),
+            "{saved}"
+        );
+        let dir = home.join(".vouch").join("keys");
+        let file = std::fs::read_dir(&dir)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let data: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(data["kdf"]["params"]["vault"], "dpapi");
+        let opened = std::fs::File::open(&file).unwrap();
+        let (owner, list) = crate::windows_acl::owner_and_list(&opened).unwrap();
+        drop(opened);
+        let me = crate::windows_acl::current_user().unwrap();
+        assert_eq!(owner, me);
+        assert_eq!(crate::windows_acl::allowed(&list.unwrap()), vec![me]);
+        assert_eq!(ask(json!({"fn": "load"}))["keys"], keys);
+        // The wrapped lock of another identity does not open it.
+        let other = crate::identity::rules_json(&json!({"fn": "create"})).unwrap()["keys"].clone();
+        let mut other_env = env.clone();
+        let elsewhere = home.join("other");
+        other_env["USERPROFILE"] = json!(elsewhere.to_str().unwrap());
+        let mut request = json!({"fn": "save", "keys": other});
+        request["env"] = other_env;
+        rules(&request).unwrap();
+        let other_file = std::fs::read_dir(elsewhere.join(".vouch").join("keys"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let other_data: Value =
+            serde_json::from_str(&std::fs::read_to_string(other_file).unwrap()).unwrap();
+        let mut swapped = data.clone();
+        swapped["kdf"] = other_data["kdf"].clone();
+        std::fs::write(&file, serde_json::to_string(&swapped).unwrap()).unwrap();
+        let said = ask(json!({"fn": "load"}));
+        assert!(
+            said["refusal"].as_str().unwrap().contains("DPAPI"),
+            "{said}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }

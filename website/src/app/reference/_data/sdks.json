@@ -3213,7 +3213,7 @@
             },
             {
               "signature": "public string Save(string? passphrase = null, string? keyDir = null)",
-              "summary": "Save this identity in the keystore (~/.vouch/keys) or in keyDir, locked with passphrase. With none the private key is written in the clear. Returns where.",
+              "summary": "Save this identity in the keystore (~/.vouch/keys) or in keyDir, locked with passphrase. With none a random lock is made and kept in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds or the Secret Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither, nothing is saved and the error says what to do. Returns where.",
               "newIn": "4.5.0"
             },
             {
@@ -7719,7 +7719,7 @@
             },
             {
               "signature": "public final String save(String passphrase)",
-              "summary": "Save this identity in the keystore (~/.vouch/keys), locked with `passphrase`. With null the private key is written in the clear.",
+              "summary": "Save this identity in the keystore (~/.vouch/keys), locked with `passphrase`. With null a random lock is made and kept in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds or the Secret Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither, nothing is saved and the error says what to do.",
               "newIn": "4.5.0"
             },
             {
@@ -12118,7 +12118,7 @@
             },
             {
               "signature": "public func save(passphrase: String? = nil, keyDir: String? = nil) throws -> String",
-              "summary": "Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked with `passphrase`. With none the private key is written in the clear. Returns where.",
+              "summary": "Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked with `passphrase`. With none a random lock is made and kept in the OS vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither, nothing is saved and the error says what to do. Returns where.",
               "newIn": "4.5.0"
             },
             {

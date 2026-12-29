@@ -181,6 +181,8 @@ pub mod live_pass;
 mod live_pass_build;
 #[cfg(feature = "std")]
 mod locked_box;
+#[cfg(feature = "identity-store")]
+mod os_vault;
 #[cfg(feature = "std")]
 pub mod log_order;
 #[cfg(feature = "std")]
@@ -333,3 +335,10 @@ pub use serde_json;
 #[cfg(all(doctest, feature = "sdk"))]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
+
+/// Who may read or change a key file on Windows (the owner-only identity
+/// file). Judging a list is plain reading of its bytes, so it is built and
+/// tested on every system; only Windows calls it.
+#[cfg(feature = "identity-store")]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod windows_acl;

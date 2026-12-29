@@ -468,14 +468,14 @@ def test_keystore_reads_and_checks_the_post_quantum_key_without_pqcrypto(tmp_pat
     keys = generate_identity("agent.example.com")
     keys.additional_keys.append(_mldsa_key())
     km = KeyManager(str(tmp_path))
-    km.save_identity(keys)
+    km.save_identity(keys, plain=True)
 
     def missing():
         raise ImportError("no pqcrypto")
 
     monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
     assert km.load_identity(DID).mldsa44_keypair() == keys.mldsa44_keypair()
-    km.save_identity(km.load_identity(DID))  # saving checks the key too
+    km.save_identity(km.load_identity(DID), plain=True)  # saving checks the key too
 
     # Damage is still found: a public key that is not this private key's.
     other = multikey.encode_mldsa44_public(bytes(1312))

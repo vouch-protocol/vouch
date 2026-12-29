@@ -47,8 +47,7 @@ The post-quantum profile is bundled, so there is nothing more to install for it.
 
 The server signs as the identity `vouch init -y` saved in `~/.vouch/keys`
 (`vouch whoami` prints its DID), so for a local client there is no key to set.
-To name another key, set `VOUCH_KEY` (a key file, `keyring:<did>`, or the key
-itself) and `VOUCH_DID`.
+To name another key, set `VOUCH_KEY` (a key file or the key itself) and `VOUCH_DID`.
 
 Everything else it trusts and allows comes from one policy file,
 named by `--policy`, else `VOUCH_POLICY`, else your own policy at

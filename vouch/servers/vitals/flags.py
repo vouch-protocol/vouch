@@ -48,7 +48,15 @@ def add_arguments(parser: Any) -> None:
         dest="create_identity",
         action="store_true",
         help="When the keystore is empty, make a did:key identity there and keep it. Locked "
-        "with VOUCH_KEY_PASSPHRASE when that is set",
+        "with VOUCH_KEY_PASSPHRASE when that is set, else by the OS vault",
+    )
+    parser.add_argument(
+        "--no-passphrase",
+        dest="no_passphrase",
+        action="store_true",
+        help="With --create-identity, keep the new identity with no lock at all, for a "
+        "container with no OS vault (the heartbeat image sets it). VOUCH_KEY_PASSPHRASE "
+        "still locks it when that is set",
     )
     parser.add_argument(
         "--policy",
